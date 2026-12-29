@@ -3158,6 +3158,27 @@ def cmd_revoke(args: argparse.Namespace) -> int:
 
     path = None
     broken: List[str] = []  # records of published lists that cannot be read
+    # A job card's file stops its job on this computer first: every call under
+    # the card is refused at its counter from the next one on. The card's grant
+    # then goes on this server's revoked list, when there is one.
+    stopped_job = None
+    if args.what is not None and not args.undo and args.list is None and not args.refresh:
+        from vouch.cli._job import is_stop_file, stop_job_of
+
+        stopped_job = stop_job_of(args.what)
+        if stopped_job:
+            print(
+                f"Stopped the job {stopped_job}: every call under its card, by the agent and "
+                "every helper it made, is refused from now on."
+            )
+        if is_stop_file(args.what):
+            if stopped_job is None:
+                print(
+                    "Error: no counter of this stop file's job card is on this computer",
+                    file=sys.stderr,
+                )
+                return 1
+            return 0  # a stop file is for the job's counters only
     try:
         if args.list is not None and (args.what or args.undo or args.refresh):
             print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
@@ -3177,6 +3198,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         path, personal = policy_in_use(args.policy)
         _reach(path)
         if not personal and not os.path.lexists(path):
+            if stopped_job is not None:
+                return 0  # no server here: the job's own counter is what refuses
             print(f"Error: there is no file {path}", file=sys.stderr)
             return _no_server_policy()
         # The policy of this computer's own signer counts when it is named.
@@ -3229,6 +3252,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         if path is None and not slots:
             if broken:
                 return _say_broken(broken)
+            if stopped_job is not None:
+                return 0  # no server here: the job's own counter is what refuses
             print("Error: there is no server policy here", file=sys.stderr)
             return _no_server_policy(args.what)
         ended = ended_note(entry, args.undo)
@@ -7098,7 +7123,9 @@ def _run_command(argv: "list[str] | None") -> int:
     p_revoke.add_argument(
         "what",
         nargs="?",
-        help="The agent's DID, or the file its grant is in. With nothing, show the list",
+        help="The agent's DID, the file its grant is in, a job card file, or a job's stop file "
+        "(a card file writes one for devices that count on their own). With nothing, show the "
+        "list",
     )
     p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
     p_revoke.add_argument(
@@ -7541,6 +7568,10 @@ def _run_command(argv: "list[str] | None") -> int:
     p_grade.add_argument("--badge", metavar="FILE", help="Write an embeddable SVG badge to FILE")
     p_grade.add_argument("--timeout", type=int, default=5, help="Network timeout in seconds")
 
+    from vouch.cli._job import add_parser as _add_job_parser
+
+    _add_job_parser(subparsers)
+
     p_connect = subparsers.add_parser(
         "connect",
         help="Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
@@ -7907,7 +7938,16 @@ def _run_command(argv: "list[str] | None") -> int:
     from vouch.cli import _examples
 
     _examples.attach(parser)
+    job_command = None
+    if raw_args and raw_args[0] == "job":
+        from vouch.cli._job import split_command
+
+        argv, job_command = split_command(raw_args)
     args, rest = parser.parse_known_args(argv)
+    if args.command == "job":
+        from vouch.cli._job import take_words
+
+        rest = take_words(args, rest, job_command)
     if rest:
         problem = f"unrecognized arguments: {' '.join(rest)}"
         if args.command == "connect" and "--" not in raw_args:
@@ -8009,6 +8049,10 @@ def _run_command(argv: "list[str] | None") -> int:
         return attribution_cli.dispatch(args, p_attr.print_help)
     elif args.command == "grade":
         return cmd_grade(args)
+    elif args.command == "job":
+        from vouch.cli._job import cmd_job
+
+        return cmd_job(args)
     elif args.command == "connect":
         from vouch.cli._connect import cmd_connect
 

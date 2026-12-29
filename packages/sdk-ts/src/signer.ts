@@ -166,6 +166,8 @@ export class Signer {
   // have configured for legacy paths.
   private mldsa44SecretKey?: Uint8Array;
   private mldsa44PublicKey?: Uint8Array;
+  // True when the ML-DSA-44 pair was made by this object and is kept nowhere.
+  private mldsa44MadeHere?: boolean;
 
   // The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has one.
   private slhdsa128SecretKey?: Uint8Array;
@@ -634,6 +636,15 @@ export class Signer {
     return credential as unknown as VouchCredential;
   }
 
+  /**
+   * True when this signer was given an ML-DSA-44 key of its own, such as the
+   * key its identity saves. A key it made up on the spot does not count: it
+   * is gone when the process ends.
+   */
+  hasMLDSA44Key(): boolean {
+    return this.mldsa44SecretKey !== undefined && !this.mldsa44MadeHere;
+  }
+
   /** True when this signer holds an SLH-DSA-SHA2-128s key. */
   hasSLHDSA128Key(): boolean {
     return this.slhdsa128SecretKey !== undefined;
@@ -701,6 +712,7 @@ export class Signer {
     const kp = generateMLDSA44KeyPair();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
+    this.mldsa44MadeHere = true;
   }
 }
 

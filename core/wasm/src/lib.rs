@@ -3592,6 +3592,13 @@ pub fn limits_rules(request_json: &str) -> Result<String, JsError> {
     secret_rule(request_json, vouch_core::limits::rules_json_text)
 }
 
+/// The job card rules as one entry (see `vouch_core::job::rules_json`). The
+/// counter on disk is not in the browser build. An error means no.
+#[wasm_bindgen(js_name = jobRules)]
+pub fn job_rules(request_json: &str) -> Result<String, JsError> {
+    secret_rule(request_json, vouch_core::job::rules_json_text)
+}
+
 /// The media rules as one entry (see `vouch_core::media_rules::rules_json`).
 /// An error means no.
 #[wasm_bindgen(js_name = mediaRules)]

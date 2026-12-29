@@ -76,6 +76,12 @@ pub struct CredentialPolicy {
     pub max_presentation_lifetime: u64,
     pub clock_skew: u64,
     pub require_post_quantum: bool,
+    /// `requirePostQuantumJobCards`: a call under a job card is refused
+    /// unless the card's owner has an ML-DSA-44 key pinned in `trust.keys`
+    /// and the card names that key. The card, its yeses and its stop then
+    /// carry both proofs under the pinned keys. The agent's own call is left
+    /// as it is.
+    pub require_post_quantum_job_cards: bool,
     /// The signatures a credential must carry, in the order written. Empty: no
     /// such rule.
     pub require_suites: Vec<String>,
@@ -119,6 +125,7 @@ impl Default for CredentialPolicy {
             max_presentation_lifetime: 30 * DAY,
             clock_skew: 30,
             require_post_quantum: false,
+            require_post_quantum_job_cards: false,
             require_suites: Vec::new(),
             max_bytes: 262_144,
             max_grant_lifetime: None,
@@ -448,6 +455,9 @@ impl Policy {
             "clockSkew": human(credential.clock_skew),
             "requirePostQuantum": credential.require_post_quantum,
         });
+        if credential.require_post_quantum_job_cards {
+            section["requirePostQuantumJobCards"] = json!(true);
+        }
         if !credential.require_suites.is_empty() {
             section["requireSuites"] = json!(credential.require_suites);
         }
@@ -1303,6 +1313,7 @@ impl<'s> Reader<'s> {
                 "maxPresentationLifetime",
                 "clockSkew",
                 "requirePostQuantum",
+                "requirePostQuantumJobCards",
                 "requireSuites",
                 "maxBytes",
                 "maxGrantLifetime",
@@ -1323,6 +1334,12 @@ impl<'s> Reader<'s> {
             ),
             clock_skew: self.seconds(s, "clockSkew", at, d.clock_skew, (0, 120)),
             require_post_quantum: self.boolean(s, "requirePostQuantum", at, d.require_post_quantum),
+            require_post_quantum_job_cards: self.boolean(
+                s,
+                "requirePostQuantumJobCards",
+                at,
+                d.require_post_quantum_job_cards,
+            ),
             require_suites: without_repeats(self.texts(
                 s,
                 "requireSuites",

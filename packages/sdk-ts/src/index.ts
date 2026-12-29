@@ -559,7 +559,7 @@ export type {
   LeasePermitsOptions,
 } from './robotics/lease';
 export {
-  ACTION_APPROVAL_TYPE,
+  APPROVAL_TYPE,
   APPROVE,
   REJECT,
   buildActionApproval,
@@ -1183,6 +1183,38 @@ export * from './reasoning';
 export * from './media';
 export * from './transport';
 export * from './tools';
+
+// Job cards: one owner-signed grant for a whole job, and its counter. An
+// owner signs one with AgentIdentity.jobCard; everything else is the core's.
+export {
+  MemoryJobStore,
+  checkJobCall,
+  jobAnswer,
+  jobCallDigest,
+  jobCallResource,
+  jobCardFromText,
+  jobCardText,
+  jobFamily,
+  jobLookAlike,
+  newJobIds,
+  showJobCard,
+  signJobApproval,
+  signJobStop,
+} from './job';
+export { FileJobStore, jobsFolder } from './job-file';
+export type {
+  JobCardBody,
+  JobCardLine,
+  JobCheck,
+  JobContact,
+  JobDecision,
+  JobRequest,
+  JobStore,
+  JobStoreState,
+  JobSuggestRequest,
+  JobTaken,
+  JobTool,
+} from './job';
 
 // Limits: the store their running totals are kept in, and budgets.
 export {

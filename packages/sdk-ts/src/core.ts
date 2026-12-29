@@ -148,6 +148,7 @@ export type RuleEntry =
   | 'transportRules'
   | 'mediaRules'
   | 'limitsRules'
+  | 'jobRules'
   | 'identityRules';
 
 /**

@@ -87,7 +87,7 @@ const SENT = [
 describe('the shared cases', () => {
   test('the list is the shared one, in its order', () => {
     expect([...REFUSAL_CODES]).toEqual(CASES.refusalCodes);
-    expect(new Set(CASES.refusalCodes).size).toBe(12);
+    expect(new Set(CASES.refusalCodes).size).toBe(22);
   });
 
   test('every reason and detail case gives exactly the shared code', () => {
@@ -96,7 +96,7 @@ describe('the shared cases', () => {
       .filter((c) => (codeFor(c.reason, c.detail) ?? null) !== c.code)
       .map((c) => `${JSON.stringify(c.reason)} ${JSON.stringify(c.detail)} (${c.why})`);
     expect(wrong).toEqual([]);
-    expect(new Set(CASES.reasons.map((c) => c.code).filter((c) => c !== null)).size).toBe(12);
+    expect(new Set(CASES.reasons.map((c) => c.code).filter((c) => c !== null)).size).toBe(22);
   });
 
   test('every case of a reason that refuses a grant gives exactly the shared code', () => {

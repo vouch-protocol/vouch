@@ -154,7 +154,7 @@
         "sign_intent", "Signer", "Signer.attach_hybrid_proof", "Signer.attachProof",
         "Signer.attachProofHybrid", "Signer.AttachProofSet", "Signer.CheckSignOptions",
         "Signer.DID", "Signer.from_keypair", "Signer.get_did", "Signer.get_public_key_jwk",
-        "Signer.get_public_key_multikey", "Signer.has_saved_mldsa44_key",
+        "Signer.get_public_key_multikey", "Signer.has_saved_mldsa44_key", "Signer.hasMLDSA44Key",
         "Signer.has_slhdsa128_key", "Signer.HoldsPrivateKey",
         "Signer.mldsa44_verification_method_id", "Signer.public_key_mldsa44",
         "Signer.public_key_mldsa44_multikey", "Signer.public_key_slhdsa128",
@@ -1560,12 +1560,13 @@
         "swift": "VouchRobotics.mintIdentity(robotSeed:paramsJson:)"
       },
       "also": [
-        "robotics*::*", "robotics.*", "robotics.NewTrustPolicy", "robotics.TrustPolicy",
-        "robotics.TrustPolicy.IsTrusted", "robotics/*", "robotics::RequestReplay",
-        "robotics::RequestReplay::new", "robotics::TrustPolicy::new", "robotics_dtn::Replay",
-        "robotics_dtn::Replay::expecting", "robotics_json::trust_policy_is_trusted",
-        "RoboticsPolicy", "TrustPolicy.isTrusted", "TrustPolicy.toJson",
-        "vouch.profiles.robotics.*", "vouch.profiles.robotics.freshness.check_replay_args",
+        "approval::*", "robotics*::*", "robotics.*", "robotics.NewTrustPolicy",
+        "robotics.TrustPolicy", "robotics.TrustPolicy.IsTrusted", "robotics/*",
+        "robotics::RequestReplay", "robotics::RequestReplay::new", "robotics::TrustPolicy::new",
+        "robotics_dtn::Replay", "robotics_dtn::Replay::expecting",
+        "robotics_json::trust_policy_is_trusted", "RoboticsPolicy", "TrustPolicy.isTrusted",
+        "TrustPolicy.toJson", "vouch.profiles.robotics.*",
+        "vouch.profiles.robotics.freshness.check_replay_args",
         "vouch.profiles.robotics.freshness.replay_fields",
         "vouch.profiles.robotics.handshake.TrustPolicy",
         "vouch.profiles.robotics.handshake.TrustPolicy.is_trusted", "vouch::robotics::*",
@@ -1649,6 +1650,35 @@
         "Budgets.NewBudget.monthly", "Budgets.NewBudget.now", "Budgets.NewBudget.perCounterparty",
         "Budgets.NewBudget.perTransaction", "Budgets.NewBudget.scope",
         "Budgets.NewBudget.validSeconds", "MemoryLimitStore.shared"
+      ]
+    },
+    {
+      "id": "job.card",
+      "what": "Give an agent one signed job card for a whole job: what it and every helper it makes may do freely, only so many times, or only after asking the owner, counted in one place.",
+      "names": {
+        "python": "vouch.agent.AgentIdentity.job_card",
+        "typescript": "AgentIdentity.jobCard",
+        "go": "signer.AgentIdentity.JobCard",
+        "rust": "job::issue",
+        "cpp": "vouch::AgentIdentity::job_card",
+        "dotnet": "AgentIdentity.JobCard",
+        "java": "AgentIdentity.jobCard",
+        "swift": "AgentIdentity.jobCard(_:to:tools:target:options:)"
+      },
+      "also": [
+        "vouch.job.*", "vouch.job.store.*", "job::*", "job_counter::*", "job_guard::guard_json",
+        "job_rules", "job::rules_json", "job::rules_json_text", "jobRules", "Agent.jobCard",
+        "MemoryJobStore", "MemoryJobStore.approve", "MemoryJobStore.free", "MemoryJobStore.read",
+        "MemoryJobStore.stop", "MemoryJobStore.take", "MemoryJobStore.storeId", "FileJobStore*",
+        "FileJobStore", "FileJobStore.approve", "FileJobStore.folder", "FileJobStore.free",
+        "FileJobStore.keepCard", "FileJobStore.read", "FileJobStore.stop", "FileJobStore.storeId",
+        "FileJobStore.take", "AgentIdentity.signJobApproval", "AgentIdentity.signJobStop",
+        "signJobApproval", "signJobStop", "checkJobCall", "jobAnswer", "jobCallDigest",
+        "jobCardFromText", "jobCardText", "jobFamily", "jobLookAlike", "newJobIds", "showJobCard",
+        "withJobBoot", "jobCallResource", "jobsFolder", "newMemoryJobStore", "openFileJobStore",
+        "withGuardJobStore", "vouch::job::*", "JobStore*", "Job", "Job.rule", "Job.callResource",
+        "JobCardOptions*", "VouchAgent.JobCardOptions*", "Call.arguments",
+        "Guard.Options.jobStore"
       ]
     },
     {

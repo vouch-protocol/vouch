@@ -521,7 +521,8 @@ static void test_requests() {
     call.amount = 0.5;
     gate.check(text, call);
     const Json& sent = seen.at("call");
-    bool good = seen.at("credential").as_text() == text && seen.names().size() == 8 && sent.names().size() == 10;
+    bool good = seen.at("credential").as_text() == text && seen.names().size() == 9 && sent.names().size() == 10 &&
+                seen.at("job").at("storeId").is_null();
     for (const char* name : {"action", "resource", "target", "tier", "peerSpiffeId", "logResource", "resourceAsSent"}) {
       good = good && sent.at(name).as_text() == text;
     }

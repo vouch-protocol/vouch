@@ -231,8 +231,12 @@ type GuardPolicy struct {
 	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
 	RequirePostQuantum      bool
-	RequireSuites           []string // credential.requireSuites
-	MaxBytes                int64    // default 256 KiB
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner is in Keys
+	// with an ML-DSA-44 key and the card names that key.
+	RequirePostQuantumJobCards bool
+	RequireSuites              []string // credential.requireSuites
+	MaxBytes                   int64    // default 256 KiB
 	// FetchHosts is network.fetchHosts: when it lists any host, a DID
 	// document is looked up, and a status list fetched, only from a listed
 	// host (lower case, with its port when it has one; a name with no port
@@ -318,6 +322,10 @@ type GuardCall struct {
 	// Transport is how the call came, for the trace span: "mcp", "http",
 	// "function", "hasura", "a2a" or "openai". "" is "function".
 	Transport string
+	// Arguments are the call's arguments, without the credential. A call
+	// under a job card signs their hash, and the card's lines are checked and
+	// counted on them. CheckToolCall sets them.
+	Arguments map[string]any
 
 	// then runs on a call that is otherwise allowed, before the credential is
 	// marked used: a decision it returns is the answer instead.
@@ -328,6 +336,9 @@ type GuardCall struct {
 	logResource, logArgs string
 	// resourceError says why no resource could be made of the call's arguments.
 	resourceError string
+	// jobResource is the job call resource the credential claims for exactly
+	// these arguments, or "".
+	jobResource string
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
@@ -527,6 +538,9 @@ type Guard struct {
 	// How many fenceNotes holds, so rules of an embedder's own that return a
 	// new note for every call cannot grow it without end.
 	fenceNoteCount atomic.Int64
+
+	// jobs counts the calls under a job card (WithGuardJobStore), nil for none.
+	jobs JobStore
 
 	// audit is the setting WithAudit gave, nil for the policy's.
 	audit *Audit
@@ -939,24 +953,87 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		return d
 	}
 
+	// The job step: the card's lines, after the guard's own rules (they stay
+	// the ceiling). The core keeps its order: check, mark, late checks, take,
+	// answer.
+	spend := !call.Presentation
+	jobDone := map[string]any{}
+	var job map[string]any
+	if maybeJob(credential, call.Resource) {
+		job = g.jobStep(text, call, target, spend, jobDone)
+		if job["next"] == "done" {
+			if job["job"] != true {
+				job = nil
+			} else if !jobAllows(job) {
+				d := jobRefusal(job)
+				d.Issuer, d.Passport = shown, passport
+				return d
+			}
+		}
+	}
+
+	// The last check runs once, before the mark and, for a call under a job
+	// card, before any job store is asked: a call it refuses uses no slot, no
+	// request and no yes.
 	if call.then != nil {
 		if d := call.then(GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}); d != nil {
 			return *d
 		}
 	}
 
+	if job != nil {
+		// A call under a job card: the core says what comes next.
+	steps:
+		for round := 0; round < 4; round++ {
+			switch job["next"] {
+			case "done":
+				if !jobAllows(job) {
+					d := jobRefusal(job)
+					d.Issuer, d.Passport = shown, passport
+					return d
+				}
+				if call.Amount == nil && call.AmountFunc == nil {
+					g.sayUncounted(call.Action, credential)
+				}
+				return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+			case "mark":
+				// A call the trail cannot record is refused before its
+				// credential is used up, so it can be sent again.
+				if !g.auditReady() {
+					return g.auditNotReady(shown)
+				}
+				if d, refused := g.markUsed(passport, ended, shown); refused {
+					return d
+				}
+				jobDone["marked"] = true
+			case "late":
+				if d, refused := late(); refused {
+					return d
+				}
+				jobDone["late"] = true
+			case "take":
+				// An entry the policy requires must be writable before a slot
+				// or a yes is taken: a call refused for want of one takes
+				// nothing.
+				if !g.auditReady() {
+					return g.auditNotReady(shown)
+				}
+				jobDone["taken"] = g.jobTake(job, call)
+			default:
+				break steps
+			}
+			job = g.jobStep(text, call, target, spend, jobDone)
+		}
+		d := GuardDecision{Reason: jobReason("job_store_unavailable"), Detail: "the job steps did not end", Code: "job_store_unavailable"}
+		d.Issuer, d.Passport = shown, passport
+		return d
+	}
+
 	// 9. Mark it used, last. A store keeps a key until its credential ends, so
 	// its answer counts only up to then.
-	if !call.Presentation {
-		if refusal := rememberOnce(passport, g.store, g.skew, g.now); refusal != "" {
-			switch refusal {
-			case ErrCredentialAlreadyUsed.Error():
-				return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}
-			case reasonExpired:
-				return ended
-			default:
-				return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}
-			}
+	if spend {
+		if d, refused := g.markUsed(passport, ended, shown); refused {
+			return d
 		}
 		if d, refused := late(); refused {
 			return d
@@ -968,6 +1045,22 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		g.sayUncounted(call.Action, credential)
 	}
 	return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+}
+
+// markUsed marks the credential used in the replay store: the refusal when
+// it was used already, ended, or the store could not say.
+func (g *Guard) markUsed(passport *CredentialPassport, ended GuardDecision, shown string) (GuardDecision, bool) {
+	refusal := rememberOnce(passport, g.store, g.skew, g.now)
+	switch refusal {
+	case "":
+		return GuardDecision{}, false
+	case ErrCredentialAlreadyUsed.Error():
+		return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}, true
+	case reasonExpired:
+		return ended, true
+	default:
+		return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}, true
+	}
 }
 
 // sayUncounted tells the owner, once for each action, that a grant caps what a

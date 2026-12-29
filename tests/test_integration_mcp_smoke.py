@@ -57,6 +57,7 @@ def test_registered_tool_names():
         "create_session",
         "check_revocation",
         "get_identity",
+        "job_status",
         "evaluate_freshness",
         "verify_disconnected_edge",
         "scan",
