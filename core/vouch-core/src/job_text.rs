@@ -18,6 +18,23 @@
 //!   - deploy
 //! ```
 //!
+//! Devices that count on their own (the card's `countedAt.alone`) are listed
+//! under `alone`, each with the owner's name for it and its store id, and a
+//! limited line gives each its part with `shares`:
+//!
+//! ```yaml
+//! alone:
+//!   - Drone A: st_...
+//!   - Drone B: st_...
+//! limited:
+//!   - crm_lookup: { different: customer_id, max: 10, shares: { Drone A: 4, Drone B: 6 } }
+//! ```
+//!
+//! The names live only in the text and on the owner's screen (`names`:
+//! store id to name): the card itself names stores. An argument whose name
+//! is one of the line's own words (`max`, `different`, `total`, `shares`) is
+//! written in quotes, and a quoted name is always an argument.
+//!
 //! An argument written as a plain path that ends in `/` is "inside this
 //! folder" (`within`). Any other value is that exact value, and a list is
 //! "one of these". Quoted text is always a value. `{ within: x }`,
@@ -26,12 +43,12 @@
 #[allow(unused_imports)]
 use crate::prelude::*;
 
-use alloc::collections::BTreeSet;
+use alloc::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
-use crate::job::{read_body, Card, Kind, Line, Rule};
+use crate::job::{read_body, store_id_ok, Card, Kind, Line, Rule, MAX_ALONE};
 use crate::rule_request::object;
 
 fn bad(message: impl Into<String>) -> CoreError {
@@ -41,8 +58,111 @@ fn bad(message: impl Into<String>) -> CoreError {
 /// The longest YAML text read.
 const MAX_TEXT: usize = 256 * 1024;
 
-const TOP_KEYS: &[&str] = &["job", "ends_in", "target", "free", "limited", "ask_first"];
-const LINE_WORDS: &[&str] = &["different", "max", "total"];
+const TOP_KEYS: &[&str] = &[
+    "job",
+    "ends_in",
+    "target",
+    "alone",
+    "free",
+    "limited",
+    "ask_first",
+];
+const LINE_WORDS: &[&str] = &["different", "max", "total", "shares"];
+
+/// The longest name of a device, in characters.
+const MAX_DEVICE_NAME: usize = 64;
+
+/// The owner's names for the devices that count on their own: store id to
+/// name. Only the text and the screen carry them.
+pub type Names = BTreeMap<String, String>;
+
+/// A device's name: 1 to 64 letters, digits, spaces, `-`, `_` or `.`, with
+/// no space at either end, and never something that reads as a store id.
+fn device_name_ok(name: &str) -> bool {
+    !name.is_empty()
+        && name.trim() == name
+        && name.chars().count() <= MAX_DEVICE_NAME
+        && name
+            .chars()
+            .all(|c| c.is_alphanumeric() || " -_.".contains(c))
+        && !store_id_ok(name)
+}
+
+const DEVICE_NAME_RULE: &str =
+    "a device's name is 1 to 64 letters, digits, spaces, -, _ or ., and not a store id";
+
+/// `names` of a request: `{store id: name}`, each name used once.
+fn read_names(value: Option<&Value>) -> Result<Names> {
+    let mut out = Names::new();
+    let Some(value) = value.filter(|v| !v.is_null()) else {
+        return Ok(out);
+    };
+    let members = value
+        .as_object()
+        .filter(|m| m.len() <= MAX_ALONE)
+        .ok_or_else(|| bad("\"names\" must be {store id: the device's name}"))?;
+    let mut seen = BTreeSet::new();
+    for (store, name) in members {
+        let name = name.as_str().unwrap_or_default();
+        if !store_id_ok(store) {
+            return Err(bad(format!(
+                "\"names\" names a store id, and {store} is not one"
+            )));
+        }
+        if !device_name_ok(name) {
+            return Err(bad(format!("\"{name}\": {DEVICE_NAME_RULE}")));
+        }
+        if !seen.insert(name.to_string()) {
+            return Err(bad(format!("two devices are named \"{name}\"")));
+        }
+        out.insert(store.clone(), name.to_string());
+    }
+    Ok(out)
+}
+
+/// The devices of a body that count on their own: its `alone` list, then
+/// every other store a line gives a share to.
+fn devices_of(body: &Value, lines: &[Line]) -> Result<Vec<String>> {
+    let mut out: Vec<String> = Vec::new();
+    if let Some(list) = body.get("alone") {
+        let items = list
+            .as_array()
+            .ok_or_else(|| bad("\"alone\" lists store ids"))?;
+        for item in items {
+            match item.as_str() {
+                Some(store) if store_id_ok(store) => {
+                    if !out.iter().any(|o| o == store) {
+                        out.push(store.into());
+                    }
+                }
+                _ => return Err(bad("\"alone\" lists store ids")),
+            }
+        }
+    }
+    for line in lines {
+        for (store, _) in &line.shares {
+            if !out.contains(store) {
+                out.push(store.clone());
+            }
+        }
+    }
+    if out.len() > MAX_ALONE {
+        return Err(bad(format!(
+            "a card lists at most {MAX_ALONE} devices that count on their own"
+        )));
+    }
+    Ok(out)
+}
+
+/// Each name must be one of the devices.
+fn names_fit(names: &Names, devices: &[String]) -> Result<()> {
+    match names.keys().find(|s| !devices.contains(s)) {
+        Some(store) => Err(bad(format!(
+            "\"names\" names {store}, which is not a device on this card"
+        ))),
+        None => Ok(()),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Writing
@@ -109,7 +229,7 @@ fn rule_text(rule: &Rule) -> String {
     }
 }
 
-fn line_text(line: &Line) -> Result<String> {
+fn line_text(line: &Line, devices: &[String], names: &Names) -> Result<String> {
     let mut parts: Vec<String> = Vec::new();
     match &line.kind {
         Kind::Different { argument, max } => {
@@ -123,14 +243,23 @@ fn line_text(line: &Line) -> Result<String> {
         Kind::Calls { max } => parts.push(format!("max: {max}")),
         Kind::Free | Kind::Ask => {}
     }
+    if !line.shares.is_empty() {
+        let mut shares = line.shares.clone();
+        shares.sort_by_key(|(store, _)| devices.iter().position(|d| d == store));
+        let inner: Vec<String> = shares
+            .iter()
+            .map(|(store, n)| format!("{}: {n}", names.get(store).unwrap_or(store)))
+            .collect();
+        parts.push(format!("shares: {{ {} }}", inner.join(", ")));
+    }
     for (argument, rule) in &line.wheres {
-        if LINE_WORDS.contains(&argument.as_str()) {
-            return Err(bad(format!(
-                "argument \"{argument}\" of {} has a name the YAML uses for itself",
-                line.action
-            )));
-        }
-        parts.push(format!("{}: {}", key_text(argument), rule_text(rule)));
+        // A quoted name is always an argument, never one of the line's words.
+        let key = if LINE_WORDS.contains(&argument.as_str()) {
+            quoted(argument)
+        } else {
+            key_text(argument)
+        };
+        parts.push(format!("{key}: {}", rule_text(rule)));
     }
     let name = key_text(&line.action);
     Ok(if parts.is_empty() {
@@ -157,8 +286,17 @@ pub fn duration_text(seconds: i64) -> String {
 }
 
 /// `job.toText`: the YAML for a card body (and the target, when given).
+#[cfg(test)]
 pub fn to_text(body: &Value, target: Option<&str>) -> Result<String> {
+    to_text_named(body, target, &Names::new())
+}
+
+/// `job.toText` with the owner's names for the devices that count on their
+/// own.
+pub fn to_text_named(body: &Value, target: Option<&str>, names: &Names) -> Result<String> {
     let (title, seconds, lines) = read_body(body)?;
+    let devices = devices_of(body, &lines)?;
+    names_fit(names, &devices)?;
     let mut out = format!(
         "job: {}\nends_in: {}\n",
         flow(&json!(title)),
@@ -166,6 +304,15 @@ pub fn to_text(body: &Value, target: Option<&str>) -> Result<String> {
     );
     if let Some(target) = target {
         out.push_str(&format!("target: {}\n", flow(&json!(target))));
+    }
+    if !devices.is_empty() {
+        out.push_str("alone:\n");
+        for store in &devices {
+            match names.get(store) {
+                Some(name) => out.push_str(&format!("  - {name}: {store}\n")),
+                None => out.push_str(&format!("  - {store}\n")),
+            }
+        }
     }
     for (group, kinds) in [("free", 0), ("limited", 1), ("ask_first", 2)] {
         let mine: Vec<&Line> = lines
@@ -185,7 +332,7 @@ pub fn to_text(body: &Value, target: Option<&str>) -> Result<String> {
         out.push_str(group);
         out.push_str(":\n");
         for line in mine {
-            out.push_str(&line_text(line)?);
+            out.push_str(&line_text(line, &devices, names)?);
             out.push('\n');
         }
     }
@@ -203,7 +350,8 @@ enum Flow {
     Plain(String),
     Quoted(String),
     List(Vec<Flow>),
-    Map(Vec<(String, Flow)>),
+    /// Each member's name, whether it was quoted, and its value.
+    Map(Vec<(String, bool, Flow)>),
 }
 
 struct Reader<'a> {
@@ -314,27 +462,35 @@ impl<'a> Reader<'a> {
             }
             Some('{') => {
                 self.at += 1;
-                let mut members: Vec<(String, Flow)> = Vec::new();
+                let mut members: Vec<(String, bool, Flow)> = Vec::new();
                 loop {
                     self.skip_space();
                     if self.peek() == Some('}') {
                         self.at += 1;
                         break;
                     }
-                    let key = match self.peek() {
-                        Some('"') => self.quoted()?,
-                        _ => self.plain(true),
+                    let (key, was_quoted) = match self.peek() {
+                        Some('"') => (self.quoted()?, true),
+                        _ => (self.plain(true), false),
                     };
                     self.skip_space();
                     if self.peek() != Some(':') || key.is_empty() {
                         return Err(self.err("each part inside { } is \"name: value\""));
                     }
                     self.at += 1;
-                    if members.iter().any(|(k, _)| *k == key) {
+                    // On a line itself (depth 0) an argument may share a
+                    // name with one of the line's words, quoted.
+                    let twice = members.iter().any(|(k, q, _)| {
+                        *k == key
+                            && (*q == was_quoted
+                                || depth > 0
+                                || !LINE_WORDS.contains(&key.as_str()))
+                    });
+                    if twice {
                         return Err(self.err(&format!("\"{key}\" is given twice")));
                     }
                     let v = self.value(true, depth + 1)?;
-                    members.push((key, v));
+                    members.push((key, was_quoted, v));
                     self.skip_space();
                     match self.peek() {
                         Some(',') => self.at += 1,
@@ -390,7 +546,7 @@ fn to_json(flow: &Flow) -> Value {
         Flow::List(items) => Value::Array(items.iter().map(to_json).collect()),
         Flow::Map(members) => {
             let mut m = Map::new();
-            for (k, v) in members {
+            for (k, _, v) in members {
                 m.insert(k.clone(), to_json(v));
             }
             Value::Object(m)
@@ -406,7 +562,7 @@ fn rule_of(flow: &Flow) -> Value {
             if members.len() == 1
                 && ["within", "value", "oneOf"].contains(&members[0].0.as_str()) =>
         {
-            let (k, v) = &members[0];
+            let (k, _, v) = &members[0];
             json!({ k.clone(): to_json(v) })
         }
         other => json!({ "value": to_json(other) }),
@@ -434,10 +590,11 @@ fn name_of(flow: &Flow, what: &str, line: usize) -> Result<String> {
     }
 }
 
-fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
-    let mut r = Reader::new(text, line_no);
+/// The name that starts a `- ` item: quoted text, or the text up to a `:`
+/// that ends the line or has a space after it.
+fn item_name(r: &mut Reader) -> Result<String> {
     r.skip_space();
-    let name = match r.peek() {
+    Ok(match r.peek() {
         Some('"') => r.quoted()?,
         _ => {
             let start = r.at;
@@ -453,7 +610,28 @@ fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
                 .trim()
                 .to_string()
         }
+    })
+}
+
+/// `shares: { Drone A: 4, st_...: 6 }`: each device (a name under `alone`,
+/// or a store id) and its part, as written. Names are turned into store ids
+/// once the whole text is read.
+fn shares_of(flow: &Flow, line: usize) -> Result<Map<String, Value>> {
+    let Flow::Map(members) = flow else {
+        return Err(bad(format!(
+            "line {line}: \"shares\" is {{ device: n, ... }}, one part for each device"
+        )));
     };
+    let mut out = Map::new();
+    for (device, _, n) in members {
+        out.insert(device.clone(), whole_number(n, "shares", line)?);
+    }
+    Ok(out)
+}
+
+fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
+    let mut r = Reader::new(text, line_no);
+    let name = item_name(&mut r)?;
     if name.is_empty() {
         return Err(r.err("a line names its tool"));
     }
@@ -471,15 +649,26 @@ fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
         let mut max = None;
         let mut different = None;
         let mut total = None;
-        for (key, value) in &parts {
+        let mut shares = None;
+        for (key, was_quoted, value) in &parts {
+            if *was_quoted {
+                wheres.insert(key.clone(), rule_of(value));
+                continue;
+            }
             match key.as_str() {
                 "max" => max = Some(whole_number(value, "max", line_no)?),
                 "different" => different = Some(name_of(value, "different", line_no)?),
                 "total" => total = Some(name_of(value, "total", line_no)?),
+                "shares" => shares = Some(shares_of(value, line_no)?),
                 _ => {
                     wheres.insert(key.clone(), rule_of(value));
                 }
             }
+        }
+        if shares.is_some() && group != "limited" {
+            return Err(bad(format!(
+                "line {line_no}: only a limited line gives out \"shares\""
+            )));
         }
         match (group, &max, &different, &total) {
             ("free", None, None, None) | ("ask_first", None, None, None) => {}
@@ -506,6 +695,9 @@ fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
         if !wheres.is_empty() {
             line.insert("where".into(), Value::Object(wheres));
         }
+        if let Some(shares) = shares {
+            line.insert("shares".into(), Value::Object(shares));
+        }
     } else {
         r.end()?;
         if group == "limited" {
@@ -518,6 +710,37 @@ fn read_line(text: &str, group: &str, line_no: usize) -> Result<Value> {
         line.insert("ask".into(), json!(true));
     }
     Ok(Value::Object(line))
+}
+
+/// A `- ` item under `alone`: `Drone A: st_...` (a name and the device's
+/// store id) or just `st_...`.
+fn read_device(text: &str, line_no: usize) -> Result<(Option<String>, String)> {
+    let mut r = Reader::new(text, line_no);
+    let first = item_name(&mut r)?;
+    r.skip_space();
+    let (name, store) = if r.peek() == Some(':') {
+        r.at += 1;
+        let store = match r.value(false, 0)? {
+            Flow::Plain(t) | Flow::Quoted(t) => t,
+            _ => return Err(r.err("after a device's name comes its store id")),
+        };
+        (Some(first), store)
+    } else {
+        (None, first)
+    };
+    r.end()?;
+    if !store_id_ok(&store) {
+        return Err(bad(format!(
+            "line {line_no}: \"{store}\" is not a store id (\"st_\" and 16 bytes in base58). \
+             Write each device as \"- name: st_...\""
+        )));
+    }
+    if let Some(name) = &name {
+        if !device_name_ok(name) {
+            return Err(bad(format!("line {line_no}: {DEVICE_NAME_RULE}")));
+        }
+    }
+    Ok((name, store))
 }
 
 /// "1h", "30m", "1h30m", "90s" in seconds.
@@ -545,8 +768,9 @@ pub fn duration_of(text: &str) -> Option<i64> {
     (number.is_empty() && !seen.is_empty()).then_some(total)
 }
 
-/// `job.fromText`: the card body (and the target, if the text names one)
-/// from the YAML. A key it does not know is refused with its line number.
+/// `job.fromText`: the card body (and the target, if the text names one,
+/// and the owner's `names` for the devices, if it gives any) from the YAML.
+/// A key it does not know is refused with its line number.
 pub fn from_text(text: &str) -> Result<Value> {
     if text.len() > MAX_TEXT {
         return Err(bad("the job card text is too long"));
@@ -557,6 +781,9 @@ pub fn from_text(text: &str) -> Result<Value> {
     let mut group: Option<&str> = None;
     let mut seen = BTreeSet::new();
     let mut lines: Vec<(usize, Value)> = Vec::new();
+    let mut devices: Vec<String> = Vec::new();
+    let mut names = Names::new();
+    let mut by_name: BTreeMap<String, String> = BTreeMap::new();
     for (i, raw) in text.lines().enumerate() {
         let n = i + 1;
         let trimmed = raw.trim_end();
@@ -570,11 +797,30 @@ pub fn from_text(text: &str) -> Result<Value> {
         if let Some(item) = content.strip_prefix("- ") {
             let Some(g) = group else {
                 return Err(bad(format!(
-                    "line {n}: a \"- \" line belongs under free, limited or ask_first"
+                    "line {n}: a \"- \" line belongs under alone, free, limited or ask_first"
                 )));
             };
             if trimmed.len() == content.len() {
                 return Err(bad(format!("line {n}: indent the lines under {g}")));
+            }
+            if g == "alone" {
+                let (name, store) = read_device(item, n)?;
+                if devices.contains(&store) {
+                    return Err(bad(format!("line {n}: {store} is listed twice")));
+                }
+                if devices.len() == MAX_ALONE {
+                    return Err(bad(format!(
+                        "line {n}: a card lists at most {MAX_ALONE} devices"
+                    )));
+                }
+                if let Some(name) = name {
+                    if by_name.insert(name.clone(), store.clone()).is_some() {
+                        return Err(bad(format!("line {n}: two devices are named \"{name}\"")));
+                    }
+                    names.insert(store.clone(), name);
+                }
+                devices.push(store);
+                continue;
             }
             lines.push((n, read_line(item, g, n)?));
             continue;
@@ -597,7 +843,7 @@ pub fn from_text(text: &str) -> Result<Value> {
         }
         let rest = rest.trim();
         match key {
-            "free" | "limited" | "ask_first" => {
+            "alone" | "free" | "limited" | "ask_first" => {
                 if !rest.is_empty() {
                     return Err(bad(format!(
                         "line {n}: the lines of {key} go below it, each starting \"- \""
@@ -635,15 +881,44 @@ pub fn from_text(text: &str) -> Result<Value> {
     }
     let title = title.ok_or_else(|| bad("the text has no \"job:\" line"))?;
     let ends = ends.ok_or_else(|| bad("the text has no \"ends_in:\" line"))?;
-    let body = json!({
+    // A share names a device by the name it has under `alone`, or by its
+    // store id.
+    for (n, line) in lines.iter_mut() {
+        let Some(Value::Object(written)) = line.get("shares").cloned() else {
+            continue;
+        };
+        let mut shares = Map::new();
+        for (device, part) in written {
+            let store = match by_name.get(&device) {
+                Some(store) => store.clone(),
+                None if store_id_ok(&device) => device.clone(),
+                None => {
+                    return Err(bad(format!(
+                        "line {n}: \"{device}\" is not a device listed under alone"
+                    )))
+                }
+            };
+            if shares.insert(store, part).is_some() {
+                return Err(bad(format!("line {n}: {device} is given a share twice")));
+            }
+        }
+        line["shares"] = Value::Object(shares);
+    }
+    let mut body = json!({
         "title": title,
         "endsIn": ends,
         "lines": lines.iter().map(|(_, l)| l.clone()).collect::<Vec<_>>(),
     });
+    if !devices.is_empty() {
+        body["alone"] = json!(devices);
+    }
     read_body(&body)?;
     let mut out = json!({ "body": body });
     if let Some(target) = target {
         out["target"] = json!(target);
+    }
+    if !names.is_empty() {
+        out["names"] = json!(names);
     }
     Ok(out)
 }
@@ -825,7 +1100,36 @@ fn line_words(line: &Line, warnings: &mut Vec<String>) -> String {
     parts.join(", ")
 }
 
-/// `job.show`: the screen the owner reads before saying yes, as plain text.
+/// "Drone A may use 4 of the 10 customers, Drone B 6": a limited line's
+/// shares in plain words, with what is left for the card's own counter.
+fn shares_words(
+    line: &Line,
+    devices: &[String],
+    device_name: &dyn Fn(&str) -> String,
+    counted: &str,
+) -> String {
+    let left = line.limit_at(None).unwrap_or(0);
+    let limit = left + line.shares.iter().map(|(_, n)| n).sum::<u64>();
+    let mut shares = line.shares.clone();
+    shares.sort_by_key(|(store, _)| devices.iter().position(|d| d == store));
+    let mut parts: Vec<String> = Vec::new();
+    for (i, (store, n)) in shares.iter().enumerate() {
+        if i == 0 {
+            parts.push(format!(
+                "{} may use {n} of the {limit} {}",
+                device_name(store),
+                crate::job::counted_noun(line)
+            ));
+        } else {
+            parts.push(format!("{} {n}", device_name(store)));
+        }
+    }
+    if left > 0 {
+        parts.push(format!("{counted} the other {left}"));
+    }
+    parts.join(", ")
+}
+
 /// Words in an action's name that say it runs code.
 const CODE_WORDS: &[&str] = &[
     "bash", "build", "command", "compile", "eval", "exec", "execute", "node", "python", "run",
@@ -850,6 +1154,7 @@ fn runs_code_action(action: &str) -> bool {
         .any(|w| CODE_WORDS.contains(&w))
 }
 
+/// `job.show`: the screen the owner reads before saying yes, as plain text.
 pub fn show(request: &Value) -> Result<Value> {
     let m = object(
         request,
@@ -863,14 +1168,18 @@ pub fn show(request: &Value) -> Result<Value> {
             "keyLocked",
             "countedAt",
             "runsCode",
+            "names",
         ],
     )?;
-    let (title, seconds, lines) = match (m.get("body"), m.get("card")) {
-        (Some(body), None) => read_body(body)?,
+    let (title, seconds, lines, devices) = match (m.get("body"), m.get("card")) {
+        (Some(body), None) => {
+            let (title, seconds, lines) = read_body(body)?;
+            let devices = devices_of(body, &lines)?;
+            (title, seconds, lines, devices)
+        }
         (None, Some(card)) => {
             let card = Card::read(card)?;
-            let seconds = 0;
-            (card.title, seconds, card.lines)
+            (card.title, 0, card.lines, card.alone)
         }
         _ => {
             return Err(bad(
@@ -889,6 +1198,14 @@ pub fn show(request: &Value) -> Result<Value> {
         .get("countedAt")
         .and_then(Value::as_str)
         .unwrap_or("this computer");
+    let names = read_names(m.get("names"))?;
+    names_fit(&names, &devices)?;
+    let device_name = |store: &str| {
+        names
+            .get(store)
+            .cloned()
+            .unwrap_or_else(|| short_did(store))
+    };
     // The note about code the agent writes is for cards with a line that runs
     // code; the host may say so itself.
     let runs_code = match m.get("runsCode") {
@@ -899,6 +1216,11 @@ pub fn show(request: &Value) -> Result<Value> {
     let mut warnings: Vec<String> = Vec::new();
     if let Some(why) = look_alike(&title) {
         warnings.push(format!("Check the title: it {why}."));
+    }
+    for name in names.values() {
+        if let Some(why) = look_alike(name) {
+            warnings.push(format!("Check the device name \"{name}\": it {why}."));
+        }
     }
     let mut out = String::new();
     out.push_str("JOB CARD");
@@ -937,10 +1259,30 @@ pub fn show(request: &Value) -> Result<Value> {
             let row = format!("  {label:<20} {:<16} {what}", line.action);
             out.push_str(row.trim_end());
             out.push('\n');
+            if !line.shares.is_empty() {
+                out.push_str(&format!(
+                    "    {}\n",
+                    shares_words(line, &devices, &device_name, counted)
+                ));
+            }
         }
     }
     out.push_str("\nEverything else is refused.\n");
     out.push_str(&format!("Counted at: {counted}\n"));
+    if !devices.is_empty() {
+        let listed: Vec<String> = devices
+            .iter()
+            .map(|store| match names.get(store) {
+                Some(name) => format!("{name} ({})", short_did(store)),
+                None => short_did(store),
+            })
+            .collect();
+        out.push_str(&format!("On their own: {}\n", listed.join(", ")));
+        out.push_str(&format!(
+            "Each of these counts only its own share, even with no link to {counted}. A \
+             limited line it has no share of is refused there.\n"
+        ));
+    }
     if fence == "on" {
         out.push_str("Fence: on (Linux)\n");
     } else {
@@ -1063,13 +1405,14 @@ pub fn family(request: &Value) -> Result<Value> {
 // ---------------------------------------------------------------------------
 
 pub(crate) fn to_text_json(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "body", "target"])?;
+    let m = object(request, &["fn", "body", "target", "names"])?;
     let target = match m.get("target") {
         None | Some(Value::Null) => None,
         Some(Value::String(t)) => Some(t.as_str()),
         Some(_) => return Err(bad("\"target\" must be text")),
     };
-    Ok(json!({"text": to_text(m.get("body").unwrap_or(&Value::Null), target)?}))
+    let names = read_names(m.get("names"))?;
+    Ok(json!({"text": to_text_named(m.get("body").unwrap_or(&Value::Null), target, &names)?}))
 }
 
 pub(crate) fn look_alike_json(request: &Value) -> Result<Value> {

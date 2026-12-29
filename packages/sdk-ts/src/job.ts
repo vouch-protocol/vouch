@@ -31,6 +31,8 @@ export interface JobCardBody {
   /** Seconds the card lasts, 60 to 86400. */
   endsIn: number;
   lines: JobCardLine[];
+  /** Store ids of the devices that count on their own (the card's `countedAt.alone`). */
+  alone?: string[];
 }
 
 /** One line of a card: free (no `max`, `total` or `ask`), limited, or ask-first. */
@@ -42,6 +44,8 @@ export interface JobCardLine {
   max?: number;
   total?: { argument: string; max: number };
   ask?: boolean;
+  /** A limited line's parts for devices that count on their own: `{store id: n}`. */
+  shares?: Record<string, number>;
 }
 
 /** A tool as the suggester reads it. */
@@ -122,9 +126,16 @@ export function reviewJobCard(
   return jobRule('job.review', { proposal, ...request });
 }
 
-/** The card's YAML, as the owner reads and edits it. */
-export function jobCardText(body: JobCardBody, target?: string): string {
-  return jobRule<{ text: string }>('job.toText', target === undefined ? { body } : { body, target }).text;
+/**
+ * The card's YAML, as the owner reads and edits it. `names` gives the
+ * owner's name for each device that counts on its own (store id to name),
+ * which the text uses in place of the id.
+ */
+export function jobCardText(body: JobCardBody, target?: string, names?: Record<string, string>): string {
+  const request: Record<string, unknown> = { body };
+  if (target !== undefined) request.target = target;
+  if (names !== undefined) request.names = names;
+  return jobRule<{ text: string }>('job.toText', request).text;
 }
 
 /**
@@ -132,7 +143,11 @@ export function jobCardText(body: JobCardBody, target?: string): string {
  *
  * @throws Error the text is not a card; the message names the line.
  */
-export function jobCardFromText(text: string): { body: JobCardBody; target?: string } {
+export function jobCardFromText(text: string): {
+  body: JobCardBody;
+  target?: string;
+  names?: Record<string, string>;
+} {
   return jobRule('job.fromText', { text });
 }
 
@@ -147,6 +162,7 @@ export function showJobCard(opts: {
   labels?: Record<string, string>;
   fence?: 'on' | 'off';
   keyLocked?: boolean;
+  names?: Record<string, string>;
 }): string {
   return jobRule<{ text: string }>('job.show', {
     body: opts.body,
@@ -154,6 +170,7 @@ export function showJobCard(opts: {
     labels: opts.labels ?? {},
     fence: opts.fence ?? 'off',
     keyLocked: opts.keyLocked ?? false,
+    ...(opts.names === undefined ? {} : { names: opts.names }),
   }).text;
 }
 

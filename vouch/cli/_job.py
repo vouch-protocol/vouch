@@ -21,6 +21,13 @@ While a job runs, or after:
     vouch job                     the jobs on this computer, their counts and requests
     vouch job approve 7           say yes to request 7, once, for that exact call
     vouch revoke <card file>      stop a job: every call under its card is refused
+
+For a device that counts on its own, with no link to you (the card lists it
+under ``alone`` and gives it ``shares``), a request travels as a file:
+
+    vouch job --export 7                  on the device: write request 7 to a file
+    vouch job approve --file <request>    on your computer: sign your yes as a file
+    vouch job --import <yes file>         on the device: keep the yes, so the call goes through once
 """
 
 from __future__ import annotations
@@ -36,8 +43,8 @@ import sys
 import tempfile
 from typing import Any, Dict, List, Optional, Tuple
 
-from vouch.job import FileJobStore, approve_request
-from vouch.job._rules import issue_card, jobs_folder, job_of, rule
+from vouch.job import FileJobStore, approve_request, sign_approval
+from vouch.job._rules import card_id_of, issue_card, jobs_folder, job_of, rule
 from vouch.job.store import CARD_FILE
 
 
@@ -129,9 +136,33 @@ def _forget(signer: Any) -> None:
     gc.collect()
 
 
-def _edit(body: Dict[str, Any], target: str) -> Tuple[Dict[str, Any], str]:
-    """Open the card's YAML in $EDITOR, and read it back."""
-    text = rule("job.toText", body=body, target=target)["text"]
+#: Device names: store id to the name the owner gave it in the card's text.
+Names = Dict[str, str]
+
+
+def _devices_hint() -> str:
+    """Comment lines for a card with no devices that count on their own: how
+    to add some, with two fresh store ids ready to use."""
+    a, b = rule("job.newIds")["storeId"], rule("job.newIds")["storeId"]
+    return (
+        "\n# Devices that count on their own, with no link to this computer: list each one\n"
+        "# under alone with a name and a store id (two new ids are ready below), then give\n"
+        "# a limited line their shares. Take out the # to use it.\n"
+        "# alone:\n"
+        f"#   - Drone A: {a}\n"
+        f"#   - Drone B: {b}\n"
+        "# and on a limited line: { ..., max: 10, shares: { Drone A: 4, Drone B: 6 } }\n"
+    )
+
+
+def _edit(
+    body: Dict[str, Any], target: str, names: Optional[Names] = None
+) -> Tuple[Dict[str, Any], str, Names]:
+    """Open the card's YAML in $EDITOR, and read it back with the names of
+    its devices."""
+    text = rule("job.toText", body=body, target=target, names=names or {})["text"]
+    if not body.get("alone") and not any(line.get("shares") for line in body["lines"]):
+        text += _devices_hint()
     editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False, encoding="utf-8") as f:
         f.write(text)
@@ -143,7 +174,7 @@ def _edit(body: Dict[str, Any], target: str) -> Tuple[Dict[str, Any], str]:
                 edited = f.read()
             try:
                 back = rule("job.fromText", text=edited)
-                return back["body"], back.get("target", target)
+                return back["body"], back.get("target", target), back.get("names") or {}
             except ValueError as e:
                 _say(f"vouch job: the card could not be read: {e}")
                 if input("Edit it again? [Y/n] ").strip().lower() in ("n", "no"):
@@ -153,7 +184,12 @@ def _edit(body: Dict[str, Any], target: str) -> Tuple[Dict[str, Any], str]:
 
 
 def _screen(
-    body: Dict[str, Any], agent_did: str, tools: List[Dict[str, Any]], locked: bool, fenced: bool
+    body: Dict[str, Any],
+    agent_did: str,
+    tools: List[Dict[str, Any]],
+    locked: bool,
+    fenced: bool,
+    names: Optional[Names] = None,
 ) -> str:
     labels = {t["name"]: t["label"] for t in tools if t.get("label")}
     return rule(
@@ -163,6 +199,7 @@ def _screen(
         labels=labels,
         fence="on" if fenced else "off",
         keyLocked=locked,
+        names=names or {},
     )["text"]
 
 
@@ -247,13 +284,14 @@ def cmd_job_start(args: Any) -> int:
     fenced = _can_fence()
     owner, locked = _owner(args.unlocked_owner_key, fenced)
     agent = AgentIdentity(persist=False, allow_key_export=True)
+    names: Names = {}
     while True:
-        print(_screen(body, agent.did, tools, locked, fenced))
+        print(_screen(body, agent.did, tools, locked, fenced, names))
         answer = input("[Y]es  [C]hange  [N]o: ").strip().lower()
         if answer in ("y", "yes"):
             break
         if answer in ("c", "change"):
-            body, target = _edit(body, target)
+            body, target, names = _edit(body, target, names)
             continue
         _say("vouch job: nothing was signed")
         return 1
@@ -265,6 +303,12 @@ def cmd_job_start(args: Any) -> int:
     card_path = store.keep_card(card)
     _say(f"vouch job: signed. The job is {store.store_id}; its card is {card_path}")
     _say(f"vouch job: to stop it: vouch revoke {shlex.quote(card_path)}")
+    for device in (job_of(card) or {}).get("countedAt", {}).get("alone") or []:
+        name = names.get(device, device)
+        _say(
+            f"vouch job: {name} counts on its own as {device}. Give it the card file, and have "
+            "its guard count at that id"
+        )
     args.card_path = card_path
     return _run_agent(args, command, card, agent, fenced)
 
@@ -292,20 +336,29 @@ def _card_of(store_id: str) -> Optional[Dict[str, Any]]:
     as you could change that file, so a card counts only when its proof
     holds and it was signed by an identity saved here, and it names this
     job's store."""
-    from vouch.crypto.data_integrity import verify_proof
-    from vouch.verifier import _resolve_did_key
-
     path = os.path.join(jobs_folder(), store_id, CARD_FILE)
     try:
         with open(path, encoding="utf-8") as f:
             card = json.load(f)
+    except (OSError, ValueError):
+        return None
+    card = _yours_checked(card)
+    if card is None or ((job_of(card) or {}).get("countedAt") or {}).get("store") != store_id:
+        return None
+    return card
+
+
+def _yours_checked(card: Any) -> Optional[Dict[str, Any]]:
+    """The card, when its proof holds and it was signed by an identity saved
+    on this computer; else None."""
+    from vouch.crypto.data_integrity import verify_proof
+    from vouch.verifier import _resolve_did_key
+
+    try:
         issuer = card.get("issuer")
         issuer = issuer.get("id") if isinstance(issuer, dict) else issuer
         key = _resolve_did_key(issuer) if issuer in _yours() else None
-        if key is None or not verify_proof(card, key):
-            return None
-        job = job_of(card) or {}
-        if (job.get("countedAt") or {}).get("store") != store_id:
+        if key is None or not verify_proof(card, key) or job_of(card) is None:
             return None
         return card
     except Exception:  # noqa: BLE001 - a card that cannot be read and checked is no card
@@ -402,18 +455,12 @@ def _find_request(n: int, store_id: Optional[str]) -> Tuple[str, Dict[str, Any]]
     return found[0]
 
 
-def cmd_job_approve(args: Any) -> int:
-    """``vouch job approve <n>``: show the exact call first, then sign the yes."""
-    store_id, request = _find_request(args.n, args.job)
-    card = _card_of(store_id)
-    if card is None:
-        raise SystemExit(
-            f"vouch job: the card of {store_id} is not on this computer, or it is not one you "
-            "signed"
-        )
+def _ask_about(n: Any, request: Dict[str, Any]) -> bool:
+    """Show the exact call of a request, with a warning for any value that
+    may not be what it looks like, and ask. True on yes."""
     values = json.dumps(request.get("arguments"), ensure_ascii=False, sort_keys=True, indent=2)
     print(
-        f"Request {args.n}: {request.get('action')} at {request.get('target')}, "
+        f"Request {n}: {request.get('action')} at {request.get('target')}, "
         f"with exactly these values:\n{values}"
     )
     for name, v in sorted((request.get("arguments") or {}).items()):
@@ -423,6 +470,20 @@ def cmd_job_approve(args: Any) -> int:
                 print(f'Warning: {name} "{v}" {why}.')
     if input("Approve this one call? [y/N] ").strip().lower() not in ("y", "yes"):
         print("Not approved.")
+        return False
+    return True
+
+
+def cmd_job_approve(args: Any) -> int:
+    """``vouch job approve <n>``: show the exact call first, then sign the yes."""
+    store_id, request = _find_request(args.n, args.job)
+    card = _card_of(store_id)
+    if card is None:
+        raise SystemExit(
+            f"vouch job: the card of {store_id} is not on this computer, or it is not one you "
+            "signed"
+        )
+    if not _ask_about(args.n, request):
         return 1
     owner, _ = _owner(args.unlocked_owner_key, _can_fence())
     try:
@@ -432,6 +493,157 @@ def cmd_job_approve(args: Any) -> int:
     finally:
         _forget(owner)
     print(f"Approved request {args.n}, once.")
+    return 0
+
+
+#: What a request file holds: the request a device filed, and the card when
+#: the device keeps it.
+REQUEST_FILE_KEYS = {"request", "card"}
+#: What a yes file holds: the owner's signed approval, its request and card.
+YES_FILE_KEYS = {"approval", "request", "card"}
+
+
+def _write_file(path: str, held: Dict[str, Any]) -> None:
+    try:
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(held, f, indent=2, ensure_ascii=False)
+    except OSError as e:
+        raise SystemExit(
+            f"vouch job: {path} could not be written ({e}). Run it from a folder you can write to"
+        ) from None
+
+
+def _read_file_of(path: str, keys: set, what: str, made_by: str) -> Dict[str, Any]:
+    held = _read_json(path, what)
+    if (
+        not isinstance(held, dict)
+        or not set(held) <= keys
+        or not isinstance(held.get("request"), dict)
+    ):
+        raise SystemExit(f"vouch job: {path} is not a {what} file. {made_by}")
+    return held
+
+
+def cmd_job_export(args: Any) -> int:
+    """``vouch job --export <n>``: write a waiting request to a file, for a
+    device with no link to the owner."""
+    store_id, request = _find_request(args.export, args.job)
+    if request.get("approved"):
+        raise SystemExit(
+            f"vouch job: request {args.export} is approved already. The agent's next try of that "
+            "call goes through"
+        )
+    held: Dict[str, Any] = {"request": request}
+    try:
+        with open(os.path.join(jobs_folder(), store_id, CARD_FILE), encoding="utf-8") as f:
+            held["card"] = json.load(f)
+    except (OSError, ValueError):
+        pass  # the owner's computer has the card it signed
+    out = os.path.abspath(f"{store_id}-request-{args.export}.json")
+    _write_file(out, held)
+    print(
+        f"Wrote request {args.export} to {out}\n"
+        "Carry it to the job's owner, who runs: "
+        f"vouch job approve --file {shlex.quote(os.path.basename(out))}"
+    )
+    return 0
+
+
+def _owners_card(held: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:
+    """The card a request is for: the one in the file, or one kept on this
+    computer, and either way one you signed."""
+    card = _yours_checked(held.get("card")) if held.get("card") is not None else None
+    if card is None:
+        for store_id in _stores():
+            kept = _card_of(store_id)
+            resource = (
+                ((kept or {}).get("credentialSubject") or {}).get("intent", {}).get("resource")
+            )
+            if kept is not None and card_id_of(resource) == request.get("cardId"):
+                card = kept
+                break
+    if card is None:
+        raise SystemExit(
+            "vouch job: this request is for a job card that is not on this computer, or not one "
+            "you signed. Run this where you made the job"
+        )
+    return card
+
+
+def cmd_job_approve_file(args: Any) -> int:
+    """``vouch job approve --file <request file>``: show the exact call, then
+    sign the yes as a file to carry back. Needs no connection."""
+    held = _read_file_of(
+        args.file,
+        REQUEST_FILE_KEYS,
+        "request",
+        "Make one on the device with: vouch job --export <request number>",
+    )
+    request = held["request"]
+    card = _owners_card(held, request)
+    if not _ask_about(request.get("n"), request):
+        return 1
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    try:
+        approval = sign_approval(owner, card, request)
+    except ValueError as e:
+        raise SystemExit(f"vouch job approve: {e}") from None
+    finally:
+        _forget(owner)
+    stem = args.file[: -len(".json")] if args.file.endswith(".json") else args.file
+    out = os.path.abspath(f"{stem}.yes.json")
+    _write_file(out, {"approval": approval, "request": request, "card": card})
+    print(f"Signed your yes to request {request.get('n')}, once: {out}")
+    if not request.get("store"):
+        print("It was filed at the job's own counter, so the yes lasts 5 minutes.")
+    print(
+        "Carry it back to the device and run there: "
+        f"vouch job --import {shlex.quote(os.path.basename(out))}"
+    )
+    return 0
+
+
+def cmd_job_import(args: Any) -> int:
+    """``vouch job --import <yes file>``: keep the owner's yes at the counter
+    that filed the request, so the agent's next try of that exact call goes
+    through, once. The core checks the yes is the card owner's, for that
+    request, before it is kept."""
+    held = _read_file_of(
+        args.import_file,
+        YES_FILE_KEYS,
+        "yes",
+        "The owner makes one with: vouch job approve --file <request file>",
+    )
+    request, card = held["request"], held.get("card")
+    if not isinstance(card, dict) or not isinstance(held.get("approval"), dict):
+        raise SystemExit(f"vouch job: {args.import_file} holds no signed yes and card")
+    counted = (job_of(card) or {}).get("countedAt") or {}
+    store_id = request.get("store") or counted.get("store")
+    if store_id not in _stores():
+        raise SystemExit(
+            f"vouch job: the counter {store_id} that filed this request is not on this "
+            "computer. Run this on the device that filed it"
+        )
+    store = FileJobStore(store_id)
+    mine = next(
+        (
+            r
+            for r in store.read().get("requests") or []
+            if r.get("requestId") == request.get("requestId")
+        ),
+        None,
+    )
+    if mine is None:
+        raise SystemExit(f"vouch job: {store_id} has no request {request.get('n')} like this one")
+    try:
+        store.approve(mine["n"], held["approval"], card)
+    except ValueError as e:
+        raise SystemExit(f"vouch job: this yes does not check out: {e}") from None
+    print(
+        f"Kept the owner's yes to request {mine['n']} at {store_id}. The agent's next try of that "
+        "exact call goes through, once.\n"
+        f"To see it: vouch job --job {store_id}"
+    )
     return 0
 
 
@@ -596,7 +808,26 @@ def add_parser(subparsers: Any) -> None:
         "--rw", action="append", default=[], metavar="PATH", help="Extra path the agent may change"
     )
     p.add_argument("--target", default="default", help="The guard's target name (default: default)")
-    p.add_argument("--job", metavar="ID", help="The job (st_...), for approve and the view")
+    p.add_argument(
+        "--job", metavar="ID", help="The job (st_...), for approve, --export and the view"
+    )
+    p.add_argument(
+        "--export",
+        type=int,
+        metavar="N",
+        help="Write waiting request N to a file, to carry to the owner (a device on its own)",
+    )
+    p.add_argument(
+        "--import",
+        dest="import_file",
+        metavar="FILE",
+        help="Keep the owner's yes from a file at this counter, so that call goes through once",
+    )
+    p.add_argument(
+        "--file",
+        metavar="FILE",
+        help="With approve: sign your yes to a request file, as a file, with no connection",
+    )
     p.add_argument(
         "--unlocked-owner-key",
         action="store_true",
@@ -609,6 +840,24 @@ def cmd_job(args: Any) -> int:
     the view."""
     words = list(args.words or [])
     command = args.agent_command
+    export, import_file, file = (
+        getattr(args, "export", None),
+        getattr(args, "import_file", None),
+        getattr(args, "file", None),
+    )
+    if file is not None and words != ["approve"]:
+        raise SystemExit(
+            "vouch job: --file goes with approve, as in: vouch job approve --file <request file>"
+        )
+    if export is not None or import_file is not None:
+        if words or command is not None or (export is not None and import_file is not None):
+            raise SystemExit(
+                "vouch job: give --export N or --import FILE on its own, as in: "
+                "vouch job --export 7"
+            )
+        return cmd_job_export(args) if export is not None else cmd_job_import(args)
+    if words == ["approve"] and file is not None and command is None:
+        return cmd_job_approve_file(args)
     if words[:1] == ["approve"] and command is None:
         if len(words) != 2 or not words[1].isdigit():
             raise SystemExit(

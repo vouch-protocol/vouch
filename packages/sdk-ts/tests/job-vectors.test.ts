@@ -76,6 +76,14 @@ describe('the card text (shared vector)', () => {
       expect(jobCardFromText(c.text).body).toEqual(c.body);
     });
   }
+  for (const c of TEXT.named) {
+    it(`round trips with device names: ${String(c.body.title).slice(0, 30)}`, () => {
+      expect(jobCardText(c.body, c.target, c.names)).toBe(c.text);
+      const back = jobCardFromText(c.text);
+      expect(back.body).toEqual(c.body);
+      expect(back.names).toEqual(c.names);
+    });
+  }
   for (const c of TEXT.refused) {
     it(`refuses: ${String(c.text).slice(0, 30)}`, () => {
       expect(() => jobCardFromText(c.text)).toThrow(c.line === undefined ? /./ : new RegExp(`line ${c.line}`));

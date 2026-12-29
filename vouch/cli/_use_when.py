@@ -344,9 +344,23 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "taken at another."
         ),
         "--job ID": (
-            "Use it with approve or the view when more than one job runs on this computer. "
-            "Leave it out and every job is looked at; a request number open in two jobs asks "
-            "you to name one."
+            "Use it with approve, --export or the view when more than one job runs on this "
+            "computer. Leave it out and every job is looked at; a request number open in two "
+            "jobs asks you to name one."
+        ),
+        "--export N": (
+            "Use it on a device that counts on its own, with no link to the owner, when a call "
+            "waits for the owner's yes. It writes request N to a file and prints the command the "
+            "owner runs on it."
+        ),
+        "--import FILE": (
+            "Use it on the device when the owner's yes file comes back. The yes is checked, then "
+            "kept, and the agent's next try of that exact call goes through, once."
+        ),
+        "--file FILE": (
+            "Use it with approve when a request came as a file, such as from a drone with no "
+            "link. You see the exact call, and your yes is written as a file to carry back. A "
+            "yes for a device lasts until the card ends, and only that device can use it."
         ),
         "--unlocked-owner-key": (
             "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key "

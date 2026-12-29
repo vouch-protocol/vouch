@@ -2850,7 +2850,7 @@
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
       "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. To stop a job: vouch revoke <its card file>.",
-      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--unlocked-owner-key] [prompt ...]",
+      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
       "options": [
@@ -2954,11 +2954,47 @@
             "--job"
           ],
           "positional": false,
-          "help": "The job (st_...), for approve and the view",
+          "help": "The job (st_...), for approve, --export and the view",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it with approve or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one."
+          "useWhen": "Use it with approve, --export or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one."
+        },
+        {
+          "name": "--export N",
+          "flags": [
+            "--export"
+          ],
+          "positional": false,
+          "help": "Write waiting request N to a file, to carry to the owner (a device on its own)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on a device that counts on its own, with no link to the owner, when a call waits for the owner's yes. It writes request N to a file and prints the command the owner runs on it."
+        },
+        {
+          "name": "--import FILE",
+          "flags": [
+            "--import"
+          ],
+          "positional": false,
+          "help": "Keep the owner's yes from a file at this counter, so that call goes through once",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on the device when the owner's yes file comes back. The yes is checked, then kept, and the agent's next try of that exact call goes through, once."
+        },
+        {
+          "name": "--file FILE",
+          "flags": [
+            "--file"
+          ],
+          "positional": false,
+          "help": "With approve: sign your yes to a request file, as a file, with no connection",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve when a request came as a file, such as from a drone with no link. You see the exact call, and your yes is written as a file to carry back. A yes for a device lasts until the card ends, and only that device can use it."
         },
         {
           "name": "--unlocked-owner-key",

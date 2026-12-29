@@ -57,6 +57,17 @@ def test_the_yaml_round_trips(case):
     assert rule("job.fromText", text=case["text"])["body"] == case["body"]
 
 
+@pytest.mark.parametrize("case", TEXT["named"], ids=lambda c: c["body"]["title"][:30])
+def test_the_yaml_with_device_names_round_trips(case):
+    request = {"body": case["body"], "names": case["names"]}
+    if "target" in case:
+        request["target"] = case["target"]
+    assert rule("job.toText", **request)["text"] == case["text"]
+    back = rule("job.fromText", text=case["text"])
+    assert back["body"] == case["body"]
+    assert back["names"] == case["names"]
+
+
 @pytest.mark.parametrize("case", TEXT["refused"], ids=lambda c: c["text"][:30])
 def test_a_bad_yaml_is_refused_naming_its_line(case):
     with pytest.raises(ValueError) as caught:

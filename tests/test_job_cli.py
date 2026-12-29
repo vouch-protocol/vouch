@@ -16,6 +16,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any, Dict
 
 import pytest
 
@@ -407,3 +408,147 @@ def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
     assert "Stopped the job" in capfd.readouterr().out
     assert FileJobStore(device).read()["stopped"] is True
     assert FileJobStore(spare).read()["stopped"] is True
+
+
+def test_change_lets_the_owner_give_devices_their_shares_by_name(home, monkeypatch, capfd):
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    editor = home / "editor.py"
+    # Take the # off the ready-made device lines, and split the customers.
+    editor.write_text(
+        "import sys\n"
+        "p = sys.argv[1]\n"
+        "t = open(p).read()\n"
+        "t = t.replace('# alone:', 'alone:').replace('#   - Drone', '  - Drone')\n"
+        "t = t.replace('max: 2 }', 'max: 2, shares: { Drone A: 1, Drone B: 1 } }')\n"
+        "open(p, 'w').write(t)\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EDITOR", f"{sys.executable} {editor}")
+    _unfenced(monkeypatch, home, "c", "c", "n")
+    capfd.readouterr()
+    assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 1
+    out = capfd.readouterr().out
+    assert out.count("JOB CARD") == 3
+    assert "    Drone A may use 1 of the 2 customers, Drone B 1\n" in out, out
+    assert "On their own: Drone A (st_" in out and "Drone B (st_" in out
+    # The second edit starts from the names the owner gave, and adds no hint.
+    assert out.count("On their own: Drone A") == 2
+
+
+def _device_job(home: Path, monkeypatch) -> Dict[str, Any]:
+    """A card with one device on its own, kept at that device's counter here,
+    and an ask-first call the device's guard refused, so it filed request 1."""
+    from vouch import AgentIdentity, Guard
+    from vouch.guard import Refused, require
+    from vouch.job import FileJobStore
+    from vouch.job._rules import call_resource, issue_card, rule
+    from vouch.policy import Rules
+
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
+    assert cli.main(["init", "--yes"]) == 0
+    _unfenced(monkeypatch, home, "y", "y")
+    owner, _ = _job._owner(True, False)
+    device = rule("job.newIds")["storeId"]
+    body = {
+        "title": "Inspect the field and deploy when asked",
+        "endsIn": 3600,
+        "lines": [{"action": "deploy", "ask": True}],
+        "alone": [device],
+    }
+    agent = AgentIdentity(persist=False)
+    hub = rule("job.newIds")["storeId"]
+    card = issue_card(owner, agent.did, body, store_id=hub, target="field")
+    store = FileJobStore(device, create=True)
+    store.keep_card(card)
+    card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
+    guard = Guard(
+        Rules(target="field", roots=[owner.did]).allow("deploy", resource="job:*/*"),
+        job_store=store,
+        audit=False,
+    )
+    ran: list = []
+
+    @require(guard)
+    def deploy(env: str) -> str:
+        ran.append(env)
+        return env
+
+    def call() -> Any:
+        signed = agent.sign(
+            action="deploy",
+            target="field",
+            resource=call_resource(card_id, {"env": "prod"}),
+            parent_credential=card,
+        )
+        return deploy(credential=signed, env="prod")
+
+    with pytest.raises(Refused) as asked:
+        call()
+    assert asked.value.decision.code == "job_ask"
+    return {"device": device, "store": store, "call": call, "ran": ran, "Refused": Refused}
+
+
+def test_a_device_on_its_own_gets_a_yes_as_a_file_and_spends_it_once(
+    home, monkeypatch, capfd, tmp_path
+):
+    job = _device_job(home, monkeypatch)
+    work = tmp_path / "carry"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    capfd.readouterr()
+    # On the device: the waiting request goes into a file.
+    assert cli.main(["job", "--export", "1"]) == 0
+    out = capfd.readouterr().out
+    request_file = f"{job['device']}-request-1.json"
+    assert f"vouch job approve --file {request_file}" in out
+    held = json.loads((work / request_file).read_text("utf-8"))
+    assert held["request"]["store"] == job["device"] and "card" in held
+    # At the owner's: the exact call is shown, and the yes is a file.
+    assert cli.main(["job", "approve", "--file", request_file]) == 0
+    out = capfd.readouterr().out
+    assert '"env": "prod"' in out and "deploy at field" in out
+    yes_file = f"{job['device']}-request-1.yes.json"
+    assert f"vouch job --import {yes_file}" in out
+    assert "5 minutes" not in out
+    # A yes someone changed does not check out, and nothing is kept.
+    forged = json.loads((work / yes_file).read_text("utf-8"))
+    forged["approval"]["credentialSubject"]["request"] = "1" * 22
+    (work / "forged.json").write_text(json.dumps(forged), "utf-8")
+    with pytest.raises(SystemExit, match="does not check out"):
+        cli.main(["job", "--import", "forged.json"])
+    assert not job["store"].read()["requests"][0].get("approved")
+    # On the device: the yes is kept, and the call goes through once.
+    assert cli.main(["job", "--import", yes_file]) == 0
+    out = capfd.readouterr().out
+    assert "goes through, once" in out and f"vouch job --job {job['device']}" in out
+    assert job["call"]() == "prod"
+    with pytest.raises(job["Refused"]) as again:
+        job["call"]()
+    assert again.value.decision.code == "job_ask"
+    assert job["ran"] == ["prod"]
+
+
+def test_a_request_file_for_a_card_you_did_not_sign_is_refused(home, monkeypatch, tmp_path):
+    job = _device_job(home, monkeypatch)
+    monkeypatch.chdir(tmp_path)
+    assert cli.main(["job", "--export", "1", "--job", job["device"]]) == 0
+    path = tmp_path / f"{job['device']}-request-1.json"
+    held = json.loads(path.read_text("utf-8"))
+    held["card"]["issuer"] = "did:key:z6MkpTHR8VNsBxYAAWHut2Geadd9jSwuBV8xRoAnwWsdvktH"
+    path.write_text(json.dumps(held), "utf-8")
+    with pytest.raises(SystemExit, match="not on this computer, or not one you signed"):
+        cli.main(["job", "approve", "--file", str(path)])
+    (tmp_path / "other.json").write_text(json.dumps({"stop": {}, "card": {}}), "utf-8")
+    with pytest.raises(SystemExit, match="is not a request file"):
+        cli.main(["job", "approve", "--file", str(tmp_path / "other.json")])
+
+
+def test_the_file_flags_say_how_they_are_used(home, monkeypatch):
+    _unfenced(monkeypatch, home)
+    with pytest.raises(SystemExit, match="--file goes with approve"):
+        cli.main(["job", "--file", "x.json"])
+    with pytest.raises(SystemExit, match="on its own"):
+        cli.main(["job", "do it", "--export", "1"])
+    with pytest.raises(SystemExit, match="no open request 4"):
+        cli.main(["job", "--export", "4"])
