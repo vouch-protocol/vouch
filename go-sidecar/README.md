@@ -1025,6 +1025,22 @@ agent := must(signer.NewAgentIdentity(""))
 must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
 ```
 
+### Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits.
+
+```go
+store := must(signer.NewMemoryJobStore("")) // or signer.OpenFileJobStore(id, "", true), shared on this computer
+card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signer.JobCardOptions{
+	To: agent.DID(), Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
+	Target: "acme-dev", Store: store,
+	Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
+}))
+guard := must(p.Guard(signer.WithGuardJobStore(store))) // p: your loaded policy
+```
+
+The agent signs each call under the card, for the resource `signer.JobCallResource(cardID, arguments)`. A call that needs your yes waits as a request: sign it with `owner.SignJobApproval(card, request, 0)` and hand it to `store.Approve`. A guard with no job store refuses every call under a card.
+
 ### More examples
 
 [`go-sidecar/examples`](examples) holds runnable programs: credential verification, a robotics evidence pack and a robotics accountability loop.

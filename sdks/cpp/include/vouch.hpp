@@ -746,6 +746,8 @@ struct ReplicaIdentity;
 // Defined in vouch_call.hpp: calling tools on a guarded MCP server.
 struct McpSession;
 struct CallOptions;
+// Defined in vouch_job.hpp: one owner-signed job card for a whole job.
+struct JobCardOptions;
 namespace detail {
 struct CallAccess;
 }  // namespace detail
@@ -848,6 +850,28 @@ class Agent {
   std::string call(McpSession& session, const std::string& tool, const std::string& arguments = "{}") const;
   std::string call(McpSession& session, const std::string& tool, const std::string& arguments,
                    const CallOptions& options) const;
+
+  // Sign a job card for the agent options.to, with this identity as the owner:
+  // one grant for a whole job, which the agent and every helper it makes work
+  // under, with one set of limits counted in options.store. The prompt and the
+  // tools become the card with no model; options.approve sees its screen, and
+  // only true signs. The card is signed by this identity alone, never under
+  // VOUCH_GRANT. Returns the card's JSON. Include vouch_job.hpp to use it.
+  std::string job_card(const std::string& prompt, const JobCardOptions& options) const;
+
+  // The owner's yes to one request a job counter filed (one of read()'s
+  // "requests", as JSON), signed by this identity, the card's owner: a
+  // VouchApproval for that one call, for the agent that asked. Hand it to the
+  // counter's approve(). A yes to a request a device filed on its own lasts
+  // until the card ends; any other lasts `seconds` (0: 300, at most 900).
+  // Include vouch_job.hpp to use it.
+  std::string sign_job_approval(const std::string& card_json, const std::string& request_json,
+                                int64_t seconds = 0) const;
+
+  // The owner's signed stop of a card: a file every device that counts the
+  // card on its own honours (a counter's stop() with it and the card), for
+  // the card's whole window. Include vouch_job.hpp to use it.
+  std::string sign_job_stop(const std::string& card_json) const;
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
