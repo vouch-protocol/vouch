@@ -174,3 +174,32 @@ def test_own_domain_reads_the_reverse_dns_name():
     assert core.own_domain("io.github.alice/tool") == "alice.github.io"
     for name in ("weather", "com/x", "com..example/x", "com.-bad/x", "", "com.exa_mple/x"):
         assert core.own_domain(name) is None, name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "com.\u212aexample/x",  # the Kelvin sign folds to k when lowercased
+        "com.ex\u00e1mple/x",
+        "1.2.3.4/x",
+        "4.3.2.1/x",
+        "123.example/x",
+        "io.github/x",
+        "uk.co/x",
+        "app.vercel/x",
+        "com.herokuapp/x",
+        "dev.pages/x",
+        "app.netlify/x",
+        "dev.fly/x",
+        "com.onrender/x",
+        "dev.workers/x",
+    ],
+)
+def test_own_domain_refuses_names_no_single_owner_holds(name):
+    assert core.own_domain(name) is None
+
+
+def test_own_domain_keeps_a_name_under_a_shared_suffix():
+    assert core.own_domain("io.github.alice/x") == "alice.github.io"
+    assert core.own_domain("uk.co.example/x") == "example.co.uk"
+    assert core.own_domain("com.example123/x") == "example123.com"

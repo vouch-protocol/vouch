@@ -198,9 +198,14 @@ def test_a_did_key_card_not_tied_to_the_domain_earns_nothing(card):
 
 @pytest.mark.parametrize(
     "subject, counts",
-    [("did:web:other.example", False), ("did:key:z6MkOther", False), (f"did:web:{DOMAIN}", True)],
+    [
+        ("did:web:other.example", False),
+        ("did:key:z6MkOther", False),
+        (f"did:web:{DOMAIN}", False),
+        (_KEY_DID, True),
+    ],
 )
-def test_a_did_key_counts_only_for_a_credential_about_itself_or_the_domain(subject, counts):
+def test_a_did_key_counts_only_for_a_credential_about_itself(subject, counts):
     sig = g.empty_signals()
     why = _declare(_KEY_DID, sig, [_signed_card(subject=subject)])
     assert (why == "") is counts

@@ -8695,9 +8695,9 @@ reason quotes a key's id only when it is plain printable text.
 When a domain has no usable identity at `/.well-known/did.json`, the Index also
 reads the agent card. A DID the card names counts only when it belongs to the
 domain: a `did:web` on the same host (such as `did:web:example.com:agents:one`),
-or a `did:key` that signed the card's `vouchCredential` about itself or the
-domain, bound to the card's plain https URL on that domain (no user name, port,
-backslash or space).
+or a `did:key` that signed the card's `vouchCredential` about itself (its
+`credentialSubject.id` is that did:key), bound to the card's plain https URL on
+that domain (no user name, port, backslash or space).
 
 The Index grades an agent only on hosts that belong to it: the domain its
 registry name stands for (`com.example/weather` stands for `example.com`), or a

@@ -11781,7 +11781,7 @@
     },
     {
       "name": "did-key-signed-a-card-about-the-domain",
-      "description": "A did:key that signed the card's vouchCredential about the domain's own did:web.",
+      "description": "A did:key that signed the card's vouchCredential about the domain's own did:web, not about itself.",
       "domain": "agent.grade.example",
       "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
       "documents": {},
@@ -11845,17 +11845,8 @@
         }
       ],
       "expected": {
-        "signals": {
-          "has_did": true,
-          "has_verification_method": true,
-          "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
-          "method": "did:key, Ed25519",
-          "reasons": {
-            "has_did": "agent card declares did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, which signed the card's vouchCredential",
-            "has_verification_method": "agent card declares did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, which signed the card's vouchCredential"
-          }
-        },
-        "reason": "agent card declares did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, which signed the card's vouchCredential"
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
       }
     },
     {

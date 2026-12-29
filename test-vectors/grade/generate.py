@@ -1201,7 +1201,8 @@ def declared_cases() -> list:
         ),
         case(
             "did-key-signed-a-card-about-the-domain",
-            "A did:key that signed the card's vouchCredential about the domain's own did:web.",
+            "A did:key that signed the card's vouchCredential about the domain's own "
+            "did:web, not about itself.",
             DID_KEY,
             [
                 _card(

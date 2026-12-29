@@ -1099,9 +1099,9 @@ def declared_did_signals(
       `fetch_document`, names that DID as its id. A did:web on another host
       is never fetched.
     - a did:key that signed a vouchCredential on one of the domain's agent
-      cards: issued by the did:key, about the did:key itself or the
-      domain's own did:web (its credentialSubject id), verified against its
-      key, and bound to the card's url, an https URL on the domain.
+      cards: issued by the did:key, about the did:key itself (its
+      credentialSubject id), verified against its key, and bound to the
+      card's url, an https URL on the domain.
 
     A DID the card only mentions, anywhere in its text, earns nothing.
     """
@@ -1140,7 +1140,7 @@ def declared_did_signals(
             credential = card.get("vouchCredential")
             subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
             about = subject.get("id") if isinstance(subject, dict) else None
-            if about not in (did, f"did:web:{domain}"):
+            if about != did:
                 continue
             if card_identity_signal(card, key_doc, did, now)[0] == "verified":
                 why = f"{declared}, which signed the card's vouchCredential"

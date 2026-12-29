@@ -89,15 +89,56 @@ def _next_cursor(metadata: Dict[str, Any]) -> Optional[str]:
 _LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
+# Suffixes many owners share: a namespace that is only one of these names no
+# single owner, so it stands for no domain. A name under one (io.github.alice)
+# still does.
+SHARED_SUFFIXES = frozenset(
+    {
+        "github.io",
+        "gitlab.io",
+        "vercel.app",
+        "netlify.app",
+        "fly.dev",
+        "onrender.com",
+        "render.app",
+        "herokuapp.com",
+        "pages.dev",
+        "workers.dev",
+        "web.app",
+        "firebaseapp.com",
+        "azurewebsites.net",
+        "cloudfront.net",
+        "appspot.com",
+        "co.uk",
+        "org.uk",
+        "ac.uk",
+        "com.au",
+        "co.jp",
+        "co.in",
+        "com.br",
+        "co.nz",
+        "co.za",
+    }
+)
+
+
 def own_domain(name: str) -> Optional[str]:
     """The domain an MCP registry name stands for. Names are reverse-DNS, so
     `com.example/weather` stands for example.com and `io.github.alice/tool`
-    for alice.github.io. None when the name has no such namespace."""
-    namespace = name.split("/", 1)[0].lower()
-    labels = namespace.split(".")
+    for alice.github.io. None when the name has no such namespace: one that
+    is not plain ASCII, whose last label (the top-level domain) is all
+    digits, as in an IP address, or that is only a shared suffix such as
+    io.github or uk.co."""
+    namespace = name.split("/", 1)[0]
+    if not namespace.isascii():
+        return None
+    labels = namespace.lower().split(".")
     if len(labels) < 2 or not all(_LABEL_RE.fullmatch(label) for label in labels):
         return None
-    return ".".join(reversed(labels))
+    if labels[0].isdigit():
+        return None
+    domain = ".".join(reversed(labels))
+    return None if domain in SHARED_SUFFIXES else domain
 
 
 def own_hosts(name: str, hosts: List[str]) -> List[str]:
