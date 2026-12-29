@@ -31,7 +31,7 @@ type Outcome = Obj;
 
 function errorOutcome(e: unknown): Outcome {
   const message = e instanceof Error ? e.message : String(e);
-  return { error: message.replace(/^json error: /, '') };
+  return { error: message };
 }
 
 function call(fn: () => unknown): Outcome {

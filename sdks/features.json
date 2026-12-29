@@ -936,7 +936,7 @@
         "swift": "Vouch.help(forReason:detail:)"
       },
       "also": [
-        "help.*", "help::*", "help_for", "helpForGroup", "helpForMessage"
+        "help.*", "help::*", "help_for", "helpForGroup", "helpForMessage", "error::plain_words"
       ]
     },
     {
