@@ -55,7 +55,7 @@
     },
     {
       "id": "identity.save",
-      "what": "Save an identity locked with a password, and open it again.",
+      "what": "Save an identity, its lock kept in the OS vault or a password, and open it again.",
       "names": {
         "python": "vouch.agent.AgentIdentity.save",
         "typescript": "AgentIdentity.save",
@@ -76,7 +76,7 @@
         "KeyStore.delete", "KeyStore.list", "KeyStore.load", "KeyStore.save", "MemoryKeyStore",
         "MemoryKeyStore.delete", "MemoryKeyStore.list", "MemoryKeyStore.load",
         "MemoryKeyStore.save", "open_keystore", "privateMultikeyToJwk", "vouch.keys.*",
-        "vouch.keys.store.*"
+        "vouch.keys.store.*", "vouch.keys.vault.*", "findVault", "sidecarVault"
       ]
     },
     {

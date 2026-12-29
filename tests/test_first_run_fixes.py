@@ -92,16 +92,9 @@ def test_only_the_passphrase_variable_is_read():
     assert passphrase_from_env({"VOUCH_KEY_PASSPHRASE": "", "VOUCH_KEY_PASSWORD": "b"}) is None
 
 
-class _NoKeyring:
-    def __init__(self, *a, **k):
-        raise RuntimeError("no OS keyring here")
-
-
 @pytest.mark.parametrize("name", ["VOUCH_KEY_PASSPHRASE"])
 def test_agent_saves_a_locked_file_with_the_passphrase(keystore, monkeypatch, name):
-    from vouch.keys import store as ks
-
-    monkeypatch.setattr(ks, "KeyringKeyStore", _NoKeyring)
+    monkeypatch.setenv("VOUCH_VAULT", "none")
     monkeypatch.setenv(name, PASSPHRASE)
     agent = vouch.AgentIdentity()
     km = KeyManager()
@@ -223,6 +216,7 @@ def test_root_commands_refuse_to_pick_between_several_identities(keystore, capsy
 
 
 def test_init_cancelled_at_the_passphrase_prompt_saves_nothing(keystore, capsys, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")  # with no vault, a terminal is asked
     monkeypatch.setattr(cli.sys.stdin, "isatty", lambda: True)
 
     def ctrl_d(prompt=""):

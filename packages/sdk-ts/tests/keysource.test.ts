@@ -102,7 +102,6 @@ describe('VOUCH_KEY', () => {
   test('the forms it takes', () => {
     expect(parseKeySpec('ephemeral')).toEqual({ kind: 'ephemeral', value: '' });
     expect(parseKeySpec('ephemeral:a.example')).toEqual({ kind: 'ephemeral', value: 'a.example' });
-    expect(parseKeySpec('keyring:did:web:a.example')).toEqual({ kind: 'keyring', value: 'did:web:a.example' });
     expect(parseKeySpec('kms:aws:arn:aws:kms:k')).toEqual({ kind: 'kms', value: 'aws:arn:aws:kms:k' });
     expect(parseKeySpec('/some/key.json')).toEqual({ kind: 'file', value: '/some/key.json' });
     expect(parseKeySpec('~/k.json').value).toBe(path.join(os.homedir(), 'k.json'));
@@ -112,7 +111,8 @@ describe('VOUCH_KEY', () => {
   test.each([
     ['', /is empty/],
     ['ephemeral:', /needs a domain/],
-    ['keyring:alice', /needs a DID/],
+    ['keyring:alice', /keyring:<did> was removed:/],
+    ['keyring:did:web:a.example', /keyring:<did> was removed:/],
     ['kms:azure:k', /kms:aws/],
     ['{not json', /not valid JSON/],
     ['{"kty":"OKP"}', /neither a private JWK nor a key file/],
@@ -164,8 +164,7 @@ describe('VOUCH_KEY', () => {
     expect(message).not.toContain('z3u2');
   });
 
-  test('keyring and kms are named and refused here', () => {
-    expect(() => loadPrivateKey({ kind: 'keyring', value: DID })).toThrow(/Python SDK and the sidecar/);
+  test('kms is named and refused here', () => {
     expect(() => loadPrivateKey({ kind: 'kms', value: 'aws:k' })).toThrow(/Python SDK and the sidecar/);
   });
 

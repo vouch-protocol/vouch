@@ -314,7 +314,7 @@ The identity is saved in `~/.vouch/keys`, and the commands below find it there. 
 
 `vouch init` also writes the identity as a key file in `~/.vouch/keyfiles` and prints its path, so `VOUCH_KEY=<that file>` signs as the same identity on another machine or in a container (an identity locked with a passphrase gets no key file). Older key files convert once with `vouch keys convert <file> --out <new file>`.
 
-On a server, name the key with `VOUCH_KEY` instead: a key file, `keyring:<did>`, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key while you try things out. `VOUCH_DID` picks the identity when more than one is saved, and `VOUCH_KEY_PASSPHRASE` unlocks an encrypted key file.
+On a server, name the key with `VOUCH_KEY` instead: a key file, `kms:aws:<key>` or `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key while you try things out. `VOUCH_DID` picks the identity when more than one is saved, and `VOUCH_KEY_PASSPHRASE` unlocks a key file saved with a passphrase.
 
 ### 2. Sign an action (agent side)
 
@@ -719,7 +719,7 @@ docker run ghcr.io/vouch-protocol/sidecar:latest        # the container image
 cd go-sidecar && bash build-native.sh && go build ./cmd/vouch-sidecar   # from source: Rust, Go and a C compiler
 ```
 
-The sidecar will not start without a policy file. The policy's `signing` section sets the validity window, the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. `--key` (or `VOUCH_KEY`) picks the key (a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral`), and `VOUCH_SIDECAR_TOKEN` is the bearer token callers send.
+The sidecar will not start without a policy file. The policy's `signing` section sets the validity window, the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. `--key` (or `VOUCH_KEY`) picks the key (a key file, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral`), and `VOUCH_SIDECAR_TOKEN` is the bearer token callers send.
 
 From Python:
 

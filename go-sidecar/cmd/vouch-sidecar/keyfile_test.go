@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -165,71 +164,12 @@ func TestKeyFlagTakesOnlyTheMultikeyKeyFile(t *testing.T) {
 	}
 }
 
-func TestKeyFromTheKeyring(t *testing.T) {
-	raw, _ := encodeKeyFile(testDID, seedOf(7), nil)
-	saved := map[string]string{testDID: string(raw)}
-	var asked []string
-	defer func(old func(string, string) (string, error)) { keyringReader = old }(keyringReader)
-	keyringReader = func(service, account string) (string, error) {
-		asked = append(asked, service+"|"+account)
-		if text, ok := saved[account]; ok && service == "vouch-protocol" {
-			return text, nil
+// VOUCH_KEY=keyring:<did> is gone in 5.0, and says what to do instead.
+func TestTheKeyringIsGone(t *testing.T) {
+	for _, value := range []string{"keyring:did:web:a.example", "keyring:", "keyring:nope"} {
+		if _, err := parseKeySpec(value, keyEnv); err == nil || err.Error() != keyringRemoved {
+			t.Fatalf("%q: %v", value, err)
 		}
-		return "", errors.New("no such entry")
-	}
-	id, err := resolveIdentity(keyOptions{keyPath: "keyring:" + testDID})
-	if err != nil || id.did != testDID || id.source != keyFromKeyring || !bytes.Equal(id.seed, seedOf(7)) {
-		t.Fatalf("keyring key: %+v %v", id, err)
-	}
-	if asked[0] != "vouch-protocol|"+testDID {
-		t.Fatalf("looked up %v", asked)
-	}
-	for _, bad := range []string{"keyring:", "keyring:agent", "keyring:did:web:a b", "keyring:did:web:" + strings.Repeat("a", 2049)} {
-		if _, err := resolveIdentity(keyOptions{keyPath: bad}); err == nil {
-			t.Fatalf("%q accepted", bad)
-		}
-	}
-	if _, err := resolveIdentity(keyOptions{keyPath: "keyring:did:web:missing.example.com"}); err == nil || !strings.Contains(err.Error(), "missing") {
-		t.Fatalf("missing entry: %v", err)
-	}
-	if _, err := resolveIdentity(keyOptions{keyPath: "keyring:" + testDID, did: "did:web:other.example.com"}); err == nil {
-		t.Fatal("a keyring key for another DID was used")
-	}
-	// An entry saved under one DID that holds another identity's key.
-	saved["did:web:swapped.example.com"] = string(raw)
-	if _, err := resolveIdentity(keyOptions{keyPath: "keyring:did:web:swapped.example.com"}); err == nil || !strings.Contains(err.Error(), "holds the key of") {
-		t.Fatalf("swapped entry: %v", err)
-	}
-	// The old formats are refused: the old signing daemon's PEM, and the
-	// JWK blob the 3.x Python keystore saved.
-	saved["did:web:pem.example.com"] = "-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIA==\n-----END PRIVATE KEY-----"
-	saved["did:web:jwk.example.com"] = `{"did":"did:web:jwk.example.com","private_key_jwk":"{}","public_key_jwk":"{}"}`
-	for _, did := range []string{"did:web:pem.example.com", "did:web:jwk.example.com"} {
-		if _, err := resolveIdentity(keyOptions{keyPath: "keyring:" + did}); err == nil {
-			t.Fatalf("an old keyring entry for %s was read", did)
-		}
-	}
-}
-
-// The Linux keyring is read through secret-tool, with the names as arguments.
-func TestSecretToolLookup(t *testing.T) {
-	dir := t.TempDir()
-	argsFile := filepath.Join(dir, "args")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > " + argsFile + "\nprintf 'the-key-file\\n'\n"
-	if err := os.WriteFile(filepath.Join(dir, "secret-tool"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir)
-	text, err := keyringCommand(context.Background(), "secret-tool", "lookup", "service", "vouch-protocol:a;b", "username", "a;b")
-	if err != nil || text != "the-key-file" {
-		t.Fatalf("%q %v", text, err)
-	}
-	args, _ := os.ReadFile(argsFile)
-	if string(args) != "lookup\nservice\nvouch-protocol:a;b\nusername\na;b\n" {
-		t.Fatalf("arguments %q", args)
-	}
-	if _, err := keyringCommand(context.Background(), "no-such-tool"); err == nil || !strings.Contains(err.Error(), "not installed") {
-		t.Fatalf("missing tool: %v", err)
 	}
 }
 

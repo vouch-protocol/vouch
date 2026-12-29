@@ -7,6 +7,7 @@ question at a terminal.
 """
 
 import getpass
+import json
 import sys
 
 import pytest
@@ -35,6 +36,7 @@ def _only_identity():
 
 
 def test_yes_with_a_passphrase_in_the_environment_saves_it_encrypted(fresh_home, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")  # with a vault, the vault keeps the lock
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse battery staple")
     assert cli.main(["init", "--yes"]) == 0
     km, did = _only_identity()
@@ -42,10 +44,19 @@ def test_yes_with_a_passphrase_in_the_environment_saves_it_encrypted(fresh_home,
     assert km.load_identity(did, "correct horse battery staple").did == did
 
 
-def test_yes_without_a_passphrase_saves_it_as_before(fresh_home):
+def test_yes_without_a_passphrase_keeps_its_lock_in_the_vault(fresh_home):
     assert cli.main(["init", "--yes"]) == 0
     km, did = _only_identity()
     assert not km.is_locked(did)
+    with open(km._get_filename(did)) as f:
+        assert json.load(f)["kdf"]["algo"] == "os-vault"
+
+
+def test_yes_with_no_vault_and_no_passphrase_saves_nothing(fresh_home, monkeypatch, capsys):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    assert cli.main(["init", "--yes"]) == 1
+    assert "--no-passphrase" in capsys.readouterr().err
+    assert cli._saved_dids(KeyManager()) == []
 
 
 def test_no_passphrase_wins_over_the_environment(fresh_home, monkeypatch):

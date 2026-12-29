@@ -306,7 +306,7 @@
             },
             {
               "signature": "public string Save(string? passphrase = null, string? keyDir = null)",
-              "summary": "Save this identity in the keystore (~/.vouch/keys) or in keyDir, locked with passphrase. With none the private key is written in the clear. Returns where."
+              "summary": "Save this identity in the keystore (~/.vouch/keys) or in keyDir, locked with passphrase. With none a random lock is made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is saved and the error says what to do. Returns where."
             },
             {
               "signature": "public string Sign(string action, string target, string resource, SignOptions options)",
@@ -4824,7 +4824,7 @@
             },
             {
               "signature": "public final String save(String passphrase)",
-              "summary": "Save this identity in the keystore (~/.vouch/keys), locked with `passphrase`. With null the private key is written in the clear."
+              "summary": "Save this identity in the keystore (~/.vouch/keys), locked with `passphrase`. With null a random lock is made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is saved and the error says what to do."
             },
             {
               "signature": "public final String save(String passphrase, String keyDir)",
@@ -9184,7 +9184,7 @@
             },
             {
               "signature": "public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String",
-              "summary": "Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked with `passphrase`. With none the private key is written in the clear. Returns where."
+              "summary": "Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked with `passphrase`. With none a random lock is made and kept in the OS vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither, nothing is saved and the error says what to do. Returns where."
             },
             {
               "signature": "public func sign(action: String, target: String, resource: String, options: SignOptions) throws -> String",
@@ -11809,8 +11809,8 @@
               "summary": ""
             },
             {
-              "signature": "public static func verify(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil) throws -> VerifyResult",
-              "summary": "Verify the proof, the validity window and the delegation chain. `clockSkewSeconds` tolerates drift (0 to 120). `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to Ed25519 public key, for example `\"did:web:yourcompany.com\"`. With none, or an empty list, a credential that carries a chain is refused. The keys of a map are the fleet's trusted roots: they also resolve chain grants whose issuer is not a did:key, and every DID in the map is a trusted root (for grant issuers that are not trusted roots, use `verifyCredentialRequest` with `grantKeys`). This call checks one signature (Ed25519): a credential that carries a proof set needs `verifyWithKeys`. credentialStatus is not checked here (call `checkCredentialStatus`), and replay protection is the caller's (see `replayKey`).",
+              "signature": "public static func verify(_ credentialJson: String, publicKey: Data, now: String, clockSkewSeconds: Int64 = 30, trustedRoot: TrustedRoot? = nil, mldsaPublicKey: Data? = nil, grantMldsaKeys: [String: Data]? = nil, requirePostQuantum: Bool = true) throws -> VerifyResult",
+              "summary": "Verify the proof, the validity window and the delegation chain. `clockSkewSeconds` tolerates drift (0 to 120). `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to Ed25519 public key, for example `\"did:web:yourcompany.com\"`. With none, or an empty list, a credential that carries a chain is refused. The keys of a map are the fleet's trusted roots: they also resolve chain grants whose issuer is not a did:key, and every DID in the map is a trusted root (for grant issuers that are not trusted roots, use `verifyCredentialRequest` with `grantKeys`). `mldsaPublicKey` is the issuer's ML-DSA key and `grantMldsaKeys` the ML-DSA keys of the chain's grant issuers by DID. By default every credential and grant must carry both signatures (Ed25519 and ML-DSA); `requirePostQuantum: false` accepts an Ed25519-only one whose ML-DSA key is not given. credentialStatus is not checked here (call `checkCredentialStatus`), and replay protection is the caller's (see `replayKey`).",
               "newIn": "4.5.0"
             },
             {

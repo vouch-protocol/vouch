@@ -92,6 +92,47 @@ class AgentIdentityParityTest {
         }
     }
 
+    // With no passphrase the lock goes to the OS vault, here the stand-in
+    // secret-tool of test-vectors/fake-vault, and the identity opens again with
+    // nothing to type. With no vault and no passphrase nothing is saved.
+    @Test
+    void withNoPassphraseTheLockGoesToTheVault() throws IOException {
+        if (System.getProperty("os.name").startsWith("Windows")) return; // DPAPI is tested in the core
+        Path root = Path.of("").toAbsolutePath();
+        while (!Files.isDirectory(root.resolve("test-vectors"))) root = root.getParent();
+        Path folder = Files.createTempDirectory("vouch-jvm-vault-");
+        Path tools = Files.createDirectories(folder.resolve("tools"));
+        for (String tool : new String[] {"secret-tool", "systemd-creds"}) {
+            Path to = tools.resolve(tool);
+            Files.copy(root.resolve("test-vectors/fake-vault").resolve(tool), to);
+            to.toFile().setExecutable(true, true);
+        }
+        Map<String, String> env = new HashMap<>();
+        env.put("VOUCH_DIR", folder.resolve("vouch").toString());
+        env.put("PATH", tools + java.io.File.pathSeparator + System.getenv("PATH"));
+        env.put("VOUCH_VAULT", "secret-service");
+        env.put("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus");
+        Function<Void, Map<String, String>> before = VouchAgent.environmentSource;
+        VouchAgent.environmentSource = none -> env;
+        try {
+            AgentIdentity me = AgentIdentity.create((String) null);
+            assertTrue(me.save(null).contains("locked by the Secret Service"));
+            try (var kept = Files.list(tools.resolve("store"))) {
+                assertEquals(1, kept.count());
+            }
+            assertEquals(me.did(), AgentIdentity.load().did());
+            env.put("VOUCH_VAULT", "none");
+            VouchAgent.VouchAgentException refused = assertThrows(VouchAgent.VouchAgentException.class,
+                    () -> AgentIdentity.create((String) null).save(null, folder.resolve("other").toString()));
+            assertTrue(refused.getMessage().contains("--no-passphrase"), refused.getMessage());
+        } finally {
+            VouchAgent.environmentSource = before;
+            try (var files = Files.walk(folder)) {
+                files.sorted(java.util.Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+            }
+        }
+    }
+
     @Test
     void aKeyHeldElsewhereSignsAndAWrongOneIsRefused() {
         Map<String, Object> pair = JsonReader.object(Vouch.generateEd25519());

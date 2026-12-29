@@ -87,7 +87,7 @@ Flags and settings:
 | Flag | Setting | Meaning |
 |---|---|---|
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
-| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
+| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins. A passphrase-locked file passed this way is refused: keep it in the keystore. The path may be a link, as in a Kubernetes Secret mount: the sidecar follows it and checks the file it points to |
 | `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one (and with an ephemeral key) |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
 | `--port` | `VOUCH_SIDECAR_PORT` | Port (default 8877) |

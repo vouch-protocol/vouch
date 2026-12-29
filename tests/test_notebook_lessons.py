@@ -71,7 +71,9 @@ def _execute(path: Path, tmp_path: Path) -> "subprocess.CompletedProcess[str]":
     home.mkdir()
     runner = tmp_path / "run_notebook.py"
     runner.write_text(RUNNER, encoding="utf-8")
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(
         HOME=str(home),
         USERPROFILE=str(home),

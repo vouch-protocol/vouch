@@ -58,7 +58,11 @@ class Party:
         home.mkdir(parents=True)
 
     def env(self, extra: Optional[dict] = None) -> dict:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+        }
         env["HOME"] = str(self.home)
         env["USERPROFILE"] = str(self.home)
         # This checkout's code, and the packages installed for this user even

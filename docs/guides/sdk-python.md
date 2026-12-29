@@ -21,7 +21,7 @@ from vouch.crypto import multikey
 from vouch.did.key import did_key_from_ed25519_public
 from vouch.keys.source import load_private_key, parse_key_spec
 
-# The value can be a key file's path, keyring:<did> or the key itself.
+# The value can be a key file's path or the key itself.
 value = os.environ.get("VOUCH_KEY") or generate_identity("agent.example").private_key_jwk
 private_jwk, did = load_private_key(parse_key_spec(value))
 print("d" in private_jwk)                           # True

@@ -250,7 +250,7 @@ Private keys SHOULD be stored encrypted at rest, or in a hardware module or plat
   - **Encryption**: ChaCha20-Poly1305 (AEAD) with 12-byte random nonce
 - **A key file.** A key file is one JSON object that names the identity (`id`, a DID) and lists its keys as Multikey verification methods, each carrying its secret half in `secretKeyMultibase`. The Ed25519 key is required and the ML-DSA-44 key is optional. A key file is not encrypted, so a process that reads one unattended can start without a person typing a passphrase. A key file MUST be readable by its owner only (file permissions 0600), and it SHOULD be kept on a volume or in a secret store that only the signing process can reach.
 
-A signing process finds its key through one setting, `VOUCH_KEY`, which names where the key is: a key file, a key kept in the operating system's key store (`keyring:<did>`), a key held in a cloud key service (`kms:aws:<key>` or `kms:gcp:<key version>`), the key itself, or a throwaway development identity (`ephemeral`). `VOUCH_KEY_PASSPHRASE` opens a locked identity, and `VOUCH_DID` says which identity to use when a keystore holds more than one. With `VOUCH_KEY` unset, the reference tools use the identity that `vouch init` saved.
+A signing process finds its key through one setting, `VOUCH_KEY`, which names where the key is: a key file, a key held in a cloud key service (`kms:aws:<key>` or `kms:gcp:<key version>`), the key itself, or a throwaway development identity (`ephemeral`). `VOUCH_KEY_PASSPHRASE` opens a locked identity, and `VOUCH_DID` says which identity to use when a keystore holds more than one. With `VOUCH_KEY` unset, the reference tools use the identity that `vouch init` saved. That identity file is sealed, and the random key that opens it is kept in the operating system's own protected store (the macOS Keychain, Windows DPAPI, a TPM through `systemd-creds`, or the Secret Service), so it opens only for the same user on the same computer.
 
 Keys MAY be backed by a hardware security module (HSM), TPM, or platform key store.
 
@@ -966,7 +966,7 @@ The reference sidecar is one program, the Go binary `vouch-sidecar` (`go-sidecar
 
 The sidecar holds one signing key and signs as one DID. It will not start without a policy file (Section 10.7) or without a key, and it never makes up a lasting key. It signs only what the policy's rules allow for its own DID, and it refuses to start when the rules have nothing for that DID unless `signing.allowAnyAction` is on. An `except` in the policy holds also then.
 
-**Key.** `VOUCH_KEY` (or `--key`, which wins) says where the key is: a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]` (Section 4.2). `VOUCH_KEY_PASSPHRASE` opens a locked identity and `VOUCH_DID` picks an identity when a keystore holds more than one.
+**Key.** `VOUCH_KEY` (or `--key`, which wins) says where the key is: a key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]` (Section 4.2). `VOUCH_KEY_PASSPHRASE` opens a locked identity and `VOUCH_DID` picks an identity when a keystore holds more than one.
 
 **Policy keys.** The sidecar reads these parts of the policy file:
 

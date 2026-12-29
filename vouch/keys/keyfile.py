@@ -24,7 +24,7 @@ secret keys use the ``ed25519-priv`` (0x1300), ``mldsa-44-priv`` (0x1317),
 ``slhdsa-sha2-128s-priv`` (0x131d) multicodecs. The Ed25519 key is base58btc
 (``z``); the ML-DSA and SLH-DSA keys are base64url (``u``), as the W3C
 Quantum-Resistant Cryptosuites draft writes them. The sidecar's ``--key`` reads
-this file, and a keyring entry (``--key keyring:<name>``) holds the same text.
+this file.
 
 Older key files (a private Ed25519 JWK, or an identity file copied out of the
 keystore) are not read here. ``vouch keys convert`` turns one into a key file,
@@ -48,11 +48,6 @@ from vouch.crypto import multikey
 ED25519_SECRET_SIZE = 32
 MLDSA44_SECRET_SIZE = 2560
 SLHDSA128_SECRET_SIZE = 64
-
-# The keyring service a key file is saved under; the account is the DID.
-# `vouch.keys.store.KeyringKeyStore`, `vouch keys convert --to-keyring` and the
-# sidecar's --key keyring:<did> all use it.
-KEYRING_SERVICE = "vouch-protocol"
 
 # The old signing daemon's keyring entry: one PEM private key.
 BRIDGE_KEYRING_SERVICE = "vouch-protocol"

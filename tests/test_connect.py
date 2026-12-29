@@ -106,7 +106,7 @@ class Place:
         self.server = folder / "server"
         self.server.mkdir()
         for name in list(os.environ):
-            if name.startswith("VOUCH_"):
+            if name.startswith("VOUCH_") and name != "VOUCH_VAULT":
                 monkeypatch.delenv(name)
         monkeypatch.setenv("VOUCH_DIR", str(self.home))
         # The command sets this one itself: here it is put back after the test.
@@ -369,7 +369,9 @@ def http(place):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    env = {n: v for n, v in os.environ.items() if not n.startswith("VOUCH_")}
+    env = {
+        n: v for n, v in os.environ.items() if not (n.startswith("VOUCH_") and n != "VOUCH_VAULT")
+    }
     program = subprocess.Popen(
         [sys.executable, "server.py", str(port)],
         cwd=place.server,

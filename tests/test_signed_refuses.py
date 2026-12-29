@@ -30,6 +30,7 @@ import json
 import logging
 import multiprocessing
 import os
+import shutil
 import pickle
 import random
 import re
@@ -3400,66 +3401,45 @@ def test_a_fork_from_a_signal_handler_during_a_look_signs_in_the_child(monkeypat
     assert vouch.signed(_payer([]))("parent") == "paid parent"
 
 
-def _keyring_that_opens_later(monkeypatch, identity):
-    """The real keyring library, with a backend that holds ``identity`` and is
-    locked until its ``locked`` is set to False, as a desktop keyring is
-    until the person logs in."""
-    keyring_core = pytest.importorskip("keyring.core")
-    from keyring.backend import KeyringBackend
-    from keyring.errors import KeyringLocked
-
-    from vouch.keys.store import KeyringKeyStore
-
-    class LockedFirst(KeyringBackend):
-        priority = 1
-        locked = False
-        entries: dict = {}
-
-        def get_password(self, service, username):
-            if LockedFirst.locked:
-                raise KeyringLocked("the keyring is locked")
-            return LockedFirst.entries.get((service, username))
-
-        def set_password(self, service, username, password):
-            LockedFirst.entries[(service, username)] = password
-
-        def delete_password(self, service, username):
-            LockedFirst.entries.pop((service, username), None)
-
-    monkeypatch.setattr(keyring_core, "_keyring_backend", LockedFirst())
-    KeyringKeyStore().save(identity)
-    LockedFirst.locked = True
-    return LockedFirst
+def _vault_that_opens_later(identity):
+    """The identity saved with its lock in the test's stand-in vault, which
+    then says no, as a desktop keyring does until the person logs in. Remove
+    the file this returns to open it."""
+    autosign.KeyManager().save_identity(identity)
+    refuse = os.path.join(os.path.dirname(shutil.which("secret-tool")), "refuse")
+    open(refuse, "w").close()
+    return refuse
 
 
-def test_a_keyring_that_opens_later_is_used_without_a_restart(monkeypatch):
-    """VOUCH_KEY names an entry in the OS keyring, still locked when the agent
-    starts. Calls are refused and say why; once the keyring opens, the next
-    look, two seconds later, finds the key and the call signs. Before: every
-    call was refused until the agent restarted."""
+_VAULT_LOCKED = "Cannot create an item in a locked collection"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in vault is a shell script")
+def test_a_vault_that_opens_later_is_used_without_a_restart(monkeypatch):
+    """The identity's lock is in the OS vault, which is still locked when the
+    agent starts. Calls are refused and say why; once the vault opens, the
+    next look, two seconds later, finds the key and the call signs. A restart
+    is never needed."""
     identity = generate_identity()
-    backend = _keyring_that_opens_later(monkeypatch, identity)
-    monkeypatch.setenv("VOUCH_KEY", "keyring:" + identity.did)
+    refuse = _vault_that_opens_later(identity)
     autosign.reset_default_signer()
     pay = vouch.signed(_payer([]))
-    locked = (
-        "pay was not run: it cannot be signed "
-        "(VOUCH_KEY: the OS keyring entry cannot be read (KeyringLocked))"
-    )
     for _ in range(2):
         with pytest.raises(SigningRefusedError) as refused:
             pay("b")
-        assert str(refused.value) == locked
-    backend.locked = False
-    with pytest.raises(SigningRefusedError, match="KeyringLocked"):  # until the next look
+        assert str(refused.value).startswith("pay was not run: it cannot be signed (")
+        assert _VAULT_LOCKED in str(refused.value)
+    os.remove(refuse)
+    with pytest.raises(SigningRefusedError, match="locked collection"):  # until the next look
         pay("b")
     *kept, looked_at = autosign._GENERATION.answer
     autosign._GENERATION.answer = (*kept, looked_at - 3)  # two seconds pass
     assert pay("c") == "paid c" and current_credential()["issuer"] == identity.did
 
 
-def test_a_keyring_that_cannot_be_read_never_stops_the_mcp_signer(monkeypatch, tmp_path):
-    """VOUCH_KEY names a keyring entry that cannot be read. The MCP signer
+@pytest.mark.skipif(os.name == "nt", reason="the stand-in vault is a shell script")
+def test_a_vault_that_is_locked_never_stops_the_mcp_signer(monkeypatch, tmp_path):
+    """The identity's lock is in an OS vault that says no. The MCP signer
     still starts, and its verify tool checks someone else's credential,
     which needs no key of its own. resolve_signer() gives None and
     identity_problem() says why; neither raises."""
@@ -3467,8 +3447,7 @@ def test_a_keyring_that_cannot_be_read_never_stops_the_mcp_signer(monkeypatch, t
     from vouch.servers import mcp_signer as notary
 
     identity, partner = generate_identity(), generate_identity(domain="partner.example")
-    _keyring_that_opens_later(monkeypatch, identity)
-    monkeypatch.setenv("VOUCH_KEY", "keyring:" + identity.did)
+    _vault_that_opens_later(identity)
     monkeypatch.delenv("VOUCH_DID", raising=False)
     signer = Signer(private_key=partner.private_key_jwk, did=partner.did)
     policy = tmp_path / "vouch-policy.json"
@@ -3488,10 +3467,9 @@ def test_a_keyring_that_cannot_be_read_never_stops_the_mcp_signer(monkeypatch, t
     try:
         notary._check_config_at_startup()
         assert autosign.resolve_signer() is None
-        assert autosign.identity_problem() == (
-            "looking for the identity failed "
-            "(VOUCH_KEY: the OS keyring entry cannot be read (KeyringLocked))"
-        )
+        problem = autosign.identity_problem()
+        assert problem.startswith("looking for the identity failed"), problem
+        assert _VAULT_LOCKED in problem
         assert notary._own_key_resolver() is None
         assert partner.did in notary._tool_trusted_issuers()
         intent = {"action": "read", "target": "t", "resource": "r"}
@@ -5365,7 +5343,11 @@ def test_on_windows_vouch_protocol_loads_and_a_call_with_no_signer_is_refused(tm
         home = tmp_path / mode
         home.mkdir()
         env = {
-            **{k: v for k, v in os.environ.items() if not k.startswith("VOUCH_") and k != "CI"},
+            **{
+                k: v
+                for k, v in os.environ.items()
+                if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT") and k != "CI"
+            },
             "HOME": str(home),
             "VOUCH_DIR": str(home / "vouch"),
             "PYTHONPATH": os.pathsep.join(sys.path),

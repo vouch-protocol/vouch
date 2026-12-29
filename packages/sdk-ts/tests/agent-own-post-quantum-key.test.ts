@@ -51,7 +51,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const files = (password?: string) => new EncryptedFileKeyStore({ keyDir: dir, password });
+const files = (password?: string) => new EncryptedFileKeyStore({ keyDir: dir, password, plain: password === undefined });
 
 function mlRow(): StoredKey {
   const made = generateMLDSAKeyPair();

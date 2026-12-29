@@ -84,8 +84,11 @@ def sidecar_binary(tmp_path_factory) -> str:
 
 
 def _env(home: Path, sidecar: str) -> Dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
-    # `vouch sidecar` runs the Go binary built from this tree.
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
+    # `vouch sidecar` runs the Go binary built from this tree, so the
+    # identity's lock goes to the test's stand-in vault.
     env["VOUCH_SIDECAR_BIN"] = sidecar
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)

@@ -90,6 +90,49 @@ public class AgentIdentityParityTests
         }
     }
 
+    // With no passphrase the lock goes to the OS vault, here the stand-in
+    // secret-tool of test-vectors/fake-vault, and the identity opens again with
+    // nothing to type. With no vault and no passphrase nothing is saved.
+    [Fact]
+    public void WithNoPassphraseTheLockGoesToTheVault()
+    {
+        if (OperatingSystem.IsWindows()) return; // the stand-in is a shell script; DPAPI is tested in the core
+        string folder = Directory.CreateTempSubdirectory("vouch-dotnet-vault-").FullName;
+        string tools = Path.Combine(folder, "tools");
+        Directory.CreateDirectory(tools);
+        string root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "test-vectors"))) root = Path.GetDirectoryName(root.TrimEnd('/', '\\'))!;
+        foreach (string tool in new[] { "secret-tool", "systemd-creds" })
+        {
+            string to = Path.Combine(tools, tool);
+            File.Copy(Path.Combine(root, "test-vectors", "fake-vault", tool), to);
+            File.SetUnixFileMode(to, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        var names = new[] { "VOUCH_DIR", "VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_KEY_PASSPHRASE", "VOUCH_VAULT", "PATH", "DBUS_SESSION_BUS_ADDRESS" };
+        var before = new Dictionary<string, string?>();
+        foreach (string name in names) before[name] = Environment.GetEnvironmentVariable(name);
+        try
+        {
+            foreach (string name in names[..5]) Environment.SetEnvironmentVariable(name, null);
+            Environment.SetEnvironmentVariable("VOUCH_DIR", Path.Combine(folder, "vouch"));
+            Environment.SetEnvironmentVariable("PATH", tools + Path.PathSeparator + before["PATH"]);
+            Environment.SetEnvironmentVariable("VOUCH_VAULT", "secret-service");
+            Environment.SetEnvironmentVariable("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus");
+            AgentIdentity me = AgentIdentity.Create();
+            Assert.Contains("locked by the Secret Service", me.Save());
+            Assert.Single(Directory.GetFiles(Path.Combine(tools, "store")));
+            Assert.Equal(me.Did, AgentIdentity.Load().Did);
+            Environment.SetEnvironmentVariable("VOUCH_VAULT", "none");
+            var refused = Assert.Throws<VouchException>(() => AgentIdentity.Create().Save(null, Path.Combine(folder, "other")));
+            Assert.Contains("--no-passphrase", refused.Message);
+        }
+        finally
+        {
+            foreach (var entry in before) Environment.SetEnvironmentVariable(entry.Key, entry.Value);
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
     [Fact]
     public void AKeyHeldElsewhereSignsAndAWrongOneIsRefused()
     {

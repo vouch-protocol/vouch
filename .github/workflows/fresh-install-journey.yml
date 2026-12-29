@@ -102,6 +102,9 @@ jobs:
         working-directory: ${{ runner.temp }}
         env:
           PYTHON: python
+          # The Linux runner has no OS vault, so `vouch init` locks the new
+          # identities with this passphrase, as a CI user would set it.
+          VOUCH_KEY_PASSPHRASE: ${{ runner.os == 'Linux' && 'journey-passphrase' || '' }}
         run: bash "$JOURNEY/cli_journey.sh"
 
       - name: Install @vouch-protocol-official/sdk from npm in a clean project

@@ -71,6 +71,7 @@ from vouch._template import field_names, fill_template, plain_number
 from vouch.keys import (
     IdentityDamagedError,
     IdentityExposedError,
+    IdentityVaultError,
     IdentityError,
     KeyManager,
     KeyPair,
@@ -216,8 +217,8 @@ def identity_problem() -> Optional[str]:
     key VOUCH_KEY names and VOUCH_DID cannot sign together (a did:key of a
     different key).
 
-    When looking for the identity fails with an error (a keyring that cannot
-    be read, for example), it is "looking for the identity failed (<that
+    When looking for the identity fails with an error (an OS vault that is
+    locked, for example), it is "looking for the identity failed (<that
     error>)", and the next look comes two seconds later.
     """
     try:
@@ -523,8 +524,8 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     provision identity:
 
       1. An explicit ``signer`` argument (a Signer or an AgentIdentity).
-      2. ``VOUCH_KEY``: a key inline, in a key file or in the OS keyring
-         (``keyring:<did>``), with ``VOUCH_DID``, or the DID the key file
+      2. ``VOUCH_KEY``: a key inline or in a key file, with ``VOUCH_DID``,
+         or the DID the key file
          names, or the key's did:key; or ``ephemeral[:<domain>]`` (a freshly generated
          key, logged loudly, because ephemeral identities are not auditable
          across restarts). See :mod:`vouch.keys.source`.
@@ -537,9 +538,9 @@ def resolve_signer(signer: Optional[Signer] = None) -> Optional[Signer]:
     says why. A signed call then does not run, unless a person let such
     calls run unsigned (see :func:`cannot_sign`). The answer is kept. Only when
     it is "no identity is saved", or after a look that failed with an error
-    (a keyring that cannot be read, for example), does this look again, at
+    (an OS vault that is locked, for example), does this look again, at
     most every two seconds, so an identity ``vouch init`` saves later, or a
-    keyring that opens later, is used without a restart. Any other problem (a
+    vault that opens later, is used without a restart. Any other problem (a
     locked or damaged identity, a broken ``VOUCH_KEY``) is kept: once it is
     fixed, restart the program and it signs. Two threads may look at once;
     neither waits for the other.
@@ -662,7 +663,7 @@ def _public_x(jwk_json: str) -> Optional[str]:
 
 
 def open_saved_identity(
-    km: KeyManager, wanted_did: Optional[str] = None
+    km: KeyManager, wanted_did: Optional[str] = None, vault_errors: bool = False
 ) -> Tuple[Optional[KeyPair], Optional[str], Optional[str]]:
     """The saved identity this process signs as, the passphrase that opened
     it, and why none can be used: ``(keypair, passphrase, problem)``.
@@ -672,7 +673,9 @@ def open_saved_identity(
     several are saved and none is named, when the named one is not saved,
     when it is locked with no passphrase set, or when a saved identity is
     damaged or cannot be opened, the problem says so: never another identity,
-    and never a throwaway one.
+    and never a throwaway one. With ``vault_errors``, an OS vault that does
+    not give the lock back (it may open later) raises IdentityVaultError
+    instead.
     """
     saved = sorted({entry["did"] for entry in km.list_identities()})
     wanted = wanted_did or os.getenv("VOUCH_DID") or None
@@ -728,6 +731,10 @@ def open_saved_identity(
         return None, None, f"VOUCH_KEY_PASSPHRASE is not the passphrase of {did}"
     except IdentityExposedError as e:
         return None, None, str(e)
+    except IdentityVaultError as e:
+        if vault_errors:
+            raise
+        return None, None, str(e)
     except (IdentityError, OSError) as e:
         return None, None, f"the identity {did} cannot be read ({e})"
 
@@ -738,7 +745,9 @@ def _signer_from_keystore(
     """The saved identity to sign as (see :func:`open_saved_identity`), and
     whether to stop looking: no signer is returned when none can be used, and
     the search stops unless nothing is saved at all."""
-    kp, passphrase, problem = open_saved_identity(km, wanted_did)
+    # A vault that does not give the lock back may open later (a keyring
+    # that unlocks at login): that look fails, and the next one tries again.
+    kp, passphrase, problem = open_saved_identity(km, wanted_did, vault_errors=True)
     if problem is not None:
         look.refuse(problem)
         return None, True
@@ -795,8 +804,6 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
         try:
             private_key, file_did = load_private_key(spec, passphrase_from_env())
         except KeySourceError as e:
-            if spec.kind == "keyring":  # one still locked may open: a look that failed
-                raise
             look.refuse(str(e))
             return None
         try:

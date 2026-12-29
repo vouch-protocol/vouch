@@ -709,7 +709,10 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
   }
   const osTag = osName(opts.platform);
   const exe = BINARY_NAME + exeSuffix(osTag);
-  for (const folder of (env.PATH ?? '').split(path.delimiter).filter(Boolean)) {
+  // Only folders named by a full path count, as in the Rust core: a
+  // relative one, such as "." or an empty entry, would run whatever
+  // vouch-sidecar sits in the current folder.
+  for (const folder of (env.PATH ?? '').split(path.delimiter).filter((f) => path.isAbsolute(f))) {
     const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }
@@ -721,7 +724,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
     folders.push(inFolder(gopath, 'bin'));
   }
   folders.push(inFolder(inFolder(home(env), 'go'), 'bin'));
-  for (const folder of folders) {
+  for (const folder of folders.filter((f) => path.isAbsolute(f))) {
     const candidate = inFolder(folder, exe);
     if (executable(candidate)) return candidate;
   }

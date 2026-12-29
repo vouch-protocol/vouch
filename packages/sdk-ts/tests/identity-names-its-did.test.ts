@@ -24,7 +24,7 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-const store = (password?: string) => new EncryptedFileKeyStore({ keyDir: dir, password });
+const store = (password?: string) => new EncryptedFileKeyStore({ keyDir: dir, password, plain: password === undefined });
 
 async function identityFor(did: string): Promise<StoredIdentity> {
   const keys = await generateIdentity();

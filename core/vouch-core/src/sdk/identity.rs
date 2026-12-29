@@ -338,9 +338,11 @@ impl AgentIdentity {
         ))
     }
 
-    /// Save this identity, locked with `passphrase` when one is given, in
-    /// `key_dir` or the keystore (`~/.vouch/keys`). What comes back says where.
-    /// With no passphrase the private key is written in the clear.
+    /// Save this identity, in `key_dir` or the keystore (`~/.vouch/keys`),
+    /// locked with `passphrase` when one is given. With none, the lock is a
+    /// random key kept in the OS vault (the macOS Keychain, Windows DPAPI, or
+    /// the TPM or Secret Service on Linux), else `VOUCH_KEY_PASSPHRASE`; with
+    /// neither, the save is refused. What comes back says where.
     pub fn save(&self, passphrase: Option<&str>, key_dir: Option<&str>) -> Result<String> {
         let Key::Here(key) = &self.key else {
             return Err(refused(format!(

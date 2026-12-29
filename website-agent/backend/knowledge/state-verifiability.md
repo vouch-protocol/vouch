@@ -891,7 +891,8 @@ These are the command-line flags:
 | `--policy <FILE>` | `VOUCH_POLICY`, else `./vouch-policy.json` | The policy file. `vouch policy check` tells you if it is right |
 | `--did` | the only saved identity | Picks the vitals service's own identity from the keystore, as the sidecar does |
 | `--key <file>` | the keystore | Uses a key file instead (the one Multikey format, see "Pointing a service at a key" in Managing DIDs and Keys) |
-| `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when `VOUCH_KEY_PASSPHRASE` is set |
+| `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. Its lock is kept in the OS vault, or `VOUCH_KEY_PASSPHRASE` locks it when that is set |
+| `--no-passphrase` | off | With `--create-identity`, keeps the new key with no lock at all, for a container with no OS vault. The heartbeat image sets it for you. `VOUCH_KEY_PASSPHRASE` still locks it when set |
 | `--dev` | off | Uses a throwaway key. Needs `--did`, as in `--dev --did did:web:localhost` |
 | `--host` | 127.0.0.1 | Address to listen on. Also `VOUCH_VITALS_HOST`. On this machine only, the vitals service answers requests whose Host names this machine |
 | `--port` | 8088 | HTTP listen port. Also `VOUCH_VITALS_PORT` |
@@ -1042,6 +1043,8 @@ mkdir -p vitals && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \
   ghcr.io/vouch-protocol/heartbeat:latest \
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
+
+A container has no OS vault, so the image keeps that key with no lock (it passes `--no-passphrase` for you), readable only by the user it runs as. Keep `/data` on a volume only that user can read. To lock the key, pass a passphrase from your secret store as `VOUCH_KEY_PASSPHRASE`, the same one on every start. To bring your own key, mount its file and pass `--key <file>` in place of `--create-identity`.
 
 **Kubernetes.** The `vouch-heartbeat.yaml` that `vouch onboard` writes is a
 Kubernetes Service and StatefulSet. It runs one vitals service per pod, each with its

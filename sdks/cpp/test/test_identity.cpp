@@ -105,6 +105,38 @@ static void saved_identity() {
   check(std::system(rm.c_str()) == 0, "cleaned up");
 }
 
+// With no passphrase the lock goes to the OS vault, here the stand-in
+// secret-tool of test-vectors/fake-vault, and the identity opens again with
+// nothing to type. With no vault and no passphrase nothing is saved.
+static void vault_locked() {
+  char folder[] = "/tmp/vouch-cpp-vault-XXXXXX";
+  check(mkdtemp(folder) != nullptr, "a folder");
+  const std::string tools = std::string(folder) + "/tools";
+  const std::string copy = "mkdir -p " + tools + " && cp ../../../test-vectors/fake-vault/secret-tool ../../../test-vectors/fake-vault/systemd-creds " + tools + " && chmod 700 " + tools + "/*";
+  check(std::system(copy.c_str()) == 0, "the stand-in vault");
+  const char* path = getenv("PATH");
+  const std::string before = path ? path : "";
+  setenv("PATH", (tools + ":" + before).c_str(), 1);
+  setenv("VOUCH_VAULT", "secret-service", 1);
+  setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent-test-bus", 1);
+  setenv("VOUCH_DIR", (std::string(folder) + "/vouch").c_str(), 1);
+  const AgentIdentity me = AgentIdentity::create();
+  check(me.save().find("locked by the Secret Service") != std::string::npos, "the lock goes to the vault");
+  check(AgentIdentity::load().did() == me.did(), "it opens with nothing to type");
+  setenv("VOUCH_VAULT", "none", 1);
+  bool refused = false;
+  try {
+    AgentIdentity::create().save("", std::string(folder) + "/other");
+  } catch (const std::exception& e) {
+    refused = std::string(e.what()).find("--no-passphrase") != std::string::npos;
+  }
+  check(refused, "no vault and no passphrase: nothing is saved");
+  setenv("PATH", before.c_str(), 1);
+  unsetenv("DBUS_SESSION_BUS_ADDRESS");
+  unsetenv("VOUCH_DIR");
+  check(std::system((std::string("rm -rf ") + folder).c_str()) == 0, "cleaned up");
+}
+
 static void key_held_elsewhere() {
   // The key service stands in as another identity's own signature.
   const std::string pair = [] {
@@ -179,7 +211,12 @@ static void chains() {
 }
 
 int main() {
+  // No test reaches this computer's real OS vault unless it asks for the
+  // stand-in one.
+  const char* real = getenv("VOUCH_TEST_REAL_VAULT");
+  if (!real || std::string(real) != "1") setenv("VOUCH_VAULT", "none", 1);
   saved_identity();
+  vault_locked();
   key_held_elsewhere();
   chains();
   std::printf("%d checks, %d failed\n", checks, failures);

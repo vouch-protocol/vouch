@@ -15,8 +15,8 @@ from __future__ import annotations
 from typing import Dict
 
 _KEY_FORMS = (
-    "Use it when the key is not the one 'vouch init' saved: a key file on a build server, "
-    "or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. "
+    "Use it when the key is not the one 'vouch init' saved, such as a key file on a build "
+    "server. Give it as a file path or ephemeral. "
     "The key itself never goes on the command line."
 )
 
@@ -69,13 +69,13 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
-            "asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; "
-            "without it the key is saved in plain text, readable only by you."
+            "asks no questions. The key's lock goes to the OS vault; with no vault, set "
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
-            "Use it on a throwaway machine, such as a test container, where a passphrase only "
-            "gets in the way. The key is saved in plain text, readable only by you, even when "
-            "VOUCH_KEY_PASSPHRASE is set."
+            "Use it on a throwaway machine, such as a test container, with no OS vault, where a "
+            "passphrase only gets in the way. The key is saved in plain text, readable only by "
+            "you, even when VOUCH_KEY_PASSPHRASE is set."
         ),
     },
     "whoami": {
@@ -221,8 +221,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "again before it ends: a running server reads the new file by itself."
         ),
         "--key KEY": (
-            "Use it when the agent's key is not the saved identity: point at a key file, or a "
-            "system keyring entry."
+            "Use it when the agent's key is not the saved identity: point at a key file."
         ),
         "--did DID": (
             "Use it when several identities are saved, to say which agent runs in the workspace."
@@ -565,8 +564,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no "
-            "questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it"
-            " the key is saved in plain text, readable only by you."
+            "questions. The key's lock goes to the OS vault; with no vault, set "
+            "VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
             "Use it on a throwaway machine, such as a test container. The key is saved in plain "
@@ -667,8 +666,8 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard, for example a provisioning script. It asks no"
-            " questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved "
-            "encrypted; without it the key is saved in plain text, readable only by you."
+            " questions. A newly generated agent key's lock goes to the OS vault; with no vault, "
+            "set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         ),
         "--no-passphrase": (
             "Use it when a newly generated agent key should be saved without a passphrase on "
@@ -953,7 +952,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "-key file": (
             "Use it when the key is not in the key store: a key file mounted into a container, "
-            "the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key "
+            "a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key "
             "version>), or ephemeral for a test run."
         ),
         "-otel-endpoint string": (
@@ -992,10 +991,6 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it to choose where the key file is written. It never overwrites a file that is "
             "already there."
         ),
-        "--to-keyring": (
-            "Use it when you want the key in the system keyring, so the sidecar can use --key "
-            "keyring:<did> and no key file lies around. It needs the keyring package."
-        ),
     },
     "vitals": {
         "--did DID": (
@@ -1014,7 +1009,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--create-identity": (
             "Use it on a fresh machine where the key store is empty, such as a new server. It "
             "makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is"
-            " set."
+            " set, else by the OS vault."
+        ),
+        "--no-passphrase": (
+            "Use it with --create-identity in a container with no OS vault, such as the heartbeat"
+            " image, which sets it. The new key is kept with no lock, so keep its folder on a "
+            "volume only the service can read. VOUCH_KEY_PASSPHRASE still locks it when set."
         ),
         "--policy FILE": (
             "Use it to say which agents the vitals service accepts, how often they must beat and how "
@@ -1097,6 +1097,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Both proofs are the default: did.json lists the post-quantum key and the sidecar "
             "signs with both. Use --no-post-quantum only when every verifier you serve still "
             "checks Ed25519 alone."
+        ),
+        "--no-passphrase": (
+            "Use it in a script on a machine with no OS vault, such as a container or CI, when "
+            "the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in "
+            "the OS vault, or asks for a passphrase at a terminal."
         ),
     },
 }

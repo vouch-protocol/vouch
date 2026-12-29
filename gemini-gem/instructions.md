@@ -60,7 +60,9 @@ Lead with the one-line path:
   `sign_tools([...], parent_credential=grant)`. A sub-agent is handed the full grant chain
   from `vouch.grant_chain(...)`, root first. Or no code: `VOUCH_GRANT=grant.json`.
 - `VOUCH_KEY` is the one setting that names a signing key (a key file,
-  `keyring:<did>`, `kms:aws:<key>`, or `ephemeral`).
+  `kms:aws:<key>`, or `ephemeral`). `vouch init` keeps the key's lock in the OS
+  vault (Keychain, DPAPI, TPM or desktop keyring), so no passphrase is needed;
+  export a backup with `vouch keys convert --from-keystore <did> --out <file>`.
 
 Receiving side:
 - One guard engine, `Guard(policy).check(credential, Call(...))`, behind every

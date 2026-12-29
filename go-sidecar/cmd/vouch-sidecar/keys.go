@@ -64,7 +64,7 @@ type identity struct {
 type keyOptions struct {
 	did         string    // --did; may be empty when the key source names the DID
 	envDID      string    // VOUCH_DID: the identity to use when --did is not given
-	keyPath     string    // a key file, or keyring:<did> (--key or VOUCH_KEY)
+	keyPath     string    // a key file (--key or VOUCH_KEY)
 	inlineKey   string    // a private Multikey or a key file given as VOUCH_KEY itself
 	keystoreDir string    // where `vouch init` saves identities; "" when unknown
 	random      io.Reader // source of the ephemeral key
@@ -89,7 +89,7 @@ type keyOptions struct {
 // With nothing configured it looks in the keystore, the folder where
 // `vouch init` saves identities: the identity for --did, or the only identity
 // there when --did is not given. A key named by --key or VOUCH_KEY (a key
-// file, keyring:<did>, or the key itself) takes its place, and ephemeral
+// file or the key itself) takes its place, and ephemeral
 // swaps in a random key for one run. When none of
 // these yields a key, startup fails: the sidecar never invents a lasting key.
 func resolveIdentity(o keyOptions) (identity, error) {
@@ -116,9 +116,6 @@ func resolveIdentityKey(o keyOptions) (identity, error) {
 	switch {
 	case o.keyPath != "" && o.inlineKey != "":
 		return identity{}, fmt.Errorf("set only one of --key and %s", keyEnv)
-
-	case strings.HasPrefix(o.keyPath, keyringPrefix):
-		return identityFromKeyring(strings.TrimPrefix(o.keyPath, keyringPrefix), o.did)
 
 	case o.keyPath != "":
 		top, err := readKeyFile(o.keyPath)
@@ -189,7 +186,7 @@ func inlineIdentity(text, did string) (identity, error) {
 	algorithm, seed, err := signer.DecodeSecretMultikey(text)
 	if err != nil || algorithm != "Ed25519" {
 		return identity{}, fmt.Errorf("%s holds no private Ed25519 Multikey: give a key file path, "+
-			"keyring:<did>, kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
+			"kms:..., ephemeral, or the key itself (z3u2...)", keyEnv)
 	}
 	if did == "" {
 		if did, err = signer.DIDKeyFromEd25519(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)); err != nil {
@@ -329,7 +326,13 @@ func identityFromKeystore(dir, did, passphrase string, ask func(string) (string,
 	// the stated public key, then read the further keys.
 	var privateText string
 	var sealed cipher.AEAD
-	if locked {
+	if params := vaultParams(top); locked && params != nil {
+		// Its lock is in the OS vault: no passphrase is asked for or used.
+		sealed, privateText, err = openVaultIdentity(top, did, params)
+		if err != nil {
+			return identity{}, err
+		}
+	} else if locked {
 		if passphrase == "" && ask != nil {
 			if passphrase, err = ask(did); err != nil {
 				return identity{}, fmt.Errorf("read the passphrase for %s: %w", shownDID(did), err)

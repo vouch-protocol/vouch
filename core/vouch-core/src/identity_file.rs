@@ -97,6 +97,18 @@ const SALT_LEN: usize = 16;
 
 const DECRYPT_FAILED: &str = "Decryption failed. Invalid password or corrupted file.";
 const LOCKED: &str = "Password required to decrypt identity";
+const VAULT_LOCKED: &str = "this identity file is locked with a lock kept in the OS vault, so \
+     only the keystore of the computer that saved it opens it";
+
+/// Whether an identity file is locked by a lock in the OS vault
+/// (`os_vault.rs`), not by a passphrase.
+fn is_vault_locked(data: &J) -> bool {
+    matches!(data.get("encrypted"), Some(J::Bool(true)))
+        && data
+            .get("kdf")
+            .and_then(|kdf| kdf.get("algo"))
+            .is_some_and(|algo| algo.is("os-vault"))
+}
 
 /// What is said of a key file in the older formats.
 const OLDER_FORMAT: &str =
@@ -946,6 +958,8 @@ enum Refusal {
     Damaged(String),
     /// The file names another identity.
     Other(String),
+    /// Its lock is in the OS vault, which only the keystore reaches.
+    Vault(String),
 }
 
 impl Refusal {
@@ -955,6 +969,7 @@ impl Refusal {
             Refusal::Password(t) => ("password", t),
             Refusal::Damaged(t) => ("damaged", t),
             Refusal::Other(t) => ("other", t),
+            Refusal::Vault(t) => ("vault", t),
         };
         json!({"problem": {"kind": kind, "text": text}})
     }
@@ -968,6 +983,36 @@ fn damaged(what: &str) -> Refusal {
 
 /// Open the bytes of a saved identity for `did`.
 fn open_bytes(raw: &[u8], did: &str, passphrase: Option<&str>) -> Opened<(Keys, bool)> {
+    open_bytes_with(raw, did, passphrase, None)
+}
+
+#[cfg(feature = "identity-store")]
+/// Open the bytes of an identity file locked by `lock`, the lock the OS
+/// vault gave back. The answer is the one of `openFile`: `{"keys",
+/// "locked"}` or `{"problem": {"kind", "text"}}`.
+pub(crate) fn open_with_lock(raw: &[u8], did: &str, lock: &[u8; KEY_LEN]) -> Value {
+    match open_bytes_with(raw, did, None, Some(lock)) {
+        Ok((keys, locked)) => {
+            let mut answer = answer_with("keys", keys_to_json(&keys));
+            answer["locked"] = Value::Bool(locked);
+            answer
+        }
+        Err(Refusal::Password(_)) => Refusal::Damaged(format!(
+            "identity file is damaged: {}",
+            "the lock the OS vault keeps does not open it, so it was changed, or its lock was \
+             replaced"
+        ))
+        .answer(),
+        Err(refusal) => refusal.answer(),
+    }
+}
+
+fn open_bytes_with(
+    raw: &[u8],
+    did: &str,
+    passphrase: Option<&str>,
+    known_key: Option<&[u8; KEY_LEN]>,
+) -> Opened<(Keys, bool)> {
     if raw.len() > MAX_FILE_BYTES {
         return Err(damaged("it is too large"));
     }
@@ -990,7 +1035,7 @@ fn open_bytes(raw: &[u8], did: &str, passphrase: Option<&str>) -> Opened<(Keys, 
             crate::sign_request::plain_did(did)
         )));
     }
-    open_data(&data, did, passphrase, None)
+    open_data(&data, did, passphrase, known_key)
 }
 
 /// Open an identity file already read as JSON. With `known_key`, that key
@@ -1015,8 +1060,16 @@ fn open_data(
     let mut row_key: Option<Zeroizing<[u8; KEY_LEN]>> = None;
     let private_jwk: Option<Zeroizing<String>>;
     if locked {
-        let Some(passphrase) = passphrase else {
-            return Err(Refusal::Locked(LOCKED.into()));
+        let in_vault = is_vault_locked(data);
+        // A vault lock opens only with the lock itself: a passphrase given
+        // with it is not used.
+        let passphrase = match (in_vault, known_key) {
+            (true, Some(_)) => "",
+            (true, None) => return Err(Refusal::Vault(VAULT_LOCKED.into())),
+            (false, _) => match passphrase {
+                Some(passphrase) => passphrase,
+                None => return Err(Refusal::Locked(LOCKED.into())),
+            },
         };
         // The cheap parts first, so a crafted file cannot make the reader
         // run scrypt before it can say no.
@@ -1024,7 +1077,11 @@ fn open_data(
             Some(kdf @ J::Obj(_)) => kdf.get("params"),
             _ => None,
         };
-        let (salt, n, r, p) = scrypt_settings(params)?;
+        let (salt, n, r, p) = if in_vault {
+            (Zeroizing::new(Vec::new()), 0, 0, 0)
+        } else {
+            scrypt_settings(params)?
+        };
         let cipher = data.get("cipher");
         let (Some(nonce), Some(sealed)) = (
             cipher
@@ -1536,12 +1593,51 @@ pub(crate) fn sealed_text(keys: &Keys, passphrase: &str) -> Result<Zeroizing<Str
     seal_keys(keys, passphrase)
 }
 
+#[cfg(feature = "identity-store")]
+/// The text of an identity file locked with `lock`, a random key the OS
+/// vault keeps. `params` say where the vault keeps it (`os_vault.rs`).
+pub(crate) fn vault_sealed_text(
+    keys: &Keys,
+    lock: &[u8; KEY_LEN],
+    params: &Value,
+) -> Result<Zeroizing<String>> {
+    let kdf = members(vec![
+        ("algo", plain("os-vault")),
+        ("params", from_value(params)),
+    ]);
+    seal_with(keys, lock, kdf, None)
+}
+
 /// The text of a locked identity file, as the reference writes it.
 fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
     let fail = || CoreError::Crypto("the identity could not be locked".into());
     let salt: [u8; SALT_LEN] = fresh()?;
     let key = locked_box::passphrase_key(passphrase.as_bytes(), &salt, SEAL_N, SEAL_R, SEAL_P)
         .ok_or_else(fail)?;
+    let kdf = members(vec![
+        ("algo", plain("scrypt")),
+        (
+            "params",
+            members(vec![
+                ("n", J::Int(SEAL_N.to_string())),
+                ("r", J::Int(SEAL_R.to_string())),
+                ("p", J::Int(SEAL_P.to_string())),
+                ("salt", plain(&STANDARD.encode(salt))),
+            ]),
+        ),
+    ]);
+    seal_with(keys, &key, kdf, Some(passphrase))
+}
+
+/// The text of an identity file locked with `key`, whose `kdf` member says
+/// how the key is found again.
+fn seal_with(
+    keys: &Keys,
+    key: &[u8; KEY_LEN],
+    kdf: J,
+    passphrase: Option<&str>,
+) -> Result<Zeroizing<String>> {
+    let fail = || CoreError::Crypto("the identity could not be locked".into());
     let rows: Vec<(&str, &str, Vec<u8>, &[u8])> = [
         keys.mldsa
             .as_ref()
@@ -1563,7 +1659,7 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
         }
     }
     let (private_jwk, public_jwk) = ed25519_jwks(&keys.seed, &keys.public);
-    let main = locked_box::seal(&key, &nonces[0], private_jwk.as_bytes(), b"").ok_or_else(fail)?;
+    let main = locked_box::seal(key, &nonces[0], private_jwk.as_bytes(), b"").ok_or_else(fail)?;
     let mut list: Vec<J> = Vec::new();
     for ((alg, slot, public, secret), nonce) in rows.iter().zip(&nonces[1..]) {
         let public_key = if *alg != SLHDSA128 {
@@ -1572,7 +1668,7 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
             crate::multikey::encode_slhdsa128_public(public)?
         };
         let bound = row_binding(&keys.did, slot, alg, &public_key);
-        let sealed = locked_box::seal(&key, nonce, secret, &bound).ok_or_else(fail)?;
+        let sealed = locked_box::seal(key, nonce, secret, &bound).ok_or_else(fail)?;
         list.push(members(vec![
             ("id", plain(slot)),
             ("alg", plain(alg)),
@@ -1587,21 +1683,7 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
         ("algo", plain("Ed25519")),
         ("public_key", plain(&public_jwk)),
         ("encrypted", J::Bool(true)),
-        (
-            "kdf",
-            members(vec![
-                ("algo", plain("scrypt")),
-                (
-                    "params",
-                    members(vec![
-                        ("n", J::Int(SEAL_N.to_string())),
-                        ("r", J::Int(SEAL_R.to_string())),
-                        ("p", J::Int(SEAL_P.to_string())),
-                        ("salt", plain(&STANDARD.encode(salt))),
-                    ]),
-                ),
-            ]),
-        ),
+        ("kdf", kdf),
         ("cipher", sealed_box(&nonces[0], &main)),
     ];
     if !list.is_empty() {
@@ -1613,7 +1695,7 @@ fn seal_keys(keys: &Keys, passphrase: &str) -> Result<Zeroizing<String>> {
     let opened = read_json(&text, true)
         .ok()
         .filter(|(_, lone)| !lone)
-        .and_then(|(data, _)| open_data(&data, &keys.did, Some(passphrase), Some(&key)).ok());
+        .and_then(|(data, _)| open_data(&data, &keys.did, passphrase, Some(key)).ok());
     match opened {
         Some((again, true)) if same_keys(&again, keys) => Ok(text),
         _ => Err(fail()),

@@ -34,6 +34,22 @@ PASSWORD = "correct horse battery staple"
 INTENT = {"action": "read.file", "target": "report", "resource": "https://api.example.com/r/1"}
 
 
+@pytest.fixture(autouse=True)
+def saved_with_no_lock_unless_a_passphrase(monkeypatch):
+    """These tests are about the files themselves: one with no passphrase is
+    saved with no lock at all, as `vouch init --no-passphrase` saves it. The
+    lock the OS vault keeps is tested in test_os_vault.py."""
+    for name in ("save_identity", "create_identity"):
+        real = getattr(KeyManager, name)
+
+        def no_lock(self, identity, password=None, plain=None, _real=real):
+            return _real(
+                self, identity, password, plain=password is None if plain is None else plain
+            )
+
+        monkeypatch.setattr(KeyManager, name, no_lock)
+
+
 @pytest.fixture
 def km(tmp_path):
     return KeyManager(str(tmp_path))
@@ -381,7 +397,9 @@ def test_the_private_key_is_not_printed_with_the_identity():
 
 
 def init(domain="agent.example.com"):
-    return cli.cmd_init(types.SimpleNamespace(domain=domain, env=False, yes=True))
+    return cli.cmd_init(
+        types.SimpleNamespace(domain=domain, env=False, yes=True, no_passphrase=True)
+    )
 
 
 @pytest.mark.post_quantum_default

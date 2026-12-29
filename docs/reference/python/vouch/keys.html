@@ -34,6 +34,7 @@
                     <li><a href="keys/kms.html">kms</a></li>
                     <li><a href="keys/source.html">source</a></li>
                     <li><a href="keys/store.html">store</a></li>
+                    <li><a href="keys/vault.html">vault</a></li>
             </ul>
 
             <h2>API Documentation</h2>
@@ -171,6 +172,12 @@
 
             </li>
             <li>
+                    <a class="class" href="#IdentityVaultError">IdentityVaultError</a>
+                            <ul class="memberlist">
+                </ul>
+
+            </li>
+            <li>
                     <a class="class" href="#IdentityBusyError">IdentityBusyError</a>
                             <ul class="memberlist">
                 </ul>
@@ -276,6 +283,9 @@
                                 <a class="variable" href="#NewIdentity.locked">locked</a>
                         </li>
                         <li>
+                                <a class="variable" href="#NewIdentity.vault">vault</a>
+                        </li>
+                        <li>
                                 <a class="variable" href="#NewIdentity.key_file">key_file</a>
                         </li>
                         <li>
@@ -373,8 +383,8 @@ Uses Scrypt for key derivation and ChaCha20Poly1305 for authenticated encryption
     <a class="headerlink" href="#ask_new_passphrase"></a>
     
             <div class="docstring"><p>Ask the person at the terminal for the passphrase of a new identity:
-<code>(answered, passphrase)</code>. Empty means no passphrase (None); a passphrase
-is typed twice. <code>answered</code> is False, and the reason is printed, when the
+<code>(answered, passphrase)</code>. Empty means no passphrase (None), which the
+caller refuses; a passphrase is typed twice. <code>answered</code> is False, and the reason is printed, when the
 two do not match, the person cancels (end of input, Ctrl-C) or gives no
 answer in time: then no identity is saved. <code>vouch init</code> uses this.</p>
 
@@ -828,6 +838,23 @@ change, or it belongs to another user. It is not used.</p>
 
 
                 </section>
+                <section id="IdentityVaultError">
+                    <div class="attr class">
+            
+    <span class="def">class</span>
+    <span class="name">IdentityVaultError</span><wbr>(<span class="base"><a href="#IdentityError">IdentityError</a></span>):
+
+        
+    </div>
+    <a class="headerlink" href="#IdentityVaultError"></a>
+    
+            <div class="docstring"><p>The OS vault that keeps the identity's lock did not give it back (a
+locked keyring, say, or a file copied from another computer). It may open
+later, once the vault does.</p>
+</div>
+
+
+                </section>
                 <section id="IdentityBusyError">
                     <div class="attr class">
             
@@ -962,13 +989,22 @@ or (IdentityExposedError) other users can read or change it.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">save_identity</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>, </span><span class="param"><span class="n">password</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">):</span></span>
+        <span class="name">save_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>,</span><span class="param">	<span class="n">password</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">plain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#KeyManager.save_identity"></a>
     
-            <div class="docstring"><p>Save identity to disk. Encrypts the private keys if password provided.</p>
+            <div class="docstring"><p>Save identity to disk, and say how it is locked.</p>
+
+<p>The lock, in this order: <code>password</code> when one is given; none at all
+with <code>plain</code> (<code>vouch init --no-passphrase</code>); a random lock kept in
+the OS vault (see <code><a href="keys/vault.html">vouch.keys.vault</a></code>); <code>VOUCH_KEY_PASSPHRASE</code>.
+Saving again makes a new lock, and the old one is taken out of the
+vault once the new file is in place, as the Rust core does. With none
+of these
+the save is refused with <code><a href="keys/vault.html#NoVaultError">vouch.keys.vault.NoVaultError</a></code>, whose
+message says how to go on.</p>
 
 <p>The Ed25519 key keeps the fields it has always had, so earlier readers
 still open the file. Any further keys (see <code><a href="#KeyPair.additional_keys">KeyPair.additional_keys</a></code>)
@@ -1010,14 +1046,15 @@ key is never replaced with a new one on its own.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">create_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>,</span><span class="param">	<span class="n">password</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">create_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">identity</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>,</span><span class="param">	<span class="n">password</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">plain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#KeyManager.create_identity"></a>
     
             <div class="docstring"><p>Save a new identity, refusing to replace any file already saved under
-its name. Two programs creating the same identity at once: one saves,
+its name. It is locked as <code><a href="#KeyManager.save_identity">save_identity()</a></code> locks it, and what
+comes back says how. Two programs creating the same identity at once: one saves,
 the other gets IdentityExistsError.</p>
 
 <p>A new identity also gets its lineage file (see <code><a href="#KeyManager.start_lineage">start_lineage</a></code>), so
@@ -1388,7 +1425,7 @@ not be written.</p>
                             <div id="NewIdentity.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">NewIdentity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">locked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">key_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">NewIdentity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n"><a href="#KeyPair">KeyPair</a></span>,</span><span class="param">	<span class="n">path</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">locked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">vault</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -1431,6 +1468,18 @@ not be written.</p>
     
 
                             </div>
+                            <div id="NewIdentity.vault" class="classattr">
+                                <div class="attr variable">
+            <span class="name">vault</span><span class="annotation">: Optional[str]</span>        =
+<span class="default_value">None</span>
+
+        
+    </div>
+    <a class="headerlink" href="#NewIdentity.vault"></a>
+    
+    
+
+                            </div>
                             <div id="NewIdentity.key_file" class="classattr">
                                 <div class="attr variable">
             <span class="name">key_file</span><span class="annotation">: Optional[str]</span>        =
@@ -1460,7 +1509,7 @@ not be written.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">make_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">passphrase</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeyManager">KeyManager</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeyPair">KeyPair</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n"><a href="#NewIdentity">NewIdentity</a></span>:</span></span>
+        <span class="name">make_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">passphrase</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">km</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeyManager">KeyManager</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#KeyPair">KeyPair</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_file</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">plain</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n"><a href="#NewIdentity">NewIdentity</a></span>:</span></span>
 
         
     </div>
@@ -1470,17 +1519,22 @@ not be written.</p>
 
 <p><code>keys</code> are made with <code><a href="#new_keys">new_keys()</a></code> when not given (a did:key with its
 post-quantum key). They are saved in the keystore (<code>km</code>, default the
-usual one), locked with <code>passphrase</code> when there is one, else in a file
-only their owner can read, together with the start of their heartbeat
-lineage. Without a passphrase, a key file is written too (unless
-<code>key_file</code> is False). The passphrase is only used here: it is never
-kept, logged or put in the environment. The keystore's log line about a
-key saved without a passphrase is held back: the caller says it.</p>
+usual one), together with the start of their heartbeat lineage. The lock
+is <code>passphrase</code> when there is one; none at all with <code>plain</code>; else a
+random lock kept in the OS vault; else VOUCH_KEY_PASSPHRASE (see
+<code><a href="#KeyManager.save_identity">KeyManager.save_identity()</a></code>). Only with <code>plain</code> is a key file
+written too (unless <code>key_file</code> is False): any other lock would be
+pointless next to a copy of the key in the clear. The passphrase is only
+used here: it is never kept, logged or put in the environment. The
+keystore's log line about a key saved without a passphrase is held back:
+the caller says it.</p>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
 <li><strong>IdentityExistsError:</strong>  an identity is already saved under that name.</li>
+<li><strong><a href="keys/vault.html#NoVaultError">vouch.keys.vault.NoVaultError</a>:</strong>  no vault and no passphrase, and not
+<code>plain</code>; the message says how to go on.</li>
 <li><strong>Exception:</strong>  whatever saving it raised (for example OSError).</li>
 </ul>
 </div>

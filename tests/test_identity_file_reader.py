@@ -467,10 +467,10 @@ def test_keystore_reads_and_checks_the_post_quantum_key(tmp_path):
     keys = generate_identity("agent.example.com")
     keys.additional_keys.append(_mldsa_key())
     km = KeyManager(str(tmp_path))
-    km.save_identity(keys)
+    km.save_identity(keys, plain=True)
 
     assert km.load_identity(DID).mldsa_keypair() == keys.mldsa_keypair()
-    km.save_identity(km.load_identity(DID))  # saving checks the key too
+    km.save_identity(km.load_identity(DID), plain=True)  # saving checks the key too
 
     # Damage is still found: a public key that is not this private key's.
     other = multikey.encode_mldsa_public(bytes(1312))

@@ -29,14 +29,14 @@ def keystore(tmp_path, monkeypatch):
         KeyManager, "__init__", lambda self, key_dir=str(directory): orig_init(self, str(directory))
     )
     for name in list(os.environ):
-        if name.startswith("VOUCH_") and name != "VOUCH_DIR":
+        if name.startswith("VOUCH_") and name not in ("VOUCH_DIR", "VOUCH_VAULT"):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.chdir(tmp_path)
     return directory
 
 
-def _init(capsys) -> str:
-    assert cli.main(["init", "--yes"]) == 0
+def _init(capsys, *extra: str) -> str:
+    assert cli.main(["init", "--yes", *extra]) == 0
     out = capsys.readouterr().out
     return next(line.split("DID: ", 1)[1] for line in out.splitlines() if line.startswith("DID: "))
 
@@ -48,7 +48,9 @@ def _key_file(keystore: Path) -> Path:
 
 
 def test_init_writes_a_key_file_that_vouch_key_reads(keystore, capsys, monkeypatch):
-    did = _init(capsys)
+    # Only an identity saved with no lock gets a key file: one whose lock the
+    # OS vault keeps never sits in the clear.
+    did = _init(capsys, "--no-passphrase")
     path = _key_file(keystore)
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     keys = keyfile.load(str(path))
@@ -64,7 +66,7 @@ def test_init_writes_a_key_file_that_vouch_key_reads(keystore, capsys, monkeypat
 
 @pytest.mark.post_quantum_default  # init makes both keys, so a second init has none to add
 def test_init_again_keeps_the_key_file(keystore, capsys):
-    _init(capsys)
+    _init(capsys, "--no-passphrase")
     path = _key_file(keystore)
     before = path.read_bytes()
     assert cli.main(["init", "--yes"]) == 0
@@ -73,7 +75,7 @@ def test_init_again_keeps_the_key_file(keystore, capsys):
 
 
 def test_init_gives_an_older_identity_its_key_file(keystore, capsys):
-    did = _init(capsys)
+    did = _init(capsys, "--no-passphrase")
     path = _key_file(keystore)
     path.unlink()
     assert cli.main(["init", "--yes"]) == 0

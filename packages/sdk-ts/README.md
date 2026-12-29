@@ -723,7 +723,7 @@ The signing sidecar is one Go program, `vouch-sidecar`. It holds the agent's sig
 
 ```bash
 npx vouch-sidecar-ts --policy vouch-policy.json        # the identity `vouch init` saved
-npx vouch-sidecar-ts --policy vouch-policy.json --key keyring:did:web:agent.example.com
+npx vouch-sidecar-ts --policy vouch-policy.json --key ./agent-key.json
 npx vouch-sidecar-ts --policy vouch-policy.json --did did:web:localhost --key ephemeral   # a throwaway key for local testing
 ```
 
@@ -739,7 +739,7 @@ cd go-sidecar && bash build-native.sh && go build ./cmd/vouch-sidecar   # from s
 The sidecar will not start without a policy file (`--policy`, or `VOUCH_POLICY`, or `./vouch-policy.json`; `vouch policy init --signer --action ACTION` writes one). The policy's `rules` say what the sidecar may sign for its own DID (a `"*"` rule is for the callers `trust` accepts, and counts for the sidecar when it is one of them or signs under a grant that starts at a root), its `signing` section sets the validity window (5 minutes by default; a longer limit, up to 12 hours, is set with `maxValidity`), the post-quantum proof and consent, and its `network` section sets the browser origins and host names it answers. Which key it signs with:
 
 - By default, the identity `vouch init` saved in `~/.vouch/keys`: the only one there, or the one you name with `--did` (or `VOUCH_DID`).
-- `--key` (or `VOUCH_KEY`) names a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.
+- `--key` (or `VOUCH_KEY`) names a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral`. A key file from an earlier release is converted once with `vouch keys convert`.
 - A locked identity opens with `VOUCH_KEY_PASSPHRASE`.
 
 ### Endpoints

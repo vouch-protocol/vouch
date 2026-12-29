@@ -97,7 +97,7 @@ claude mcp add --scope user vouch -- /full/path/to/vouch mcp-signer --policy /fu
 }
 ```
 
-Use the full path to your `vouch-policy.json`. To sign as an identity other than the one `vouch init` saved, add an `env` block with `VOUCH_DID` and `VOUCH_KEY` (a key file, or `keyring:<did>`).
+Use the full path to your `vouch-policy.json`. To sign as an identity other than the one `vouch init` saved, add an `env` block with `VOUCH_DID` and `VOUCH_KEY` (a key file).
 
 ### Step 5: Restart your AI assistant
 

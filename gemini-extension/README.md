@@ -86,7 +86,7 @@ Change them later with `gemini extensions config vouch`.
 
 | Setting | Variable | What it is |
 |---|---|---|
-| Signing key | `VOUCH_KEY` | Where the key is: a key file path (the one `vouch init` prints), `keyring:<did>`, or `ephemeral` for a throwaway key. Empty: the identity `vouch init` saved. Kept in the system keychain. |
+| Signing key | `VOUCH_KEY` | Where the key is: a key file path (the one `vouch init` prints) or `ephemeral` for a throwaway key. Empty: the identity `vouch init` saved. Kept in the system keychain. |
 | Key passphrase | `VOUCH_KEY_PASSPHRASE` | Unlocks a saved identity that has a passphrase. Kept in the system keychain. |
 | Agent DID | `VOUCH_DID` | Which saved identity to sign as, when there is more than one. |
 | Policy file | `VOUCH_POLICY` | The policy file. Empty: your own `policy.json` in the Vouch Protocol folder. A policy file in the workspace is never read unless you name it here. |

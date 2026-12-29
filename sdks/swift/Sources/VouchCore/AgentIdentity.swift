@@ -421,8 +421,10 @@ public struct AgentIdentity {
     }
 
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
-    /// with `passphrase`. With none the private key is written in the clear.
-    /// Returns where.
+    /// with `passphrase`. With none a random lock is made and kept in the OS
+    /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
+    /// Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with neither,
+    /// nothing is saved and the error says what to do. Returns where.
     @discardableResult
     public func save(passphrase: String? = nil, keyDir: String? = nil) throws -> String {
         if let refusal = refusal { throw refusal }

@@ -154,7 +154,6 @@ name with `--did` or `VOUCH_DID`.
 takes:
 
 - a Multikey key file
-- `keyring:<did>`
 - `kms:aws:<key>`
 - `kms:gcp:<key version>`
 - the key itself

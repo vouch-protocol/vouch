@@ -774,3 +774,46 @@ def test_generated_python_survives_an_awkward_output_path(workspace):
     assert module["ISSUER_DID"] == DID
     assert "http.post" in module["ALLOWED_ACTIONS"]
     load_module(awkward / "vouch-toolwire.py", "vouch_toolwire_awkward")
+
+
+# ---------------------------------------------------------------------------
+# A computer with no OS vault
+# ---------------------------------------------------------------------------
+
+
+def test_no_vault_in_a_script_refuses_with_the_exact_command(workspace, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.delenv("VOUCH_KEY_PASSPHRASE", raising=False)
+    monkeypatch.delenv("VOUCH_DIR", raising=False)
+    with pytest.raises(ValueError) as refused:
+        run(workspace, argv=["onboard", "--quick", "--domain", DOMAIN])
+    said = str(refused.value)
+    assert f"`vouch onboard --quick --domain {DOMAIN} --no-passphrase`" in said
+    assert "VOUCH_KEY_PASSPHRASE" in said
+    assert list(workspace.keystore.glob("*.json")) == []
+
+
+def test_no_vault_with_no_passphrase_saves_the_key_with_no_lock(workspace, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.delenv("VOUCH_KEY_PASSPHRASE", raising=False)
+    assert run(workspace, no_passphrase=True) == 0
+    assert not KeyManager().is_locked(DID)
+
+
+def test_no_vault_with_the_passphrase_variable_locks_the_key(workspace, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse battery staple")
+    assert run(workspace) == 0
+    assert KeyManager().is_locked(DID)
+
+
+def test_no_vault_at_a_terminal_asks_for_a_passphrase(workspace, monkeypatch):
+    monkeypatch.setenv("VOUCH_VAULT", "none")
+    monkeypatch.delenv("VOUCH_KEY_PASSPHRASE", raising=False)
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr("getpass.getpass", lambda prompt="": "correct horse battery staple")
+    io = onboard.WizardIO(interactive=True, answers={"domain": DOMAIN})
+    state = onboard.OnboardState(out_dir=str(workspace.out))
+    onboard.step_identity(state, io)
+    assert KeyManager().is_locked(DID)
+    assert KeyManager().load_identity(DID, "correct horse battery staple").did == DID

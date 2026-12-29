@@ -37,6 +37,7 @@ import {
   IdentityNotFoundError,
   KeyStore,
   isMlDsaAlgorithm,
+  NoVaultError,
   openKeystore,
   SLHDSA128,
   StoredIdentity,
@@ -173,22 +174,32 @@ export class AgentIdentity {
     if (gen.additionalKeys.length > 0) identity.additionalKeys = gen.additionalKeys;
     const agent = new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
+    let kept = false;
     if (persist && resolved) {
       try {
         agent.storedAt = await resolved.save(identity);
+        agent.store = resolved;
+        kept = true;
       } catch (e) {
-        // Another run saved this identity first: use the one it saved.
-        if (!(e instanceof IdentityExistsError) || !domain) throw e;
-        const winner = await loadSaved(resolved, did);
-        if (!winner) throw e;
-        return AgentIdentity.fromSaved(winner, resolved, opts);
+        // No OS vault and no passphrase, in a store picked here: memory only,
+        // and the warning below says how to keep it.
+        if (e instanceof NoVaultError && opts?.store === undefined && !opts?.password) {
+          // Falls through to the warning.
+        } else {
+          // Another run saved this identity first: use the one it saved.
+          if (!(e instanceof IdentityExistsError) || !domain) throw e;
+          const winner = await loadSaved(resolved, did);
+          if (!winner) throw e;
+          return AgentIdentity.fromSaved(winner, resolved, opts);
+        }
       }
-      agent.store = resolved;
-    } else {
+    }
+    if (!kept) {
       // eslint-disable-next-line no-console
       console.warn(
         `vouch: AgentIdentity minted identity ${did} (in memory only, not persisted). ` +
-        'It is lost when this process exits; pass a store/password to keep it.'
+        'It is lost when this process exits. To keep it, install the vouch-sidecar binary ' +
+        '(`npx vouch-sidecar-ts` gets it) so its lock goes to the OS vault, or pass a password.'
       );
     }
     return agent;
