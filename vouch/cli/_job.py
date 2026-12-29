@@ -909,6 +909,62 @@ def take_words(args: Any, rest: List[str], command: Optional[List[str]]) -> List
     return [w for w in rest if w.startswith("-")]
 
 
+def cmd_job_pause(args: Any) -> int:
+    """``vouch job pause <agent did> --vitals URL --card FILE``: pause one
+    agent of your job, with every helper it made, at the vitals service that
+    counts the card. The rest of the job keeps working. A pause only stops,
+    so an unlocked owner key may sign it."""
+    from vouch.job import sign_pause
+
+    card = _card_file(getattr(args, "card", None))
+    did = args.did
+    command = f"vouch job pause {did} --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(True, False)
+    try:
+        pause = store.pause(sign_pause(owner, card, did), card)
+    except NotConfirmed as e:
+        raise SystemExit(
+            f"The pause is NOT confirmed, so the agent may still be working.\nWhy: {e}.\n"
+            f"Check again with: {command}"
+        ) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch job pause: {e}") from None
+    finally:
+        _forget(owner)
+    print(f"Paused {did}, with any helper it made. The rest of the job keeps working.")
+    print(
+        f"To let it go on: vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}"
+    )
+    return 0
+
+
+def cmd_job_resume(args: Any) -> int:
+    """``vouch job resume <agent did> <pause id> --vitals URL --card FILE``:
+    let one paused agent of your job go on, with your signed word. It lifts
+    that one pause, once."""
+    from vouch.job import sign_pause
+
+    card = _card_file(getattr(args, "card", None))
+    did, pause = args.did, args.pause
+    command = f"vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    try:
+        store.resume(sign_pause(owner, card, did, pause=pause, resume=True), card)
+    except NotConfirmed as e:
+        raise SystemExit(
+            f"The go-on is NOT confirmed, so the agent may still be paused.\nWhy: {e}.\n"
+            f"Check again with: {command}"
+        ) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch job resume: {e}") from None
+    finally:
+        _forget(owner)
+    print(f"{did} may go on at {args.vitals}, with any helper it made.")
+    return 0
+
+
 def add_parser(subparsers: Any) -> None:
     """``vouch job``: start a job, show the jobs, or ``approve <n>``."""
     p = subparsers.add_parser(
@@ -924,7 +980,8 @@ def add_parser(subparsers: Any) -> None:
         "words",
         nargs="*",
         metavar="prompt",
-        help="What the agent is to do, in your words; or: approve N; or: unfreeze DID",
+        help="What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; "
+        "or: resume DID PAUSE_ID",
     )
     p.add_argument("--tools", metavar="FILE", help="The agent's tools, as a JSON list")
     p.add_argument(
@@ -972,10 +1029,10 @@ def add_parser(subparsers: Any) -> None:
     p.add_argument(
         "--vitals",
         metavar="URL",
-        help="With approve: the vitals service that counts the job for its servers "
-        "(vouch vitals --counter); give --card too",
+        help="With approve, unfreeze, pause or resume: the vitals service that counts the job "
+        "for its servers (vouch vitals --counter); give --card too",
     )
-    p.add_argument("--card", metavar="FILE", help="With approve --vitals: the job's card file")
+    p.add_argument("--card", metavar="FILE", help="With --vitals: the job's card file")
     p.add_argument(
         "--vitals-did",
         metavar="DID",
@@ -1022,6 +1079,23 @@ def cmd_job(args: Any) -> int:
             raise SystemExit("vouch job unfreeze: give --vitals URL and --card FILE")
         args.did = words[1]
         return cmd_job_unfreeze(args)
+    if words[:1] in (["pause"], ["resume"]) and command is None:
+        verb = words[0]
+        shape = "did:key:z6Mk..." + (" pz_..." if verb == "resume" else "")
+        wanted = 2 if verb == "pause" else 3
+        if len(words) != wanted or not words[1].startswith("did:"):
+            raise SystemExit(
+                f"vouch job {verb}: give the agent's DID"
+                + (" and the pause id" if verb == "resume" else "")
+                + f", as in: vouch job {verb} {shape} --vitals URL --card FILE"
+            )
+        if not getattr(args, "vitals", None):
+            raise SystemExit(f"vouch job {verb}: give --vitals URL and --card FILE")
+        args.did = words[1]
+        if verb == "pause":
+            return cmd_job_pause(args)
+        args.pause = words[2]
+        return cmd_job_resume(args)
     if words[:1] == ["approve"] and command is None:
         if len(words) != 2 or not words[1].isdigit():
             raise SystemExit(

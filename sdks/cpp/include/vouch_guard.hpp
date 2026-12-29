@@ -2084,7 +2084,7 @@ class Guard {
   }
 
   // What a vitals counter says, right before the guard allows a call it
-  // counted there: "" when the call may run, else "stopped" or
+  // counted there: "" when the call may run, else "stopped", "paused" or
   // "unavailable". "" too when the store is no vitals counter.
   std::string job_last_look(const Json& input, std::chrono::system_clock::time_point moment) const {
     auto* counter = dynamic_cast<job::SignedCallCounter*>(options_.job_store.get());
@@ -2096,7 +2096,7 @@ class Guard {
       said = "unavailable";
     }
     if (said == "allowed") return std::string();
-    return said == "stopped" ? said : "unavailable";
+    return said == "stopped" || said == "paused" ? said : "unavailable";
   }
 
   // The call, with the credential's claimed resource when it is the job call

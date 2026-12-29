@@ -111,7 +111,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter {
   }
 
   // The counter's word on the call's card right now: "allowed", "stopped",
-  // or "unavailable" when it cannot be had or does not check out. Nothing is
+  // "paused" (the caller, or an agent above it), or "unavailable" when it cannot be had or does not check out. Nothing is
   // counted. The guard asks this itself before it allows a call.
   std::string last_look(const std::string& credential_json, const std::string& now) override {
     using detail::Json;
@@ -128,7 +128,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter {
       if (signed_answer == nullptr || !signed_answer->is_object()) return "unavailable";
       const Json said = verified("look", look, *signed_answer, now);
       const std::string answer = said.at("answer").as_text_or_empty();
-      return answer == "allowed" || answer == "stopped" ? answer : "unavailable";
+      return answer == "allowed" || answer == "stopped" || answer == "paused" ? answer : "unavailable";
     } catch (...) {
       return "unavailable";
     }

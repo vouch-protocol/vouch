@@ -11,7 +11,7 @@ public protocol SignedCallCounter: AnyObject {
     /// or nil; `now` is a protocol time, or nil for the clock.
     func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?) -> String
 
-    /// `"allowed"`, `"stopped"` or `"unavailable"`: the counter's word on the
+    /// `"allowed"`, `"stopped"`, `"paused"` or `"unavailable"`: the counter's word on the
     /// call's card right now. Nothing is counted.
     func lastLook(credential: String, now: String?) -> String
 }
@@ -120,7 +120,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
             let reply = try postOnceMore("/still-allowed", look)
             guard let signed = reply["answer"], signed.members != nil else { return "unavailable" }
             let answer = try verified("look", look, signed, now)["answer"]?.string
-            return answer == "allowed" || answer == "stopped" ? answer! : "unavailable"
+            return answer == "allowed" || answer == "stopped" || answer == "paused" ? answer! : "unavailable"
         } catch {
             return "unavailable"
         }

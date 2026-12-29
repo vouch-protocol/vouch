@@ -1007,8 +1007,8 @@ public final class Guard {
         }
         if ("allowed".equals(said)) return null;
         Map<String, Object> out = new LinkedHashMap<>();
-        if ("stopped".equals(said)) {
-            out.put("answer", "stopped");
+        if ("stopped".equals(said) || "paused".equals(said)) {
+            out.put("answer", said);
             return out;
         }
         out.put("answer", "unavailable");

@@ -25,7 +25,7 @@ public interface ISignedCallCounter
     /// <param name="now">A protocol time, or null for the clock.</param>
     string Count(string credentialJson, string argumentsJson, string? livePassJson, string? sessionProofJson, string? now);
 
-    /// <summary>"allowed", "stopped" or "unavailable": the counter's word on the call's card right now. Nothing is counted.</summary>
+    /// <summary>"allowed", "stopped", "paused" or "unavailable": the counter's word on the call's card right now. Nothing is counted.</summary>
     string LastLook(string credentialJson, string? now);
 }
 
@@ -134,7 +134,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
             JsonObject reply = PostOnceMore("/still-allowed", look);
             if (reply["answer"] is not JsonObject signedAnswer) return "unavailable";
             string? answer = Verified("look", look, signedAnswer, now)["answer"]?.GetValue<string>();
-            return answer is "allowed" or "stopped" ? answer : "unavailable";
+            return answer is "allowed" or "stopped" or "paused" ? answer : "unavailable";
         }
         catch (Exception)
         {

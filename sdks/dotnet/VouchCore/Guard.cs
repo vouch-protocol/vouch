@@ -1110,7 +1110,7 @@ public sealed class Guard
             said = "unavailable";
         }
         if (said == "allowed") return null;
-        if (said == "stopped") return new JsonObject { ["answer"] = "stopped" };
+        if (said is "stopped" or "paused") return new JsonObject { ["answer"] = said };
         return new JsonObject
         {
             ["answer"] = "unavailable",

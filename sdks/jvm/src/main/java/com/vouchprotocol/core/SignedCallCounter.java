@@ -27,7 +27,7 @@ public interface SignedCallCounter {
      *
      * @param credentialJson the call's credential, as it came
      * @param now a protocol time, or null for the clock
-     * @return "allowed", "stopped" or "unavailable"
+     * @return "allowed", "stopped", "paused" or "unavailable"
      */
     String lastLook(String credentialJson, String now);
 }

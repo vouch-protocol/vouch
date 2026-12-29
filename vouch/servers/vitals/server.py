@@ -25,6 +25,8 @@ Endpoints:
   POST /stop                          the owner's signed stop of one job card
   POST /requests                      a job card's open requests (owner-signed)
   POST /approve                       the owner's signed yes to one request
+  POST /pause                         the owner's signed word pausing one agent
+  POST /resume                        the owner's signed word letting it go on
   POST /reset                         clear one session, a lapse or a broken chain
                                       included (requires the same credential);
                                       {"unlisted_lapsed": true} clears every lapsed
@@ -567,8 +569,8 @@ def create_vitals_app(
         name, for example the public name a TLS proxy passes on.
       counter: a ``vouch.servers.vitals.count.VitalsCounter``. With it, POST
         /count counts job card calls for guards on other servers, in its one
-        store, with /still-allowed, /stop, /requests and /approve. Without
-        it, those routes answer 404.
+        store, with /still-allowed, /stop, /requests, /approve, /pause and
+        /resume. Without it, those routes answer 404.
       count_token: a shared secret; every counter route then requires
         ``Authorization: Bearer <count_token>``. ``vouch vitals`` requires it
         when it listens beyond this machine.
@@ -881,6 +883,17 @@ def create_vitals_app(
     async def approve(request: Request) -> JSONResponse:
         # The owner's signed yes to one request, kept here and used once.
         return await _counter_answer(request, "approve")
+
+    @app.post("/pause")
+    async def pause(request: Request) -> JSONResponse:
+        # The owner's signed word pausing one agent of a job, with every
+        # helper it made. The rest of the family keeps working.
+        return await _counter_answer(request, "pause")
+
+    @app.post("/resume")
+    async def resume(request: Request) -> JSONResponse:
+        # The owner's signed word letting one paused agent go on, once.
+        return await _counter_answer(request, "resume")
 
     @app.get("/sessions/{did}/{session_id}")
     async def session_status(did: str, session_id: str) -> Dict[str, Any]:
@@ -2527,6 +2540,9 @@ def _counter(
             # The agents of each job, kept next to its counter so a stop still
             # ends their live passes after a restart.
             families_file=folder + ".families.jsonl",
+            # The paused agents, kept the same way: a restart never lifts a
+            # pause.
+            pauses_file=folder + ".job-pauses.jsonl",
         )
         # The agents that get no job pass, kept next to the counter so a
         # restart never lifts a freeze.

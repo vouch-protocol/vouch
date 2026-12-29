@@ -1452,8 +1452,8 @@ export class Guard {
 
   /**
    * Right before the tool runs, ask a vitals counter whether the job was
-   * stopped after this call was counted. A stop, or a counter that cannot
-   * answer at this moment, refuses the call. The slot or the yes the count
+   * stopped, or the caller paused, after this call was counted. A stop, a
+   * pause, or a counter that cannot answer at this moment, refuses the call. The slot or the yes the count
    * took stays used: a stopped job runs nothing more, and a limit is never
    * passed. Undefined when the call may run.
    */
@@ -1467,7 +1467,7 @@ export class Guard {
       said = 'unavailable';
     }
     if (said === 'allowed') return undefined;
-    if (said === 'stopped') return jobRefusal(jobAnswer(checked, { answer: 'stopped' }));
+    if (said === 'stopped' || said === 'paused') return jobRefusal(jobAnswer(checked, { answer: said }));
     return jobRefusal({
       allowed: false,
       code: 'job_store_unavailable',

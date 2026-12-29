@@ -401,3 +401,53 @@ fn the_answer_vector_holds() {
         }
     }
 }
+
+#[test]
+fn pause_resume_and_report_answers_say_only_their_words() {
+    let v = who(7);
+    let body = json!({"word": {"proof": {"proofValue": "z4"}}, "card": {"id": "urn:uuid:card"}});
+    let pause = "pz_4Ld6nMnFzTpTqYz8uY1yLJ";
+    for (kind, word) in [("pause", "paused"), ("resume", "resumed")] {
+        let said = json!({"answer": word, "pause": pause});
+        let a = signed(&v, kind, &body, said.clone(), NOW).unwrap();
+        assert_eq!(check_as(&a, &v.did, kind, &body, STORE, NOW).unwrap(), said);
+        // An answer of one kind is no answer of the other.
+        let other = if kind == "pause" { "resume" } else { "pause" };
+        assert!(check_as(&a, &v.did, other, &body, STORE, NOW).is_err());
+        assert!(signed(&v, kind, &body, json!({"answer": word}), NOW).is_err());
+        assert!(signed(
+            &v,
+            kind,
+            &body,
+            json!({"answer": word, "pause": "pz_x"}),
+            NOW
+        )
+        .is_err());
+        assert!(signed(
+            &v,
+            kind,
+            &body,
+            json!({"answer": "allowed", "pause": pause}),
+            NOW
+        )
+        .is_err());
+    }
+    let read = json!({"answer": "read", "counted": 2, "pause": pause});
+    let a = signed(&v, "report", &body, read.clone(), NOW).unwrap();
+    assert_eq!(
+        check_as(&a, &v.did, "report", &body, STORE, NOW).unwrap(),
+        read
+    );
+    assert!(signed(&v, "report", &body, json!({"answer": "read"}), NOW).is_err());
+    // A count or look may say paused; nothing else may.
+    let paused = answer(&v, json!({"answer": "paused"}), NOW);
+    assert_eq!(
+        check(&paused, &v.did, &count_body(), NOW).unwrap(),
+        json!({"answer": "paused"})
+    );
+    let look = signed(&v, "look", &look_body(), json!({"answer": "paused"}), NOW).unwrap();
+    assert_eq!(
+        check_as(&look, &v.did, "look", &look_body(), STORE, NOW).unwrap(),
+        json!({"answer": "paused"})
+    );
+}

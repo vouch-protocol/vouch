@@ -85,7 +85,7 @@ CODES = [
     "job_pass_stale",
     "job_session_proof_missing",
     "job_session_proof_invalid",
-    "job_held",
+    "job_paused",
 ]
 
 

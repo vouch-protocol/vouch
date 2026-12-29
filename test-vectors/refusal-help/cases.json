@@ -29,7 +29,7 @@
     "job_pass_stale",
     "job_session_proof_missing",
     "job_session_proof_invalid",
-    "job_held"
+    "job_paused"
   ],
   "reasons": [
     {
@@ -4010,9 +4010,9 @@
       "code": "job_session_proof_invalid"
     },
     {
-      "reason": "job on hold",
-      "help": "The vitals service put this agent's work under the job card on hold after reports of calls the card does not allow. Ask the owner to look at the hold and decide.",
-      "code": "job_held"
+      "reason": "agent paused",
+      "help": "The owner paused this agent and any helper it made, or it kept trying things its job card does not allow, while the rest of the job keeps working. Ask the owner to look, and to run vouch job resume if it may go on.",
+      "code": "job_paused"
     },
     {
       "reason": "Refused by Vouch Protocol, so the tool did not run: no credential",

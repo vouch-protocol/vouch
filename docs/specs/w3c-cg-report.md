@@ -683,7 +683,7 @@ A refusal gives a short fixed `reason`. When a chain of grants is the problem, a
 | `job_pass_stale` | The job pass is too old, ahead of the guard's clock, lasts too long, or runs past the card's end |
 | `job_session_proof_missing` | The call came without a proof by the session key its job pass names |
 | `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old |
-| `job_held` | The vitals service holds this member's work under the card until the owner decides |
+| `job_paused` | The owner, or a rule the owner set, paused this agent and every helper under it until the owner's signed word lets it go on |
 
 A refusal can also carry `help`: one or two plain sentences on what to do next. The help is fixed text. It MUST NOT repeat what the caller sent. A code or a help sentence never changes the decision.
 
@@ -891,7 +891,7 @@ Each condition in this table has one fixed, machine-readable code, so that progr
 | `job_pass_stale` | The job pass lasts more than 30 seconds, ends after the card, starts more than 5 seconds ahead of the guard's clock, or started more than 30 seconds ago. The guard's own clock skew setting does not widen these (Section 9.2.1). |
 | `job_session_proof_missing` | The call came with no `sessionProof` (Section 9.2.1). |
 | `job_session_proof_invalid` | The `sessionProof` is not an eddsa-jcs-2022 proof by the pass's `sessionKey` over the signed call, or it was made more than 35 seconds before or 5 seconds after the guard's clock (Section 9.2.1). |
-| `job_held` | The card's vitals service holds this member's work until the owner decides (Section 9.2.1). |
+| `job_paused` | The card's vitals service paused the caller, or an agent in its chain above it, under this card. Only the card owner's signed word (`approves: "pause:<pause id>"`, `decision: "approve"`) lets it go on (Section 9.2.1). |
 
 A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party. The relying party is the party that acts on the verifier's decision. A code is a constant and holds no text from the credential or from the caller. A verifier MAY report more beside the code, such as the position of the link or a more specific reason (for example `delegation_expired` beside `outside_validity_window`), and the code stays the same.
 

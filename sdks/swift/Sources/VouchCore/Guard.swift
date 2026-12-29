@@ -1028,7 +1028,7 @@ public final class Guard: @unchecked Sendable {
             said = counter.lastLook(credential: credential, now: Guard.protocolTime(now))
         }
         if said == "allowed" { return nil }
-        if said == "stopped" { return .object([Json.Member("answer", .string("stopped"))]) }
+        if said == "stopped" || said == "paused" { return .object([Json.Member("answer", .string(said))]) }
         return .object([
             Json.Member("answer", .string("unavailable")),
             Json.Member(

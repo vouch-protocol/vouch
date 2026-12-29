@@ -1375,8 +1375,9 @@ class Guard:
         self, credential: Mapping[str, Any], checked: Mapping[str, Any]
     ) -> Optional[Decision]:
         """Right before the tool runs, ask a vitals counter whether the job
-        was stopped after this call was counted. A stop, or a counter that
-        cannot answer at this moment, refuses the call. The slot or the yes
+        was stopped, or the caller paused, after this call was counted. A
+        stop, a pause, or a counter that cannot answer at this moment,
+        refuses the call. The slot or the yes
         the count took stays used: a stopped job runs nothing more, and a
         limit is never passed."""
         from vouch.job import _rules as job_rules
@@ -1391,9 +1392,9 @@ class Guard:
             said = "unavailable"
         if said == "allowed":
             return None
-        if said == "stopped":
+        if said in ("stopped", "paused"):
             return _job_decision(
-                job_rules.rule("job.answer", check=dict(checked), taken={"answer": "stopped"})
+                job_rules.rule("job.answer", check=dict(checked), taken={"answer": said})
             )
         return _deny(
             "job counter unavailable",
@@ -1404,10 +1405,10 @@ class Guard:
 
     def _stopped_instead(self, credential: Any, decision: Decision) -> Decision:
         """A call refused for a job pass that is gone, or out of date, when
-        the job was stopped: the stop is the reason, so the guard says so,
-        the same way every time. The vitals counter's signed look decides;
-        nothing is counted, and an answer other than ``stopped`` keeps the
-        refusal as it was."""
+        the job was stopped or the caller paused: that is the reason, so the
+        guard says so, the same way every time. The vitals counter's signed
+        look decides; nothing is counted, and an answer other than
+        ``stopped`` or ``paused`` keeps the refusal as it was."""
         from vouch.job import _rules as job_rules
 
         store = self._job_store
@@ -1422,9 +1423,9 @@ class Guard:
             said = look(credential, job_rules.now_text(self._now()))
         except Exception:  # noqa: BLE001 - a counter that cannot say: as it was
             return decision
-        if said != "stopped":
+        if said not in ("stopped", "paused"):
             return decision
-        stopped = _job_decision(job_rules.rule("job.answer", check={}, taken={"answer": "stopped"}))
+        stopped = _job_decision(job_rules.rule("job.answer", check={}, taken={"answer": said}))
         return _with(stopped, issuer=decision.issuer, passport=decision.passport)
 
     def _say_uncounted(self, call: Call, credential: Dict[str, Any]) -> None:

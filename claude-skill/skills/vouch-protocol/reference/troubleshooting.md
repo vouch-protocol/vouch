@@ -95,7 +95,7 @@ that code too, when it stops such a call before it is sent.
 | `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
 | `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
 | `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
-| `job_held` | The vitals service put this member's work under the card on hold until the owner decides. |
+| `job_paused` | The owner, or a rule the owner set, paused this agent and any helper it made. The rest of the job keeps working. |
 
 Where you find the code:
 

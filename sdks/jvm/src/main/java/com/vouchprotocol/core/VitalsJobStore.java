@@ -139,7 +139,9 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter {
             Map<String, Object> reply = postOnceMore("/still-allowed", look);
             if (!(reply.get("answer") instanceof Map)) return "unavailable";
             Object answer = verified("look", look, reply.get("answer"), now).get("answer");
-            return "allowed".equals(answer) || "stopped".equals(answer) ? (String) answer : "unavailable";
+            return "allowed".equals(answer) || "stopped".equals(answer) || "paused".equals(answer)
+                    ? (String) answer
+                    : "unavailable";
         } catch (RuntimeException e) {
             return "unavailable";
         }

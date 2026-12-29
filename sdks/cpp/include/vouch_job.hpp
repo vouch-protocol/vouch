@@ -294,7 +294,7 @@ class SignedCallCounter {
   virtual std::string count(const std::string& credential_json, const std::string& arguments_json,
                             const std::string& live_pass_json, const std::string& session_proof_json,
                             const std::string& now) = 0;
-  // "allowed", "stopped" or "unavailable".
+  // "allowed", "stopped", "paused" or "unavailable".
   virtual std::string last_look(const std::string& credential_json, const std::string& now) = 0;
 };
 

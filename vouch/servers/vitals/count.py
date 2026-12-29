@@ -56,6 +56,10 @@ MAX_KEPT = 10_000
 #: The most family members noted, over all cards, for refusing live passes
 #: after a stop.
 MAX_FAMILY_NOTED = 100_000
+#: Tries from one agent under one card after which it is paused.
+PAUSE_AFTER = 3
+#: The most agents and calls whose tries are kept in memory at once.
+MAX_TRIES_KEPT = 10_000
 
 
 class _Kept:
@@ -131,15 +135,23 @@ class _Taken(JobStore):
     kept for the signed answer."""
 
     def __init__(
-        self, store: JobStore, families_file: Optional[str] = None, signer: Any = None
+        self,
+        store: JobStore,
+        families_file: Optional[str] = None,
+        signer: Any = None,
+        pauses: Any = None,
     ) -> None:
         self._store = store
         self.store_id = store.store_id
         self._said = threading.local()
+        # The agents paused here (``JobPauses``): their calls get "paused".
+        self.pauses = pauses
         # Each card's family as its calls were checked here: card digest to
-        # the DIDs of the caller and every agent above it. With a file, each
-        # new member is written there too, so it outlives a restart.
+        # the DIDs of the caller and every agent above it, and each one's
+        # parents (the agents that signed it a grant). With a file, each new
+        # member is written there too, so it outlives a restart.
         self._families: Dict[str, set] = {}
+        self._parents: Dict[str, Dict[str, set]] = {}
         self._family_size = 0
         self._families_lock = threading.Lock()
         self._families_log: Any = None
@@ -157,25 +169,45 @@ class _Taken(JobStore):
         this counter wrote stops the start (``SignedLog``): a family that
         cannot be read is never taken as no family."""
         for n, held in enumerate(entries, 1):
-            dids = held.get("dids")
+            members = held.get("members")
             if (
-                set(held) != {"card", "dids"}
+                set(held) != {"card", "members"}
                 or not isinstance(held["card"], str)
-                or not isinstance(dids, list)
-                or not all(isinstance(d, str) for d in dids)
+                or not isinstance(members, list)
+                or not all(
+                    isinstance(m, list)
+                    and len(m) == 2
+                    and isinstance(m[0], str)
+                    and (m[1] is None or isinstance(m[1], str))
+                    for m in members
+                )
             ):
                 raise ValueError(f"{path} line {n} is not a family member")
-            known = self._families.setdefault(held["card"], set())
-            for did in dids:
-                if did not in known and self._family_size < MAX_FAMILY_NOTED:
-                    known.add(did)
-                    self._family_size += 1
+            self._add_members(held["card"], {(m[0], m[1]) for m in members})
 
-    def _write_members(self, digest: str, dids: set) -> None:
-        if self._families_log is None or not dids:
+    def _add_members(self, digest: str, pairs: set) -> set:
+        """Note ``(did, parent)`` pairs under a card; the new ones. Call with
+        the lock held, or before the counter answers."""
+        known = self._families.setdefault(digest, set())
+        parents = self._parents.setdefault(digest, {})
+        new = set()
+        for did, parent in sorted(pairs, key=lambda p: (p[0], p[1] or "")):
+            if parent in parents.get(did, ()):
+                continue
+            if self._family_size >= MAX_FAMILY_NOTED:
+                break
+            known.add(did)
+            parents.setdefault(did, set()).add(parent)
+            self._family_size += 1
+            new.add((did, parent))
+        return new
+
+    def _write_members(self, digest: str, pairs: set) -> None:
+        if self._families_log is None or not pairs:
             return
         try:
-            self._families_log.append({"card": digest, "dids": sorted(dids)})
+            members = sorted([did, parent] for did, parent in pairs)
+            self._families_log.append({"card": digest, "members": members})
         except OSError as e:
             logger.warning("vouch vitals: a job family member could not be saved (%s)", e)
 
@@ -183,17 +215,36 @@ class _Taken(JobStore):
         digest = checked.get("cardDigest")
         if not isinstance(digest, str):
             return
-        dids = {m.get("did") for m in checked.get("family") or [] if isinstance(m, Mapping)}
-        dids.add(checked.get("caller"))
-        dids = {d for d in dids if isinstance(d, str)}
+        pairs = set()
+        for m in checked.get("family") or []:
+            if isinstance(m, Mapping) and isinstance(m.get("did"), str):
+                parent = m.get("parent")
+                pairs.add((m["did"], parent if isinstance(parent, str) else None))
+        caller = checked.get("caller")
+        if isinstance(caller, str) and not any(d == caller for d, _ in pairs):
+            pairs.add((caller, None))
         with self._families_lock:
-            known = self._families.setdefault(digest, set())
-            new = dids - known
-            if self._family_size + len(new) > MAX_FAMILY_NOTED:
-                new = set(list(new)[: max(0, MAX_FAMILY_NOTED - self._family_size)])
-            known |= new
-            self._family_size += len(new)
-            self._write_members(digest, new)
+            self._write_members(digest, self._add_members(digest, pairs))
+
+    def above(self, digest: str, did: str) -> set:
+        """``did`` and every agent above it under the card, as noted here."""
+        with self._families_lock:
+            parents = self._parents.get(digest, {})
+            seen = {did}
+            todo = [did]
+            while todo:
+                for parent in parents.get(todo.pop(), ()):
+                    if isinstance(parent, str) and parent not in seen:
+                        seen.add(parent)
+                        todo.append(parent)
+            return seen
+
+    def paused_under(self, digest: str, did: str) -> bool:
+        """True when ``did``, or an agent above it, is paused under the card."""
+        if self.pauses is None:
+            return False
+        paused = self.pauses.paused_dids(digest)
+        return bool(paused) and not paused.isdisjoint(self.above(digest, did))
 
     def cards_of(self, did: str) -> List[str]:
         """The digests of the cards ``did`` was seen calling under here."""
@@ -202,21 +253,40 @@ class _Taken(JobStore):
 
     def begin(self) -> None:
         self._said.value = None
+        self._said.checked = None
 
     def said(self) -> Optional[Dict[str, Any]]:
         return getattr(self._said, "value", None)
+
+    def checked(self) -> Optional[Dict[str, Any]]:
+        """What ``job.check`` said of the call on this thread, when its store
+        was asked."""
+        return getattr(self._said, "checked", None)
+
+    def _paused(self, checked: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+        """``{answer: "paused"}`` when a pause covers the call: the caller or
+        an agent in its signed chain is paused under its card. Nothing is
+        taken for it. A stop says stopped first."""
+        if self.pauses is None or self.pauses.covering(checked) is None:
+            return None
+        stop = {"cardDigest": checked.get("cardDigest"), "cardStore": self.store_id}
+        if self._store.free(stop).get("answer") == "stopped":
+            return None
+        return {"answer": "paused"}
 
     def take(
         self, checked: Mapping[str, Any], arguments: Mapping[str, Any], now: Optional[str] = None
     ) -> Dict[str, Any]:
         self._note_family(checked)
-        out = self._store.take(checked, arguments, now)
+        self._said.checked = dict(checked)
+        out = self._paused(checked) or self._store.take(checked, arguments, now)
         self._said.value = dict(out)
         return out
 
     def free(self, checked: Mapping[str, Any]) -> Dict[str, Any]:
         self._note_family(checked)
-        out = self._store.free(checked)
+        self._said.checked = dict(checked)
+        out = self._paused(checked) or self._store.free(checked)
         self._said.value = dict(out)
         return out
 
@@ -237,6 +307,12 @@ class VitalsCounter:
       replay_store: where counted calls are marked. Default: one of its own.
       revocation: a registry with ``is_revoked(did)``; revoked agents and
         owners are refused.
+      families_file: where each card's family is kept, so it outlives a
+        restart. None keeps it in memory.
+      pauses_file: where paused agents are kept (``JobPauses``), so a
+        restart never lifts a pause. None keeps them in memory.
+      pause_after: the tries (``job.isTry``) from one agent under one card
+        after which it is paused. None never pauses on tries.
     """
 
     def __init__(
@@ -250,8 +326,11 @@ class VitalsCounter:
         replay_store: Any = None,
         revocation: Any = None,
         families_file: Optional[str] = None,
+        pauses_file: Optional[str] = None,
+        pause_after: Optional[int] = PAUSE_AFTER,
     ) -> None:
         from vouch.replay import MemoryNonceTracker
+        from vouch.servers.vitals.pauses import JobPauses
 
         if getattr(store, "counts_signed_calls", False):
             raise ValueError("a vitals counter counts in a store of its own, not at another vitals")
@@ -263,7 +342,18 @@ class VitalsCounter:
         self._owners: List[str] = sorted({o for o in owners if isinstance(o, str) and o})
         # Set by the vitals app: whether an agent's job passes are frozen.
         self.job_frozen: Optional[Callable[[str], bool]] = None
-        self._store = _Taken(store, families_file, signer)
+        self.pauses = JobPauses(
+            store.store_id, pauses_file, signer, anchor_folder=getattr(store, "folder", None)
+        )
+        self._store = _Taken(store, families_file, signer, self.pauses)
+        if pause_after is not None and (isinstance(pause_after, bool) or pause_after < 1):
+            raise ValueError("pause_after must be a whole number from 1, or None")
+        self._pause_after = pause_after
+        # Tries seen here, in memory: (card, agent) -> the tries, each
+        # credential once; and the calls each agent was told are full.
+        self._tries: "OrderedDict[Tuple[str, str], Dict[str, Dict[str, Any]]]" = OrderedDict()
+        self._told: "OrderedDict[Tuple[str, str, str], None]" = OrderedDict()
+        self._tries_lock = threading.Lock()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._held = held or (lambda: True)
         self._replay = replay_store if replay_store is not None else MemoryNonceTracker()
@@ -321,7 +411,8 @@ class VitalsCounter:
 
     def answer(self, name: str, body: Any) -> Tuple[int, Dict[str, Any]]:
         """Answer one body of the counter route ``name`` (``count``,
-        ``still_allowed``, ``stop``, ``requests`` or ``approve``):
+        ``still_allowed``, ``stop``, ``requests``, ``approve``, ``pause`` or
+        ``resume``):
         ``(HTTP status, reply)``. A failure is a refusal: nothing is counted,
         stopped or approved on a guess."""
         routes = {
@@ -330,6 +421,8 @@ class VitalsCounter:
             "stop": self._stop,
             "requests": self._requests,
             "approve": self._approve,
+            "pause": self._pause,
+            "resume": self._resume,
         }
         if not self._held():
             return 503, _no("data_dir_not_held")
@@ -348,8 +441,10 @@ class VitalsCounter:
         a card (a job pass: ``card`` is its card digest) is refused when that
         card is stopped, whoever asks. A member of a card the owner stopped
         gets no pass at all: the stop ends the family's passes too, while a
-        member of another card keeps its own. When the counter cannot say
-        whether the card is stopped, no pass is given either.
+        member of another card keeps its own. A paused agent, and every
+        helper under it, gets no pass either (``job_paused``). When the
+        counter cannot say whether the card is stopped, no pass is given
+        either.
 
         The members are the agents seen calling under the card here (the
         caller and every agent above it), kept in ``families_file`` when the
@@ -359,6 +454,7 @@ class VitalsCounter:
         cards = self._store.cards_of(did)
         if isinstance(card, str) and card not in cards:
             cards.insert(0, card)
+        paused = False
         for digest in cards:
             try:
                 said = self._store._store.free({"cardDigest": digest, "cardStore": self.store_id})
@@ -368,7 +464,11 @@ class VitalsCounter:
                 return "job_stopped"
             if said.get("answer") != "allowed":
                 return "counter_unavailable"
-        return None
+            paused = paused or self._store.paused_under(digest, did)
+        # A paused agent, or a helper under one, gets no pass at all: its
+        # job calls are refused at the count, and a pass would still open
+        # lines that need only a live pass.
+        return "job_paused" if paused else None
 
     def count(self, body: Any) -> Tuple[int, Dict[str, Any]]:
         """Answer one ``POST /count`` body: ``(HTTP status, reply)``.
@@ -444,9 +544,9 @@ class VitalsCounter:
     def _still_allowed(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         """``{credential, nonce}`` or ``{card, nonce}``: whether calls under
         the card may still run here, signed as a look for that very body. It
-        reads the stop and counts nothing, so the credential is not checked
-        again: the guard asking has just checked it. The card form is the
-        owner's check that a stop landed."""
+        reads the stop and the caller's pause and counts nothing, so the
+        credential is not checked again: the guard asking has just checked
+        it. The card form is the owner's check that a stop landed."""
         nonce = body.get("nonce")
         if not isinstance(nonce, str) or set(body) not in (
             {"credential", "nonce"},
@@ -467,6 +567,11 @@ class VitalsCounter:
         taken = {"answer": "stopped" if said.get("answer") == "stopped" else "allowed"}
         if said.get("answer") not in ("stopped", "allowed"):
             taken = {"answer": "unavailable"}
+        elif taken["answer"] == "allowed" and "credential" in body:
+            # The caller, or an agent above it, paused since the count.
+            caller = _issuer(body["credential"])
+            if not isinstance(caller, str) or self._store.paused_under(digest, caller):
+                taken = {"answer": "paused"}
         return self._signed("look", body, taken, None)
 
     def _stop(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -661,7 +766,119 @@ class VitalsCounter:
         if taken is None:
             code = words.get("code") or "refused"
             return 422, {"ok": False, "reasons": [code], "decision": words}
+        self._full_try(words, self._store.checked())
         return self._signed("count", body, taken, words)
+
+    # -- tries and pauses --------------------------------------------------
+
+    def _full_try(self, words: Mapping[str, Any], checked: Optional[Mapping[str, Any]]) -> None:
+        """Note a call on a full line. The first time an agent is told a call
+        is full is an honest mistake; each signed call after that, for the
+        same call, is a try (``job.isTry``)."""
+        if checked is None or words.get("code") != "job_full" or self._pause_after is None:
+            return
+        told_key = (
+            str(checked.get("cardDigest")),
+            str(checked.get("caller")),
+            str(checked.get("callDigest")),
+        )
+        with self._tries_lock:
+            told = told_key in self._told
+            self._told[told_key] = None
+            self._told.move_to_end(told_key)
+            while len(self._told) > MAX_TRIES_KEPT:
+                self._told.popitem(last=False)
+        if not rule("job.isTry", code="job_full", told=told)["try"]:
+            return
+        self.note_tries(
+            told_key[0],
+            told_key[1],
+            [
+                {
+                    "credentialKey": checked.get("credentialKey"),
+                    "code": "job_full",
+                    "action": checked.get("action"),
+                }
+            ],
+        )
+
+    def note_tries(self, card: str, did: str, tries: Sequence[Mapping[str, Any]]) -> Optional[str]:
+        """Count ``did``'s tries under the card with digest ``card``, each
+        signed call (``credentialKey``) once, and pause it at
+        ``pause_after``. The pause id when it is paused; None otherwise.
+        Only ``did`` is paused, with the helpers under it: never an agent
+        above it or beside it."""
+        if self._pause_after is None:
+            return None
+        key = (card, did)
+        with self._tries_lock:
+            seen = self._tries.setdefault(key, {})
+            self._tries.move_to_end(key)
+            for t in tries:
+                cred = t.get("credentialKey")
+                if isinstance(cred, str) and cred not in seen:
+                    seen[cred] = dict(t)
+            while len(self._tries) > MAX_TRIES_KEPT:
+                self._tries.popitem(last=False)
+            if len(seen) < self._pause_after:
+                return None
+            counted = list(seen.values())
+        return self.pauses.by_rule(did, card, counted)
+
+    def _word_body(
+        self, body: Dict[str, Any], what: str
+    ) -> Tuple[Optional[str], Optional[Tuple[int, Dict[str, Any]]]]:
+        if set(body) != {"word", "card"}:
+            return None, (
+                400,
+                _no(
+                    f"not_a_{what}", f"send {{word, card}}: the owner's signed {what} and its card"
+                ),
+            )
+        return self._card_here(body.get("card"))
+
+    def _pause(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """``{word, card}``: the owner's signed word pausing one agent under
+        the card (``job.pauseBuild`` with ``decision: "pause"``). Its calls,
+        and those of every helper it made, are refused as ``job_paused``
+        from the next count on, at every guard, and they get no live pass.
+        The same word sent again changes nothing more; a word naming a pause
+        id used before is refused."""
+        from vouch.servers.vitals.pauses import PauseRefused
+
+        _, refused = self._word_body(body, "pause")
+        if refused is not None:
+            return refused
+        try:
+            said = self.pauses.by_owner(body["word"], body["card"], now_text(self._clock()))
+        except PauseRefused as e:
+            return 422, _no("pause_refused", str(e))
+        except OSError as e:
+            logger.warning("vouch vitals: a pause could not be saved (%s)", e)
+            return 503, _no("pause_not_saved", "the pause holds until this vitals service stops")
+        return self._signed("pause", body, {"answer": "paused", "pause": said["pause"]}, None)
+
+    def _resume(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """``{word, card}``: the owner's signed word letting one paused agent
+        go on (``decision: "resume"``), for that very pause id, agent and
+        card. A word for a pause lifted already, or never made, is
+        refused."""
+        from vouch.servers.vitals.pauses import PauseRefused
+
+        _, refused = self._word_body(body, "resume")
+        if refused is not None:
+            return refused
+        try:
+            said = self.pauses.resume(body["word"], body["card"], now_text(self._clock()))
+        except PauseRefused as e:
+            return 422, _no("resume_refused", str(e))
+        except OSError as e:
+            logger.warning("vouch vitals: a resume could not be saved (%s)", e)
+            return 503, _no("resume_not_saved", "the agent stays paused")
+        with self._tries_lock:
+            # Its tries start again from nothing.
+            self._tries.pop((said["card"], said["did"]), None)
+        return self._signed("resume", body, {"answer": "resumed", "pause": said["pause"]}, None)
 
 
 def _root_card(credential: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:

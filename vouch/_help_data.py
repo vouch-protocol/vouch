@@ -496,7 +496,7 @@ REASONS = {
     "job pass out of date": "A job pass lasts 30 seconds and must be within 5 seconds of the guard's clock, and this one is older, ahead, longer or past the card's end. Check that the agent sends heartbeats and that both clocks are right.",
     "no session proof": "A call under a card counted at a vitals service also needs a signature by the session key its pass names, so a copy of the agent's key alone cannot make it. Send the call from the running agent, which holds that key.",
     "session proof does not hold": "The call's session proof is not by the session key its job pass names, was made for another call, or is too old. Sign the call again from the running agent.",
-    "job on hold": "The vitals service put this agent's work under the job card on hold after reports of calls the card does not allow. Ask the owner to look at the hold and decide.",
+    "agent paused": "The owner paused this agent and any helper it made, or it kept trying things its job card does not allow, while the rest of the job keeps working. Ask the owner to look, and to run vouch job resume if it may go on.",
 }
 
 TEMPLATES = (
@@ -888,7 +888,7 @@ REFUSAL_CODES = (
     "job_pass_stale",
     "job_session_proof_missing",
     "job_session_proof_invalid",
-    "job_held",
+    "job_paused",
 )
 
 CODES = {
@@ -1004,7 +1004,7 @@ CODES = {
     "job pass out of date": "job_pass_stale",
     "no session proof": "job_session_proof_missing",
     "session proof does not hold": "job_session_proof_invalid",
-    "job on hold": "job_held",
+    "agent paused": "job_paused",
 }
 
 DETAIL_CODES = {

@@ -1206,6 +1206,7 @@ export {
   newJobIds,
   showJobCard,
   signJobApproval,
+  signJobPause,
   signJobStop,
 } from './job';
 export { FileJobStore, jobsFolder } from './job-file';
