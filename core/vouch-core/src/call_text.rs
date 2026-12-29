@@ -545,14 +545,19 @@ mod tests {
 
     #[test]
     fn a_resource_is_shown_as_the_shared_vector_says() {
-        let vector: Value =
-            serde_json::from_str(include_str!("../../../test-vectors/guard-audit/vector.json"))
-                .unwrap();
+        let vector: Value = serde_json::from_str(include_str!(
+            "../../../test-vectors/guard-audit/vector.json"
+        ))
+        .unwrap();
         let cases = vector["shown"].as_array().unwrap();
         assert!(cases.len() >= 10);
         for case in cases {
             let resource = case["resource"].as_str().unwrap();
-            assert_eq!(Value::Bool(shown_resource(resource)), case["shown"], "{resource:?}");
+            assert_eq!(
+                Value::Bool(shown_resource(resource)),
+                case["shown"],
+                "{resource:?}"
+            );
         }
     }
 

@@ -5668,13 +5668,21 @@ pub(crate) fn verify_chain_against_head_with(
     Ok(json!({"ok": res.ok, "reason": res.reason}).to_string())
 }
 
+/// A refusal's words, without the kind the error's display puts first.
+fn refusal_words(error: CoreError) -> String {
+    match error {
+        CoreError::Json(words) => words,
+        other => other.to_string(),
+    }
+}
+
 /// `{summary}` -> `{ok, reason}`.
 pub fn validate_safety_summary(params_json: &str, _host_now: &str) -> Result<String> {
     let p = parse(params_json)?;
     known_params(&p, "validate_safety_summary", &["summary", "now"])?;
     Ok(match r::validate_safety_summary(&rval(&p, "summary")?) {
         Ok(()) => json!({"ok": true, "reason": null}),
-        Err(e) => json!({"ok": false, "reason": e.to_string()}),
+        Err(e) => json!({"ok": false, "reason": refusal_words(e)}),
     }
     .to_string())
 }
@@ -6193,7 +6201,7 @@ pub fn motion_digest_problem(params_json: &str) -> Result<String> {
     known_params(&p, "motion_digest_problem", &["digest", "now"])?;
     Ok(match r::validate_motion_digest(&field(&p, "digest")) {
         Ok(()) => json!({"ok": true, "reason": null}),
-        Err(e) => json!({"ok": false, "reason": e.to_string()}),
+        Err(e) => json!({"ok": false, "reason": refusal_words(e)}),
     }
     .to_string())
 }
@@ -6580,6 +6588,19 @@ pub(crate) fn check_no_fork_segment_with(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_digest_or_summary_refusal_is_its_words_alone() {
+        for answer in [
+            super::motion_digest_problem(r#"{"digest": {}}"#),
+            super::validate_safety_summary(r#"{"summary": {}}"#, ""),
+        ] {
+            let answer: serde_json::Value = serde_json::from_str(&answer.unwrap()).unwrap();
+            assert_eq!(answer["ok"], false);
+            let reason = answer["reason"].as_str().unwrap();
+            assert!(!reason.is_empty() && !reason.contains("json error"), "{reason}");
+        }
+    }
+
     use super::*;
 
     const NOW: &str = "2026-06-01T00:00:00Z";

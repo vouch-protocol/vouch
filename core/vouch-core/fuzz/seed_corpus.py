@@ -180,7 +180,7 @@ def seeds() -> Dict[str, List[Any]]:
         )
     trust = load("trust_entropy/vector.json")
     for c in trust.get("cases", []) if isinstance(trust, dict) else []:
-        v = c.get("input", {}).get("live_pass")
+        v = c.get("input", {}).get("livePass")
         if v is not None:
             out["live_pass"].append({"livePass": v, "threshold": 0.5, "now": NOW})
             out["live_pass"].append(

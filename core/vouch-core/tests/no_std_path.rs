@@ -168,6 +168,7 @@ fn no_std_build_refuses_what_needs_std() {
 /// KiB of stack in this debug build; the refusals all run on a 32 KiB one.
 #[test]
 #[cfg_attr(feature = "std", ignore = "checks the no_std build")]
+#[allow(clippy::vec_init_then_push)] // one line for each entry point
 fn no_std_build_refuses_deep_json_on_a_small_stack() {
     use vouch_core::nesting::{self, NO_STD_MAX_NESTING};
     let deep = |n: usize| format!("{}1{}", "{\"a\":".repeat(n), "}".repeat(n));

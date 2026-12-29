@@ -848,3 +848,30 @@ func MediaBytes(request any, data []byte) ([]byte, error) {
 func HeartbeatRules(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_heartbeat_rules), request)
 }
+
+// CanarySecret is a new canary secret (vouch_canary_secret): 32 random
+// bytes as a canary value. The library wipes its own copy.
+func CanarySecret() (string, error) {
+	var cerr *C.char
+	out := C.vouch_canary_secret(&cerr)
+	if out == nil {
+		_, err := take(out, cerr)
+		return "", err
+	}
+	secret := C.GoString(out)
+	C.vouch_string_free(out) // it wipes the text it frees
+	return secret, nil
+}
+
+// CanaryCommitment is the commitment to a canary secret
+// (vouch_canary_commitment).
+func CanaryCommitment(secret string) (string, error) {
+	a, err := cText([]byte(secret))
+	if err != nil {
+		return "", err
+	}
+	defer wipeFree(a, len(secret))
+	var cerr *C.char
+	out, err := take(C.vouch_canary_commitment(a, &cerr), cerr)
+	return string(out), err
+}
