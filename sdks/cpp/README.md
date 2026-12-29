@@ -936,6 +936,8 @@ Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`)
 
 Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 
+The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
+
 ## Job cards
 
 One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits. Include `vouch_job.hpp`.

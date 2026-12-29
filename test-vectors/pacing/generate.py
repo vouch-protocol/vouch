@@ -77,6 +77,33 @@ def _sign(signer: _Signer, kind: str, subject: dict, number: int) -> dict:
     return credential
 
 
+def _sign_large_float(signer: _Signer, kind: str, subject: dict, number: int) -> dict:
+    """:func:`_sign` for a subject holding a float from 2^64 up to 1e21, which
+    Python refuses to sign but keeps verifying once signed: the core signs it
+    here, as a Rust signer would."""
+    from vouch import _corecall
+
+    credential = _sign(signer, kind, {}, number)
+    del credential["proof"]
+    credential["credentialSubject"] = subject
+    prepared = _corecall.call_secret(
+        "proof_rules",
+        {
+            "op": "prepare",
+            "document": credential,
+            "verificationMethod": signer.verification_method_id(),
+            "proofPurpose": "assertionMethod",
+            "created": _common.iso(SIGNED_AT),
+        },
+    )
+    signature = signer._raw_priv.sign(data_integrity.unb64(prepared["signingInput"]))
+    credential["proof"] = _corecall.call_secret(
+        "proof_rules",
+        {"op": "attach", "proof": prepared["proof"], "signature": data_integrity.b64(signature)},
+    )["proof"]
+    return credential
+
+
 def _enroll(signer, device: str, number: int) -> dict:
     made = census.enroll_device(
         signer,
