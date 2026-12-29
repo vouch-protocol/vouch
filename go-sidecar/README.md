@@ -1056,7 +1056,7 @@ card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signe
 guard := must(p.Guard(signer.WithGuardJobStore(store))) // p: your loaded policy
 ```
 
-The agent signs each call under the card, for the resource `signer.JobCallResource(cardID, arguments)`. A call that needs your yes waits as a request: sign it with `owner.SignJobApproval(card, request, 0)` and hand it to `store.Approve`. A guard with no job store refuses every call under a card.
+The agent signs each call under the card, for the resource `signer.JobCallResource(cardID, arguments)`. `agent.Call` on an MCP session does this for you when you pass the card as the parent grant. A call that needs your yes waits as a request: sign it with `owner.SignJobApproval(card, request, 0)` and hand it to `store.Approve`. `owner.SignJobStop(card)` signs a stop of that card, for `store.Stop`. With no `Store`, `JobCard` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
 
 ### More examples
 

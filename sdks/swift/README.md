@@ -400,7 +400,7 @@ let credential = try agent.sign(
 let decision = gate.check(credential, Call("crm_lookup", resource, arguments: arguments))
 ```
 
-`MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there.
+`MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
 
 ### More checks on a guard (new in the next release)
 

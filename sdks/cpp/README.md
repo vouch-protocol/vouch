@@ -957,4 +957,4 @@ guard_options.job_store = store;
 vouch::Guard guard(vouch::Policy::load("vouch-policy.json"), guard_options);
 ```
 
-The agent signs each call under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and the guard gets the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. A guard with no job store refuses every call under a card.
+The agent signs each call under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and the guard gets the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.

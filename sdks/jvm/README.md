@@ -160,6 +160,7 @@ Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     
 - `MemoryJobStore` counts in this process. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`) that every guard on the computer shares. Both are a `JobStore`.
 - The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
 - A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
+- Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
 
 ## Stop an agent from code (new in 4.5.0)
 

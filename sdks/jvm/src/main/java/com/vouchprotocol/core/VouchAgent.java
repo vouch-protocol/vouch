@@ -663,7 +663,7 @@ public class VouchAgent {
      * @return the signed approval, as JSON text
      * @throws VouchAgentException this identity is not the card's owner, or its key is held elsewhere
      */
-    public String signJobApproval(String cardJson, String requestJson, int seconds) {
+    public final String signJobApproval(String cardJson, String requestJson, int seconds) {
         try {
             Map<String, Object> ask = new LinkedHashMap<>();
             ask.put("card", JsonReader.objectStrict(cardJson));
@@ -678,7 +678,7 @@ public class VouchAgent {
     }
 
     /** The owner's yes to one request, lasting the default time. See {@link #signJobApproval(String, String, int)}. */
-    public String signJobApproval(String cardJson, String requestJson) {
+    public final String signJobApproval(String cardJson, String requestJson) {
         return signJobApproval(cardJson, requestJson, 0);
     }
 
@@ -691,7 +691,7 @@ public class VouchAgent {
      * @return the signed stop, as JSON text
      * @throws VouchAgentException this identity is not the card's owner, or its key is held elsewhere
      */
-    public String signJobStop(String cardJson) {
+    public final String signJobStop(String cardJson) {
         try {
             return GuardNative.write(Job.ask("job.stopBuild", "card", JsonReader.objectStrict(cardJson), "seed", ownerSeedHex())
                     .get("stop"));

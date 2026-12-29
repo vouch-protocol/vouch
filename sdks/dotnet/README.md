@@ -166,7 +166,7 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 - `Approve` gets the card as plain text and as JSON, and returns true on yes. Without it nothing is signed. `Suggest` lets your own model propose the card, and the Vouch Protocol core still puts back anything it loosens.
 - The agent signs each call under the card with `ParentCredential = card`, for the resource `Job.CallResource(cardId, argumentsJson)`. `gate.CheckToolCall` finds that resource by itself. With `gate.Check`, give the call its `Arguments` too.
 - `MemoryJobStore` counts in this process. `FileJobStore(storeId, folder, create: true)` counts in a folder that every guard on this computer shares. Left out, `JobCard` makes a `FileJobStore` under `~/.vouch/jobs` (or `$VOUCH_DIR/jobs`) and keeps the card there.
-- `store.Read()` shows the counts and the calls that wait for you. `store.Approve(n, approval, card)` keeps your signed yes, and `store.Stop()` stops the whole job.
+- `store.Read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.SignJobApproval(card, request)` and keep it with `store.Approve(n, approval, card)`. `owner.SignJobStop(card)` signs a stop of that card for `store.Stop(stop, card)`, and `store.Stop()` stops everything counted there.
 - `Job.Rule(fn, requestJson)` runs any job rule of the core, such as `job.check`.
 - A call under a card is refused when the guard has no job store and the card's folder is not there.
 

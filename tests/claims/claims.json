@@ -964,6 +964,20 @@
       ]
     },
     {
+      "id": "cl-50-a-left-out-ruled-argument-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A call that leaves out an argument a line of the card rules on is refused, so a tool's own default never slips past a line.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_argument_left_out_never_drops_a_call_to_a_looser_line",
+        "core/vouch-core/src/job_tests.rs::argument_names_alike_but_for_letter_case_are_refused",
+        "tests/test_job_vectors.py::test_the_wire_values_are_the_ones_in_the_vector"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-call-the-grant-does-not-cover-is-refused",
       "source": "CHANGELOG.md",
       "text": "A call the grant does not cover is refused and does not run.",
@@ -3855,6 +3869,27 @@
       ]
     },
     {
+      "id": "cl-50-every-guard-counts-job-calls",
+      "source": "CHANGELOG.md",
+      "text": "Every guard, in all eight languages, counts calls under a card, and a call that anything else refuses uses no slot.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_refusal_after_the_other_checks_leaves_the_owners_yes_unused",
+        "packages/sdk-ts/tests/job-guard.test.ts::marks a signed call used before it counts, so a replay takes no slot",
+        "packages/sdk-ts/tests/job-guard.test.ts::lets two different customers through, the same one again, and stops the third",
+        "go-sidecar/signer::TestJobGuardLastCheckRefusalUsesNoSlotAndNoRequest",
+        "go-sidecar/signer::TestJobGuardCountsDifferentCustomersAndStopsTheThird",
+        "sdks/dotnet/VouchCore.Tests/JobGuardTests.cs::ACallTheRuleBesideTheGuardRefusesUsesNoSlot",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobGuardTest.java::aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-611-go-pinned-did-scope-says-what-to-pass",
       "source": "CHANGELOG.md",
       "text": "Every language refuses this.",
@@ -4351,17 +4386,6 @@
       ],
       "languages": [
         "python"
-      ]
-    },
-    {
-      "id": "cl-50-other-guards-refuse-uncounted-job-calls",
-      "source": "CHANGELOG.md",
-      "text": "Guards in the other languages refuse calls under a card until they can count them.",
-      "tests": [
-        "core/vouch-core/src/job_tests.rs::the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count"
-      ],
-      "languages": [
-        "rust"
       ]
     },
     {
@@ -6503,20 +6527,6 @@
       ],
       "languages": [
         "python"
-      ]
-    },
-    {
-      "id": "cl-50-job-guards-count-no-slot-on-refusal",
-      "source": "CHANGELOG.md",
-      "text": "The Python and TypeScript guards count calls under a card, and a call that anything else refuses uses no slot.",
-      "tests": [
-        "tests/test_job_guard.py::test_a_refusal_after_the_other_checks_leaves_the_owners_yes_unused",
-        "packages/sdk-ts/tests/job-guard.test.ts::marks a signed call used before it counts, so a replay takes no slot",
-        "packages/sdk-ts/tests/job-guard.test.ts::lets two different customers through, the same one again, and stops the third"
-      ],
-      "languages": [
-        "python",
-        "typescript"
       ]
     },
     {
@@ -9005,6 +9015,30 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the decision names the fence for the log, and nothing else does",
         "go-sidecar/signer::TestGuardFencedRefusalReadsLikeAnyOther",
         "go-sidecar/policy::TestTheDecisionNamesTheFenceForTheLog"
+      ]
+    },
+    {
+      "id": "spec-job-left-out-ruled-argument",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A call that leaves out an argument that a line's `where` rules on is refused with `job_outside`: it is never matched against a looser line, so a default the tool fills in later never passes a rule.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_argument_left_out_never_drops_a_call_to_a_looser_line",
+        "tests/test_job_vectors.py::test_the_wire_values_are_the_ones_in_the_vector"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "spec-job-look-alike-argument-names",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A call whose argument names differ only in letter case is refused with `job_arguments_mismatch`, because a tool may read either one.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::argument_names_alike_but_for_letter_case_are_refused"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -12285,6 +12319,23 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-job-audit-before-take",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the guard's policy requires an audit entry for every decision, the guard MUST check that the entry can be written before it takes a count, so a call refused for want of one takes no count and no approval.",
+      "tests": [
+        "packages/sdk-ts/tests/job-guard.test.ts::takes no slot when the audit entry the policy requires cannot be written",
+        "go-sidecar/signer::TestJobGuardTakesNoSlotWhenTheRequiredAuditEntryCannotBeWritten",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobGuardTest.java::aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot",
+        "sdks/dotnet/VouchCore.Tests/JobGuardTests.cs::ACallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot"
+      ],
+      "languages": [
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
       ]
     },
     {
