@@ -5,7 +5,8 @@
 // weights may be loaded, and how far. PaceKeeper keeps the pace in force in a
 // LimitStore, so an older or slower pace never comes back after a restart.
 //
-// The operator's device census is here too.
+// The operator's device census is here too, and the other pacing parts are in
+// the vouch_pacing_<part>.hpp headers this one includes.
 //
 // Records are JSON text. The names are those of the Python SDK. A thrown
 // VouchError is a refusal.
@@ -15,6 +16,8 @@
 #ifndef VOUCH_PACING_HPP
 #define VOUCH_PACING_HPP
 
+#include <algorithm>
+#include <initializer_list>
 #include <limits>
 
 #include "vouch_limits.hpp"
@@ -69,6 +72,152 @@ inline std::string endorsed(const char* name, const RecordSigner& holder, const 
   request.set("record", limits_detail::parsed(record_json));
   request.set("validFrom", time_of(now));
   return limits_detail::with_proof(holder, ask(name, std::move(request), "credential"), now).dump();
+}
+
+
+// -- one rule of the core -----------------------------------------------------------
+
+// A text that held a secret is written over once the call is done.
+struct Wiped {
+  std::string& text;
+  ~Wiped() { std::fill(text.begin(), text.end(), '\0'); }
+};
+
+// A time as a rule takes it, and as Python writes it: no fraction when there is none.
+inline std::string rule_time(const Time& time) {
+  std::string out = guard_detail::protocol_time(time);
+  const size_t zero = out.find(".000000Z");
+  if (zero != std::string::npos) out.replace(zero, std::string::npos, "Z");
+  return out;
+}
+
+inline Json ask_rule(const char* rule, Json request) { return limits_detail::rule(rule, std::move(request)); }
+
+// The members of one request. A "maybe" member that is unset is left out.
+class Request {
+ public:
+  void text(const char* name, const std::string& value) { request_.set(name, limits_detail::text(value)); }
+  void json(const char* name, const std::string& value) { request_.set(name, limits_detail::parsed(value)); }
+  void records(const char* name, const std::vector<std::string>& value) { request_.set(name, list_of(value)); }
+  void texts(const char* name, const std::vector<std::string>& value) {
+    request_.set(name, limits_detail::strings(value));
+  }
+  void wholes(const char* name, const std::vector<int64_t>& value) {
+    Json out = Json::array();
+    for (const int64_t one : value) out.push(Json::integer(one));
+    request_.set(name, std::move(out));
+  }
+  void whole(const char* name, int64_t value) { request_.set(name, Json::integer(value)); }
+  void number(const char* name, double value) { request_.set(name, pacing_detail::number(value)); }
+  void flag(const char* name, bool value) { request_.set(name, Json::boolean(value)); }
+  void time(const char* name, const Time& value) { text(name, rule_time(value)); }
+  void time_or_now(const char* name, const std::optional<Time>& value) {
+    time(name, value ? *value : std::chrono::system_clock::now());
+  }
+  void maybe_time(const char* name, const std::optional<Time>& value) {
+    if (value) time(name, *value);
+  }
+  void maybe_json(const char* name, const std::string& value) {
+    if (!value.empty()) json(name, value);
+  }
+  void maybe_text(const char* name, const std::optional<std::string>& value) {
+    if (value) text(name, *value);
+  }
+  void maybe_records(const char* name, const std::optional<std::vector<std::string>>& value) {
+    if (value) records(name, *value);
+  }
+  void maybe_texts(const char* name, const std::optional<std::vector<std::string>>& value) {
+    if (value) texts(name, *value);
+  }
+  void maybe_wholes(const char* name, const std::optional<std::vector<int64_t>>& value) {
+    if (value) wholes(name, *value);
+  }
+  void maybe_whole(const char* name, const std::optional<int64_t>& value) {
+    if (value) whole(name, *value);
+  }
+  void maybe_number(const char* name, const std::optional<double>& value) {
+    if (value) number(name, *value);
+  }
+  void maybe_flag(const char* name, const std::optional<bool>& value) {
+    if (value) flag(name, *value);
+  }
+
+  Json ask(const char* rule) { return ask_rule(rule, std::move(request_)); }
+
+  // For a request or an answer that holds a secret: both texts are wiped.
+  Json secret(const char* rule) {
+    return limits_detail::checked([&] {
+      request_.set("fn", Json::text(rule));
+      std::string sent = request_.dump();
+      const Wiped wipe_sent{sent};
+      char* err = nullptr;
+      std::string got = detail::take(vouch_limits_rules(sent.c_str(), &err), err);
+      const Wiped wipe_got{got};
+      return Json::parse(got);
+    });
+  }
+
+ private:
+  Json request_ = Json::object();
+};
+
+// -- reading an answer --------------------------------------------------------------
+// A member that is missing or of another kind is a VouchError, so nothing is read
+// as a yes or as "no reasons".
+
+inline const Json& member(const Json& answer, const char* name) { return limits_detail::at(answer, name); }
+inline std::string any_member(const Json& answer, const char* name) { return member(answer, name).dump(); }
+inline std::string json_member(const Json& answer, const char* name) {
+  const Json& found = member(answer, name);
+  if (found.is_null()) throw VouchError(limits_detail::kNoAnswer);
+  return found.dump();
+}
+inline std::optional<std::string> maybe_json_member(const Json& answer, const char* name) {
+  const Json& found = member(answer, name);
+  if (found.is_null()) return std::nullopt;
+  return found.dump();
+}
+inline std::string text_member(const Json& answer, const char* name) { return text_of(member(answer, name)); }
+inline std::optional<std::string> maybe_text_member(const Json& answer, const char* name) {
+  const Json& found = member(answer, name);
+  if (found.is_null()) return std::nullopt;
+  return text_of(found);
+}
+inline bool yes_member(const Json& answer, const char* name) { return yes_of(member(answer, name)); }
+inline uint64_t whole_member(const Json& answer, const char* name) {
+  return limits_detail::whole(member(answer, name));
+}
+inline std::optional<uint64_t> maybe_whole_member(const Json& answer, const char* name) {
+  const Json& found = member(answer, name);
+  if (found.is_null()) return std::nullopt;
+  return limits_detail::whole(found);
+}
+inline double number_member(const Json& answer, const char* name) { return number_of(member(answer, name)); }
+inline std::vector<std::string> texts_member(const Json& answer, const char* name) {
+  return limits_detail::strings_of(member(answer, name));
+}
+
+// The whole answer as JSON text, when it holds every member it should.
+inline std::string whole_answer(const Json& answer, std::initializer_list<const char*> members) {
+  for (const char* name : members) {
+    const Json& found = member(answer, name);
+    if (std::string(name) == "reasons") limits_detail::strings_of(found);
+  }
+  return answer.dump();
+}
+
+// The answer's unsigned credential, signed.
+inline std::string signed_record(const RecordSigner& signer, const Json& answer, const Time& when) {
+  return limits_detail::with_proof(signer, member(answer, "credential"), when).dump();
+}
+
+// The whole answer, with its unsigned record signed. A null record stays null.
+inline std::string signed_within(const RecordSigner& signer, Json answer, const char* name,
+                                 std::initializer_list<const char*> members, const Time& when) {
+  whole_answer(answer, members);
+  const Json& record = member(answer, name);
+  if (!record.is_null()) answer.set(name, limits_detail::with_proof(signer, record, when));
+  return answer.dump();
 }
 
 }  // namespace pacing_detail
@@ -511,5 +660,17 @@ inline std::vector<std::string> census_device_dids(const std::vector<std::string
 
 }  // namespace pacing
 }  // namespace vouch
+
+// The other parts of the pacing profile.
+#include "vouch_pacing_custody.hpp"
+#include "vouch_pacing_disclosure.hpp"
+#include "vouch_pacing_dissent.hpp"
+#include "vouch_pacing_fuse.hpp"
+#include "vouch_pacing_ordering.hpp"
+#include "vouch_pacing_oversight.hpp"
+#include "vouch_pacing_prereg.hpp"
+#include "vouch_pacing_recursion.hpp"
+#include "vouch_pacing_redline.hpp"
+#include "vouch_pacing_restraint.hpp"
 
 #endif  // VOUCH_PACING_HPP

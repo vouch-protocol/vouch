@@ -46,7 +46,7 @@ from vouch.keys import (
     new_slhdsa128_key,
     passphrase_from_env,
 )
-from vouch.keys.store import KeyringEntryTooLargeError, KeyStore, open_keystore
+from vouch.keys.store import KeyStore, open_keystore
 from vouch.crypto import data_integrity_hybrid as hybrid
 from vouch.signer import ParentCredential, Signer, _merge_intent
 from vouch.verifier import (
@@ -83,9 +83,10 @@ class Agent:
     a ``domain`` the identity is ``did:web:<domain>``; without one it is a
     self-certifying ``did:key`` (verifiable offline, no DID document to host).
 
-    Storage (secure by default): a freshly minted identity is persisted to the
-    most secure store available (OS keyring, else an encrypted file when a
-    password is set) so it is not lost when the process exits. Pass ``store=`` to
+    Storage (secure by default): a freshly minted identity is saved in a
+    sealed file in ``~/.vouch/keys`` whose lock the OS vault keeps (the macOS
+    Keychain, Windows DPAPI, or the TPM or Secret Service on Linux), or a
+    passphrase when one is given, so it is not lost when the process exits. Pass ``store=`` to
     choose one explicitly, or ``persist=False`` to keep it in memory (logged
     clearly, since an unsaved identity disappears on exit). See
     :mod:`vouch.keys.store`.
@@ -164,35 +165,12 @@ class Agent:
                     location,
                 )
             except Exception as e:  # never let a storage failure break minting
-                problem: Exception = e
-                fallback = (
-                    _file_store_after_keyring_failure(resolved, password) if store is None else None
+                logger.warning(
+                    "vouch.Agent could not persist identity %s (%s); it is held "
+                    "in memory only. Call agent.save(...) to store it.",
+                    keypair.did,
+                    e,
                 )
-                if fallback is not None:
-                    # The OS keyring came first but cannot be used here (for
-                    # example, no keyring service runs). With a password set,
-                    # the encrypted file store is the next choice.
-                    try:
-                        location = fallback.save(keypair)
-                        self._store = fallback
-                        logger.info(
-                            "vouch.Agent saved identity %s to %s, as the OS keyring "
-                            "cannot be used here (%s).",
-                            keypair.did,
-                            location,
-                            e,
-                        )
-                    except Exception as file_error:
-                        problem = file_error
-                if self._store is None and isinstance(e, KeyringEntryTooLargeError):
-                    problem = self._save_without_post_quantum_keys(resolved, default_expiry_seconds)
-                if self._store is None:
-                    logger.warning(
-                        "vouch.Agent could not persist identity %s (%s); it is held "
-                        "in memory only. Call agent.save(...) to store it.",
-                        keypair.did,
-                        problem,
-                    )
         else:
             note = "did:key, " if is_did_key else ""
             logger.warning(
@@ -346,9 +324,7 @@ class Agent:
         if keypair is None:
             raise IdentityError(
                 f"no identity is saved in {km.key_dir}. Run `vouch init` once to make one, "
-                "and AgentIdentity.load() opens it on every run after that. (An identity "
-                "AgentIdentity() saved in the OS keyring opens when VOUCH_KEY is "
-                "keyring:<its DID>.)"
+                "and AgentIdentity.load() opens it on every run after that."
             )
         try:
             agent = cls.from_keypair(
@@ -396,33 +372,7 @@ class Agent:
         Raises:
           IdentityError: always, saying how to add one.
         """
-        no_room = getattr(self, "_keyring_has_no_room", False)
-        raise IdentityError(_no_post_quantum_key(self.did, self._store, no_room))
-
-    def _save_without_post_quantum_keys(
-        self, store: KeyStore, default_expiry_seconds: int
-    ) -> Optional[Exception]:
-        """Save the new identity with its Ed25519 key alone, when the keyring
-        has no room for its post-quantum keys. It is then kept, and it signs
-        with Ed25519 alone. Returns the error when even that cannot be saved."""
-        plain = dataclasses.replace(self._keypair, additional_keys=[])
-        try:
-            location = store.save(plain)
-        except Exception as e:
-            return e
-        self._keypair = plain
-        self._signer = self._signer_of(plain, default_expiry_seconds)
-        self._store = store
-        self._keyring_has_no_room = True
-        logger.warning(
-            "vouch.Agent saved identity %s to %s with its Ed25519 key alone, as the "
-            "Windows Credential Manager has no room for its post-quantum key. To keep "
-            "that key too, set VOUCH_KEY_PASSPHRASE so a new identity is saved in an "
-            "encrypted key file.",
-            plain.did,
-            location,
-        )
-        return None
+        raise IdentityError(_no_post_quantum_key(self.did, self._store))
 
     @classmethod
     def from_store(
@@ -802,7 +752,6 @@ class Agent:
                 _no_post_quantum_key(
                     self.did,
                     self._store,
-                    getattr(self, "_keyring_has_no_room", False),
                     # Named when it holds another post-quantum key.
                     suite=missing[0] if missing and held else None,
                 )
@@ -1169,8 +1118,8 @@ class Agent:
         """Persist this identity and return where it was saved.
 
         Pass a :class:`KeyStore` to choose the backend. With no store, this saves
-        to the on-disk encrypted keystore (``~/.vouch/keys``); pass a
-        ``password`` to encrypt the private key at rest (strongly recommended).
+        a sealed file in the keystore (``~/.vouch/keys``), locked with
+        ``password`` when one is given, else with a lock the OS vault keeps.
 
         Raises:
           ValueError: the key is held elsewhere (:meth:`from_backend`), so
@@ -1180,44 +1129,17 @@ class Agent:
             raise ValueError(
                 f"the key of {self.did} is held elsewhere, so there is nothing here to save"
             )
-        from vouch.keys.store import EncryptedFileKeyStore, KeyringKeyStore
+        from vouch.keys.store import EncryptedFileKeyStore
 
         if store is None:
             store = EncryptedFileKeyStore(key_dir=key_dir, password=password)
         location = store.save(self._keypair)
         self._store = store
-        if not isinstance(store, KeyringKeyStore):
-            self._keyring_has_no_room = False
         logger.info("vouch.Agent saved identity %s to %s.", self.did, location)
         return location
 
     def __repr__(self) -> str:
         return f"Agent(did={self.did!r})"
-
-
-def _file_store_after_keyring_failure(
-    failed: KeyStore, password: Optional[str]
-) -> Optional[KeyStore]:
-    """The encrypted file store to save to when the default OS keyring could
-    not save, or None.
-
-    It applies only when the keyring was picked by default (VOUCH_KEY does not
-    name keyring:<did>) and a password is set, as the Agent docstring promises: the
-    OS keyring, else an encrypted file when a password is set.
-    """
-    from vouch.keys.store import EncryptedFileKeyStore, KeyringKeyStore
-
-    if not isinstance(failed, KeyringKeyStore):
-        return None
-    from vouch.keys.source import key_spec
-
-    spec = key_spec()
-    if spec is not None and spec.kind == "keyring":
-        return None
-    password = password or passphrase_from_env()
-    if not password:
-        return None
-    return EncryptedFileKeyStore(password=password)
 
 
 def _check_amount_without_cap(intent: Dict[str, Any], under: Any) -> None:
@@ -1237,9 +1159,7 @@ def _check_amount_without_cap(intent: Dict[str, Any], under: Any) -> None:
             under.refuse(e)
 
 
-def _no_post_quantum_key(
-    did: str, store: Optional[KeyStore], no_room: bool = False, suite: Optional[str] = None
-) -> str:
+def _no_post_quantum_key(did: str, store: Optional[KeyStore], suite: Optional[str] = None) -> str:
     """Why an identity cannot sign post-quantum, and what to do. Both ways to
     sign post-quantum (sign_post_quantum and signer.sign_hybrid) give these
     words. ``suite`` names the one key missing, when only that one is."""
@@ -1249,17 +1169,7 @@ def _no_post_quantum_key(
     elif suite == _ML_DSA:
         what = MLDSA44
     new = "A new identity made with Agent() holds one from the start"
-    if no_room:
-        # The keyring has no room for the key, so adding one there cannot
-        # work: the identity moves to an encrypted key file first.
-        add = (
-            "The Windows Credential Manager has no room for one. Save the identity in an "
-            f"encrypted key file with agent.save(password=...), then add one with {call}, "
-            "and from then on open it with Agent.from_store(did, "
-            "vouch.keys.store.EncryptedFileKeyStore(password=...))."
-        )
-        new += " when VOUCH_KEY_PASSPHRASE is set"
-    elif store is None:
+    if store is None:
         add = (
             f"Add one with {call}, then save the identity with agent.save() so the "
             "next run has the same key."

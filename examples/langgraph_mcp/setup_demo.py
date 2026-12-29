@@ -106,16 +106,17 @@ def setup(folder: Path) -> Dict[str, Any]:
 
     # 1. Two identities, each a did:key. The DID carries the public key, so
     #    anyone can check what it signs offline, with nothing hosted. These
-    #    are throwaway demo keys, saved without a passphrase on purpose (the
-    #    keystore warns about that, so the warning is turned down here).
-    #    Real keys get a passphrase, a KMS or a hardware key.
+    #    are throwaway demo keys, saved with no lock on purpose (plain=True),
+    #    so the demo runs the same on any computer, with or without an OS
+    #    vault. The keystore warns about that, so the warning is turned down
+    #    here. Real keys get the OS vault, a passphrase, a KMS or a hardware key.
     company, agent = generate_identity(), generate_identity()
     keys_log = logging.getLogger("vouch.keys")
     level = keys_log.level
     keys_log.setLevel(logging.ERROR)
     try:
-        keystore(folder / "company").save_identity(company)
-        keystore(folder / "agent").save_identity(agent)
+        keystore(folder / "company").save_identity(company, plain=True)
+        keystore(folder / "agent").save_identity(agent, plain=True)
     finally:
         keys_log.setLevel(level)
 

@@ -6372,9 +6372,15 @@ pub extern "C" fn vouch_identity_rules(
 
 /// The saved identity on this machine (vouch_core::identity_store), one JSON
 /// request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
-/// "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
+/// "passphrase"?, "plain"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
 /// of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
-/// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
+/// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, VOUCH_VAULT, PATH, HOME), or reads this process's.
+///
+/// A save with no passphrase (and no "plain": true) makes a random lock and
+/// keeps it in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or
+/// the Secret Service), else locks it with VOUCH_KEY_PASSPHRASE, else refuses.
+/// "vaultPut" ({"did"}), "vaultGet" ({"did", "params"}) and "vaultForget"
+/// ({"params"}) reach that vault for a host that seals the file itself.
 ///
 /// This one reads and writes files. It answers {"keys": K}, {"location":
 /// text}, {"parentCredential": x} or {"refusal": text}. The request and the
@@ -6398,6 +6404,7 @@ pub extern "C" fn vouch_identity_store(
 /// - "limits.reasons": every fixed reason, asked for when an object is made;
 /// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
 /// "budget.spend", "budget.check", "budget.record", "budget.reset";
+/// - the call rate of a grant: "rate.take";
 /// - the file store of the limits: "limits.fileRead", "limits.fileSwap";
 /// - the governor of a task: "governor.request", "governor.levels",
 /// "governor.compile", "governor.prepareCall", "governor.task",

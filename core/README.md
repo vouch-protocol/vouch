@@ -141,6 +141,8 @@ targets + cargo-ndk) so the core compiles for the device.
 
 New in the next release. With the `sdk` feature, the Rust SDK has `sdk::BudgetVerifier`, `sdk::FileLimitStore`, `sdk::PaceKeeper`, `sdk::ReputationEngine`, `sdk::compile_task`, `sdk::TaskGrantGuard` and `sdk::IssuingEpochs`. The names match Python's, and so do the refusal words. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`sdk::FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `sdk::MemoryLimitStore` there, or keep the file on Linux or macOS.
+`sdk::FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `sdk::enroll_census_device` and `sdk::build_census`.
+
+The other pacing checks are there too, one function for each, such as `sdk::prove_position`, `sdk::check_pipeline_step`, `sdk::decide_step_admission`, `sdk::admit_workload` and `sdk::attest_restraint`. A function that makes a signed record takes your signer and signs it.
