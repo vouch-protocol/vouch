@@ -26,7 +26,9 @@ REPO = Path(__file__).resolve().parent.parent
 
 
 def _env(home: Path, extra: Optional[Dict[str, str]] = None) -> Dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(home), USERPROFILE=str(home))
     env["PYTHONPATH"] = os.pathsep.join(
         [str(REPO)] + ([os.environ["PYTHONPATH"]] if os.environ.get("PYTHONPATH") else [])
@@ -158,7 +160,7 @@ def test_version_flag_prints_the_package_version(home):
 
 
 def test_init_warns_once_about_a_plain_text_key(home):
-    done = _vouch(home, "init", "--yes")
+    done = _vouch(home, "init", "--yes", "--no-passphrase")
     assert done.returncode == 0, done.stderr
     both = (done.stdout + done.stderr).lower()
     assert both.count("plain text") + both.count("plaintext") == 1

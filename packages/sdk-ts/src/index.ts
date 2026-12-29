@@ -293,8 +293,12 @@ export {
   IdentityExposedError,
   IdentityExistsError,
   IdentityNotFoundError,
+  VaultError,
+  NoVaultError,
+  sidecarVault,
+  findVault,
 } from './keystore';
-export type { KeyStore, StoredIdentity, StoredKey } from './keystore';
+export type { KeyStore, StoredIdentity, StoredKey, Vault, VaultLock } from './keystore';
 export { enrollDevice, verifyDelegatedChain, DeviceRegistry } from './fleet';
 export type {
   EnrollDeviceOptions,

@@ -118,8 +118,6 @@ where the key is, in one of these forms:</p>
 and <code>verificationMethod</code> Multikey entries carrying <code>secretKeyMultibase</code>,
 see <code><a href="keyfile.html">vouch.keys.keyfile</a></code>; <code>vouch keys convert</code> writes one), or a text file
 holding a private Multikey;</li>
-<li><code>keyring:&lt;did&gt;</code>: the key file kept in the OS keyring (service
-<code>vouch-protocol</code>, account the DID), as the Go sidecar reads it;</li>
 <li><code>kms:aws:&lt;key-arn&gt;</code> or <code>kms:gcp:&lt;resource&gt;</code>: an Ed25519 key held in a
 cloud key service;</li>
 <li>a private Multikey given inline (<code>z3u2...</code>, the <code>ed25519-priv</code> codec),
@@ -135,7 +133,10 @@ identity <code>vouch init</code> saved in <code>$VOUCH_DIR/keys</code> is used (
 
 <p>The old names (<code>VOUCH_PRIVATE_KEY</code>, <code>VOUCH_ED25519_SEED</code>,
 <code>VOUCH_PRIVATE_SEED</code>, <code>VOUCH_KEYSTORE</code>, <code>VOUCH_SIDECAR_KMS</code>,
-<code>VOUCH_AUTO_IDENTITY</code>, <code>VOUCH_KEY_PASSWORD</code>) are gone in release 4.0.</p>
+<code>VOUCH_AUTO_IDENTITY</code>, <code>VOUCH_KEY_PASSWORD</code>) are gone in release 4.0.
+<code>keyring:&lt;did&gt;</code> is gone: a saved identity stays in the
+keystore folder, and its lock is kept in the OS vault (see
+<code><a href="vault.html">vouch.keys.vault</a></code>).</p>
 </div>
 
                 
@@ -182,7 +183,7 @@ identity <code>vouch init</code> saved in <code>$VOUCH_DIR/keys</code> is used (
                     <div class="attr variable">
             <span class="name">REMOVED_KEY_ENVS</span>        =
 <input id="REMOVED_KEY_ENVS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
-            <label class="view-value-button pdoc-button" for="REMOVED_KEY_ENVS-view-value"></label><span class="default_value">{&#39;VOUCH_PRIVATE_KEY&#39;: &#39;VOUCH_KEY (the key inline, or a file path)&#39;, &#39;VOUCH_ED25519_SEED&#39;: &#39;VOUCH_KEY (a private Multikey inline, or a file path)&#39;, &#39;VOUCH_PRIVATE_SEED&#39;: &#39;VOUCH_KEY (a private Multikey inline, or a file path)&#39;, &#39;VOUCH_KEYSTORE&#39;: &#39;VOUCH_KEY=keyring:&lt;did&gt; or a file path&#39;, &#39;VOUCH_SIDECAR_KMS&#39;: &#39;VOUCH_KEY=kms:aws:&lt;key-arn&gt; or kms:gcp:&lt;resource&gt;&#39;, &#39;VOUCH_AUTO_IDENTITY&#39;: &#39;VOUCH_KEY=ephemeral or ephemeral:&lt;domain&gt;&#39;, &#39;VOUCH_AUTO_IDENTITY_DOMAIN&#39;: &#39;VOUCH_KEY=ephemeral:&lt;domain&gt;&#39;, &#39;VOUCH_KEY_PASSWORD&#39;: &#39;VOUCH_KEY_PASSPHRASE&#39;}</span>
+            <label class="view-value-button pdoc-button" for="REMOVED_KEY_ENVS-view-value"></label><span class="default_value">{&#39;VOUCH_PRIVATE_KEY&#39;: &#39;VOUCH_KEY (the key inline, or a file path)&#39;, &#39;VOUCH_ED25519_SEED&#39;: &#39;VOUCH_KEY (a private Multikey inline, or a file path)&#39;, &#39;VOUCH_PRIVATE_SEED&#39;: &#39;VOUCH_KEY (a private Multikey inline, or a file path)&#39;, &#39;VOUCH_KEYSTORE&#39;: &#39;VOUCH_KEY (a key file path)&#39;, &#39;VOUCH_SIDECAR_KMS&#39;: &#39;VOUCH_KEY=kms:aws:&lt;key-arn&gt; or kms:gcp:&lt;resource&gt;&#39;, &#39;VOUCH_AUTO_IDENTITY&#39;: &#39;VOUCH_KEY=ephemeral or ephemeral:&lt;domain&gt;&#39;, &#39;VOUCH_AUTO_IDENTITY_DOMAIN&#39;: &#39;VOUCH_KEY=ephemeral:&lt;domain&gt;&#39;, &#39;VOUCH_KEY_PASSWORD&#39;: &#39;VOUCH_KEY_PASSPHRASE&#39;}</span>
 
         
     </div>
@@ -223,8 +224,7 @@ identity <code>vouch init</code> saved in <code>$VOUCH_DIR/keys</code> is used (
 
 <ul>
 <li><strong>kind:</strong>  <code>"inline"</code> (<code><a href="#KeySpec.value">value</a></code> is a private JWK or a key file, as
-JSON), <code>"file"</code> (<code><a href="#KeySpec.value">value</a></code> is the path), <code>"keyring"</code> (<code><a href="#KeySpec.value">value</a></code>
-is the DID of an OS keyring entry),
+JSON), <code>"file"</code> (<code><a href="#KeySpec.value">value</a></code> is the path),
 <code>"kms"</code> (<code><a href="#KeySpec.value">value</a></code> is <code>aws:&lt;arn&gt;</code> or <code>gcp:&lt;resource&gt;</code>) or
 <code>"ephemeral"</code> (<code><a href="#KeySpec.value">value</a></code> is the domain, or empty).</li>
 <li><strong>value:</strong>  see <code><a href="#KeySpec.kind">kind</a></code>.</li>
@@ -395,7 +395,7 @@ is the DID of an OS keyring entry),
     <a class="headerlink" href="#key_place"></a>
     
             <div class="docstring"><p>Where a key came from, for a message: <code>option</code> (<code>VOUCH_KEY</code> or
-<code>--key</code>), or the key file or keyring entry it names.</p>
+<code>--key</code>), or the key file it names.</p>
 </div>
 
 
@@ -410,7 +410,7 @@ is the DID of an OS keyring entry),
     </div>
     <a class="headerlink" href="#load_private_key"></a>
     
-            <div class="docstring"><p>The private JWK an inline, file or keyring <code>VOUCH_KEY</code> holds, and the
+            <div class="docstring"><p>The private JWK an inline or file <code>VOUCH_KEY</code> holds, and the
 DID its key file names (None for a bare key).</p>
 
 <h6 id="raises">Raises:</h6>

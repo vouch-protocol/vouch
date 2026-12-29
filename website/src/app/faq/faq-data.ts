@@ -368,7 +368,39 @@ Every one passes the same cross-language [test vectors](https://github.com/vouch
         q: 'Can my Go, .NET or Swift program use the identity `vouch init` saved?',
         a: `Yes. \`AgentIdentity.load()\` opens it in Python, Go, Rust, C++, .NET, Java and Swift, and finds the same file in each. In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\` and in Rust \`AgentIdentity::load_saved(None)\`.
 
-It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. Outside Python and TypeScript, a key kept in the OS keyring is not read.`,
+It follows \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_KEY_PASSPHRASE\`. If several identities are saved and you haven't chosen one, it stops and tells you. An identity whose lock is in your computer's vault opens in each of them with nothing to type.`,
+      },
+      {
+        q: 'Where is my saved key kept, and is it safe on disk?',
+        a: `The identity file stays in \`~/.vouch/keys\`. It is sealed, and the key that opens it (a small random lock) is kept in your computer's own vault:
+
+- macOS: the Keychain
+- Windows: DPAPI, the encryption Windows ties to your user account
+- Linux: the TPM chip through \`systemd-creds\`, else your desktop keyring through \`secret-tool\`
+
+So \`vouch init\` asks for no passphrase, and the identity opens for you, on this computer, with nothing to type. A copy of the file on a stolen disk or in a backup opens nowhere else.
+
+That cuts both ways. The file alone is no backup: it is lost with this computer or your user account. To keep a copy, export it once and store that file somewhere safe:
+
+\`\`\`bash
+vouch keys convert --from-keystore <your DID> --out my-key.json
+\`\`\`
+
+No vault here, as in CI, containers or a server with no desktop? Then \`VOUCH_KEY_PASSPHRASE\` locks it, or you pass \`--no-passphrase\` to save it with no lock. If you give neither, nothing is saved, and the message prints the exact command to run again. For CI, a key from the platform's secret store in \`VOUCH_KEY\` is the better fit. \`VOUCH_VAULT\` picks one vault by name (\`keychain\`, \`dpapi\`, \`systemd-creds\`, \`secret-service\`), or \`none\`.
+
+On a Mac, the first time a different program opens the lock (say, Go after Python saved it), macOS asks you once to allow it. Files you saved before, plain or with a passphrase, still open as they are.`,
+        helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
+      },
+      {
+        q: 'How does the heartbeat image keep its key in a container with no vault?',
+        a: `A container has no OS vault. So the heartbeat image (\`ghcr.io/vouch-protocol/heartbeat\`) starts \`vouch vitals\` with \`--no-passphrase\` for you. On its first start it makes its own key in \`/data\` and keeps it there with no lock, readable only by the user it runs as. Keep \`/data\` on a volume only that user can read.
+
+Want the key locked? Pass a passphrase from your secret store as \`VOUCH_KEY_PASSPHRASE\`, and give the same one on every start. It wins over \`--no-passphrase\`.
+
+Have a key already? Mount its file and pass \`--key <file>\` in place of \`--create-identity\`.
+
+Running \`vouch vitals --create-identity\` yourself on a machine with no vault, and with neither of those? It refuses to start, and the message names \`--no-passphrase\`, \`VOUCH_KEY_PASSPHRASE\` and \`--key\`.`,
+        helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
         q: 'Is a thing called the same in every language?',
@@ -440,12 +472,11 @@ Set \`VOUCH_SIDECAR_NO_DOWNLOAD=1\` if you'd rather fetch the binary yourself.`,
         a: `In \`VOUCH_KEY\`. It's the one setting for every Vouch Protocol service, and it takes one of these:
 
 - a path to a key file
-- \`keyring:<did>\` for the operating system keyring
 - \`kms:aws:<key>\` or \`kms:gcp:<key version>\` for a key in AWS KMS or Google Cloud KMS
 - the key itself, inline
 - \`ephemeral\` or \`ephemeral:<domain>\` for a throwaway key you ask for by name
 
-With \`VOUCH_KEY\` unset, the keystore \`vouch init\` wrote (\`~/.vouch/keys\`) is used. \`VOUCH_DID\` picks the identity, and \`VOUCH_KEY_PASSPHRASE\` unlocks a locked one. \`vouch init --env\` prints both lines for your shell.
+With \`VOUCH_KEY\` unset, the keystore \`vouch init\` wrote (\`~/.vouch/keys\`) is used. Its lock is in your computer's vault, so nothing more is needed. \`VOUCH_DID\` picks the identity, and \`VOUCH_KEY_PASSPHRASE\` unlocks one saved with a passphrase. \`vouch init --env\` prints both lines for your shell.
 
 Key files use one format: JSON with an \`id\` and a \`verificationMethod\` list of W3C Multikey entries. Have an older key? \`vouch keys convert\` moves it over once.`,
         helpLinks: [{ label: 'DIDs and keys', href: '/help/#did-management' }],
@@ -904,7 +935,7 @@ Two things change that in Python. (The TypeScript helpers always refuse.)
 No Vouch Protocol identity is saved on this computer, so pay can't be signed. Create one now and carry on? [y/N]
 \`\`\`
 
-Type y and the identity is made right there, the way \`vouch init\` makes it, saved in files only you can read and locked with \`VOUCH_KEY_PASSPHRASE\` when that is set. A short note says which files to back up. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
+Type y and the identity is made right there, the way \`vouch init\` makes it: saved in a file only you can read, with its lock in your computer's vault (or locked with \`VOUCH_KEY_PASSPHRASE\` when there is no vault). A short note says how to keep a backup. The call then signs and runs. Press Enter, say no, or don't answer within 60 seconds, and the call is refused (or runs unsigned, if the computer's admin account turned that on). Press Ctrl-C, and the program stops as usual, so the call never runs. It won't ask again until the program restarts. If you want to type a passphrase, run \`vouch init\` first, and the question never comes.
 
 It never asks in CI, without a terminal, in a container, inside a full-screen program, or under a grant. Anything typed before the question shows up is thrown away. It doesn't ask when an identity is saved but can't be used, because a new one would hide the real problem. And the question goes to your terminal, never to the model, so a model can't answer it.
 
@@ -1485,7 +1516,7 @@ Guards read the credential from the \`Vouch-Credential\` header and accept up to
       },
       {
         q: 'Can I load the key file `vouch init` made straight into the signer?',
-        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file.
+        a: `Yes, in Python. New in the next release: give \`Signer\` the path of the file. \`vouch init --no-passphrase\` writes one; a plain \`vouch init\` keeps the key's lock in your computer's vault and writes none (see the last part below).
 
 \`\`\`python
 from pathlib import Path
@@ -1500,7 +1531,7 @@ Only you may be able to read the file. If other users can read or change it, it 
 
 A wrong DID, a locked identity file or a post-quantum key from another identity is refused with a message that says why. A damaged file is refused too.
 
-A locked identity has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it with its passphrase: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path, passphrase))\`, where \`path\` is that file's full path.
+An identity whose lock is in the OS vault, or that is locked with a passphrase, has no key file. Its file is the one \`vouch init\` printed after \`Identity saved to:\`, in \`~/.vouch/keys\`. Open it by its path: \`from vouch.keys import load_identity_file\`, then \`Signer.from_keypair(load_identity_file(path))\`, adding the passphrase for one saved with a passphrase. \`path\` is that file's full path.
 
 Giving \`Signer\` a key file is Python only for now. In TypeScript, \`readKeyFile\` reads a key file's text. The other SDKs read key files through \`VOUCH_KEY\` or the saved identity.`,
         helpLinks: [{ label: 'Load the key file', href: '/help/#load-key-file' }],

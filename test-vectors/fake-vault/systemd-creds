@@ -1,0 +1,23 @@
+#!/bin/sh
+# A stand-in for systemd-creds with a TPM2, for tests only. It "wraps" the
+# lock by putting a fixed word and the credential's name in front of it, so a
+# test can see the wrapped lock travel through the identity file, and a
+# wrong name is refused as the real tool refuses it. A file named "no-tpm"
+# next to it makes has-tpm2 say no.
+here=$(dirname "$0")
+name=""
+for arg in "$@"; do
+  case "$arg" in --name=*) name="${arg#--name=}" ;; esac
+done
+case "$1" in
+  has-tpm2) [ -e "$here/no-tpm" ] && exit 1; exit 0 ;;
+  encrypt) printf 'FAKE-TPM2:%s:' "$name"; cat ;;
+  decrypt)
+    text=$(cat)
+    case "$text" in
+      "FAKE-TPM2:$name:"*) printf '%s' "${text#FAKE-TPM2:$name:}" ;;
+      *) echo "Failed to decrypt the credential" >&2; exit 1 ;;
+    esac
+    ;;
+  *) exit 2 ;;
+esac

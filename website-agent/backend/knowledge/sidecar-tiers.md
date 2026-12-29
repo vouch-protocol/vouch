@@ -50,7 +50,7 @@ The file has three parts the sidecar uses:
 
 The key comes from one of these:
 
-- `VOUCH_KEY` or `--key`: a key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral` for a throwaway key.
+- `VOUCH_KEY` or `--key`: a key file, `kms:aws:<key>`, `kms:gcp:<key version>`, or `ephemeral` for a throwaway key.
 - The identity `vouch init` saved.
 
 `-s` / `--sensitive` stops the start in this release.
