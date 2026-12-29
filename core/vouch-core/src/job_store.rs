@@ -28,7 +28,8 @@
 //! pair the revoked list uses, so Node (which has no `flock`) can join. On
 //! Windows a folder cannot be opened as a file, so the lock file alone is the
 //! lock there, as for the revoked list. There is no retry loop and no "busy":
-//! a take waits for the lock, up to 10 s.
+//! a take waits for the lock while it changes hands, and gives up only when
+//! one holder has kept it for 10 s.
 //!
 //! The folder keeps its state across restarts, so a request's id needs no
 //! boot text here ([`crate::job::request_id`]). Deleting the folder forgets
@@ -55,7 +56,7 @@ use crate::rule_request::object;
 const STORE_FORMAT: u64 = 1;
 /// The lock file in each line's folder.
 pub const LOCK_NAME: &str = ".vouch-job.lock";
-/// How long a take waits for a line's lock.
+/// How long a take waits for a line's lock while it does not change hands.
 const LOCK_WAIT: Duration = Duration::from_secs(10);
 /// The most requests a store files.
 const MAX_REQUESTS: u64 = 100_000;
@@ -255,16 +256,60 @@ impl Drop for LineLock {
     }
 }
 
-fn lock_line(folder: &Path, until: Instant) -> core::result::Result<LineLock, String> {
-    let busy = || format!("the job counter at {} stayed locked", folder.display());
-    let mut pause = Duration::from_micros(200);
-    let wait = |pause: &mut Duration| -> core::result::Result<(), String> {
-        if Instant::now() >= until {
-            return Err(busy());
+/// Which holder has the lock file now: its inode (Unix) and when it was
+/// made, or None when there is none. A new holder makes a new file.
+fn holder_of(file: &Path) -> Option<(u64, Option<std::time::SystemTime>)> {
+    let info = fs::symlink_metadata(file).ok()?;
+    #[cfg(unix)]
+    let ino = {
+        use std::os::unix::fs::MetadataExt;
+        info.ino()
+    };
+    #[cfg(not(unix))]
+    let ino = 0;
+    Some((ino, info.modified().ok()))
+}
+
+/// Waits for a line's lock. It gives up only when the lock has not changed
+/// hands for `wait`: a queue that moves, however long, is waited out, and a
+/// holder that keeps it (a stuck program) is reported.
+struct LockWait<'a> {
+    file: &'a Path,
+    wait: Duration,
+    until: Instant,
+    seen: Option<(u64, Option<std::time::SystemTime>)>,
+    pause: Duration,
+}
+
+impl LockWait<'_> {
+    fn again(&mut self, folder: &Path) -> core::result::Result<(), String> {
+        let now = holder_of(self.file);
+        if now != self.seen {
+            // Another holder, or none: the line is moving.
+            self.seen = now;
+            self.until = Instant::now() + self.wait;
         }
-        std::thread::sleep(*pause);
-        *pause = (*pause * 2).min(Duration::from_millis(8));
+        if Instant::now() >= self.until {
+            return Err(format!(
+                "the job counter at {} stayed locked by one holder for {} s",
+                folder.display(),
+                self.wait.as_secs()
+            ));
+        }
+        std::thread::sleep(self.pause);
+        self.pause = (self.pause * 2).min(Duration::from_millis(8));
         Ok(())
+    }
+}
+
+fn lock_line(folder: &Path, wait: Duration) -> core::result::Result<LineLock, String> {
+    let file = folder.join(LOCK_NAME);
+    let mut waiting = LockWait {
+        file: &file,
+        wait,
+        until: Instant::now() + wait,
+        seen: holder_of(&file),
+        pause: Duration::from_micros(200),
     };
     // The operating system's lock on the folder, where a folder opens as a
     // file (Unix). Elsewhere the lock file below is the whole lock.
@@ -274,13 +319,12 @@ fn lock_line(folder: &Path, until: Instant) -> core::result::Result<LineLock, St
         loop {
             match handle.try_lock() {
                 Ok(()) => break,
-                Err(std::fs::TryLockError::WouldBlock) => wait(&mut pause)?,
+                Err(std::fs::TryLockError::WouldBlock) => waiting.again(folder)?,
                 Err(std::fs::TryLockError::Error(e)) => return Err(io("lock", folder, &e)),
             }
         }
         opened = Some(handle);
     }
-    let file = folder.join(LOCK_NAME);
     let ours = crate::revoked_file::lock_text();
     loop {
         if make_new(&file, ours.as_bytes())? {
@@ -291,7 +335,7 @@ fn lock_line(folder: &Path, until: Instant) -> core::result::Result<LineLock, St
             });
         }
         if !crate::revoked_file::clear_if_left_behind(&file) {
-            wait(&mut pause)?;
+            waiting.again(folder)?;
         }
     }
 }
@@ -515,12 +559,11 @@ impl Store {
         }
         keys.sort();
         keys.dedup();
-        let until = Instant::now() + LOCK_WAIT;
         let mut held = Vec::with_capacity(keys.len());
         for key in &keys {
             let folder = self.root.join("lines").join(key);
             make_folder(&folder.join("v"))?;
-            held.push(lock_line(&folder, until)?);
+            held.push(lock_line(&folder, LOCK_WAIT)?);
         }
         // Everything below is decided on what the store holds now.
         let mut stored = Map::new();

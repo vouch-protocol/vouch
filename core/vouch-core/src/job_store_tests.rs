@@ -742,3 +742,44 @@ fn a_store_counts_under_a_vitals_dids_name() {
     assert!(crate::job_counter::Counter::new(vitals, "boot").is_ok());
     assert!(crate::job_counter::Counter::new("did:key:zNotAKey", "boot").is_err());
 }
+
+/// Thirty holders, one after another, keep a line's lock three times as long
+/// in all as a waiter's whole wait. The line keeps changing hands,
+/// so every waiter gets it: none is told the counter "stayed locked". (This
+/// is what a busy computer did to a hundred helpers at once: each holder was
+/// slow, the queue moved, and the last ones gave up at a fixed 10 s.)
+#[test]
+fn a_moving_queue_is_waited_out_and_a_stuck_holder_is_reported() {
+    let root = folder("moving");
+    let line = root.join("line");
+    fs::create_dir_all(&line).unwrap();
+    let wait = Duration::from_millis(1500);
+    let started = Instant::now();
+    let barrier = Arc::new(Barrier::new(30));
+    let handles: Vec<_> = (0..30)
+        .map(|_| {
+            let (line, barrier) = (line.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                let held = lock_line(&line, wait);
+                if held.is_ok() {
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+                held.map(|_| ())
+            })
+        })
+        .collect();
+    let results: Vec<_> = handles.into_iter().map(|h| h.join().unwrap()).collect();
+    assert!(results.iter().all(|r| r.is_ok()), "{results:?}");
+    // 30 holders of 150 ms: three times one 1.5 s wait.
+    assert!(started.elapsed() >= Duration::from_millis(4400));
+
+    // One holder that keeps the lock: the waiter is told, after its wait.
+    let kept = lock_line(&line, wait).unwrap();
+    let asked = Instant::now();
+    let refused = lock_line(&line, wait).map(|_| ()).unwrap_err();
+    assert!(refused.contains("stayed locked by one holder"), "{refused}");
+    assert!(asked.elapsed() >= wait);
+    drop(kept);
+    assert!(lock_line(&line, wait).is_ok());
+}
