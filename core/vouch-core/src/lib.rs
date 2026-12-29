@@ -253,6 +253,8 @@ pub mod revoked_file;
 pub mod revoked_list;
 #[cfg(feature = "std")]
 pub mod revoking;
+#[cfg(feature = "std")]
+pub mod robot_tools;
 pub mod robotics;
 pub mod robotics_call;
 pub mod robotics_domain;
