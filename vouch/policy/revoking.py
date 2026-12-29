@@ -534,15 +534,27 @@ def signed_problem(
         moment = parse_protocol_time(grant.get("validFrom"))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return "it has no start date"
+    from vouch.job._rules import job_of
+
     pins = {} if policy is None else policy.trust.keys
     saved = {} if saved_keys is None else saved_keys(grant)
+    # A job card names its owner's ML-DSA-44 key under the Ed25519 proof, and
+    # that key checks the card's second proof when nothing else gives one,
+    # as at every guard.
+    subject = grant.get("credentialSubject") or {}
+    root = not subject.get("parentGrantDigest") and not subject.get("delegationChain")
+    named = (job_of(grant) or {}).get("mldsa44PublicKey") if root else None
+    owner = issuer_name(grant)
 
     def finder(suite: str) -> Callable[[str], Any]:
         def find(did: str) -> Any:
             if did in pins:
                 return getattr(pins[did], suite)
             found = saved.get(suite)
-            return None if found is None else found(did)
+            key = None if found is None else found(did)
+            if key is None and suite == "mldsa44" and did == owner:
+                return named
+            return key
 
         return find
 

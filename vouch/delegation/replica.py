@@ -26,7 +26,7 @@ copy is caught the same way as any other key copy, by its sessions.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Sequence, Tuple, Union
 
 from vouch.delegation.grants import REASON_REPLICA_CHAIN_TOO_LONG, REPLICA_OF
 
@@ -34,27 +34,36 @@ from vouch.delegation.grants import REASON_REPLICA_CHAIN_TOO_LONG, REPLICA_OF
 def issue_replica_identity(
     parent: Any,
     *,
-    action: str,
-    target: str,
-    resource: str,
+    action: Optional[Union[str, Sequence[str]]] = None,
+    target: Optional[str] = None,
+    resource: Optional[str] = None,
     replica: Optional[Any] = None,
     valid_seconds: int = 86400,
     credential_status: Optional[Dict[str, Any]] = None,
-) -> Tuple[Any, Dict[str, Any]]:
+    parent_credential: Optional[Any] = None,
+) -> Tuple[Any, Any]:
     """Make a replica identity of `parent` and the grant it acts under.
+
+    Under a grant the parent holds (``parent_credential=``, or the one
+    ``VOUCH_GRANT`` names), the replica grant is signed under it, so a
+    replica of an agent with a job card works under that card: its calls
+    count against the same lines as the parent's.
 
     Args:
       parent: the parent agent: a Signer, or an Agent (it signs as its
         Signer does).
       action, target, resource: what the replica may do (no more than the
-        parent may).
+        parent may). Under a grant, each one left out is the grant's own.
       replica: the replica's Signer; a fresh did:key identity when None.
       valid_seconds: how long the grant lasts.
       credential_status: a status list entry, so the parent can revoke the
         grant later.
+      parent_credential: the grant or grant chain the parent holds.
 
     Returns:
-      (replica Signer, signed replica grant).
+      (replica Signer, replica grant). Under a grant, the grant is the whole
+      chain, root first, ready to pass as the replica's
+      ``parent_credential=``; else it is the one signed grant.
     """
     # An Agent signs the grant as its Signer does: the parent's own word.
     own = getattr(parent, "signer", None) or parent
@@ -62,18 +71,51 @@ def issue_replica_identity(
         replica = _new_did_key_signer()
     if replica.did == own.did:
         raise ValueError("a replica needs a DID of its own")
-    grant = own.sign(
-        intent={
-            "action": action,
-            "target": target,
-            "resource": resource,
-            "delegatee": replica.did,
-            REPLICA_OF: own.did,
-        },
-        valid_seconds=valid_seconds,
-        credential_status=credential_status,
-    )
-    return replica, grant
+    from vouch._operator_grant import signer_grant
+    from vouch.agent import _inherited
+
+    under = signer_grant(own, parent_credential)
+    if under.parent is None:
+        for name, value in (("action", action), ("target", target), ("resource", resource)):
+            if value is None:
+                raise ValueError(f"give {name}=, or pass the grant the parent holds")
+    intent: Dict[str, Any] = {
+        "action": action if under.parent is None else _replica_action(action, under.parent),
+        "target": _inherited(target, "target", under.parent),
+        "resource": _inherited(resource, "resource", under.parent),
+        "delegatee": replica.did,
+        REPLICA_OF: own.did,
+    }
+    if under.parent is None:
+        grant = own.sign(
+            intent=intent, valid_seconds=valid_seconds, credential_status=credential_status
+        )
+        return replica, grant
+    options: Dict[str, Any] = {"valid_seconds": valid_seconds}
+    if credential_status is not None:
+        options["credential_status"] = credential_status
+    made = under.grant(own, intent, **options)
+    if under.path is not None:
+        return replica, made
+    from vouch.delegation.grants import grant_chain
+
+    return replica, grant_chain(under.parent, made)
+
+
+def _replica_action(action: Optional[Union[str, Sequence[str]]], held: Any) -> Any:
+    """The replica's action: the one given (a list is sorted and each name kept
+    once), else the grant's own."""
+    from vouch.agent import _action_value
+    from vouch.autosign import _parent_intent
+
+    if action is not None:
+        return _action_value(action)
+    own = _parent_intent(held).get("action")
+    if isinstance(own, str) and own:
+        return own
+    if isinstance(own, list) and own and all(isinstance(a, str) for a in own):
+        return list(own)
+    raise ValueError("give action=: the grant the parent holds names none")
 
 
 def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str]:

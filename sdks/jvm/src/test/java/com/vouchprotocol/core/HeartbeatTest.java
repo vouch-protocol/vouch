@@ -137,8 +137,10 @@ class HeartbeatTest {
         Vitals vitals = new Vitals(agent());
         HeartbeatSession session = new HeartbeatSession(a, vitals.did());
         session.recordAction("submit_claim:HC-001");
-        session.recordApiCall("https://files/x", 12, "reports/q3", 0.25);
+        session.recordApiCall("https://files/x", 12, "reports/q3");
         String first = session.build();
+        assertTrue(first.contains("\"lastCallAt\":\""));
+        assertFalse(first.contains("intentDriftScore"));
         String second = session.build();
         String third = session.build();
         vitals.check(first);

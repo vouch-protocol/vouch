@@ -139,6 +139,39 @@ gate.Unrevoke(bad);                     // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `PolicyException`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
+## Job cards (new in the next release)
+
+You give your agent one job. A job card says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```csharp
+using System;
+using VouchProtocol.Core;
+
+var owner = AgentIdentity.Create();   // you
+var agent = AgentIdentity.Create();   // the agent that does the job
+var store = new MemoryJobStore();     // where the calls are counted
+
+string card = owner.JobCard("Look up 20 customers", new JobCardOptions
+{
+    To = agent.Did,
+    Tools = """[{"name":"crm_lookup","arguments":["customer_id"]}]""",
+    Target = "acme-dev",
+    Store = store,
+    Approve = (screen, body) => { Console.WriteLine(screen); return true; },   // only true signs
+});
+
+var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   // the same store
+```
+
+- `Approve` gets the card as plain text and as JSON, and returns true on yes. Without it nothing is signed. `Suggest` lets your own model propose the card, and the Vouch Protocol core still puts back anything it loosens.
+- The agent signs each call under the card with `ParentCredential = card`, for the resource `Job.CallResource(cardId, argumentsJson)`. `gate.CheckToolCall` finds that resource by itself. With `gate.Check`, give the call its `Arguments` too.
+- `MemoryJobStore` counts in this process. `FileJobStore(storeId, folder, create: true)` counts in a folder that every guard on this computer shares. Left out, `JobCard` makes a `FileJobStore` under `~/.vouch/jobs` (or `$VOUCH_DIR/jobs`) and keeps the card there.
+- `store.Read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.SignJobApproval(card, request)` and keep it with `store.Approve(n, approval, card)`. `owner.SignJobStop(card)` signs a stop of that card for `store.Stop(stop, card)`, and `store.Stop()` stops everything counted there.
+- `Job.Rule(fn, requestJson)` runs any job rule of the core, such as `job.check`.
+- A call under a card is refused when the guard has no job store and the card's folder is not there.
+- A card counted at a vitals service needs two things with each call: that card's job pass (`Call.LivePass`) and a session proof (`Call.SessionProof`), made with `Job.SessionProof(signedCall, sessionSeed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `Job.SessionProofMetaKey`. `Job.SessionKeyOf`, `Job.SessionProofProblem` and `Job.PassContext` help the service and the caller check them.
+- When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
 ## Every decision is recorded (new in 4.5.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.

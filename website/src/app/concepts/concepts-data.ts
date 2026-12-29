@@ -1293,7 +1293,8 @@ The policy asks routine calls for a live session, so the call without a live pas
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and \`agent.live_pass\` always holds the latest pass:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`

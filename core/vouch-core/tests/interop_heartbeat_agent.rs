@@ -122,7 +122,7 @@ fn play(v: &Value, case: &Value) -> Result<(), String> {
         let mut got = Map::new();
         let result: Result<Value, String> = match do_ {
             "record" => {
-                let out = host.step(json!({"type": "record", "actions": step["actions"], "calls": step["calls"]}))?;
+                let out = host.step(json!({"type": "record", "actions": step["actions"], "calls": step["calls"], "now": step["now"]}))?;
                 host.agent = out["agent"].clone();
                 continue;
             }

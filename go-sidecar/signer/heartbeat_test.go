@@ -291,7 +291,7 @@ func playAgent(t *testing.T, v, c map[string]any) {
 		s := raw.(map[string]any)
 		do := s["do"].(string)
 		if do == "record" {
-			out, err := stepOf(map[string]any{"type": "record", "actions": s["actions"], "calls": s["calls"]})
+			out, err := stepOf(map[string]any{"type": "record", "actions": s["actions"], "calls": s["calls"], "now": s["now"]})
 			if err != nil {
 				t.Fatalf("%s: %v", name, err)
 			}

@@ -385,7 +385,8 @@ static std::string play_agent(const Json& v, const Json& c) {
       if (what == "record") {
         host.agent = host.run(obj({{"type", str("record")},
                                    {"actions", get(step, "actions")},
-                                   {"calls", get(step, "calls")}}))
+                                   {"calls", get(step, "calls")},
+                                   {"now", get(step, "now")}}))
                          .at("agent");
         number++;
         continue;
@@ -716,8 +717,10 @@ static void sdk_and_attacks() {
     vouch::Vitals v(vouch::Agent::create());
     vouch::HeartbeatSession session(agent, v.did());
     session.record_action("submit_claim:HC-001");
-    session.record_api_call("https://api.example.com/orders", 120, "urn:x", 0.1);
+    session.record_api_call("https://api.example.com/orders", 120, "urn:x");
     const std::string one = session.build();
+    check(one.find("\"lastCallAt\":\"") != std::string::npos && one.find("intentDriftScore") == std::string::npos,
+          "the digest says when the last call was and carries no drift score");
     check(refused(v, one).empty(), "a session's first heartbeat passes");
     const std::string two = session.build();
     const std::string three = session.build();

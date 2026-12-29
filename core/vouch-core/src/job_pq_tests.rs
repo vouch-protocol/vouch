@@ -1,0 +1,928 @@
+//! Job cards, yeses and stops with two proofs: Ed25519 and ML-DSA-44, as two
+//! separate proofs, when the card names the owner's ML-DSA-44 key. Also
+//! writes and plays the `postQuantum` part of test-vectors/job/edge.json.
+
+use super::*;
+use crate::issuance::{issue_credential_dual, IssueRequest};
+use crate::job::tests::{call_cred, call_of, sign, who, Who, CARD_ID, NOW, STORE_ID};
+use crate::job::{check, issue, issue_signed_by, take_step};
+use crate::job_counter::Counter;
+use crate::pq::MlDsa44KeyPair;
+use base64::Engine as _;
+use std::collections::BTreeMap;
+
+const CARD_B: &str = "7mTaxYJmCZc6bPxYqzUfSJ";
+
+/// An owner who signs with Ed25519 and ML-DSA-44.
+struct Owner {
+    who: Who,
+    ml: MlDsa44KeyPair,
+    key: String,
+}
+
+fn owner(n: u8) -> Owner {
+    let ml = MlDsa44KeyPair::generate().unwrap();
+    let key = crate::multikey::encode_mldsa44_public(&ml.public_key()).unwrap();
+    Owner {
+        who: who(n),
+        ml,
+        key,
+    }
+}
+
+fn body() -> Value {
+    json!({
+        "title": "Look up customers and deploy once",
+        "endsIn": 3600,
+        "lines": [
+            {"action": "crm_lookup", "different": "customer_id", "max": 20},
+            {"action": "deploy", "ask": true},
+        ],
+    })
+}
+
+fn intent(owner: &Owner, agent: &Who, card_id: &str, key: Option<&str>) -> Value {
+    issue_signed_by(
+        &body(),
+        card_id,
+        STORE_ID,
+        NOW,
+        &owner.who.did,
+        &agent.did,
+        "acme-dev",
+        key,
+    )
+    .unwrap()["intent"]
+        .clone()
+}
+
+/// `intent` signed with both proofs, the ML-DSA-44 one made with `ml`.
+fn dual(by: &Who, ml: &MlDsa44KeyPair, intent: Value) -> Value {
+    let req = IssueRequest {
+        issuer_did: by.did.clone(),
+        intent,
+        now: NOW.into(),
+        valid_seconds: Some(3600),
+        ..Default::default()
+    };
+    issue_credential_dual(&req, &by.seed, ml).unwrap()
+}
+
+/// The owner's card for `agent`, signed with both proofs.
+fn dual_card(owner: &Owner, agent: &Who, card_id: &str) -> Value {
+    dual(
+        &owner.who,
+        &owner.ml,
+        intent(owner, agent, card_id, Some(&owner.key)),
+    )
+}
+
+fn seed_hex(w: &Who) -> String {
+    w.seed.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn secret_b64(ml: &MlDsa44KeyPair) -> String {
+    base64::engine::general_purpose::STANDARD.encode(ml.secret_key())
+}
+
+/// `doc` with its ML-DSA-44 proof replaced by `other`'s.
+fn with_mldsa_of(doc: &Value, other: &Value) -> Value {
+    let mut out = doc.clone();
+    out["proof"][1] = other["proof"][1].clone();
+    out
+}
+
+/// `doc` with the Ed25519 proof alone.
+fn stripped(doc: &Value) -> Value {
+    let mut out = doc.clone();
+    out["proof"] = doc["proof"][0].clone();
+    out
+}
+
+/// `doc` with an ML-DSA-44 proofValue of the right length that no key made.
+fn forged(doc: &Value) -> Value {
+    let mut out = doc.clone();
+    let value = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode([0x42u8; 2420]);
+    out["proof"][1]["proofValue"] = json!(format!("u{value}"));
+    out
+}
+
+/// `doc` with its two proofs in the other order.
+fn swapped_order(doc: &Value) -> Value {
+    let mut out = doc.clone();
+    let items = out["proof"].as_array_mut().unwrap();
+    items.swap(0, 1);
+    out
+}
+
+/// `doc` signed again by `by` with both proofs, the ML-DSA-44 one made with
+/// `ml`.
+fn resigned(doc: &Value, by: &Who, ml: &MlDsa44KeyPair) -> Value {
+    let mut unsigned = doc.clone();
+    unsigned.as_object_mut().unwrap().remove("proof");
+    let method = crate::verification_method::ed25519_method(&by.did);
+    crate::hybrid::sign_dual(
+        &unsigned,
+        &by.seed,
+        ml,
+        &method,
+        &crate::issuance::mldsa44_verification_method(&method),
+        NOW,
+    )
+    .unwrap()
+}
+
+fn job_check(credential: &Value, card: &Value, call: &Value) -> Value {
+    check(
+        credential,
+        Some(core::slice::from_ref(card)),
+        call,
+        Some(STORE_ID),
+    )
+    .unwrap()
+}
+
+fn code(answer: &Value) -> &str {
+    answer["refusal"]["code"].as_str().unwrap_or_default()
+}
+
+/// The request the hub files for `agent`'s deploy under `card`.
+fn filed(card: &Value, agent: &Who) -> (Value, Value) {
+    let args = json!({"env": "prod"});
+    let card_id = card["credentialSubject"]["intent"]["resource"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("job:");
+    let resource = crate::job::call_resource(card_id, &args).unwrap();
+    let cred = sign(
+        agent,
+        json!({"action": "deploy", "target": "acme-dev", "resource": resource}),
+        Some(json!([card])),
+        300,
+    );
+    let call = json!({"action": "deploy", "target": "acme-dev", "resource": resource,
+                      "arguments": args});
+    let checked = check(&cred, None, &call, Some(STORE_ID)).unwrap();
+    assert_eq!(checked["kind"], "ask", "{checked}");
+    let mut counter = Counter::new(STORE_ID, "").unwrap();
+    counter.take(&checked, &args, NOW).unwrap();
+    (counter.read()["requests"][0].clone(), checked)
+}
+
+fn yes(owner: &Owner, card: &Value, request: &Value) -> Value {
+    crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": NOW, "seed": seed_hex(&owner.who),
+        "mldsa44SecretKey": secret_b64(&owner.ml),
+    }))
+    .unwrap()["approval"]
+        .clone()
+}
+
+fn stop(owner: &Owner, card: &Value) -> Value {
+    crate::job_approval::stop_build_json(&json!({
+        "card": card, "seed": seed_hex(&owner.who), "mldsa44SecretKey": secret_b64(&owner.ml),
+    }))
+    .unwrap()["stop"]
+        .clone()
+}
+
+// --- The card -----------------------------------------------------------------
+
+#[test]
+fn a_card_names_the_owners_mldsa44_key_and_reads_it_back() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let job = crate::job::job_of(&card).unwrap();
+    assert_eq!(job["mldsa44PublicKey"], o.key);
+    assert_eq!(
+        crate::job::Card::read(job).unwrap().mldsa44.as_deref(),
+        Some(o.key.as_str())
+    );
+    let kinds: Vec<&str> = card["proof"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["cryptosuite"].as_str().unwrap())
+        .collect();
+    assert_eq!(kinds, ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+    // Without a key, the card is the one it always was.
+    let plain = issue(
+        &body(),
+        CARD_ID,
+        STORE_ID,
+        NOW,
+        &o.who.did,
+        &agent.did,
+        "acme-dev",
+    )
+    .unwrap();
+    assert!(plain["intent"]["policy"]["job"]
+        .get("mldsa44PublicKey")
+        .is_none());
+    // Only an ML-DSA-44 Multikey is a key.
+    let ed = crate::multikey::encode_ed25519_public(&[7u8; 32]).unwrap();
+    for bad in [ed.as_str(), "zNotAKey", ""] {
+        let made = issue_signed_by(
+            &body(),
+            CARD_ID,
+            STORE_ID,
+            NOW,
+            &o.who.did,
+            &agent.did,
+            "acme-dev",
+            Some(bad),
+        );
+        assert!(made.is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn a_card_with_both_proofs_is_checked_with_both() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let args = json!({"customer_id": "C1"});
+    let cred = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
+    let call = call_of("crm_lookup", &args);
+    let fine = job_check(&cred, &card, &call);
+    assert_eq!(fine["kind"], "limited", "{fine}");
+    assert_eq!(fine["cardMldsa44PublicKey"], o.key);
+    // The card digest covers both proofs.
+    let digest = crate::job::card_digest(&card).unwrap();
+    assert_ne!(digest, crate::job::card_digest(&stripped(&card)).unwrap());
+
+    let other = owner(1);
+    let card_b = dual_card(&o, &agent, CARD_B);
+    let plain_with_set = dual(&o.who, &o.ml, intent(&o, &agent, CARD_ID, None));
+    let made_by_other_key = dual(&o.who, &other.ml, intent(&o, &agent, CARD_ID, Some(&o.key)));
+    for (what, bad) in [
+        ("the ML-DSA-44 proof stripped", stripped(&card)),
+        ("an ML-DSA-44 proof from another key", made_by_other_key),
+        (
+            "the ML-DSA-44 proof of another card",
+            with_mldsa_of(&card, &card_b),
+        ),
+        ("a forged ML-DSA-44 proof", forged(&card)),
+        ("the proofs in the other order", swapped_order(&card)),
+        ("a proof set on a card that names no key", plain_with_set),
+    ] {
+        let answer = job_check(&cred, &bad, &call);
+        assert_eq!(code(&answer), "job_no_card", "{what}: {answer}");
+    }
+    // An owner with Ed25519 alone works as before, and its check names no key.
+    let plain = sign(&o.who, intent(&o, &agent, CARD_ID, None), None, 3600);
+    let cred = call_cred(&agent, core::slice::from_ref(&plain), "crm_lookup", &args);
+    let answer = job_check(&cred, &plain, &call);
+    assert_eq!(answer["kind"], "limited", "{answer}");
+    assert!(answer.get("cardMldsa44PublicKey").is_none());
+}
+
+// --- The yes ------------------------------------------------------------------
+
+#[test]
+fn a_yes_for_a_card_with_both_proofs_carries_both() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let (request, checked) = filed(&card, &agent);
+    let good = yes(&o, &card, &request);
+    assert_eq!(good["proof"].as_array().unwrap().len(), 2);
+    crate::job_approval::verify(&good, &card, &request, NOW).unwrap();
+
+    // The seed alone cannot sign it, and another ML-DSA-44 key is refused.
+    let other = owner(1);
+    let seed_only = crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": NOW, "seed": seed_hex(&o.who),
+    }));
+    assert!(seed_only
+        .unwrap_err()
+        .to_string()
+        .contains("mldsa44SecretKey"));
+    let wrong_key = crate::job_approval::build_json(&json!({
+        "card": card, "request": request, "now": NOW, "seed": seed_hex(&o.who),
+        "mldsa44SecretKey": secret_b64(&other.ml),
+    }));
+    assert!(wrong_key
+        .unwrap_err()
+        .to_string()
+        .contains("not the one the job card names"));
+
+    let card_b = dual_card(&o, &agent, CARD_B);
+    let (request_b, _) = filed(&card_b, &agent);
+    let yes_b = yes(&o, &card_b, &request_b);
+    for (what, bad) in [
+        ("the ML-DSA-44 proof stripped", stripped(&good)),
+        (
+            "an ML-DSA-44 proof from another key",
+            resigned(&good, &o.who, &other.ml),
+        ),
+        (
+            "the ML-DSA-44 proof of another yes",
+            with_mldsa_of(&good, &yes_b),
+        ),
+        ("a forged ML-DSA-44 proof", forged(&good)),
+        ("the proofs in the other order", swapped_order(&good)),
+        ("a yes with both proofs for another card", yes_b.clone()),
+    ] {
+        assert!(
+            crate::job_approval::verify(&bad, &card, &request, NOW).is_err(),
+            "{what}"
+        );
+        // At the counter, it is no yes: the call is asked about again.
+        let taken = take_step(&json!({
+            "fn": "job.takeStep", "check": checked, "arguments": {"env": "prod"},
+            "stored": {}, "credentialSeen": false, "stopped": false,
+            "request": request, "approval": bad, "now": NOW,
+        }))
+        .unwrap();
+        assert_eq!(taken["answer"], "need_approval", "{what}: {taken}");
+    }
+    let taken = take_step(&json!({
+        "fn": "job.takeStep", "check": checked, "arguments": {"env": "prod"},
+        "stored": {}, "credentialSeen": false, "stopped": false,
+        "request": request, "approval": good, "now": NOW,
+    }))
+    .unwrap();
+    assert_eq!(taken["answer"], "allowed", "{taken}");
+}
+
+#[test]
+fn an_owner_with_ed25519_alone_signs_and_checks_as_before() {
+    let (owner, agent) = (who(1), who(2));
+    let plain = sign(
+        &owner,
+        issue(
+            &body(),
+            CARD_ID,
+            STORE_ID,
+            NOW,
+            &owner.did,
+            &agent.did,
+            "acme-dev",
+        )
+        .unwrap()["intent"]
+            .clone(),
+        None,
+        3600,
+    );
+    let (request, _) = filed(&plain, &agent);
+    // An ML-DSA-44 secret given for such a card is not used: the yes follows
+    // the card.
+    let ml = MlDsa44KeyPair::generate().unwrap();
+    let made = crate::job_approval::build_json(&json!({
+        "card": plain, "request": request, "now": NOW, "seed": seed_hex(&owner),
+        "mldsa44SecretKey": secret_b64(&ml),
+    }))
+    .unwrap()["approval"]
+        .clone();
+    assert!(made["proof"].is_object(), "{made}");
+    crate::job_approval::verify(&made, &plain, &request, NOW).unwrap();
+    // A yes with a proof set for a card that names no ML-DSA-44 key is refused.
+    let set = resigned(&made, &owner, &ml);
+    assert!(crate::job_approval::verify(&set, &plain, &request, NOW).is_err());
+    let stopped =
+        crate::job_approval::stop_build_json(&json!({"card": plain, "seed": seed_hex(&owner)}))
+            .unwrap()["stop"]
+            .clone();
+    assert!(stopped["proof"].is_object());
+    crate::job_approval::verify_stop(&stopped, &plain, NOW).unwrap();
+    let set = resigned(&stopped, &owner, &ml);
+    assert!(crate::job_approval::verify_stop(&set, &plain, NOW).is_err());
+}
+
+// --- The stop -----------------------------------------------------------------
+
+#[test]
+fn a_stop_for_a_card_with_both_proofs_carries_both() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let good = stop(&o, &card);
+    crate::job_approval::verify_stop(&good, &card, NOW).unwrap();
+    let other = owner(1);
+    let card_b = dual_card(&o, &agent, CARD_B);
+    let stop_b = stop(&o, &card_b);
+    for (what, bad) in [
+        ("the ML-DSA-44 proof stripped", stripped(&good)),
+        (
+            "an ML-DSA-44 proof from another key",
+            resigned(&good, &o.who, &other.ml),
+        ),
+        (
+            "the ML-DSA-44 proof of another stop",
+            with_mldsa_of(&good, &stop_b),
+        ),
+        ("a forged ML-DSA-44 proof", forged(&good)),
+        ("the proofs in the other order", swapped_order(&good)),
+        ("a stop with both proofs for another card", stop_b.clone()),
+    ] {
+        assert!(
+            crate::job_approval::verify_stop(&bad, &card, NOW).is_err(),
+            "{what}"
+        );
+        let mut counter = Counter::new(STORE_ID, "").unwrap();
+        assert!(counter.stop_with(&bad, &card, NOW).is_err(), "{what}");
+    }
+    let mut counter = Counter::new(STORE_ID, "").unwrap();
+    counter.stop_with(&good, &card, NOW).unwrap();
+}
+
+// --- The guard: the card's key, and a pinned key --------------------------------
+
+/// One round of the core guard loop for `credential` under `policy`, before
+/// the mark.
+fn guard_says(policy: &Value, credential: &Value, args: &Value) -> Value {
+    let call = call_of("crm_lookup", args);
+    crate::guard::rules_json(&json!({
+        "fn": "step", "policy": policy.to_string(), "credential": credential.to_string(),
+        "call": {"action": call["action"], "resource": call["resource"], "target": "acme-dev"},
+        "now": NOW, "revokedList": null, "can": [], "answers": {},
+        "job": {"storeId": STORE_ID, "arguments": args},
+    }))
+    .unwrap()
+}
+
+#[test]
+fn the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let args = json!({"customer_id": "C1"});
+    let roots = json!([o.who.did]);
+    let policy = |pins: Value| {
+        json!({"version": 1, "target": "acme-dev", "trust": {"roots": roots, "keys": pins},
+               "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}]})
+    };
+    // An honest signer refuses to sign under a card whose proofs do not fit,
+    // so a call under such a card is made by hand: the agent's call under the
+    // whole card, with the card in its chain swapped, signed again.
+    let whole = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
+    let on = |grant: &Value| {
+        if grant == &card {
+            return whole.clone();
+        }
+        if crate::job::job_of(grant)
+            .and_then(|j| j.get("mldsa44PublicKey"))
+            .is_none()
+        {
+            return call_cred(&agent, core::slice::from_ref(grant), "crm_lookup", &args);
+        }
+        let mut made = whole.clone();
+        made["credentialSubject"]["delegationChain"][0]["parentCredential"] = grant.clone();
+        made.as_object_mut().unwrap().remove("proof");
+        let opts = crate::data_integrity::BuildProofOptions::new(
+            crate::verification_method::ed25519_method(&agent.did),
+            NOW,
+        );
+        crate::data_integrity::sign(&made, &agent.seed, &opts).unwrap()
+    };
+    let took = |answer: &Value| answer["next"] == "mark" || answer["next"] == "take";
+    // With no pin, the card's own key checks its ML-DSA-44 proof.
+    let fine = guard_says(&policy(json!({})), &on(&card), &args);
+    assert!(took(&fine), "{fine}");
+    let stripped_card = stripped(&card);
+    let answer = guard_says(&policy(json!({})), &on(&stripped_card), &args);
+    assert_eq!(answer["next"], "done", "{answer}");
+    assert_eq!(answer["decision"]["allowed"], false);
+
+    // A pin of the owner's ML-DSA-44 key: the card's own key must be it, and
+    // a card that drops the ML-DSA-44 proof (and the key) is refused.
+    let ed = crate::multikey::encode_ed25519_public(
+        &crate::keys::Ed25519KeyPair::from_seed_slice(&o.who.seed)
+            .unwrap()
+            .public_key(),
+    )
+    .unwrap();
+    let pinned = |ml: &str| json!({o.who.did.clone(): {"ed25519": ed, "mldsa44": ml}});
+    let answer = guard_says(&policy(pinned(&o.key)), &on(&card), &args);
+    assert!(took(&answer), "{answer}");
+    let other = owner(1);
+    let answer = guard_says(&policy(pinned(&other.key)), &on(&card), &args);
+    assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+    let plain = sign(&o.who, intent(&o, &agent, CARD_ID, None), None, 3600);
+    let answer = guard_says(&policy(pinned(&o.key)), &on(&plain), &args);
+    assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+    let answer = guard_says(&policy(json!({})), &on(&plain), &args);
+    assert!(took(&answer), "{answer}");
+}
+
+// --- The shared vector --------------------------------------------------------
+
+fn edge_path() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../test-vectors/job/edge.json")
+}
+
+/// Write the `postQuantum` part of test-vectors/job/edge.json, keeping the
+/// rest: `cargo test --lib write_the_post_quantum_cases -- --ignored`.
+#[test]
+#[ignore]
+fn write_the_post_quantum_cases() {
+    let (o, agent) = (owner(1), who(2));
+    let other = owner(1);
+    let card = dual_card(&o, &agent, CARD_ID);
+    let card_b = dual_card(&o, &agent, CARD_B);
+    let plain = sign(&o.who, intent(&o, &agent, CARD_ID, None), None, 3600);
+    let args = json!({"env": "prod"});
+    let call = call_of("deploy", &args);
+    let cred = call_cred(&agent, core::slice::from_ref(&card), "deploy", &args);
+    let (request, checked) = filed(&card, &agent);
+    let (request_b, _) = filed(&card_b, &agent);
+    let good = yes(&o, &card, &request);
+    let yes_b = yes(&o, &card_b, &request_b);
+    let good_stop = stop(&o, &card);
+    let stop_b = stop(&o, &card_b);
+    let plain_stop =
+        crate::job_approval::stop_build_json(&json!({"card": plain, "seed": seed_hex(&o.who)}))
+            .unwrap()["stop"]
+            .clone();
+
+    let mut cases: Vec<Value> = Vec::new();
+    let mut card_case = |what: &str, grant: &Value| {
+        let request = json!({"fn": "job.check", "credential": cred, "chain": [grant],
+                             "call": call, "storeId": STORE_ID});
+        let answer = crate::job::rules_json(&request).unwrap();
+        cases.push(json!({"what": what, "request": request, "answer": answer}));
+    };
+    card_case("a card with both proofs", &card);
+    card_case("a card with the ML-DSA-44 proof stripped", &stripped(&card));
+    card_case(
+        "a card whose ML-DSA-44 proof was made with another key",
+        &dual(&o.who, &other.ml, intent(&o, &agent, CARD_ID, Some(&o.key))),
+    );
+    card_case(
+        "a card with the ML-DSA-44 proof of another card",
+        &with_mldsa_of(&card, &card_b),
+    );
+    card_case(
+        "a card with a valid Ed25519 proof and a forged ML-DSA-44 proof",
+        &forged(&card),
+    );
+    card_case(
+        "a card with its two proofs in the other order",
+        &swapped_order(&card),
+    );
+    card_case(
+        "a card with a proof set that names no ML-DSA-44 key",
+        &dual(&o.who, &o.ml, intent(&o, &agent, CARD_ID, None)),
+    );
+    let refused = |request: Value, what: &str| -> Value {
+        let error = crate::job::rules_json(&request).unwrap_err().to_string();
+        let error = error.trim_start_matches("json error: ").to_string();
+        json!({"what": what, "request": request, "error": error})
+    };
+    let approval = |a: &Value| {
+        json!({"fn": "approval.verify", "approval": a, "card": card, "request": request,
+               "now": NOW})
+    };
+    let ok = |request: Value, what: &str| -> Value {
+        let answer = crate::job::rules_json(&request).unwrap();
+        json!({"what": what, "request": request, "answer": answer})
+    };
+    cases.push(ok(approval(&good), "a yes with both proofs"));
+    cases.push(refused(
+        approval(&stripped(&good)),
+        "a yes with the ML-DSA-44 proof stripped",
+    ));
+    cases.push(refused(
+        approval(&resigned(&good, &o.who, &other.ml)),
+        "a yes whose ML-DSA-44 proof was made with another key",
+    ));
+    cases.push(refused(
+        approval(&with_mldsa_of(&good, &yes_b)),
+        "a yes with the ML-DSA-44 proof of another yes",
+    ));
+    cases.push(refused(
+        approval(&forged(&good)),
+        "a yes with a valid Ed25519 proof and a forged ML-DSA-44 proof",
+    ));
+    cases.push(refused(
+        approval(&swapped_order(&good)),
+        "a yes with its two proofs in the other order",
+    ));
+    cases.push(refused(
+        approval(&yes_b),
+        "a yes with both proofs for another card",
+    ));
+    let stop_req = |s: &Value, c: &Value| json!({"fn": "job.stopVerify", "stop": s, "card": c, "now": NOW, "storeId": STORE_ID});
+    cases.push(ok(stop_req(&good_stop, &card), "a stop with both proofs"));
+    cases.push(refused(
+        stop_req(&stripped(&good_stop), &card),
+        "a stop with the ML-DSA-44 proof stripped",
+    ));
+    cases.push(refused(
+        stop_req(&resigned(&good_stop, &o.who, &other.ml), &card),
+        "a stop whose ML-DSA-44 proof was made with another key",
+    ));
+    cases.push(refused(
+        stop_req(&with_mldsa_of(&good_stop, &stop_b), &card),
+        "a stop with the ML-DSA-44 proof of another stop",
+    ));
+    cases.push(refused(
+        stop_req(&forged(&good_stop), &card),
+        "a stop with a valid Ed25519 proof and a forged ML-DSA-44 proof",
+    ));
+    cases.push(refused(
+        stop_req(&stop_b, &card),
+        "a stop with both proofs for another card",
+    ));
+    cases.push(refused(
+        stop_req(&resigned(&plain_stop, &o.who, &o.ml), &plain),
+        "a stop with a proof set for a card that names no ML-DSA-44 key",
+    ));
+    let take = |a: &Value| {
+        json!({"fn": "job.takeStep", "check": checked, "arguments": args, "stored": {},
+               "credentialSeen": false, "stopped": false, "request": request,
+               "approval": a, "now": NOW})
+    };
+    cases.push(ok(take(&good), "the counter takes a yes with both proofs"));
+    cases.push(ok(
+        take(&stripped(&good)),
+        "the counter asks again on a yes with the ML-DSA-44 proof stripped",
+    ));
+    cases.push(refused(
+        json!({"fn": "approval.build", "card": card, "request": request, "now": NOW,
+               "seed": seed_hex(&o.who)}),
+        "the owner's seed alone cannot sign a yes for a card that names an ML-DSA-44 key",
+    ));
+    cases.push(ok(
+        json!({"fn": "job.issue", "body": body(), "cardId": CARD_ID, "storeId": STORE_ID,
+               "nowIso": NOW, "ownerDid": o.who.did, "agentDid": agent.did,
+               "target": "acme-dev", "mldsa44PublicKey": o.key}),
+        "a card that names the owner's ML-DSA-44 key",
+    ));
+    cases.push(refused(
+        json!({"fn": "job.issue", "body": body(), "cardId": CARD_ID, "storeId": STORE_ID,
+               "nowIso": NOW, "ownerDid": o.who.did, "agentDid": agent.did,
+               "target": "acme-dev", "mldsa44PublicKey": "zNotAKey"}),
+        "a card that names something that is not an ML-DSA-44 key",
+    ));
+    // A card on its own, as a screen that shows the owner's jobs checks it.
+    let card_verify = |c: &Value| json!({"fn": "job.cardVerify", "card": c});
+    cases.push(ok(
+        card_verify(&card),
+        "the owner signed a card with both proofs",
+    ));
+    cases.push(ok(
+        card_verify(&plain),
+        "the owner signed a card with Ed25519 alone",
+    ));
+    for (what, bad) in [
+        ("the ML-DSA-44 proof stripped", stripped(&card)),
+        ("a forged ML-DSA-44 proof", forged(&card)),
+        (
+            "the ML-DSA-44 proof of another card",
+            with_mldsa_of(&card, &card_b),
+        ),
+        ("its two proofs in the other order", swapped_order(&card)),
+        (
+            "an ML-DSA-44 proof made with another key",
+            dual(&o.who, &other.ml, intent(&o, &agent, CARD_ID, Some(&o.key))),
+        ),
+    ] {
+        cases.push(refused(card_verify(&bad), &format!("a card with {what}")));
+    }
+    // What the verifier knows apart from the card: a pinned key, and
+    // requirePostQuantum.
+    let mallory = owner(3);
+    let theirs = dual(
+        &o.who,
+        &mallory.ml,
+        intent(&o, &agent, CARD_ID, Some(&mallory.key)),
+    );
+    let pinned =
+        |c: &Value| json!({"fn": "job.cardVerify", "card": c, "ownerMldsa44PublicKey": o.key});
+    cases.push(ok(
+        card_verify(&theirs),
+        "with no pin, a card that names someone else's ML-DSA-44 key passes on its Ed25519 proof",
+    ));
+    cases.push(refused(
+        pinned(&theirs),
+        "a card that names someone else's ML-DSA-44 key, when the owner's key is pinned",
+    ));
+    cases.push(ok(
+        pinned(&card),
+        "a card with both proofs under the pinned key",
+    ));
+    cases.push(refused(
+        pinned(&plain),
+        "a card with Ed25519 alone, when the owner's ML-DSA-44 key is pinned",
+    ));
+    cases.push(refused(
+        json!({"fn": "job.cardVerify", "card": card, "requirePostQuantum": true}),
+        "requirePostQuantum with no pinned key refuses a card with both proofs",
+    ));
+    cases.push(ok(
+        json!({"fn": "job.cardVerify", "card": card, "requirePostQuantum": true,
+               "ownerMldsa44PublicKey": o.key}),
+        "requirePostQuantum with the owner's key pinned",
+    ));
+    cases.push(refused(
+        json!({"fn": "approval.verify", "approval": good, "card": card, "request": request,
+               "now": NOW, "requirePostQuantum": true}),
+        "requirePostQuantum with no pinned key refuses a yes with both proofs",
+    ));
+    cases.push(ok(
+        json!({"fn": "approval.verify", "approval": good, "card": card, "request": request,
+               "now": NOW, "requirePostQuantum": true, "ownerMldsa44PublicKey": o.key}),
+        "requirePostQuantum with the owner's key pinned, for a yes",
+    ));
+    cases.push(refused(
+        json!({"fn": "job.stopVerify", "stop": good_stop, "card": card, "now": NOW,
+               "storeId": STORE_ID, "requirePostQuantum": true}),
+        "requirePostQuantum with no pinned key refuses a stop with both proofs",
+    ));
+    let mut changed = plain.clone();
+    changed["credentialSubject"]["intent"]["policy"]["job"]["title"] = json!("Pay everyone");
+    cases.push(refused(
+        card_verify(&changed),
+        "a card with Ed25519 alone whose text was changed",
+    ));
+
+    let path = edge_path();
+    let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    v["postQuantum"] = json!({
+        "about": [
+            "Cards, yeses and stops of an owner who signs with Ed25519 and ML-DSA-44: two separate proofs, the Ed25519 proof then the ML-DSA-44 proof, never one composite proof. The card names the owner's ML-DSA-44 key in policy.job.mldsa44PublicKey, and every yes and stop for it must carry both proofs, the second under that key.",
+            "Each case is one core job rule: run 'request' (its 'fn' names the rule). A case with 'answer' gives exactly that answer. A case with 'error' is refused, and the error says that text.",
+            "The cards come with the call apart ('chain'). A card that drops its ML-DSA-44 proof, carries one from another key or another card, carries a forged one, has its two proofs in the other order, or carries a proof set while naming no key, is refused (job_no_card). job.cardVerify checks a card on its own the same way. approval.verify, job.stopVerify and job.cardVerify also take ownerMldsa44PublicKey (a pin: the card must name that very key) and requirePostQuantum (refuse when no key is pinned, since a key the card names for itself is only as strong as its Ed25519 proof). The same holds for a yes and for a stop, and a yes or stop with both proofs for another card is refused too. At the counter, a yes with the ML-DSA-44 proof stripped is no yes, and the call is asked about again.",
+            "Made by the Rust core: cargo test --lib write_the_post_quantum_cases -- --ignored."
+        ],
+        "ownerMldsa44PublicKey": o.key,
+        "card": card,
+        "cases": cases,
+    });
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").unwrap();
+}
+
+/// The `postQuantum` cases of the edge vector, played on the core's job rules.
+#[test]
+fn the_post_quantum_cases_play_on_the_core() {
+    let v: Value = serde_json::from_slice(&std::fs::read(edge_path()).unwrap()).unwrap();
+    let cases = v["postQuantum"]["cases"].as_array().unwrap();
+    assert!(cases.len() >= 20);
+    for case in cases {
+        let got = crate::job::rules_json(&case["request"]);
+        match case.get("answer") {
+            Some(answer) => assert_eq!(&got.unwrap(), answer, "{}", case["what"]),
+            None => {
+                let error = got.unwrap_err().to_string();
+                let want = case["error"].as_str().unwrap();
+                assert!(error.contains(want), "{}: {error}", case["what"]);
+            }
+        }
+    }
+}
+
+/// Revoking a card file checks its two proofs, the second under the key the
+/// card names, unless a pin gives another.
+#[test]
+fn revoking_a_card_checks_both_proofs() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let none = json!({});
+    assert_eq!(crate::revoking::signed_problem(&card, &none), None);
+    assert!(crate::revoking::signed_problem(&stripped(&card), &none).is_some());
+    assert!(crate::revoking::signed_problem(&forged(&card), &none).is_some());
+    let other = owner(1);
+    let pinned = json!({o.who.did.clone(): {"mldsa44": other.key}});
+    assert!(crate::revoking::signed_problem(&card, &pinned).is_some());
+}
+
+/// Someone who could forge the owner's Ed25519 signature: they sign a card
+/// that names their own ML-DSA-44 key, and make its second proof with it.
+fn forged_with_own_key(o: &Owner, agent: &Who, mallory: &Owner) -> Value {
+    dual(
+        &o.who,
+        &mallory.ml,
+        intent(o, agent, CARD_ID, Some(&mallory.key)),
+    )
+}
+
+/// A pin is the key: a card that names someone else's ML-DSA-44 key, with
+/// both proofs checking out under the keys it names, is refused once the
+/// owner's key is pinned. Without a pin it passes: a key the card names for
+/// itself is only as strong as its Ed25519 proof.
+#[test]
+fn a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned() {
+    let (o, agent, mallory) = (owner(1), who(2), owner(3));
+    let card = forged_with_own_key(&o, &agent, &mallory);
+    let verify = |trust: OwnerTrust<'_>| crate::job_approval::verify_card_with(&card, trust);
+    assert!(verify(OwnerTrust::default()).is_ok());
+    let pinned = OwnerTrust {
+        mldsa44: Some(&o.key),
+        require_post_quantum: false,
+    };
+    let why = verify(pinned).unwrap_err().to_string();
+    assert!(why.contains("other than the one pinned"), "{why}");
+    // The owner's own card passes under the same pin; one that lost its
+    // ML-DSA-44 proof and the key name is refused.
+    let good = dual_card(&o, &agent, CARD_ID);
+    assert!(crate::job_approval::verify_card_with(&good, pinned).is_ok());
+    let plain = sign(&o.who, intent(&o, &agent, CARD_ID, None), None, 3600);
+    assert!(crate::job_approval::verify_card_with(&plain, pinned).is_err());
+
+    // The chain check: the owner's pinned key refuses the forged card.
+    let args = json!({"customer_id": "C1"});
+    let mut on = call_cred(&agent, core::slice::from_ref(&good), "crm_lookup", &args);
+    on["credentialSubject"]["delegationChain"][0]["parentCredential"] = card.clone();
+    let roots = vec![o.who.did.clone()];
+    let mut pins = BTreeMap::new();
+    pins.insert(
+        o.who.did.clone(),
+        crate::decision::mldsa44_key_from_json(&json!(o.key)).unwrap(),
+    );
+    let opts = crate::delegation::ChainOptions {
+        trusted_roots: Some(&roots),
+        mldsa_keys: Some(&pins),
+        ..Default::default()
+    };
+    assert!(crate::delegation::verify_delegation_chain_with(&on, NOW, 30, &opts).is_some());
+}
+
+/// `requirePostQuantum` refuses a card, a yes or a stop whose owner has no
+/// pinned ML-DSA-44 key, even one whose two proofs check out under the key
+/// the card names; with the pin, they pass.
+#[test]
+fn require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let (request, _) = filed(&card, &agent);
+    let good = yes(&o, &card, &request);
+    let good_stop = stop(&o, &card);
+    let required = OwnerTrust {
+        mldsa44: None,
+        require_post_quantum: true,
+    };
+    let pinned = OwnerTrust {
+        mldsa44: Some(&o.key),
+        require_post_quantum: true,
+    };
+    for trust in [required, pinned] {
+        let ok = trust.mldsa44.is_some();
+        let card_ok = crate::job_approval::verify_card_with(&card, trust);
+        let yes_ok = crate::job_approval::verify_with(&good, &card, &request, NOW, trust);
+        let stop_ok = crate::job_approval::verify_stop_with(&good_stop, &card, NOW, trust);
+        assert_eq!(card_ok.is_ok(), ok, "{card_ok:?}");
+        assert_eq!(yes_ok.is_ok(), ok, "{yes_ok:?}");
+        assert_eq!(stop_ok.is_ok(), ok, "{stop_ok:?}");
+        if !ok {
+            assert!(card_ok
+                .unwrap_err()
+                .to_string()
+                .contains("no ML-DSA-44 key is pinned"));
+        }
+    }
+    // The chain check with `require_pq`: the card's own key counts for
+    // nothing, a pinned one does.
+    let args = json!({"customer_id": "C1"});
+    let on = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
+    let roots = vec![o.who.did.clone()];
+    let none = crate::delegation::ChainOptions {
+        trusted_roots: Some(&roots),
+        require_pq: true,
+        ..Default::default()
+    };
+    assert!(crate::delegation::verify_delegation_chain_with(&on, NOW, 30, &none).is_some());
+    let mut pins = BTreeMap::new();
+    pins.insert(
+        o.who.did.clone(),
+        crate::decision::mldsa44_key_from_json(&json!(o.key)).unwrap(),
+    );
+    let with_pin = crate::delegation::ChainOptions {
+        trusted_roots: Some(&roots),
+        mldsa_keys: Some(&pins),
+        require_pq: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        crate::delegation::verify_delegation_chain_with(&on, NOW, 30, &with_pin),
+        None
+    );
+}
+
+/// A plain verify of a card with no key handed over checks its second proof
+/// under the key the card names, so the proof cannot be stripped; with
+/// requirePostQuantum and no pin, the card's own key counts for nothing.
+#[test]
+fn a_plain_verify_of_a_card_uses_the_key_it_names() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let decide = |c: &Value, extra: Value| {
+        let mut request = json!({"credential": c, "now": NOW, "checkStatus": false,
+                                 "credentialRole": "grant"});
+        for (k, v) in extra.as_object().unwrap() {
+            request[k] = v.clone();
+        }
+        crate::decision::decide_json(&request).unwrap()["valid"] == json!(true)
+    };
+    assert!(decide(&card, json!({})));
+    assert!(!decide(&stripped(&card), json!({})));
+    assert!(!decide(&forged(&card), json!({})));
+    assert!(!decide(&card, json!({"requirePostQuantum": true})));
+    assert!(decide(
+        &card,
+        json!({"requirePostQuantum": true, "mldsa44Keys": {o.who.did.clone(): o.key}})
+    ));
+    let mallory = owner(3);
+    let theirs = forged_with_own_key(&o, &agent, &mallory);
+    assert!(!decide(
+        &theirs,
+        json!({"mldsa44Keys": {o.who.did.clone(): o.key}})
+    ));
+}

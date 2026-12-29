@@ -254,7 +254,7 @@ final class HeartbeatVectorTests: XCTestCase {
             let session = s["sessionId"] ?? .null
             if what == "record" {
                 var event: [(String, Json)] = [("type", .string("record"))]
-                for key in ["actions", "calls"] {
+                for key in ["actions", "calls", "now"] {
                     if let value = s[key] { event.append((key, value)) }
                 }
                 _ = try keep(event)
@@ -726,8 +726,11 @@ final class HeartbeatTests: XCTestCase {
         let vitals = try Vitals(agent())
         let session = try HeartbeatSession(a, to: vitals.did)
         try session.recordAction("submit_claim:HC-001")
-        try session.recordApiCall("https://api.example.com", tokens: 5, resource: "a", drift: 0.5)
-        _ = try vitals.check(session.build())
+        try session.recordApiCall("https://api.example.com", tokens: 5, resource: "a")
+        let first = try session.build()
+        XCTAssertTrue(first.contains("\"lastCallAt\":\""))
+        XCTAssertFalse(first.contains("intentDriftScore"))
+        _ = try vitals.check(first)
         down = true
         assertThrows("the signing backend did not sign") { _ = try session.build() }
         XCTAssertEqual(session.intervalIndex, 1)

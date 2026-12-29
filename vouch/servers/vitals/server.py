@@ -19,6 +19,12 @@ Endpoints:
   GET  /sessions/{did}/{session_id}   session status
   GET  /live-passes/{did}/{session_id}   the last issued live pass while it is current
   POST /revoke                        revoke a DID (requires the configured credential)
+  POST /count                         count one job card call for a guard on
+                                      another server (with --counter)
+  POST /still-allowed                 whether a call's job card was stopped
+  POST /stop                          the owner's signed stop of one job card
+  POST /requests                      a job card's open requests (owner-signed)
+  POST /approve                       the owner's signed yes to one request
   POST /reset                         clear one session, a lapse or a broken chain
                                       included (requires the same credential);
                                       {"unlisted_lapsed": true} clears every lapsed
@@ -72,6 +78,7 @@ import contextlib
 import errno
 import glob
 import hashlib
+import functools
 import hmac
 import json
 import logging
@@ -90,6 +97,7 @@ from typing import (
     Dict,
     Iterator,
     List,
+    Mapping,
     Optional,
     Sequence,
     Set,
@@ -130,6 +138,7 @@ from vouch.status.registry import (
 )
 from vouch.credential import sign_live_pass
 from vouch.policy._revoked import RevokedList, refused_by
+from vouch.heartbeat.job_freezes import UNFREEZE_ACTION as _UNFREEZE_ACTION
 
 logger = logging.getLogger("vouch.vitals")
 
@@ -158,6 +167,14 @@ def _refuse_constant(name: str) -> Any:
 
 def _parse_json(raw: bytes) -> Any:
     return json.loads(raw, parse_constant=_refuse_constant)
+
+
+#: The largest job pass request read, in bytes.
+MAX_JOB_PASS_REQUEST_BYTES = 8 * 1024
+#: The largest unfreeze read, in bytes: a job card and the owner's word.
+MAX_UNFREEZE_BYTES = 128 * 1024
+#: The action of the owner's signed word that lifts a job pass freeze.
+UNFREEZE_ACTION = _UNFREEZE_ACTION
 
 
 def _valid_until(live_pass: Dict[str, Any]) -> float:
@@ -515,6 +532,8 @@ def create_vitals_app(
     co_signers: Optional[Sequence[Any]] = None,
     loopback_only: bool = False,
     allowed_hosts: Optional[Sequence[str]] = None,
+    counter: Optional[Any] = None,
+    count_token: Optional[str] = None,
 ) -> FastAPI:
     """
     Build the vitals service FastAPI app.
@@ -546,6 +565,13 @@ def create_vitals_app(
         (set it when listening on a loopback address).
       allowed_hosts: host names (optionally with a port) the Host header may
         name, for example the public name a TLS proxy passes on.
+      counter: a ``vouch.servers.vitals.count.VitalsCounter``. With it, POST
+        /count counts job card calls for guards on other servers, in its one
+        store, with /still-allowed, /stop, /requests and /approve. Without
+        it, those routes answer 404.
+      count_token: a shared secret; every counter route then requires
+        ``Authorization: Bearer <count_token>``. ``vouch vitals`` requires it
+        when it listens beyond this machine.
 
     With neither `revoke_token` nor `revoke_authorizer`, POST /revoke is
     disabled and answers 403.
@@ -563,6 +589,10 @@ def create_vitals_app(
         raise ValueError("vitals service server requires a Signer with an Ed25519 key")
     if revoke_token is not None and not _token_can_be_sent(revoke_token):
         raise ValueError(_TOKEN_TEXT_RULE)
+    if count_token is not None and not _token_can_be_sent(count_token):
+        raise ValueError(_TOKEN_TEXT_RULE.replace("revoke token", "count token"))
+    if counter is not None and getattr(counter, "vitals", None) != signer.did:
+        raise ValueError("the counter must sign as this vitals service")
     members = _coordinator_dids(coordinator)
     if signer.did not in members:
         raise ValueError(
@@ -571,6 +601,15 @@ def create_vitals_app(
             "vitals service that issues it"
         )
     signers = [signer]
+    if counter is not None and hasattr(counter, "job_frozen"):
+        # The counter refuses every job pass of an agent whose passes are
+        # frozen, even one given before the freeze.
+        def _frozen(did: str) -> bool:
+            return any(
+                one.job_frozen(did) for one in _vitals_of(coordinator) if hasattr(one, "job_frozen")
+            )
+
+        counter.job_frozen = _frozen
     for extra in co_signers or ():
         if getattr(extra, "_raw_priv", None) is None or extra.did not in members:
             raise ValueError(
@@ -677,6 +716,17 @@ def create_vitals_app(
         result["livePass"] = live_pass
         return result
 
+    async def _job_refusal(did: str, live_pass: Any = None) -> Optional[str]:
+        """``job_stopped`` when ``did`` belongs to a job card the owner
+        stopped at this vitals service's counter, or ``live_pass`` is a job
+        pass for such a card (no live pass for it), the counter's reason when
+        it cannot say, or None."""
+        if counter is None:
+            return None
+        subject = live_pass.get("credentialSubject") if isinstance(live_pass, dict) else None
+        card = subject.get("job") if isinstance(subject, dict) else None
+        return await run_in_threadpool(counter.pass_refusal, did, card)
+
     @app.get("/healthz")
     async def healthz() -> Dict[str, Any]:
         answer: Dict[str, Any] = {"ok": True, "vitals": signer.get_did()}
@@ -762,6 +812,10 @@ def create_vitals_app(
             return JSONResponse({"ok": False, "revoked": True}, status_code=403)
         if _authority_revoked(result["livePass"]):
             return _refused("authority_revoked", 422)
+        stopped = await _job_refusal(did, result.get("livePass"))
+        if stopped is not None:
+            live_pass_store.delete(did, session_id)
+            return _refused(stopped, 503 if stopped == "counter_unavailable" else 403)
 
         signed = await run_in_threadpool(_sign_and_store, result, did, session_id)
         if signed is None:
@@ -770,6 +824,64 @@ def create_vitals_app(
             return JSONResponse(refusal, status_code=422)
         return JSONResponse(signed, status_code=200)
 
+    async def _counter_answer(request: Request, name: str) -> JSONResponse:
+        """One counter route: the count token, a JSON body, and the counter's
+        answer from a worker thread."""
+        if counter is None:
+            return _refused("counter_not_enabled", 404)
+        if count_token is not None:
+            header = request.headers.get("authorization", "")
+            scheme, _, presented = header.partition(" ")
+            if scheme.lower() != "bearer" or not hmac.compare_digest(
+                presented.encode("utf-8"), count_token.encode("utf-8")
+            ):
+                return _refused("unauthorized", 401)
+        if not _is_json(request):
+            return _refused("content_type_must_be_application_json", 415)
+        from vouch.servers.vitals.count import MAX_COUNT_BYTES
+
+        raw, status = await _read_limited(request, MAX_COUNT_BYTES)
+        if status == 413:
+            return _refused("body_too_large", 413)
+        if status:
+            return _refused("bad_content_length")
+        try:
+            body = await run_in_threadpool(_parse_json, raw)
+        except (ValueError, RecursionError):
+            return _refused("body_not_json")
+        answer = counter.count if name == "count" else functools.partial(counter.answer, name)
+        status, reply = await run_in_threadpool(answer, body)
+        return JSONResponse(reply, status_code=status)
+
+    @app.post("/count")
+    async def count(request: Request) -> JSONResponse:
+        # Counts one job card call for a guard on another server. The vitals
+        # service checks the signed call again itself and signs its answer.
+        return await _counter_answer(request, "count")
+
+    @app.post("/still-allowed")
+    async def still_allowed(request: Request) -> JSONResponse:
+        # Whether a call's job card was stopped, asked right before the tool
+        # runs. Signed like a count answer; nothing is counted.
+        return await _counter_answer(request, "still_allowed")
+
+    @app.post("/stop")
+    async def stop(request: Request) -> JSONResponse:
+        # The owner's signed stop of one card: every call under it is refused
+        # from the next count on, at every guard.
+        return await _counter_answer(request, "stop")
+
+    @app.post("/requests")
+    async def requests(request: Request) -> JSONResponse:
+        # The open ask-first requests of one card, for its owner only (an
+        # owner-signed read).
+        return await _counter_answer(request, "requests")
+
+    @app.post("/approve")
+    async def approve(request: Request) -> JSONResponse:
+        # The owner's signed yes to one request, kept here and used once.
+        return await _counter_answer(request, "approve")
+
     @app.get("/sessions/{did}/{session_id}")
     async def session_status(did: str, session_id: str) -> Dict[str, Any]:
         # Needs no credential, by design: it tells anyone who can reach the
@@ -777,7 +889,8 @@ def create_vitals_app(
         revoked = await _revoked(did)
         latch = _session_latch(coordinator, did, session_id)
         live_pass = live_pass_store.get(did, session_id, now=_coordinator_now(coordinator))
-        live = revoked is False and live_pass is not None and latch is None
+        stopped = await _job_refusal(did, live_pass)
+        live = revoked is False and live_pass is not None and latch is None and stopped is None
         status: Dict[str, Any] = {
             "subject_did": did,
             "session_id": session_id,
@@ -787,6 +900,8 @@ def create_vitals_app(
             "superseded": latch == LATCH_SUPERSEDED,
             "revoked": revoked,
         }
+        if stopped is not None:
+            status["job"] = stopped
         if revoked is None:
             status["error"] = "revocation_unavailable"
         return status
@@ -808,6 +923,10 @@ def create_vitals_app(
             return JSONResponse({"error": "revoked"}, status_code=404)
         if _authority_revoked(live_pass):
             return JSONResponse({"error": "authority_revoked"}, status_code=404)
+        stopped = await _job_refusal(did, live_pass)
+        if stopped is not None:
+            live_pass_store.delete(did, session_id)
+            return JSONResponse({"error": stopped}, status_code=404)
         # Asking takes time: a live pass that ended meanwhile, or that a newer
         # one replaced, is not served. The store drops an ended one. A store
         # may hand back a copy, so the two are compared by value.
@@ -827,6 +946,191 @@ def create_vitals_app(
                 "Cache-Control": f"public, max-age={max_age}, must-revalidate",
             },
         )
+
+    @app.post("/job-pass")
+    async def job_pass(request: Request) -> JSONResponse:
+        # A job pass for an agent working under a card this vitals service
+        # counts: its live session's pass, made short and bound to the
+        # session key the agent signed for. It is never stored or served
+        # again: the agent asks for a new one.
+        if counter is None:
+            return _refused("counter_not_enabled", 404)
+        if not _is_json(request):
+            return _refused("content_type_must_be_application_json", 415)
+        raw, status = await _read_limited(request, MAX_JOB_PASS_REQUEST_BYTES)
+        if status == 413:
+            return _refused("body_too_large", 413)
+        if status:
+            return _refused("bad_content_length")
+        try:
+            body = await run_in_threadpool(_parse_json, raw)
+        except (ValueError, RecursionError):
+            return _refused("body_not_json")
+        from vouch.job._rules import now_text, rule
+
+        now = _coordinator_now(coordinator)
+        try:
+            read = rule("job.passRequestVerify", request=body, now=now_text(now))
+        except ValueError:
+            return _refused("job_pass_request_invalid")
+        if not read.get("ok"):
+            return _refused("job_pass_request_invalid")
+        did, session_id = read["agent"], read["sessionId"]
+        latch = _session_latch(coordinator, did, session_id)
+        if latch is not None:
+            return _refused(latch, 403)
+        session_pass = live_pass_store.get(did, session_id, now=now)
+        if session_pass is None:
+            return _refused("no_live_pass_for_session", 403)
+        revoked = await _revoked(did)
+        if revoked is None:
+            return _refused("revocation_unavailable", 503)
+        if revoked:
+            return _refused("revoked", 403)
+        if _authority_revoked(session_pass):
+            return _refused("authority_revoked", 403)
+        card = read["card"]
+        stopped = await _job_refusal(did, {"credentialSubject": {"job": card}})
+        if stopped is not None:
+            return _refused(stopped, 503 if stopped == "counter_unavailable" else 403)
+        # The session key is the one the session's signed opening named: a
+        # holder of the DID key alone cannot name another for that session.
+        looked = getattr(coordinator, "job_session", None)
+        if not callable(looked):
+            return _refused("job_passes_not_supported", 503)
+        opened, why = looked(did, session_id)
+        if opened is None:
+            return _refused(why, 409 if why == "job_session_key_conflict" else 403)
+        if opened["sessionKey"] != read["sessionKey"]:
+            return _refused("job_session_key_not_opened", 403)
+        wait = opened.get("waitFor")
+        if (
+            isinstance(wait, str)
+            and live_pass_store.get(did, wait, now=now) is not None
+            and _session_latch(coordinator, did, wait) is None
+        ):
+            # It follows a session that is still live, and showed no secret
+            # of it: until that one is gone, it may be a copy of the key.
+            return _refused("job_session_waits_for_its_predecessor", 409)
+        subject = session_pass.get("credentialSubject") or {}
+        left = int(_valid_until(session_pass) - now.timestamp())
+        if left <= 0:
+            return _refused("no_live_pass_for_session", 403)
+        try:
+            built = rule(
+                "job.passBuild",
+                vitals=signer.did,
+                subject=did,
+                sessionId=session_id,
+                sessionKey=read["sessionKey"],
+                card=card,
+                now=now_text(now),
+                validSeconds=left,
+                scope=subject.get("scope") or [],
+                decayLambda=subject.get("decayLambda", 0.0),
+                initialTrust=subject.get("initialTrust", 1.0),
+                maxTtl=subject.get("maxTtl", left),
+            )["livePass"]
+        except (ValueError, KeyError):
+            return _refused("job_pass_not_built", 503)
+        signed = await run_in_threadpool(sign_live_pass, built, signer)
+        return JSONResponse({"ok": True, "jobPass": signed})
+
+    def _frozen_at() -> List[Any]:
+        return [v for v in _vitals_of(coordinator) if hasattr(v, "unfreeze_job_passes")]
+
+    def _freeze_proof(did: str) -> Optional[Any]:
+        for one in _frozen_at():
+            freezes = getattr(one, "job_freezes", None)
+            proof = freezes.proof(did) if freezes is not None else None
+            if proof is not None:
+                return proof
+        return None
+
+    from vouch.replay import MemoryNonceTracker
+
+    unfreeze_replay = MemoryNonceTracker()
+
+    @app.get("/job-freezes/{did:path}")
+    async def job_freeze(did: str) -> JSONResponse:
+        # Whether an agent's job passes are frozen, and the digest of what
+        # froze it: the owner's unfreeze word names that digest.
+        from vouch.heartbeat.job_freezes import proof_digest
+
+        if counter is None:
+            return _refused("counter_not_enabled", 404)
+        frozen = any(one.job_frozen(did) for one in _frozen_at())
+        proof = _freeze_proof(did)
+        said: Dict[str, Any] = {"did": did, "frozen": frozen}
+        if proof is not None:
+            said.update(kind=proof.get("kind"), proofDigest=proof_digest(proof))
+        return JSONResponse(said)
+
+    @app.post("/job-unfreeze")
+    async def job_unfreeze(request: Request) -> JSONResponse:
+        # The owner's signed word that lifts the job pass freeze of one agent:
+        # ``{did, card, word}``. ``word`` is a credential signed for this
+        # vitals service by the owner who issued ``card`` (action
+        # ``unfreeze_job_passes``, resource ``agents/<did>/<proof digest>``),
+        # and the agent must have called under that card here. One word lifts
+        # one freeze, once.
+        from vouch.guard import Call, Guard
+        from vouch.heartbeat.job_freezes import UNFREEZE_ACTION, proof_digest
+        from vouch.policy import Rules
+
+        if counter is None:
+            return _refused("counter_not_enabled", 404)
+        if not _is_json(request):
+            return _refused("content_type_must_be_application_json", 415)
+        raw, status = await _read_limited(request, MAX_UNFREEZE_BYTES)
+        if status == 413:
+            return _refused("body_too_large", 413)
+        if status:
+            return _refused("bad_content_length")
+        try:
+            body = await run_in_threadpool(_parse_json, raw)
+        except (ValueError, RecursionError):
+            return _refused("body_not_json")
+        if not isinstance(body, dict) or set(body) != {"did", "card", "word"}:
+            return _refused("not_an_unfreeze")
+        did, card, word = body["did"], body["card"], body["word"]
+        if not isinstance(did, str) or not did.startswith("did:") or len(did) > 512:
+            return _refused("not_an_unfreeze")
+        if not isinstance(word, dict):
+            return _refused("not_an_unfreeze")
+        digest, refused = counter._card_here(card)
+        if refused is not None:
+            return JSONResponse(refused[1], status_code=refused[0])
+        # Only the owner of a card the agent called under may lift it.
+        if digest not in counter._store.cards_of(did):
+            return _refused("agent_not_in_this_job", 403)
+        proof = _freeze_proof(did)
+        if proof is None:
+            return _refused("not_frozen", 409)
+        owner = card.get("issuer")
+        owner = owner.get("id") if isinstance(owner, dict) else owner
+        resource = f"agents/{did}/{proof_digest(proof)}"
+        rules = Rules(target=signer.did, issuers=[owner]).allow(UNFREEZE_ACTION, resource=resource)
+        used = any(
+            getattr(one, "job_freezes", None) is not None
+            and one.job_freezes.word_used(word.get("id"))
+            for one in _frozen_at()
+        )
+        decision = await run_in_threadpool(
+            Guard(rules, replay_store=unfreeze_replay, audit=False).check,
+            word,
+            Call(action=UNFREEZE_ACTION, resource=resource),
+        )
+        if used or not decision.allowed:
+            return _refused("not_the_owners_word", 403)
+        lifted = False
+        try:
+            for one in _frozen_at():
+                done = await run_in_threadpool(one.unfreeze_job_passes, did, word, digest)
+                lifted = done or lifted
+        except OSError:
+            return _refused("unfreeze_not_saved", 503)
+        return JSONResponse({"ok": True, "unfrozen": lifted})
 
     async def _revoke_allowed(
         request: Request, disabled: str = "revocation_not_enabled"
@@ -1058,6 +1362,7 @@ def create_vitals_app(
     # Expose the wiring for tests and embedding.
     app.state.coordinator = coordinator
     app.state.revocation = revocation
+    app.state.counter = counter
     app.state.live_pass_store = live_pass_store
     return app
 
@@ -1068,6 +1373,7 @@ def create_vitals_app(
 
 from vouch.servers.vitals.flags import (  # noqa: E402 - flags live apart so the CLI needs no FastAPI
     DEFAULT_VITALS_PORT,
+    VITALS_COUNT_TOKEN_ENV,
     VITALS_DATA_DIR_ENV,
     VITALS_HOST_ENV,
     VITALS_PORT_ENV,
@@ -2118,6 +2424,7 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         evict_idle_seconds=vitals.session_evict_seconds(),
     )
     token = os.environ.pop(VITALS_REVOKE_TOKEN_ENV, "") or None
+    counter, count_token = _counter(args, data_dir, signer, trusted, vitals, revocation)
     for name in (
         "VOUCH_KEY",
         "VOUCH_ED25519_SEED",
@@ -2134,6 +2441,8 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
         revoke_token=token,
         loopback_only=is_loopback_host(args.host),
         allowed_hosts=allowed_hosts,
+        counter=counter,
+        count_token=count_token,
     )
     app.state.agent_keys = agent_keys
     app.state.accepts = _accepts_text(agents, any_did_key)
@@ -2141,6 +2450,101 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     app.state.revocation_file = revocation_file
     app.state.quorum = quorum_members
     return app, did
+
+
+def _counter(
+    args: Any,
+    data_dir: str,
+    signer: Any,
+    trusted: Mapping[str, Optional[str]],
+    vitals: Any,
+    revocation: RevocationRegistry,
+) -> Tuple[Optional[Any], Optional[str]]:
+    """The job counter `--counter` asks for, and the count token, from the
+    flags and the environment. The token is taken out of the environment.
+
+    Raises:
+      VitalsSetupError: the counter cannot work as asked.
+    """
+    from vouch.servers.common import is_loopback_host
+
+    count_token = os.environ.pop(VITALS_COUNT_TOKEN_ENV, "") or None
+    if count_token is not None and not _token_can_be_sent(count_token):
+        raise VitalsSetupError(
+            f"{VITALS_COUNT_TOKEN_ENV}: {_TOKEN_TEXT_RULE.replace('revoke token', 'count token')}"
+        )
+    if not getattr(args, "counter", False):
+        return None, count_token
+    if not trusted:
+        raise VitalsSetupError(
+            "--counter needs --trusted-authority: the owners whose job cards are counted here"
+        )
+    if not str(signer.did).startswith("did:key:"):
+        raise VitalsSetupError(
+            "--counter needs a did:key identity for this vitals service: each guard reads the "
+            "key that signs its count answers from the DID. Start it with --create-identity, "
+            "or give --did a did:key from the keystore"
+        )
+    if count_token is None and not is_loopback_host(args.host):
+        raise VitalsSetupError(
+            f"refusing to count job calls on {args.host!r} without {VITALS_COUNT_TOKEN_ENV}: "
+            f"anyone who can reach this address could use up a job's limits. Set "
+            f"{VITALS_COUNT_TOKEN_ENV} and give it to each guard, or keep the default --host "
+            "127.0.0.1"
+        )
+    from vouch.job import FileJobStore
+    from vouch.servers.vitals.count import VitalsCounter
+
+    # A card counted here names this service's DID (countedAt.vitals), and
+    # that DID is the store it counts in: the counter counts under it, and
+    # refuses every card counted somewhere else. Its folder is named after
+    # the key, so a new identity starts a counter of its own.
+    store_id = str(signer.did)
+    jobs_dir = os.path.join(data_dir, "jobs")
+    folder = os.path.join(jobs_dir, "vitals-" + store_id[len("did:key:") :])
+    try:
+        if os.path.isdir(folder):
+            store = FileJobStore(store_id, folder)
+            store.read()
+        else:
+            store = FileJobStore(store_id, folder, create=True)
+    except (OSError, ValueError) as e:
+        raise VitalsSetupError(f"cannot use the job counter in {jobs_dir}: {_short(e)}") from None
+    real = os.path.realpath(data_dir)
+
+    def held() -> bool:
+        with _HELD_DATA_DIRS_LOCK:
+            return real in _HELD_DATA_DIRS
+
+    try:
+        counter = VitalsCounter(
+            store,
+            signer=signer,
+            owners=list(trusted),
+            clock=lambda: _coordinator_now(vitals),
+            held=held,
+            revocation=revocation,
+            # The agents of each job, kept next to its counter so a stop still
+            # ends their live passes after a restart.
+            families_file=folder + ".families.jsonl",
+        )
+        # The agents that get no job pass, kept next to the counter so a
+        # restart never lifts a freeze.
+        from vouch.heartbeat.job_freezes import JobFreezes
+
+        members = _vitals_of(vitals)
+        # One log, shared by every member: one writer.
+        freezes = JobFreezes(
+            folder + ".job-freezes.jsonl",
+            signer=signer,
+            owner_key=getattr(members[0], "key_resolver", None) if members else None,
+            anchor_folder=folder,
+        )
+        for one in members:
+            one.job_freezes = freezes
+    except (OSError, ValueError) as e:
+        raise VitalsSetupError(f"cannot use the job counter in {jobs_dir}: {_short(e)}") from None
+    return counter, count_token
 
 
 def run(args: Any) -> int:
@@ -2187,6 +2591,11 @@ def run(args: Any) -> int:
                 "vitals": did,
                 "accepts": app.state.accepts,
                 "revocations": app.state.revocation_file,
+                **(
+                    {"counter": app.state.counter.store_id}
+                    if getattr(app.state, "counter", None) is not None
+                    else {}
+                ),
                 **({"quorum": app.state.quorum} if app.state.quorum else {}),
             }
         ),
@@ -2200,6 +2609,7 @@ __all__ = [
     "DEFAULT_VITALS_PORT",
     "MAX_ACTION_LEAF_HASHES",
     "MAX_HEARTBEAT_BYTES",
+    "VITALS_COUNT_TOKEN_ENV",
     "VITALS_DATA_DIR_ENV",
     "VITALS_HOST_ENV",
     "VITALS_PORT_ENV",

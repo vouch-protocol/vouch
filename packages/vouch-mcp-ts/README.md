@@ -244,6 +244,35 @@ for an unsigned call or a tool renamed after the server started. What it returns
 can only end the request, so keep it free of side effects as well. Each round
 of a tool that asks for more input needs its own credential.
 
+## Job cards
+
+A job card is the one grant an owner signs for a whole job (`vouch job`): what the agent and its helpers are free to do, may do only so many times, and must ask about first. A call under a card is signed for the hash of its arguments, either as the client sends them or with the tool's defaults filled in, as it runs.
+
+The server counts each such call in the card's counter, so the agent and every helper share one set of limits. By default that is the counter folder the card names on this computer (`~/.vouch/jobs/<store id>`, the one `vouch job` makes), which guards in every language share. Pass your own store with `jobStore`, or give it to the `Guard` you build:
+
+```ts
+import { MemoryJobStore } from '@vouch-protocol-official/sdk';
+
+const server = new McpServer({ name: 'crm', version: '1.0.0' }, { policy: './vouch-policy.json', jobStore: new MemoryJobStore('st_...') });
+```
+
+A call the card does not allow, one over a limit, or one whose value only looks like the allowed one is refused in the card's own words (such as `outside the job card` or `job limit reached`, with a `code` and `help`), and the tool never runs. A refused call uses no slot and no yes. On Windows the folder is made and checked by the same rule as in every other language: it belongs to you, and nobody else may change it. Windows PowerShell, which every Windows has, reads its access list, and a folder others may change is refused with the `icacls` command that fixes it.
+
+When the servers of one job run on different machines, count the job at one vitals service (`vouch vitals --counter`) and give every server a `VitalsJobStore`:
+
+```ts
+import { VitalsJobStore } from '@vouch-protocol-official/sdk';
+
+const jobStore = new VitalsJobStore('https://vitals.example', { vitals: 'did:key:z6Mk...', storeId: 'st_...', token: process.env.VOUCH_VITALS_COUNT_TOKEN });
+const server = new McpServer({ name: 'crm', version: '1.0.0' }, { policy: './vouch-policy.json', jobStore });
+```
+
+Each call is counted there, so the limits hold across every server. Right before the tool runs, the server asks the vitals service once more whether the owner stopped the job. A stopped job, or a vitals service that cannot be reached, refuses the call (`job_stopped` or `job_store_unavailable`), free calls too, and the tool never runs.
+
+A slow vitals service is waited for, not taken for a missing one: when no answer comes in time, the server sends the very same request once more, and the vitals service gives it the same answer and counts it once.
+
+A slot can be used by a call that never runs. This happens when the vitals service counted the call and then the server refused it: no answer came back in time, or the owner stopped the job between the count and the run. A limit of 20 then allows at most 20 runs, and maybe fewer. It is never passed.
+
 ## Opting out
 
 ```ts

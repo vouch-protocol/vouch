@@ -2831,6 +2831,11 @@ pub fn limits_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::limits::rules_json_text)
 }
 
+/// The job card rules (see `vouch_job_rules`).
+pub fn job_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::job::rules_json_text)
+}
+
 /// The media rules (see `vouch_media_rules`).
 pub fn media_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::media_rules::rules_json_text)

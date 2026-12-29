@@ -8,9 +8,6 @@ from vouch.heartbeat.behavioral import (
     BehavioralAttestationError,
     BehavioralCollector,
     DEFAULT_MAX_RESOURCES,
-    ewma_drift_scorer,
-    max_drift_scorer,
-    mean_drift_scorer,
     validate_behavioral_digest,
 )
 
@@ -23,7 +20,6 @@ class TestDefaultCollector:
             "apiCalls": 0,
             "tokensConsumed": 0,
             "resourcesAccessed": [],
-            "intentDriftScore": 0.0,
         }
 
     def test_record_api_call_increments_counter(self):
@@ -53,59 +49,43 @@ class TestDefaultCollector:
         c = BehavioralCollector()
         c.record_api_call("/x", tokens=5)
         c.record_resource_access("r:1")
-        c.record_drift_sample(0.7)
         c.reset()
         d = c.digest()
         assert d == {
             "apiCalls": 0,
             "tokensConsumed": 0,
             "resourcesAccessed": [],
-            "intentDriftScore": 0.0,
         }
 
 
-class TestDriftScoring:
-    def test_mean_default(self):
+class TestLastCallAt:
+    def test_a_call_sets_the_time_of_the_last_call(self):
+        from unittest import mock
+
         c = BehavioralCollector()
-        c.record_drift_sample(0.2)
-        c.record_drift_sample(0.4)
-        c.record_drift_sample(0.6)
-        d = c.digest()
-        assert d["intentDriftScore"] == pytest.approx(0.4)
+        with mock.patch("vouch.heartbeat.behavioral._now_ns", return_value=1_767_225_600 * 10**9):
+            c.record_api_call("/x", tokens=1)
+        with mock.patch(
+            "vouch.heartbeat.behavioral._now_ns", return_value=1_767_225_661 * 10**9 + 999
+        ):
+            c.record_api_call("/y", tokens=1)
+        assert c.digest()["lastCallAt"] == "2026-01-01T00:01:01Z"
+        c.reset()
+        assert "lastCallAt" not in c.digest()
 
-    def test_max_scorer(self):
-        c = BehavioralCollector(intent_drift_scorer=max_drift_scorer)
-        c.record_drift_sample(0.2)
-        c.record_drift_sample(0.9)
-        c.record_drift_sample(0.4)
-        d = c.digest()
-        assert d["intentDriftScore"] == pytest.approx(0.9)
-
-    def test_ewma_scorer_weights_recent_samples(self):
-        c = BehavioralCollector(intent_drift_scorer=ewma_drift_scorer(alpha=0.5))
-        c.record_drift_sample(0.0)
-        c.record_drift_sample(0.0)
-        c.record_drift_sample(1.0)  # spike at the end
-        d = c.digest()
-        # EWMA with alpha=0.5: 0 -> 0 -> 0.5
-        assert d["intentDriftScore"] == pytest.approx(0.5, abs=1e-9)
-
-    def test_drift_out_of_range_rejected(self):
+    def test_tokens_or_resources_alone_set_no_time(self):
         c = BehavioralCollector()
-        with pytest.raises(BehavioralAttestationError):
-            c.record_drift_sample(1.5)
-        with pytest.raises(BehavioralAttestationError):
-            c.record_drift_sample(-0.1)
+        c.record_tokens(5)
+        c.record_resource_access("r:1")
+        assert "lastCallAt" not in c.digest()
 
-    def test_scorer_clamped_to_unit_range(self):
-        def bad_scorer(samples):
-            return 1.5  # over the cap
-
-        c = BehavioralCollector(intent_drift_scorer=bad_scorer)
-        c.record_drift_sample(0.5)
-        d = c.digest()
-        # The collector clamps misbehaving scorers into [0, 1].
-        assert d["intentDriftScore"] == 1.0
+    def test_the_collector_takes_no_drift(self):
+        c = BehavioralCollector()
+        with pytest.raises(TypeError):
+            c.record_api_call("/x", drift=0.5)  # type: ignore[call-arg]
+        assert not hasattr(c, "record_drift_sample")
+        with pytest.raises(TypeError):
+            BehavioralCollector(intent_drift_scorer=max)  # type: ignore[call-arg]
 
 
 class TestResourceCap:
@@ -133,7 +113,7 @@ class TestValidation:
                 "apiCalls": 10,
                 "tokensConsumed": 500,
                 "resourcesAccessed": ["r:1"],
-                "intentDriftScore": 0.2,
+                "lastCallAt": "2026-01-01T00:00:00Z",
             }
         )  # should not raise
 
@@ -144,7 +124,6 @@ class TestValidation:
                     "apiCalls": 10,
                     "tokensConsumed": 500,
                     # resourcesAccessed missing
-                    "intentDriftScore": 0.2,
                 }
             )
 
@@ -155,20 +134,35 @@ class TestValidation:
                     "apiCalls": -1,
                     "tokensConsumed": 0,
                     "resourcesAccessed": [],
-                    "intentDriftScore": 0.0,
                 }
             )
 
-    def test_validate_rejects_drift_out_of_range(self):
-        with pytest.raises(BehavioralAttestationError):
+    def test_validate_refuses_the_old_drift_score(self):
+        # Facts only: a digest that still carries a drift score is refused,
+        # whatever its value.
+        for score in (0.0, 0.5, 1.0):
+            with pytest.raises(BehavioralAttestationError, match="intentDriftScore"):
+                validate_behavioral_digest(
+                    {
+                        "apiCalls": 0,
+                        "tokensConsumed": 0,
+                        "resourcesAccessed": [],
+                        "intentDriftScore": score,
+                    }
+                )
+
+    def test_validate_refuses_any_unknown_member(self):
+        with pytest.raises(BehavioralAttestationError, match="digest.extra is not a digest member"):
             validate_behavioral_digest(
-                {
-                    "apiCalls": 0,
-                    "tokensConsumed": 0,
-                    "resourcesAccessed": [],
-                    "intentDriftScore": 1.5,
-                }
+                {"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": [], "extra": 1}
             )
+
+    def test_validate_refuses_a_bad_last_call_time(self):
+        for bad in (1, "2026-01-01 00:00:00", "", True):
+            with pytest.raises(BehavioralAttestationError, match="lastCallAt"):
+                validate_behavioral_digest(
+                    {"apiCalls": 0, "tokensConsumed": 0, "resourcesAccessed": [], "lastCallAt": bad}
+                )
 
     def test_validate_rejects_non_string_resource(self):
         with pytest.raises(BehavioralAttestationError):
@@ -177,7 +171,6 @@ class TestValidation:
                     "apiCalls": 0,
                     "tokensConsumed": 0,
                     "resourcesAccessed": ["r:1", 42],
-                    "intentDriftScore": 0.0,
                 }
             )
 
@@ -185,28 +178,14 @@ class TestValidation:
 class TestSampleSnapshot:
     def test_snapshot_returns_samples(self):
         c = BehavioralCollector()
-        c.record_api_call("/x", tokens=10, resource="r:1", drift=0.1)
-        c.record_api_call("/y", tokens=20, drift=0.3)
+        c.record_api_call("/x", tokens=10, resource="r:1")
+        c.record_api_call("/y", tokens=20)
         samples = c.snapshot_samples()
         assert len(samples) == 2
         assert samples[0].api_call == "/x"
         assert samples[0].tokens == 10
         assert samples[0].resource == "r:1"
         assert samples[1].api_call == "/y"
-
-
-class TestScorerHelpers:
-    def test_mean_drift_scorer_empty(self):
-        assert mean_drift_scorer([]) == 0.0
-
-    def test_max_drift_scorer_empty(self):
-        assert max_drift_scorer([]) == 0.0
-
-    def test_ewma_scorer_invalid_alpha(self):
-        with pytest.raises(BehavioralAttestationError):
-            ewma_drift_scorer(alpha=0.0)
-        with pytest.raises(BehavioralAttestationError):
-            ewma_drift_scorer(alpha=1.5)
 
 
 # ---- Wave 2 hardening -------------------------------------------------------

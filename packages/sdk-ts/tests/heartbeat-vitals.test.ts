@@ -182,7 +182,7 @@ function playAgent(v: Json, c: Json): void {
   };
   c.steps.forEach((s: Json, n: number) => {
     if (s.do === 'record') {
-      agent = step({ type: 'record', actions: s.actions, calls: s.calls }).agent;
+      agent = step({ type: 'record', actions: s.actions, calls: s.calls, now: s.now ?? null }).agent;
       return;
     }
     let result: Json;

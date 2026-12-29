@@ -83,14 +83,17 @@ public final class HeartbeatSession {
 
     /** Record one call the agent made, for the activity summary. */
     public void recordApiCall(String endpoint) {
-        recordApiCall(endpoint, 0, null, null);
+        recordApiCall(endpoint, 0, null);
     }
 
-    /** The same with the tokens used, and the resource and drift (each may be null). */
-    public synchronized void recordApiCall(String endpoint, long tokens, String resource, Double drift) {
+    /**
+     * The same with the tokens used, and the resource (may be null). The next
+     * heartbeat's lastCallAt is now.
+     */
+    public synchronized void recordApiCall(String endpoint, long tokens, String resource) {
         Map<String, Object> call = TrustNative.map(
-                "endpoint", endpoint, "tokens", tokens, "resource", resource, "drift", drift);
-        keepStep(TrustNative.map("type", "record", "calls", List.of(call)));
+                "endpoint", endpoint, "tokens", tokens, "resource", resource);
+        keepStep(TrustNative.map("type", "record", "calls", List.of(call), "now", Heartbeats.now()));
     }
 
     private String finish(Map<String, Object> out) {

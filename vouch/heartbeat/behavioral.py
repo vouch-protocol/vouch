@@ -3,8 +3,8 @@ Behavioral Attestation digest builder for the Heartbeat Protocol.
 
 Implements the per-interval signal collection and digest computation
 referenced in Specification §11.3. An agent records signals as it runs
-(API calls, tokens consumed, resources accessed, optional intent-drift
-scores); on each heartbeat the collector produces a `behavioralDigest`
+(API calls, tokens consumed, resources accessed, the time of the last
+call); on each heartbeat the collector produces a `behavioralDigest`
 object that is embedded in the heartbeat request.
 
 Schema (Specification §11.3):
@@ -13,20 +13,23 @@ Schema (Specification §11.3):
    "apiCalls": <int>,
    "tokensConsumed": <int>,
    "resourcesAccessed": [<string>],
-   "intentDriftScore": <float in [0, 1]>
+   "resourcesTruncated": true,          (only when the list was cut)
+   "resourcesTotal": <int>,             (only when the list was cut)
+   "lastCallAt": "<RFC 3339 UTC time>"  (only once a call was recorded)
   }
 
-Higher `intentDriftScore` values indicate the agent's recent activity
-diverges from its declared intent. The reference scoring algorithm
-included here aggregates per-event drift samples; implementers MAY
-substitute their own scorer.
+The digest holds facts only. A vitals service shows them and never decides
+with them. Any other member is refused.
 """
 
 from __future__ import annotations
 
 import threading
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, List, Optional
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
+
+from vouch import timefmt
 
 
 # Cap on how many distinct resource URIs are carried in a single digest
@@ -38,6 +41,16 @@ DEFAULT_MAX_RESOURCES = 64
 # The largest whole number every language reads exactly.
 _MAX_TOKENS = 2**53 - 1
 
+# Every member a digest may carry. Any other is refused.
+DIGEST_MEMBERS = (
+    "apiCalls",
+    "tokensConsumed",
+    "resourcesAccessed",
+    "resourcesTruncated",
+    "resourcesTotal",
+    "lastCallAt",
+)
+
 
 class BehavioralAttestationError(Exception):
     """Raised on invalid configuration or input."""
@@ -45,12 +58,11 @@ class BehavioralAttestationError(Exception):
 
 @dataclass
 class BehavioralSample:
-    """One observed action with its drift score, used for testing and audit."""
+    """One observed action, used for testing and audit."""
 
     api_call: str
     tokens: int
     resource: Optional[str]
-    drift: float
     timestamp_ns: int
 
 
@@ -65,7 +77,6 @@ class BehavioralCollector:
       collector.record_api_call("https://api.example.com/orders", tokens=120)
       collector.record_api_call("https://api.example.com/orders", tokens=80)
       collector.record_resource_access("order:42")
-      collector.record_drift_sample(0.05)
       # ... heartbeat time arrives ...
       digest = collector.digest()
       collector.reset() # start fresh for the next interval
@@ -78,20 +89,18 @@ class BehavioralCollector:
         (the number of distinct resources seen) so a reader can tell the
         list is partial. Both are omitted when nothing was cut, so
         untruncated digests are unchanged.
-      intent_drift_scorer: Optional override for how per-sample drift
-        scores aggregate into the digest's `intentDriftScore`. Defaults
-        to the arithmetic mean. Receives the list of recorded sample
-        scores and returns a float in [0, 1].
+
+    Each recorded call also sets the digest's `lastCallAt`, the time of the
+    latest call in whole seconds (UTC).
     """
 
     max_resources: int = DEFAULT_MAX_RESOURCES
-    intent_drift_scorer: Optional[Callable[[List[float]], float]] = None
     _lock: threading.Lock = field(default_factory=threading.Lock, init=False, repr=False)
     _api_calls: int = field(default=0, init=False)
     _tokens: int = field(default=0, init=False)
     _resources: List[str] = field(default_factory=list, init=False)
     _resources_seen: set = field(default_factory=set, init=False, repr=False)
-    _drift_samples: List[float] = field(default_factory=list, init=False)
+    _last_call_at: Optional[str] = field(default=None, init=False)
     _samples: List[BehavioralSample] = field(default_factory=list, init=False, repr=False)
 
     def record_api_call(
@@ -100,7 +109,6 @@ class BehavioralCollector:
         *,
         tokens: int = 0,
         resource: Optional[str] = None,
-        drift: Optional[float] = None,
     ) -> None:
         """
         Record a single outbound API call.
@@ -110,13 +118,11 @@ class BehavioralCollector:
           tokens: Tokens consumed by this call (LLM input + output).
           resource: Optional resource URI accessed. If supplied, is
             recorded in `resourcesAccessed`.
-          drift: Optional intent-drift score for this call in [0, 1].
         """
         if tokens < 0:
             raise BehavioralAttestationError(f"tokens must be non-negative, got {tokens}")
-        if drift is not None and not 0.0 <= drift <= 1.0:
-            raise BehavioralAttestationError(f"drift must be in [0, 1], got {drift}")
 
+        now_ns = _now_ns()
         with self._lock:
             self._check_tokens(int(tokens))
             self._api_calls += 1
@@ -125,8 +131,7 @@ class BehavioralCollector:
                 if len(self._resources) < self.max_resources:
                     self._resources.append(resource)
                 self._resources_seen.add(resource)
-            if drift is not None:
-                self._drift_samples.append(float(drift))
+            self._last_call_at = _protocol_time(now_ns)
             # Audit trail sample (capped for memory safety).
             if len(self._samples) < 1024:
                 self._samples.append(
@@ -134,8 +139,7 @@ class BehavioralCollector:
                         api_call=endpoint,
                         tokens=int(tokens),
                         resource=resource,
-                        drift=float(drift) if drift is not None else 0.0,
-                        timestamp_ns=_now_ns(),
+                        timestamp_ns=now_ns,
                     )
                 )
 
@@ -162,13 +166,6 @@ class BehavioralCollector:
                     self._resources.append(resource)
                 self._resources_seen.add(resource)
 
-    def record_drift_sample(self, drift: float) -> None:
-        """Record a standalone intent-drift sample (e.g., from a similarity check)."""
-        if not 0.0 <= drift <= 1.0:
-            raise BehavioralAttestationError(f"drift must be in [0, 1], got {drift}")
-        with self._lock:
-            self._drift_samples.append(float(drift))
-
     def snapshot_samples(self) -> List[BehavioralSample]:
         """
         Return a copy of the per-sample audit trail.
@@ -189,12 +186,13 @@ class BehavioralCollector:
                 "apiCalls": self._api_calls,
                 "tokensConsumed": self._tokens,
                 "resourcesAccessed": list(self._resources),
-                "intentDriftScore": self._compute_drift(),
             }
             if len(self._resources_seen) > len(self._resources):
                 # The list was cut at max_resources: say so, with the true count.
                 digest["resourcesTruncated"] = True
                 digest["resourcesTotal"] = len(self._resources_seen)
+            if self._last_call_at is not None:
+                digest["lastCallAt"] = self._last_call_at
             return digest
 
     def reset(self) -> None:
@@ -207,16 +205,8 @@ class BehavioralCollector:
             self._tokens = 0
             self._resources.clear()
             self._resources_seen.clear()
-            self._drift_samples.clear()
+            self._last_call_at = None
             self._samples.clear()
-
-    def _compute_drift(self) -> float:
-        if not self._drift_samples:
-            return 0.0
-        if self.intent_drift_scorer is not None:
-            score = float(self.intent_drift_scorer(list(self._drift_samples)))
-            return max(0.0, min(1.0, score))
-        return sum(self._drift_samples) / len(self._drift_samples)
 
 
 def validate_behavioral_digest(
@@ -228,13 +218,18 @@ def validate_behavioral_digest(
     `resourcesAccessed` may hold at most `max_resources` entries. If
     `resourcesTotal` / `resourcesTruncated` are present they must be
     consistent with the list (a reader should treat a truncated list as
-    partial).
+    partial). `lastCallAt`, when present, is a protocol time. Any member
+    outside DIGEST_MEMBERS is refused.
 
     Raises BehavioralAttestationError on malformed input. Does NOT
     judge whether the values themselves are suspicious; that is policy.
     """
     if not isinstance(digest, dict):
         raise BehavioralAttestationError("digest must be a dict")
+
+    unknown = sorted(name for name in digest if name not in DIGEST_MEMBERS)
+    if unknown:
+        raise BehavioralAttestationError(f"digest.{unknown[0]} is not a digest member")
 
     for field_name in ("apiCalls", "tokensConsumed"):
         if field_name not in digest:
@@ -271,53 +266,9 @@ def validate_behavioral_digest(
     if total is not None and truncated is not None and truncated != (total > len(resources)):
         raise BehavioralAttestationError("digest.resourcesTruncated disagrees with resourcesTotal")
 
-    drift = digest.get("intentDriftScore")
-    if drift is None:
-        raise BehavioralAttestationError("digest.intentDriftScore is required")
-    if isinstance(drift, bool) or not isinstance(drift, (int, float)):
-        raise BehavioralAttestationError("digest.intentDriftScore must be a number")
-    if not 0.0 <= float(drift) <= 1.0:
-        raise BehavioralAttestationError(f"digest.intentDriftScore must be in [0, 1], got {drift}")
-
-
-# ---------------------------------------------------------------------------
-# Reference intent-drift scorers
-# ---------------------------------------------------------------------------
-
-
-def mean_drift_scorer(samples: List[float]) -> float:
-    """Arithmetic mean of drift samples. The default."""
-    if not samples:
-        return 0.0
-    return sum(samples) / len(samples)
-
-
-def max_drift_scorer(samples: List[float]) -> float:
-    """Most cautious aggregator: the maximum sample dominates."""
-    if not samples:
-        return 0.0
-    return max(samples)
-
-
-def ewma_drift_scorer(alpha: float = 0.3) -> Callable[[List[float]], float]:
-    """
-    Exponentially weighted moving average scorer factory.
-
-    Recent samples weigh more heavily. `alpha` is the smoothing factor
-    in (0, 1]; higher values give recent samples more weight.
-    """
-    if not 0.0 < alpha <= 1.0:
-        raise BehavioralAttestationError(f"alpha must be in (0, 1], got {alpha}")
-
-    def scorer(samples: List[float]) -> float:
-        if not samples:
-            return 0.0
-        ema = samples[0]
-        for s in samples[1:]:
-            ema = alpha * s + (1 - alpha) * ema
-        return ema
-
-    return scorer
+    last = digest.get("lastCallAt")
+    if last is not None and not timefmt.is_protocol_time(last):
+        raise BehavioralAttestationError("digest.lastCallAt must be a protocol time")
 
 
 def _now_ns() -> int:
@@ -326,13 +277,16 @@ def _now_ns() -> int:
     return _time.time_ns()
 
 
+def _protocol_time(ns: int) -> str:
+    """A time in nanoseconds as a protocol time, in whole seconds (UTC)."""
+    return timefmt.format_protocol_time(datetime.fromtimestamp(ns // 1_000_000_000, timezone.utc))
+
+
 __all__ = [
     "DEFAULT_MAX_RESOURCES",
     "BehavioralAttestationError",
     "BehavioralCollector",
     "BehavioralSample",
+    "DIGEST_MEMBERS",
     "validate_behavioral_digest",
-    "mean_drift_scorer",
-    "max_drift_scorer",
-    "ewma_drift_scorer",
 ]

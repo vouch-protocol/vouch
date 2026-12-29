@@ -63,11 +63,11 @@ jobs:
       - id: changed
         run: |
           bash .github/scripts/changed.sh \
-            go='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(go-sidecar/|sdks/cpp/include/|vouch/|examples/|schemas/|tests/policy_files/|docs/spiffe-bridge\.md)' \
+            go='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(go-sidecar/|sdks/cpp/include/|vouch/|examples/|schemas/|tests/policy_files/|docs/spiffe-bridge\.md|packages/sdk-ts/tests/helpers/|pyproject\.toml)' \
             rust='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             microcontrollers='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             typescript='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/sdk-ts/|go-sidecar/|sdks/cpp/include/|vouch/|scripts/|schemas/|tests/policy_files/|pyproject\.toml|MANIFEST\.in)' \
-            vouch-mcp-ts='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/(sdk-ts|vouch-mcp-ts)/|scripts/)' \
+            vouch-mcp-ts='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(packages/(sdk-ts|vouch-mcp-ts)/|scripts/|vouch/|pyproject\.toml)' \
             grader-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(agent-trust-index/)' \
             com-domain-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(com-domain-worker/)' \
             revocation-registry-worker='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(revocation-registry-worker/)' \
@@ -99,6 +99,14 @@ jobs:
       - name: Build the Rust core for cgo
         working-directory: go-sidecar
         run: bash build-native.sh
+      # The job counter tests run Go guards against a Python vitals counter.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package for the interop tests
+        run: python -m pip install -e ".[vitals]"
       - name: Build and test
         working-directory: go-sidecar
         env:
@@ -227,7 +235,9 @@ jobs:
           cache: pip
           cache-dependency-path: pyproject.toml
       - name: Install the Python package for the interop tests
-        run: python -m pip install -e .
+        # With the vitals extra (fastapi and uvicorn): the job counter tests
+        # run TypeScript guards against a Python vitals counter.
+        run: python -m pip install -e ".[vitals]"
       # The sidecar client tests run against the Go sidecar binary, which
       # links the Rust core (the Rust toolchain is set up above).
       - uses: actions/setup-go@v7
@@ -259,6 +269,47 @@ jobs:
           # twelve, the log names the test each process is in, and the step fails.
           ../../scripts/watch_tests.sh npm test
 
+  typescript-windows:
+    name: TypeScript job counter on Windows
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: ts-windows
+          path: |
+            core/wasm/target
+            ~/.cargo/bin/wasm-pack.exe
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            packages/sdk-ts/package-lock.json
+      - name: Build the WASM core
+        working-directory: core/wasm
+        shell: bash
+        run: bash build-npm.sh
+      # On Windows the job counter folder is made and checked through its
+      # access list, which Windows PowerShell reads and the core judges.
+      - name: Test the job counter folder on Windows
+        working-directory: packages/sdk-ts
+        shell: bash
+        run: |
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
+          npm install --legacy-peer-deps
+          npx vitest run tests/job-file.test.ts
+
   vouch-mcp-ts:
     name: MCP server wrapper (TypeScript)
     needs: changes
@@ -289,6 +340,15 @@ jobs:
       - name: Build the WASM core the SDK runs on
         working-directory: core/wasm
         run: bash build-npm.sh
+      # The job counter tests run guarded MCP servers against a Python vitals
+      # counter, so the Python package comes with fastapi and uvicorn.
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the Python package with the vitals service
+        run: python -m pip install -e ".[vitals]"
       - name: Install the SDK it builds on
         working-directory: packages/sdk-ts
         run: |

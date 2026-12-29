@@ -1110,6 +1110,33 @@ agent := must(signer.NewAgentIdentity(""))
 must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
 ```
 
+### Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits.
+
+```go
+store := must(signer.NewMemoryJobStore("")) // or signer.OpenFileJobStore(id, "", true), shared on this computer
+card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signer.JobCardOptions{
+	To: agent.DID(), Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
+	Target: "acme-dev", Store: store,
+	Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
+}))
+guard := must(p.Guard(signer.WithGuardJobStore(store))) // p: your loaded policy
+```
+
+The agent signs each call under the card, for the resource `signer.JobCallResource(cardID, arguments)`. `agent.Call` on an MCP session does this for you when you pass the card as the parent grant. A call that needs your yes waits as a request: sign it with `owner.SignJobApproval(card, request, 0)` and hand it to `store.Approve`. `owner.SignJobStop(card)` signs a stop of that card, for `store.Stop`. With no `Store`, `JobCard` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
+
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Give each guard the counter there:
+
+```go
+store := must(signer.NewVitalsJobStore("http://127.0.0.1:8088", signer.VitalsJobStoreOptions{Vitals: vitalsDID, StoreID: storeID})) // storeID: the card's countedAt.store, or the vitals DID
+guard := must(p.Guard(signer.WithGuardJobStore(store)))
+```
+
+The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+
+When the owner's key has an ML-DSA-44 part, as `NewAgentIdentity` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+
 ### More examples
 
 [`go-sidecar/examples`](examples) holds runnable programs: credential verification, a robotics evidence pack and a robotics accountability loop.

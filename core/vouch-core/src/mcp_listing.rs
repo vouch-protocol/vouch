@@ -555,7 +555,10 @@ fn strict_intent(
     }
     let mut values = listed.defaults.clone();
     values.extend(given.iter().map(|(k, v)| (k.clone(), v.clone())));
-    if let Some(template) = &listed.resource {
+    // Under a job card the call signs its own arguments, so no template is
+    // filled.
+    let card = job_card_id(parent);
+    if let Some(template) = listed.resource.as_ref().filter(|_| card.is_none()) {
         let mut extra: Vec<&String> = given
             .keys()
             .filter(|name| listed.names.binary_search(name).is_err())
@@ -628,11 +631,12 @@ fn strict_intent(
                 .into(),
         );
     }
-    let resource = match &listed.resource {
-        Some(template) => {
+    let resource = match (card, &listed.resource) {
+        (Some(card), _) => job_resource(card, given)?,
+        (None, Some(template)) => {
             fill_template(template, &values).map_err(|why| template_shown(why, template))?
         }
-        None => jcs::canonicalize_to_string(&Value::Object(given.clone())),
+        (None, None) => jcs::canonicalize_to_string(&Value::Object(given.clone())),
     };
     // The argument that holds the amount, and the tool's default for it when
     // the call leaves it out.
@@ -807,6 +811,12 @@ fn function_intent(
         Some(text) if !text.is_empty() => text,
         _ => derived_resource(given, name),
     };
+    // Under a job card a call signs the hash of its own arguments, as sent,
+    // as Python's sign_function does.
+    let resource = match job_card_id(parent) {
+        Some(card) => job_resource(card, given)?,
+        None => resource,
+    };
     let spend = call_amount(amount, filled, parent, false)?;
     if !scope_value(&target) {
         return Err(format!(
@@ -956,6 +966,25 @@ fn call_amount(
 
 /// The intent a grant (or the last grant of a grant chain) grants, when it
 /// has one.
+/// The card id when the grant a call is signed under is a job card or a grant
+/// under one (its resource is `job:<card id>`), else None. Mirrors Python's
+/// `_job_card_id` in vouch/autosign.py.
+fn job_card_id(parent: Option<&Value>) -> Option<&str> {
+    let granted = granted_intent(parent)?.get("resource")?.as_str()?;
+    let id = granted.strip_prefix(crate::job::RESOURCE_PREFIX)?;
+    (!id.is_empty() && !id.contains('/')).then_some(id)
+}
+
+/// The resource a call under the job card `card_id` signs: its own arguments,
+/// as sent, as `job:<card id>/sha256:<hex of their JCS>`. The guard counts the
+/// call on them.
+fn job_resource(card_id: &str, given: &Map<String, Value>) -> core::result::Result<String, String> {
+    crate::job::call_resource(card_id, &Value::Object(given.clone())).map_err(|e| match e {
+        CoreError::Json(why) => why,
+        other => other.to_string(),
+    })
+}
+
 fn granted_intent(parent: Option<&Value>) -> Option<&Map<String, Value>> {
     let grant = match parent? {
         Value::Array(chain) => chain.last()?,

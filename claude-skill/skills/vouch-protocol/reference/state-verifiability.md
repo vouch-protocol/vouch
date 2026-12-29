@@ -26,8 +26,10 @@ vitals = Vitals(Agent(persist=False))   # the vitals service has an identity of 
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 
-# For an agent that keeps running: a timer, and the latest pass.
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# For an agent that keeps running: a timer, and the latest pass. Pin the
+# vitals service's DID (the did:key `vouch vitals` prints when it starts):
+# the service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 ```
@@ -369,13 +371,13 @@ The agent records signals as it runs. At each heartbeat, the collector produces 
 `behavioralDigest`:
 
 ```python
-from vouch.heartbeat.behavioral import BehavioralCollector, ewma_drift_scorer
+from vouch.heartbeat.behavioral import BehavioralCollector
 
-collector = BehavioralCollector(intent_drift_scorer=ewma_drift_scorer(alpha=0.3))
+collector = BehavioralCollector()
 
 # During the interval
 collector.record_api_call("https://api.example.com/orders", tokens=120)
-collector.record_api_call("https://api.example.com/users", tokens=50, drift=0.1)
+collector.record_api_call("https://api.example.com/users", tokens=50)
 collector.record_resource_access("order:42")
 
 # At heartbeat time
@@ -384,17 +386,16 @@ digest = collector.digest()
 #     "apiCalls": 2,
 #     "tokensConsumed": 170,
 #     "resourcesAccessed": ["order:42"],
-#     "intentDriftScore": 0.1
+#     "lastCallAt": "2026-04-26T09:59:41Z"
 # }
 collector.reset()  # start fresh for next interval
 ```
 
-Three ready-made drift scorers (drift is how far the agent wandered from what it
-said it would do):
-
-- `mean_drift_scorer` (default): arithmetic mean of samples
-- `max_drift_scorer`: most cautious, highest sample wins
-- `ewma_drift_scorer(alpha)`: exponential weighted moving average, recent samples weighted more
+The digest holds facts only: how many calls, how many tokens, which resources,
+and when the last call was. The vitals service shows them and never decides with
+them. There is no drift score any more: a score the agent gives itself can't
+warn you about that agent, so a heartbeat that still sends `intentDriftScore`
+is refused.
 
 The resource list is capped at `DEFAULT_MAX_RESOURCES` (64), so it can't grow
 without limit. Beyond the cap, `apiCalls` still counts correctly, but individual

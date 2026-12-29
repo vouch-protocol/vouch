@@ -183,7 +183,7 @@ def _refusal_reasons(body: Dict[str, Any]) -> List[str]:
 # What to do about an audience_missing refusal.
 _AUDIENCE_HELP = (
     "This vitals service takes only heartbeats that name it. Set audience on the HeartbeatSession "
-    "to the vitals service's DID (GET /healthz on the vitals service shows it)"
+    "to the vitals service's DID (the did:key vouch vitals prints when it starts)"
 )
 
 

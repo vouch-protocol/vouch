@@ -115,8 +115,9 @@ chacha20poly1305 = { version = "0.10", default-features = false, features = ["al
 # Microsoft's bindings to the Windows API, to keep files private on Windows,
 # where file modes do nothing: DPAPI keeps the lock of a saved identity
 # (src/os_vault.rs), an identity file is made readable and writable by its
-# owner alone, and the limit file and its folders are checked so that no one
-# else can change them (src/windows_acl.rs). Only built on Windows.
+# owner alone, the limit file and its folders are checked so that no one else
+# can change them, and a job counter folder is made and checked so that it is
+# this user's alone (src/windows_acl.rs). Only built on Windows.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", optional = true, features = [
     "Win32_Foundation",

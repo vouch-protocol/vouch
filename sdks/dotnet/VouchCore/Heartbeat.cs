@@ -223,11 +223,11 @@ public sealed class HeartbeatSession
         lock (_lock) KeepStep(new JsonObject { ["type"] = "record", ["actions"] = new JsonArray(JsonValue.Create(action)) });
     }
 
-    /// <summary>Record one call the agent made, for the activity summary.</summary>
-    public void RecordApiCall(string endpoint, long tokens = 0, string? resource = null, double? drift = null)
+    /// <summary>Record one call the agent made, for the activity summary. The next heartbeat's lastCallAt is now.</summary>
+    public void RecordApiCall(string endpoint, long tokens = 0, string? resource = null)
     {
-        var call = new JsonObject { ["endpoint"] = endpoint, ["tokens"] = tokens, ["resource"] = resource, ["drift"] = drift };
-        lock (_lock) KeepStep(new JsonObject { ["type"] = "record", ["calls"] = new JsonArray(call) });
+        var call = new JsonObject { ["endpoint"] = endpoint, ["tokens"] = tokens, ["resource"] = resource };
+        lock (_lock) KeepStep(new JsonObject { ["type"] = "record", ["calls"] = new JsonArray(call), ["now"] = HeartbeatCore.Now() });
     }
 
     private JsonObject Finish(JsonObject built)

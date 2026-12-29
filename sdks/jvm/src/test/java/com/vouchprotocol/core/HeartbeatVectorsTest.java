@@ -244,7 +244,7 @@ class HeartbeatVectorsTest {
             Map<String, Object> s = object(steps.get(n));
             String what = (String) s.get("do");
             if (what.equals("record")) {
-                host.apply("type", "record", "actions", s.get("actions"), "calls", s.get("calls"));
+                host.apply("type", "record", "actions", s.get("actions"), "calls", s.get("calls"), "now", s.get("now"));
                 continue;
             }
             Object result;
