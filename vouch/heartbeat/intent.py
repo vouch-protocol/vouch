@@ -234,9 +234,7 @@ def verify_escrow_receipt(
         "escrowPublicKey": _raw_key_b64(escrow_public_key),
     }
     request.update(
-        post_quantum_rule(
-            require_post_quantum, escrowMldsaPublicKey=escrow_mldsa_public_key
-        )
+        post_quantum_rule(require_post_quantum, escrowMldsaPublicKey=escrow_mldsa_public_key)
     )
     answer = reasoning_rules(request)
     if answer is None or not answer["valid"]:
