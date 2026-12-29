@@ -2,8 +2,6 @@ package signer_test
 
 import (
 	"bytes"
-	"log"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -33,15 +31,13 @@ func TestGuardVitalsServiceAsksForALivePass(t *testing.T) {
 		{"another setting written", []any{vitals.did},
 			map[string]any{"routine": map[string]any{"trustThreshold": 0.1}}, "routine", false, ""},
 		{"written false", []any{vitals.did},
-			map[string]any{"routine": off, "sensitive": off}, "routine", true, "false: routine, sensitive"},
+			map[string]any{"routine": off, "sensitive": off}, "routine", true, "pass: routine, sensitive"},
 		{"another tier written false", []any{vitals.did},
-			map[string]any{"routine": off}, "critical", false, "false: routine"},
+			map[string]any{"routine": off}, "critical", false, "pass: routine"},
 		{"no vitals service", []any{}, nil, "routine", true, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var out bytes.Buffer
-			log.SetOutput(&out)
-			defer log.SetOutput(os.Stderr)
 			doc := map[string]any{
 				"trust":     map[string]any{"issuers": []any{agent.did}},
 				"heartbeat": map[string]any{"vitals": c.vitals},
@@ -49,7 +45,24 @@ func TestGuardVitalsServiceAsksForALivePass(t *testing.T) {
 			if c.tiers != nil {
 				doc["freshness"] = map[string]any{"tiers": c.tiers}
 			}
-			g := newGuard(t, doc, now)
+			if _, has := doc["target"]; !has {
+				doc["target"] = guardTarget
+			}
+			doc["rules"] = allowAll
+			doc["checks"] = map[string]any{"revocation": false}
+			// The start-up line goes through the guard's own log.
+			g, err := loadPolicy(t, doc).Guard(
+				signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+				signer.WithGuardClock(func() time.Time { return now }),
+				signer.WithGuardLog(func(line string, _ signer.GuardDecision) {
+					if strings.Contains(line, "no live pass") {
+						out.WriteString(line + "\n")
+					}
+				}),
+			)
+			if err != nil {
+				t.Fatalf("guard: %v", err)
+			}
 			asked := call("read", "a")
 			asked.Tier = c.tier
 			d := g.Check(credential(t, agent, "read", "a"), asked)

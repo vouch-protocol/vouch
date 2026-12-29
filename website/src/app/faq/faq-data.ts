@@ -249,6 +249,43 @@ The names are the same in every language, in its own style: \`helper\`, \`signCa
         helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
       },
       {
+        q: 'Who writes the limits on a job card?',
+        a: `You do. That is the main way.
+
+\`\`\`yaml
+job: Find out why sales dropped in March
+free:
+  - read_sales
+limited:
+  - send_email: { max: 1, to: asha@acme.com }
+ask_first:
+  - deploy
+\`\`\`
+
+Run \`vouch job --limits card.yaml -- python agent.py\`, or pass the same text as \`limits=\` to \`owner.job_card(...)\`. The card is shown, and you sign it on Yes.
+
+If you'd rather start from your prompt, give it with your agent's tools and you get a draft card to check. The draft comes from word rules, with no model. It does not understand your prompt. It only narrows your own rules:
+
+- A tool the prompt does not clearly name asks you first. It is never free.
+- Pay, health, personal and secret data is never free unless your rules say so.
+- A broad tool such as \`run_sql\` or a shell always asks first. The draft names a narrower tool, or says to give it a read-only login.
+- If the prompt is too vague, every tool asks first, and you get one short question.
+
+So "Find out why sales dropped in March" gives \`read_sales\` free and everything else ask-first, \`read_salaries\` included.
+
+Read every line before you say Yes. A draft is a draft.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
+      },
+      {
+        q: 'Can Vouch Protocol tell if my agent is still doing what I meant?',
+        a: `No. It checks actions, not thoughts.
+
+Each guarded action is checked against the limits you set, before it runs. One that goes past them is refused. Every allowed action is signed, so you can see later exactly what was done and under which limits.
+
+What it cannot see is why the agent did it. A mistake the limits allow still gets through, such as reading April's sales when you meant March. So keep the limits as narrow as the job.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
+      },
+      {
         q: 'What is the heartbeat?',
         a: `A renewal loop for agents that run for a long time.
 
@@ -258,7 +295,9 @@ If the agent crashes, goes offline or stops sending, the live pass runs out and 
 
 In code it is one line: \`live_pass = vitals.check(agent.heartbeat(to=vitals.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
 
-Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.`,
+Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.
+
+This protects a call only where the guard requires a live pass. Once a guard's policy names a vitals service in \`heartbeat.vitals\`, every tier asks for one, unless a tier says \`"requireSession": false\`. The guard says at start-up which tiers don't ask.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {

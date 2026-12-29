@@ -253,10 +253,18 @@ class FreshnessPolicy:
     authority_epoch_max_step: int = 1
     tiers: Mapping[str, TierPolicy] = field(default_factory=_default_tiers)
 
-    def tier(self, name: Optional[str]) -> TierPolicy:
-        """The settings of tier ``name`` (an unknown name is the strictest)."""
+    def tier(self, name: Optional[str], vitals: bool = False) -> TierPolicy:
+        """The settings of tier ``name`` (an unknown name is the strictest).
+
+        A tier the policy does not hold (one built in code with fewer tiers)
+        gets its defaults, and with ``vitals`` (the policy names a vitals
+        service) it requires a live pass, as a loaded policy's tiers do."""
         key = name if name in TIERS else "critical"
-        return self.tiers.get(key) or TierPolicy.default(key)
+        found = self.tiers.get(key)
+        if found is not None:
+            return found
+        fallback = TierPolicy.default(key)
+        return replace(fallback, require_session=True) if vitals else fallback
 
     def needs_authority(self) -> List[str]:
         """Tiers whose written authority settings turn a check on."""
@@ -564,7 +572,10 @@ class Policy:
                 "freshness": {
                     "defaultTier": self.freshness.default_tier,
                     "authorityEpochMaxStep": self.freshness.authority_epoch_max_step,
-                    "tiers": {name: tier(self.freshness.tier(name)) for name in TIERS},
+                    "tiers": {
+                        name: tier(self.freshness.tier(name, bool(self.heartbeat.trusted_vitals)))
+                        for name in TIERS
+                    },
                 },
                 "network": {
                     "replayStore": ("memory" if self.network.replay_store == "memory" else "<url>"),

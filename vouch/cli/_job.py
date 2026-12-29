@@ -1,9 +1,17 @@
 """``vouch job``: give an agent one job card for a whole job.
 
+The main way: write the limits yourself, in a small YAML file, and run
+
+    vouch job --limits card.yaml -- python agent.py
+
+Or give a prompt and the agent's tools, and check the draft card it gives:
+
     vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py
 
-The prompt and the agent's tools become a card (no model: the core's
-suggester). The card is shown; on Yes it is signed with your own saved
+The draft comes from word rules, with no model, and it does not understand
+the prompt. It starts from your own rules and only narrows them. A prompt too
+vague to go on gets every tool in ask-first, and one short question. Either
+way, the card is shown; on Yes it is signed with your own saved
 identity, a fresh identity is made for the agent, a counter is made on this
 computer, and the command runs with that identity and the card as its grant.
 Every helper the agent makes works under the same card.
@@ -279,14 +287,33 @@ def cmd_job_start(args: Any) -> int:
     command: List[str] = list(args.agent_command or [])
     if not command:
         raise SystemExit("vouch job: give the agent's command after --, as in: -- python agent.py")
-    tools = _tools(args.tools)
-    request: Dict[str, Any] = {"prompt": args.prompt, "tools": tools}
-    if args.contacts:
-        request["contacts"] = _read_json(args.contacts, "contacts")
-    if args.workspace:
-        request["workspace"] = args.workspace
-    suggested = rule("job.suggest", **request)
-    body, target = suggested["body"], args.target
+    limits = getattr(args, "limits", None)
+    if limits:
+        try:
+            with open(limits, encoding="utf-8") as f:
+                text = f.read()
+        except OSError as e:
+            raise SystemExit(f"vouch job: cannot read {limits}: {e.strerror}") from None
+        from vouch.job import limits_text
+
+        try:
+            written = rule("job.fromText", text=limits_text(text, args.prompt))
+        except ValueError as e:
+            raise SystemExit(f"vouch job: {limits}: {e}") from None
+        tools = _tools(args.tools) if args.tools else []
+        body, target = written["body"], written.get("target", args.target)
+    else:
+        tools = _tools(args.tools)
+        request: Dict[str, Any] = {"prompt": args.prompt, "tools": tools}
+        if args.contacts:
+            request["contacts"] = _read_json(args.contacts, "contacts")
+        if args.workspace:
+            request["workspace"] = args.workspace
+        suggested = rule("job.suggest", **request)
+        body, target = suggested["body"], args.target
+        print("vouch job: this card is a draft from your prompt's words. Check every line.")
+        if suggested.get("question"):
+            print(f"vouch job: {suggested['question']}")
     fenced = _can_fence()
     owner, locked = _owner(args.unlocked_owner_key, fenced)
     agent = AgentIdentity(persist=False, allow_key_export=True)
@@ -871,9 +898,11 @@ def add_parser(subparsers: Any) -> None:
         "job",
         help="Give an agent one job card: what it may do freely, so many times, or after asking you",
         description=(
-            "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the "
-            "agent under it. With no prompt, show the jobs on this computer. vouch job approve N "
-            "says yes to request N. To stop a job: vouch revoke <its card file>."
+            "Give an agent a job card: the limits you write in a file (--limits), or a draft "
+            "from your prompt's words for you to check. It is shown, signed with your key on "
+            "Yes, and the agent runs under it. With no prompt, show the jobs on this computer. "
+            "vouch job approve N says yes to request N. To stop a job: vouch revoke <its card "
+            "file>."
         ),
     )
     p.add_argument(
@@ -881,6 +910,12 @@ def add_parser(subparsers: Any) -> None:
         nargs="*",
         metavar="prompt",
         help="What the agent is to do, in your words; or: approve N",
+    )
+    p.add_argument(
+        "--limits",
+        metavar="FILE",
+        help="Your own limits for the job, as job card YAML (free, limited, ask_first). "
+        "Without it, the prompt gives a draft card for you to check",
     )
     p.add_argument("--tools", metavar="FILE", help="The agent's tools, as a JSON list")
     p.add_argument(
@@ -975,6 +1010,9 @@ def cmd_job(args: Any) -> int:
             )
         args.n = int(words[1])
         return cmd_job_approve(args)
+    if not words and getattr(args, "limits", None):
+        args.prompt = ""
+        return cmd_job_start(args)
     if not words:
         if command is not None:
             raise SystemExit('vouch job: say what the agent is to do, as in: vouch job "<prompt>"')

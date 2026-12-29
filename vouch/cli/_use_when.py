@@ -324,6 +324,12 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "job": {
+        "--limits FILE": (
+            "Use it for most jobs: write the job's limits yourself, as job card YAML (free, "
+            "limited, ask_first), and the card is made from them alone. It lasts one hour unless "
+            "you add ends_in. Without it, the prompt and --tools give a draft card for you to "
+            "check: word rules, no model, and it does not understand the prompt."
+        ),
         "--vitals URL": (
             "Use it with approve when the job's guards run on several servers and count at one "
             "vitals service. Your yes is kept there and used once, at whichever server the call "

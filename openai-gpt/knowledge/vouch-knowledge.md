@@ -6342,7 +6342,10 @@ The same credential passes a guard once. A second check of it is refused with
 for `routine`, 0.75 for `sensitive`, 0.9 for `critical`. The default tier is
 `routine`.
 
-To require a live session on a tier, set
+A guard whose policy names a vitals service (`heartbeat.vitals`) requires a
+live session on every tier. A tier that should take calls with no live pass
+says `"requireSession": false`, and the guard names those tiers at start-up.
+With no vitals service named, set it per tier:
 `"freshness": {"tiers": {"sensitive": {"requireSession": true}}}`. Then:
 
 - a call that carries no live pass is refused with `no live session`
@@ -6844,7 +6847,9 @@ caller's credential verifies under. `verify_live_pass` takes it as
 (`Call(live_pass=...)`). It checks it against the vitals services your policy
 trusts (`heartbeat.vitals`, with `heartbeat.quorum` for how many must
 agree). A tier with `requireSession` set refuses a call that carries no live pass:
-`no live session`, note `live_pass_missing`.
+`no live session`, note `live_pass_missing`. Naming a vitals service in
+`heartbeat.vitals` turns this on for every tier, unless a tier says
+`"requireSession": false`.
 
 #### Authority state in a live pass
 
@@ -9066,6 +9071,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ### vouch job
 
+- `--limits FILE`: Use it for most jobs: write the job's limits yourself, as job card YAML (free, limited, ask_first), and the card is made from them alone. It lasts one hour unless you add ends_in. Without it, the prompt and --tools give a draft card for you to check: word rules, no model, and it does not understand the prompt.
 - `--tools FILE`: Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label.
 - `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].
 - `--workspace DIR`: Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there.
@@ -13984,7 +13990,18 @@ guard = Guard(rules)
 
 ### Job cards in a few lines
 
-A job card is the one grant an owner signs for a whole job (`vouch job`, or `owner.job_card(...)`). Under it, a lead makes helpers and each one signs calls in one line:
+A job card is the one grant an owner signs for a whole job (`vouch job`, or `owner.job_card(...)`). Vouch Protocol checks actions, not thoughts: each guarded action is checked against the card before it runs, and a mistake the card allows still gets through, so keep it as narrow as the job.
+
+The main way is to write the limits yourself, as `limits=` (the card's YAML, or `vouch job --limits card.yaml`):
+
+```python
+card = owner.job_card("Find out why sales dropped in March", to=agent.did, target="acme",
+                      limits="free:\n  - read_sales\nask_first:\n  - deploy\n")
+```
+
+Without `limits`, give `tools=` and the prompt gives a draft card for the owner to check. The draft comes from word rules, with no model, and it does not understand the prompt. It starts from the owner's own rules (each tool's `group`, and `policy=` when given) and only narrows them: a tool the prompt does not clearly name asks first, pay, health, personal and secret data is never free unless the owner's rules say so (a tool counts by its name and description, so `read_salaries` is pay data), a broad tool such as `run_sql` or a shell always asks first with a narrower tool or a read-only login named, and a prompt too vague to go on puts every tool in ask-first and gives one short `question`.
+
+Under the card, a lead makes helpers and each one signs calls in one line:
 
 ```python
 helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)

@@ -71,6 +71,7 @@ import {
   REASON_RESOURCE_OUTSIDE_SCOPE,
   REASON_UNKNOWN_DID,
   STRICT_FORM,
+  TIERS,
   urlText,
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
@@ -2108,7 +2109,7 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
  */
 function sayNoLivePass(policy: Policy): void {
   if (policy.heartbeat.vitals.length === 0) return;
-  const open = [...policy.freshness.tiers].filter(([, tier]) => !tier.requireSession).map(([name]) => name);
+  const open = TIERS.filter((name) => !tierOf(policy, name).requireSession);
   if (open.length === 0) return;
   // eslint-disable-next-line no-console
   console.warn(

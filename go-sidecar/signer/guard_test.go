@@ -318,8 +318,9 @@ func TestGuardBuildRefusesAPolicyThatProtectsNothing(t *testing.T) {
 	if _, err := signer.NewGuard(signer.GuardPolicy{Issuers: []string{"did:key:z6Mkx"}}); err == nil {
 		t.Fatal("a guard with no rules was built")
 	}
+	sessionOn := true
 	if _, err := signer.NewGuard(signer.GuardPolicy{Issuers: []string{"did:key:z6Mkx"}, Rules: func(string, string, string, string) (bool, string, string, string) { return true, "", "", "" },
-		Tiers: map[string]signer.GuardTier{"sensitive": {RequireSession: true}}}); err == nil {
+		Tiers: map[string]signer.GuardTier{"sensitive": {RequireSession: &sessionOn}}}); err == nil {
 		t.Fatal("a session tier with no vitals services was built")
 	}
 	p := loadPolicy(t, map[string]any{"trust": map[string]any{"issuers": []any{"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}, "signing": map[string]any{"allowAnyAction": true}})

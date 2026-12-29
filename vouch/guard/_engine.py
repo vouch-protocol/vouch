@@ -89,6 +89,7 @@ from vouch.policy.rules import (
     REASON_NO_MATCHING_RULE,
     REASON_RESOURCE_OUTSIDE_SCOPE,
     REASON_UNKNOWN_DID,
+    TIERS,
 )
 
 from vouch.guard._epochs import NOTE_AHEAD, SourceEpochs, grant_epoch_refusal
@@ -1139,7 +1140,7 @@ class Guard:
         # 8. Freshness for the tier.
         session = {
             "tier_name": tier,
-            "tier": p.freshness.tier(tier),
+            "tier": p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)),
             "live_pass": call.live_pass,
             "issuer": passport.iss,
             "issuer_key": (
@@ -1174,7 +1175,7 @@ class Guard:
         )
         seal: Dict[str, Any] = {
             "tier_name": tier,
-            "tier": p.freshness.tier(tier),
+            "tier": p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)),
             "credential": credential,
             "escrow_key": self._escrow_key,
             "last_pulse": None,
@@ -1686,7 +1687,7 @@ class Guard:
         (nanoseconds) it becomes older than the tier accepts."""
         p = self._policy
         base = self._status_fetch
-        max_age = p.freshness.tier(tier).status_max_age
+        max_age = p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)).status_max_age
         clock = self._now
 
         if base is None and not p.network.did_resolution:
@@ -2476,7 +2477,7 @@ def _say_no_live_pass(policy: Policy) -> None:
     names a vitals service."""
     if not policy.heartbeat.trusted_vitals:
         return
-    open_tiers = [n for n, t in policy.freshness.tiers.items() if not t.require_session]
+    open_tiers = [n for n in TIERS if not policy.freshness.tier(n, True).require_session]
     if open_tiers:
         logger.warning(
             "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live "

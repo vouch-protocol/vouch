@@ -107,3 +107,18 @@ def test_a_live_pass_asked_for_with_no_vitals_service_still_stops_the_start(two)
     agent, _ = two
     with pytest.raises(PolicyError, match="requires a session but heartbeat.vitals is empty"):
         Guard(_policy(agent.did, "routine", [], {"routine": {"requireSession": True}}))
+
+
+def test_a_policy_built_in_code_with_no_tiers_still_asks_for_a_live_pass(two, caplog):
+    import dataclasses
+
+    agent, vitals = two
+    loaded = Policy.from_dict(_policy(agent.did, "routine", [vitals.did]))
+    bare = dataclasses.replace(loaded, freshness=dataclasses.replace(loaded.freshness, tiers={}))
+    assert all(bare.freshness.tier(t, True).require_session for t in TIERS)
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        guard = Guard(bare)
+    assert _pay(guard, agent).reason == "no live session"
+    assert LINE not in caplog.text
+    # With no vitals service, a tier left out still takes calls with no pass.
+    assert not bare.freshness.tier("routine").require_session

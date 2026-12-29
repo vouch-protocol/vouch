@@ -559,8 +559,10 @@ class Agent:
         prompt: str,
         *,
         to: str,
-        tools: Sequence[Any],
+        tools: Sequence[Any] = (),
         target: str,
+        limits: Optional[Any] = None,
+        policy: Optional[Any] = None,
         approve: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
         suggest: Optional[Callable[..., Any]] = None,
         contacts: Optional[Sequence[Any]] = None,
@@ -574,18 +576,27 @@ class Agent:
         owner: one grant for a whole job, which the agent and every helper it
         makes work under, with one set of limits counted in one place.
 
-        The prompt and the tools become the card with no model. The card's
-        screen goes to ``approve(screen, body)``, and only True signs; with no
-        ``approve``, a person at a terminal is asked. See
+        The main way is to write the limits yourself, as ``limits``. The
+        card's screen goes to ``approve(screen, body)``, and only True signs;
+        with no ``approve``, a person at a terminal is asked. See
         :func:`vouch.job.job_card` for every option::
 
             store = MemoryJobStore()  # or FileJobStore(store_id, folder=..., create=True)
             card = owner.job_card(
                 "Look up 20 customers and email Asha",
-                to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
-                approve=lambda screen, body: show_and_ask(screen), store=store,
+                to=agent.did, target="acme-dev", store=store,
+                limits='''
+                limited:
+                  - crm_lookup: { different: customer_id, max: 20 }
+                  - send_email: { max: 1, to: asha@acme.com }
+                ''',
+                approve=lambda screen, body: show_and_ask(screen),
             )
             guard = Guard(rules, job_store=store)
+
+        Without ``limits``, give ``tools=`` and the prompt gives a draft card
+        for you to check: word rules, no model, and it does not understand
+        the prompt. It only ever narrows your own rules.
 
         Without ``store``, the counts go in a new folder under
         ``$VOUCH_DIR/jobs`` (default ``~/.vouch/jobs``), where ``vouch job``
@@ -606,6 +617,8 @@ class Agent:
             to=to,
             tools=tools,
             target=target,
+            limits=limits,
+            policy=policy,
             approve=approve,
             suggest=suggest,
             contacts=contacts,

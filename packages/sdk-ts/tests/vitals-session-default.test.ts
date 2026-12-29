@@ -6,6 +6,7 @@
 import { vi } from 'vitest';
 
 import { Agent, Guard, MemoryReplayStore, policyFromObject } from '../src';
+import { tierOf } from '../src/policy';
 
 const TARGET = 'bank';
 const CALL = { action: 'pay', resource: 'accounts/7' };
@@ -67,5 +68,18 @@ describe('live passes when a vitals service is named', () => {
     await expect(start(false, { routine: { requireSession: true } })).rejects.toThrow(
       'requires a session but heartbeat.vitals is empty',
     );
+  });
+
+  test('a policy built in code with no tiers still asks for a live pass', async () => {
+    const { policy } = await start(true);
+    const bare = { ...policy, freshness: { ...policy.freshness, tiers: new Map() } };
+    for (const tier of ['routine', 'sensitive', 'critical']) expect(tierOf(bare, tier).requireSession).toBe(true);
+    const plain = { ...bare, heartbeat: { ...bare.heartbeat, vitals: [] } };
+    expect(tierOf(plain, 'routine').requireSession).toBe(false);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    new Guard(bare, { replayStore: new MemoryReplayStore(), log: false, audit: false });
+    const said = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(LINE));
+    warn.mockRestore();
+    expect(said).toEqual([]);
   });
 });

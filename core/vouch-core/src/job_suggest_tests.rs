@@ -100,7 +100,7 @@ fn hints_only_make_a_tool_stricter() {
         {"name": "rename_rows", "hints": {"readOnly": true}},
         {"name": "archive", "hints": {"destructive": true}}
     ]);
-    let out = suggest_for("Clean the data in the table", tools);
+    let out = suggest_for("Clean the rows in the table", tools);
     let lines = out["body"]["lines"].as_array().unwrap();
     let find = |name: &str| lines.iter().find(|l| l["action"] == name).unwrap().clone();
     assert_eq!(find("list_rows"), json!({"action": "list_rows"}));
@@ -304,4 +304,234 @@ fn a_send_line_with_no_recipient_asks_first_and_says_to_anyone() {
         ..line
     };
     assert!(!sends_to_anyone(&pinned));
+}
+
+/// The fifty-four prompts of `test-vectors/job/suggest-prompts.json`, each
+/// with the card a careful owner would sign, written by hand before the
+/// suggester was changed. No card may be wider than that card. A narrower
+/// one is allowed, and counted.
+#[test]
+fn no_suggested_card_is_wider_than_the_owner_would_sign() {
+    let fixture: Value = serde_json::from_str(include_str!(
+        "../../../test-vectors/job/suggest-prompts.json"
+    ))
+    .unwrap();
+    let rank = |g: &str| match g {
+        "free" => 0,
+        "limited" => 1,
+        _ => 2,
+    };
+    let prompts = fixture["prompts"].as_array().unwrap();
+    assert!(prompts.len() >= 50);
+    let (mut wide, mut narrow, mut questions_wrong) = (Vec::new(), 0, 0);
+    for p in prompts {
+        let tools = &fixture["toolSets"][p["tools"].as_str().unwrap()];
+        let out = suggest(&json!({"prompt": p["prompt"], "tools": tools})).unwrap();
+        let mut got: BTreeMap<String, &str> = BTreeMap::new();
+        for line in out["body"]["lines"].as_array().unwrap() {
+            let g = if line.get("ask").is_some() {
+                "ask"
+            } else if line.get("max").is_some() || line.get("total").is_some() {
+                "limited"
+            } else {
+                "free"
+            };
+            got.insert(line["action"].as_str().unwrap().into(), g);
+        }
+        let mut too_narrow = false;
+        for tool in tools.as_array().unwrap() {
+            let name = tool["name"].as_str().unwrap();
+            let want = p["expect"]
+                .get(name)
+                .and_then(Value::as_str)
+                .unwrap_or("ask");
+            let g = got.get(name).copied().unwrap_or("ask");
+            if rank(g) < rank(want) {
+                wide.push(format!(
+                    "{}: {name} is {g}, the owner wants {want}",
+                    p["prompt"]
+                ));
+            }
+            too_narrow |= rank(g) > rank(want);
+        }
+        narrow += usize::from(too_narrow);
+        let vague = p.get("vague").and_then(Value::as_bool).unwrap_or(false);
+        questions_wrong += usize::from(out.get("question").is_some() != vague);
+    }
+    assert!(wide.is_empty(), "too wide: {wide:#?}");
+    // Narrower than needed is allowed, but it is counted: a rise here is a
+    // change to look at.
+    assert!(narrow <= 6, "{narrow} cards are too narrow");
+    assert!(
+        questions_wrong <= 2,
+        "{questions_wrong} questions were wrong"
+    );
+}
+
+#[test]
+fn ram_s_three_prompts_give_narrow_cards() {
+    let tools = json!([{"name": "run_sql"}, {"name": "read_sales"}, {"name": "read_salaries"},
+        {"name": "edit_file"}, {"name": "delete_customer"}, {"name": "send_email"},
+        {"name": "deploy"}]);
+    let group = |out: &Value, action: &str| -> String {
+        let line = out["body"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["action"] == action)
+            .unwrap()
+            .clone();
+        match (line.get("ask"), line.get("max")) {
+            (Some(_), _) => "ask".into(),
+            (_, Some(_)) => "limited".into(),
+            _ => "free".into(),
+        }
+    };
+    let march =
+        suggest(&json!({"prompt": "Find out why sales dropped in March", "tools": tools})).unwrap();
+    assert_eq!(group(&march, "read_sales"), "free");
+    for other in [
+        "run_sql",
+        "read_salaries",
+        "edit_file",
+        "delete_customer",
+        "send_email",
+        "deploy",
+    ] {
+        assert_eq!(group(&march, other), "ask", "{other}");
+    }
+    let why = march["why"].to_string();
+    assert!(why.contains("run_sql: ask first"), "{why}");
+    assert!(
+        why.contains("read_sales is narrower, or give it a read-only login"),
+        "{why}"
+    );
+    assert!(march.get("question").is_none());
+
+    let clean = suggest(&json!({"prompt": "Clean up the old customers", "tools": tools})).unwrap();
+    assert_eq!(group(&clean, "read_salaries"), "ask");
+    assert!(clean["body"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|l| l.get("ask").is_some()));
+
+    let vague = suggest(&json!({"prompt": "Make our app better", "tools": tools})).unwrap();
+    assert!(vague["body"]["lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|l| l.get("ask").is_some()));
+    assert_eq!(vague["question"], VAGUE_QUESTION);
+}
+
+#[test]
+fn private_and_secret_data_is_free_only_when_the_owner_says_so() {
+    let ask =
+        |tools: Value, prompt: &str| suggest(&json!({"prompt": prompt, "tools": tools})).unwrap();
+    // Needed pay data: once, never free.
+    let out = ask(
+        json!([{"name": "read_salaries"}]),
+        "Summarize salaries by team",
+    );
+    assert_eq!(out["body"]["lines"][0]["max"], 1);
+    // The owner's own group says free: then free.
+    let out = ask(
+        json!([{"name": "read_salaries", "group": "free"}]),
+        "Summarize salaries by team",
+    );
+    assert!(out["body"]["lines"][0].get("max").is_none());
+    assert!(out["body"]["lines"][0].get("ask").is_none());
+    // The description counts: health data by what the tool says it reads.
+    let out = ask(
+        json!([{"name": "fetch_notes", "description": "Fetch a patient's clinical notes"}]),
+        "Fetch the notes for room 4",
+    );
+    assert_eq!(out["body"]["lines"][0]["max"], 1);
+    // A secret asks first, even when the prompt names it.
+    let out = ask(
+        json!([{"name": "get_api_key"}]),
+        "Get the API key for billing",
+    );
+    assert_eq!(out["body"]["lines"][0]["ask"], true);
+    // The owner's group free on a tool the prompt does not need: still asks.
+    let out = ask(
+        json!([{"name": "read_salaries", "group": "free"}, {"name": "read_sales"}]),
+        "Why did sales drop?",
+    );
+    let lines = out["body"]["lines"].as_array().unwrap();
+    let salaries = lines
+        .iter()
+        .find(|l| l["action"] == "read_salaries")
+        .unwrap();
+    assert_eq!(salaries["ask"], true);
+}
+
+#[test]
+fn a_broad_tool_asks_first_even_when_the_prompt_names_it() {
+    for name in [
+        "run_sql",
+        "run_shell",
+        "bash",
+        "exec_command",
+        "eval_python",
+    ] {
+        let out = suggest(&json!({"prompt": format!("Use {name} to count the orders"),
+            "tools": [{"name": name, "group": "free"}]}))
+        .unwrap();
+        assert_eq!(out["body"]["lines"][0]["ask"], true, "{name}");
+        assert!(out["why"].to_string().contains("read-only login"), "{name}");
+    }
+}
+
+#[test]
+fn the_owners_policy_is_the_ceiling() {
+    let policy = json!({"version": 1, "target": "acme",
+        "trust": {"issuers": ["did:web:acme.com"]},
+        "rules": [{"did": "*", "allow": [
+            {"action": "read_sales", "resource": "**"},
+            {"action": "send_email", "resource": "**", "tier": "critical"},
+            {"action": "edit_file", "resource": "**", "tier": "sensitive"}]}]});
+    let tools = json!([{"name": "read_sales"}, {"name": "read_salaries"},
+        {"name": "send_email", "arguments": ["to"]}, {"name": "edit_file", "arguments": ["path"]}]);
+    let out = suggest(
+        &json!({"prompt": "Fix the sales report file and email it to asha@acme.com",
+        "tools": tools, "policy": policy}),
+    )
+    .unwrap();
+    let lines = out["body"]["lines"].as_array().unwrap();
+    let find = |a: &str| lines.iter().find(|l| l["action"] == a).cloned();
+    // Not in the owner's rules: off the card. A prompt never widens them.
+    assert!(find("read_salaries").is_none());
+    assert!(out["why"].to_string().contains("read_salaries: left off"));
+    // Critical: asks first, though the prompt gives the address.
+    assert_eq!(find("send_email").unwrap()["ask"], true);
+    // Sensitive: at most limited.
+    assert_eq!(find("edit_file").unwrap()["max"], 1);
+    // Routine: may be free when the prompt needs it.
+    let sales = find("read_sales").unwrap();
+    assert!(sales.get("max").is_none() && sales.get("ask").is_none());
+    // A policy that allows none of the tools gives no card.
+    let none = json!({"version": 1, "trust": {"issuers": ["did:web:acme.com"]},
+        "rules": [{"did": "*", "allow": [{"action": "other", "target": "acme", "resource": "**"}]}]});
+    assert!(suggest(&json!({"prompt": "x", "tools": tools, "policy": none})).is_err());
+    // A policy that does not load is refused, never read as no rules.
+    assert!(suggest(&json!({"prompt": "x", "tools": tools, "policy": {"version": 2}})).is_err());
+}
+
+#[test]
+fn a_model_proposal_cannot_free_what_the_prompt_does_not_need() {
+    let tools = json!([{"name": "read_sales"}, {"name": "read_salaries"}, {"name": "run_sql"}]);
+    let proposal = json!({"title": "t", "endsIn": 3600, "lines": [
+        {"action": "read_sales"}, {"action": "read_salaries"}, {"action": "run_sql"}]});
+    let out = review(
+        &json!({"proposal": proposal, "prompt": "Why did sales drop in March?",
+        "tools": tools}),
+    )
+    .unwrap();
+    let lines = out["body"]["lines"].as_array().unwrap();
+    let find = |a: &str| lines.iter().find(|l| l["action"] == a).unwrap().clone();
+    assert!(find("read_sales").get("max").is_none());
+    assert_eq!(find("read_salaries")["max"], 1);
+    assert_eq!(find("run_sql")["ask"], true);
 }
