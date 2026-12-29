@@ -183,7 +183,7 @@ func ValidateMotionDigest(digest map[string]any) error {
 	}
 	if res["ok"] != true {
 		reason, _ := res["reason"].(string)
-		return &MotionError{strings.TrimPrefix(reason, "json error: ")}
+		return &MotionError{reason}
 	}
 	return nil
 }

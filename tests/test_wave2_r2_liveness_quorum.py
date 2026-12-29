@@ -225,7 +225,7 @@ def test_two_vitals_services_run_apart_make_a_2_of_2_quorum(tmp_path):
     for client in clients:
         answer = client.post("/heartbeat", json=hb)
         assert answer.status_code == 200, answer.json()
-        copies.append(answer.json()["live_pass"])
+        copies.append(answer.json()["livePass"])
     at = T0 + timedelta(seconds=6)
     assert verify_live_pass_quorum(copies, [a.did, b.did], 2, at_time=at) == (
         True,

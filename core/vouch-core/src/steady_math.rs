@@ -47,8 +47,8 @@ impl Pair {
 // The digits stay as written, so the source shows both halves in full.
 #[allow(clippy::excessive_precision, clippy::approx_constant)]
 const LN2: Pair = Pair {
-    hi: 6.931_471_805_599_452_862e-1,
-    lo: 2.319_046_813_846_299_558e-17,
+    hi: core::f64::consts::LN_2,
+    lo: 2.319_046_813_846_299_6e-17,
 };
 
 /// `a + b` and the exact error of that sum.
@@ -438,6 +438,7 @@ mod tests {
     use super::*;
 
     /// The distance between two doubles, in steps of the last digit.
+    #[cfg(not(windows))]
     fn ulps(a: f64, b: f64) -> u64 {
         if a == b {
             return 0;
@@ -550,9 +551,63 @@ mod tests {
         }
     }
 
-    /// Against the system library: within one step everywhere, and the same
-    /// bits nearly always. Both aim for the nearest double; the system
-    /// library is now and then one step off.
+    /// Answers worked out with 80 digits in Python's `decimal` and rounded
+    /// once to a double: (x, y, the bits of x to the power y). The first is
+    /// one Windows' C library gets six steps wrong on a new thread.
+    const POW_80_DIGITS: &[(f64, f64, u64)] = &[
+        (
+            3.6263032905330346,
+            -13.635209342237196,
+            0x3e59_4365_1c7d_62af,
+        ),
+        (0.5, 0.3, 0x3fe9_fdf8_bcce_533e),
+        (1.0001, 10000.0, 0x4005_bec3_4aab_bfd3),
+        (7.25, -3.5, 0x3f4f_ef5c_1e6e_ecc8),
+        (123456.789, 2.5, 0x4293_7b8d_b67e_5334),
+        (0.001, 51.5, 0x1fdb_22af_d2cc_dc26),
+        (2.5, -800.0, 0x0000_0000_0001_5f89),
+    ];
+
+    #[test]
+    fn pow_matches_eighty_digits() {
+        for &(x, y, bits) in POW_80_DIGITS {
+            assert_eq!(pow(x, y).to_bits(), bits, "pow({x}, {y})");
+        }
+    }
+
+    /// The same bits on every machine: 80,000 answers folded into one
+    /// number (FNV-1a of their bits). The number is the fold of the answers
+    /// Python's `decimal` gives at 80 digits, each rounded once to a double,
+    /// for the same inputs. One answer one step off changes it.
+    #[test]
+    fn same_bits_on_every_machine() {
+        let mut fold: u64 = 0xcbf2_9ce4_8422_2325;
+        let mut add = |v: f64| {
+            for byte in v.to_bits().to_le_bytes() {
+                fold = (fold ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        let mut rng = Lcg(13);
+        for _ in 0..20_000 {
+            add(exp(rng.between(-745.0, 709.0)));
+            let m = rng.between(0.5, 1.0);
+            let k = (rng.next() % 2000) as i32 - 1000;
+            add(ln(times_pow2(m, k)));
+            let (base, power) = (rng.between(0.0, 4.0), rng.between(-30.0, 30.0));
+            add(pow(base, power));
+            let (base, power) = (rng.between(0.0, 1e6), rng.between(-60.0, 60.0));
+            add(pow(base, power));
+        }
+        assert_eq!(fold, 0x9250_e602_75ba_2720);
+    }
+
+    /// Against the system library: within one step, and the same bits
+    /// nearly always. Both aim for the nearest double; the system library is
+    /// now and then one step off. Not on Windows: its C library's `pow` can
+    /// be several steps off, and even gives another answer on a new thread
+    /// than on the first one, so there is nothing steady to compare with.
+    /// The two tests above cover Windows.
+    #[cfg(not(windows))]
     #[test]
     fn close_to_the_system_library() {
         let mut rng = Lcg(7);

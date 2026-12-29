@@ -8315,7 +8315,6 @@ mod tests {
                 zone: Some("warehouse-a".into()),
                 time_hm: Some("09:30".into()),
                 near_humans: Some(false),
-                ..Default::default()
             },
         );
         assert!(within.ok, "within-scope action: {:?}", within.reasons);
@@ -8328,7 +8327,6 @@ mod tests {
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
                     near_humans: Some(false),
-                    ..Default::default()
                 }
             )
             .ok
@@ -8343,7 +8341,6 @@ mod tests {
                     force_n: Some(50.0),
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
-                    ..Default::default()
                 }
             )
             .ok
@@ -8357,7 +8354,6 @@ mod tests {
                     force_n: Some(50.0),
                     zone: Some("warehouse-a".into()),
                     time_hm: Some("09:30".into()),
-                    ..Default::default()
                 }
             )
             .ok
@@ -8371,7 +8367,6 @@ mod tests {
                     speed_mps: Some(1.5),
                     time_hm: Some("09:30".into()),
                     near_humans: Some(false),
-                    ..Default::default()
                 }
             )
             .ok
@@ -8385,7 +8380,6 @@ mod tests {
                     speed_mps: Some(1.5),
                     zone: Some("warehouse-a".into()),
                     near_humans: Some(false),
-                    ..Default::default()
                 }
             )
             .ok

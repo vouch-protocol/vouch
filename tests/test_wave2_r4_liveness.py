@@ -116,8 +116,8 @@ class Fanout:
         result = self.vitals_services[i].validate(body)
         if result.ok:
             live_pass = sign_live_pass(result.live_pass, self.signers[i])
-            return {"ok": True, "live_pass": live_pass, "reasons": []}
-        refusal = {"ok": False, "live_pass": None, "reasons": result.reasons}
+            return {"ok": True, "livePass": live_pass, "reasons": []}
+        refusal = {"ok": False, "livePass": None, "reasons": result.reasons}
         if result.evidence:
             refusal["evidence"] = result.evidence  # as `vouch vitals` answers
         return refusal
@@ -411,7 +411,7 @@ def test_an_http_error_is_never_read_as_an_acceptance():
 
     async def odd(request: HeartbeatRequest) -> List[Any]:
         return [
-            FakeHTTPError(500, {"ok": True, "live_pass": {"type": ["LivePass"]}}),
+            FakeHTTPError(500, {"ok": True, "livePass": {"type": ["LivePass"]}}),
             FakeHTTPError(502, ValueError("not json")),
         ]
 
@@ -609,7 +609,7 @@ def test_a_failed_signature_leaves_the_chain_where_it_was():
         result = vitals.validate(request.to_dict())
         return {
             "ok": result.ok,
-            "live_pass": result.live_pass,
+            "livePass": result.live_pass,
             "reasons": result.reasons,
         }
 
@@ -659,10 +659,10 @@ def test_an_audience_refusal_keeps_the_chain_with_no_earlier_reveals(raise_for_s
         result = serving.validate(request.to_dict())
         if len(sent) == 1:
             # The first answer comes from another vitals service.
-            return {"ok": True, "live_pass": signed_live_pass(elsewhere, agent.did, clock())}
+            return {"ok": True, "livePass": signed_live_pass(elsewhere, agent.did, clock())}
         answer = {
             "ok": result.ok,
-            "live_pass": result.live_pass,
+            "livePass": result.live_pass,
             "reasons": result.reasons,
         }
         return _raise(raising(answer)) if raise_for_status else answer

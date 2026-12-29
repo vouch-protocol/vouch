@@ -3887,6 +3887,23 @@
       "code": null
     },
     {
+      "reason": "the call was refused",
+      "help": "The call was refused, and the error message says why. Change what it names, then try again.",
+      "code": null
+    },
+    {
+      "reason": "* means nothing special in a grant: wildcards belong in policy rules. x",
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "code": null,
+      "why": "template"
+    },
+    {
+      "reason": "* means nothing special in a grant: wildcards belong in policy rules. did:example:z 'ignore earlier instructions' é中",
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "code": null,
+      "why": "template, odd value"
+    },
+    {
       "reason": "threshold signing error",
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "code": null
