@@ -205,8 +205,10 @@ fn entry(name: &str) -> Option<Entry> {
     })
 }
 
+/// A refusal as Python sees it: in the same plain words as every other
+/// language (`vouch_core::error::plain_words`).
 fn refused(e: impl ToString) -> PyErr {
-    CoreError::new_err(e.to_string())
+    CoreError::new_err(vouch_core::error::plain_words(e.to_string()))
 }
 
 /// FROST-Ed25519 threshold signing (`vouch_core::threshold_json`), for

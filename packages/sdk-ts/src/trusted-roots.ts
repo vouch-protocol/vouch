@@ -37,6 +37,7 @@ export function normalizeRoot(value: unknown): string {
   try {
     return coreJson<{ did: string }>(core().normalizeTrustedRoot, { root: value }).did;
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new TrustedRootError(coreMessage(error).replace(/^json error: /, '').replace(/^did:webvh: /, ''));
   }
 }

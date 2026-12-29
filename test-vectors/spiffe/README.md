@@ -9,6 +9,7 @@ files.
 | `binding.json` | One binding, byte for byte, from a fixed key. Made by `generate.py`. |
 | `svid-chains.json` | Certificate chains that every SDK takes or refuses alike. Made by `generate.py`. |
 | `bindings.json` | IDs, bindings and files of bindings. Made by `bindings_generate.py`. |
+| `peer-certificates.json` | TLS client certificates, and the SPIFFE ID or refusal each SDK reads from them. Made by `peer_certificates_generate.py`. |
 
 ```
 PYTHONPATH=. python test-vectors/spiffe/bindings_generate.py          # write bindings.json

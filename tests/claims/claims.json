@@ -156,6 +156,16 @@
       ]
     },
     {
+      "id": "cl-refusals-same-in-every-binding",
+      "source": "CHANGELOG.md",
+      "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/claims/test_claims_heartbeat.py::test_text_with_a_key_named_twice_is_refused",
+        "tests/claims/test_claims_heartbeat.py::test_options_of_the_wrong_type_are_errors_never_defaults"
+      ]
+    },
+    {
       "id": "cl-help-1-a-refusal-now-says-what-to-do-next-before-a-refu",
       "source": "CHANGELOG.md",
       "text": "**A refusal now says what to do next.** Before, a refused caller got a reason such as `no credential` and had to work out the rest.",
@@ -580,7 +590,7 @@
       "source": "CHANGELOG.md",
       "text": "**Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as \"* means nothing special in a grant: wildcards belong in policy rules\".",
       "tests": [
-        "core/uniffi/src/lib.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
         "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
       ]
@@ -4205,6 +4215,16 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-weak-key-refused-in-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "For example, a weak key is now refused as \"Ed25519 public key is a small-order point\" everywhere.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/test_ed25519_check.py::test_a_weak_key_is_refused_in_the_core_words_alone",
+        "packages/sdk-ts/tests/strict-crypto.test.ts::a weak key never verifies, even when the equation holds for it"
       ]
     },
     {

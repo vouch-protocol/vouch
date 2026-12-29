@@ -171,6 +171,20 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```swift
+let gate = try Guard(
+    policy, spiffe: bindings,  // which workload each agent runs as
+    peerCertificate: try PeerCertificate(bundles: ["example.org": caPem]))
+gate.check(credential, Call("read", resource, peerCertificate: chain))  // DER, leaf first
+```
+
+On Linux, give `PeerCertificate` a `verify:` function for ECDSA and RSA certificates.
+`Guard.callResource(argumentsJson, template: "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.

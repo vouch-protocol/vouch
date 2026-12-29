@@ -42,6 +42,13 @@ public sealed record Call(string Action, string Resource)
     public bool PeerRead { get; init; }
 
     /// <summary>
+    /// The client certificate the caller's TLS connection showed, in DER, leaf first. When it is set, or the guard
+    /// reads certificates (<see cref="GuardOptions.PeerCertificate"/>), the workload comes from it alone and
+    /// <see cref="PeerSpiffeId"/> is ignored.
+    /// </summary>
+    public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
+
+    /// <summary>
     /// The call's arguments, as the text of a JSON object, for a call under a job card:
     /// the card's lines read them, and the counter counts them. Such a call signs
     /// <see cref="Job.CallResource"/> of these arguments, so give that as <see cref="Resource"/>.
@@ -51,7 +58,7 @@ public sealed record Call(string Action, string Resource)
     /// <summary>The arguments as the job step reads them, or null when none were given.</summary>
     internal JsonObject? JobArguments() => Arguments is null ? null : LimitRules.Object(Arguments, "arguments");
 
-    internal void Write(Utf8JsonWriter writer, bool withAmount = true)
+    internal void Write(Utf8JsonWriter writer, string? peer, bool withAmount = true)
     {
         writer.WriteStartObject("call");
         writer.WriteText("action", Action);
@@ -66,7 +73,7 @@ public sealed record Call(string Action, string Resource)
         }
         writer.WriteBoolean("consume", Consume);
         if (LivePass is not null) writer.WriteJson("livePass", LivePass);
-        if (PeerSpiffeId is not null) writer.WriteText("peerSpiffeId", PeerSpiffeId);
+        if (peer is not null) writer.WriteText("peerSpiffeId", peer);
         if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
         if (PeerRead) writer.WriteBoolean("peerRead", true);
         writer.WriteEndObject();
@@ -296,6 +303,12 @@ public sealed class GuardOptions
     /// <summary>Check which workload calls, against these bindings.</summary>
     public SpiffeBindings? Spiffe { get; init; }
 
+    /// <summary>
+    /// Read each caller's workload from its client certificate (<see cref="Call.PeerCertificate"/>).
+    /// Then an ID your code passes in never counts. It needs <see cref="Spiffe"/>.
+    /// </summary>
+    public PeerCertificate? PeerCertificate { get; init; }
+
     /// <summary>Takes one span for each decision, as JSON <c>{"name", "attributes", "events"}</c>, to put on your tracer. A span never changes a decision.</summary>
     public Action<string>? OnSpan { get; init; }
 
@@ -361,6 +374,7 @@ public sealed class Guard
     private readonly Recording? _recording;
     private readonly Action<string, string> _say;
     private readonly SpiffeBindings? _spiffe;
+    private readonly PeerCertificate? _peer;
     private readonly Action<string>? _onSpan;
     private readonly string[] _partners;
     private readonly IJobStore? _jobStore;
@@ -388,6 +402,11 @@ public sealed class Guard
         if (options.ReplayStore is null && policy.SharesReplayStore)
             throw new PolicyException("network.replayStore names a store that servers share, and this package has none built in: "
                 + "give the guard yours, new GuardOptions { ReplayStore = ... }");
+        // What is read would be of no use, and a call would run whatever workspace it came from.
+        if (options.PeerCertificate is not null && options.Spiffe is null)
+            throw new PolicyException("PeerCertificate says which workspace a call comes from, and the guard does not check it. "
+                + "Say which workspace each agent may call from: "
+                + "new GuardOptions { Spiffe = SpiffeBindings.FromFile(\"bindings.json\") }");
         _core = core;
         _policy = JsonEncodedText.Encode(policy.Text);
         _fetchBudget = policy.FetchBudget;
@@ -398,6 +417,7 @@ public sealed class Guard
         _log = options.Log ?? (line => Console.Error.WriteLine(line));
         _seen = seen ?? SeenVersions.Shared;
         _spiffe = options.Spiffe;
+        _peer = options.PeerCertificate;
         _onSpan = options.OnSpan;
         _partners = options.SpanPartners?.ToArray() ?? Array.Empty<string>();
         _jobStore = options.JobStore;
@@ -490,7 +510,9 @@ public sealed class Guard
         => Answer("function", call?.Action, call?.Tier, () =>
         {
             ArgumentNullException.ThrowIfNull(call);
-            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, default, job: call.JobArguments());
+            // The certificate is read once, so every round decides on the same workload.
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, default, job: call.JobArguments());
         }, Plain(call));
 
     /// <summary>
@@ -503,7 +525,8 @@ public sealed class Guard
         {
             ArgumentNullException.ThrowIfNull(call);
             ArgumentNullException.ThrowIfNull(amount);
-            return Decide(Input(credential, w => call.Write(w, withAmount: false)), call.LivePass, call.Consume, default, amount,
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer, withAmount: false)), call.LivePass, call.Consume, default, amount,
                 job: call.JobArguments());
         }, Plain(call));
 
@@ -574,7 +597,9 @@ public sealed class Guard
             // A call under a job card signs the hash of its arguments, under the card's resource.
             JsonObject? job = Arguments(arguments);
             if (job is not null && Job.ResourceOf(Job.ClaimedResource(credential), job) is string resource) call = call with { Resource = resource };
-            return Decide(Input(credential, w => call.Write(w)), call.LivePass, call.Consume, arguments, last: last, job: job);
+            // The certificate is read once, so every round decides on the same workload.
+            string? peer = PeerOf(call);
+            return Decide(Input(credential, w => call.Write(w, peer)), call.LivePass, call.Consume, arguments, last: last, job: job);
         }, Plain(call));
 
     /// <summary>Record and log a refusal made before the guard was asked.</summary>
@@ -633,7 +658,8 @@ public sealed class Guard
     /// <param name="resource">What the call acts on, as a template over its arguments, such as "customers/{id}". Leave it out and a credential is for exactly these arguments.</param>
     /// <param name="amount">The argument that holds what the call spends, such as "cost".</param>
     /// <param name="inputSchema">The tool's input schema, as JSON text. Its defaults are filled in for arguments the caller left out, and <paramref name="resource"/> and <paramref name="amount"/> can then name only arguments the tool has.</param>
-    public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null)
+    public Decision CheckToolCall(string paramsJson, string? resource = null, string? amount = null, string? inputSchema = null,
+        IReadOnlyList<byte[]>? peerCertificate = null)
     {
         // The call as the trail shows it: never its arguments.
         JsonObject seen = ToolSeen(default);
@@ -652,7 +678,7 @@ public sealed class Guard
             JsonElement call = read.GetProperty("call");
             Shown(seen, ToolSeen(call));
             (string asked, JsonObject? job) = JobCall(credential, call, Arguments(arguments), AsSent(paramsJson));
-            return DecideRaw(credential, asked, arguments, job);
+            return DecideRaw(credential, WithPeer(asked, peerCertificate), arguments, job);
         }, seen, failedAs: "tools/call");
     }
 
@@ -690,6 +716,39 @@ public sealed class Guard
         ArgumentNullException.ThrowIfNull(body);
         Demand(await Task.Run(() => Check(credential, call)));
         await body();
+    }
+
+    // Whether the workload comes from a certificate, so an ID your code passed in never counts.
+    private string? PeerOf(Call call) => _peer is null && call.PeerCertificate is null
+        ? call.PeerSpiffeId
+        : ReadPeer(call.PeerCertificate);
+
+    private string? ReadPeer(IReadOnlyList<byte[]>? chain) => _peer is not null && chain is not null ? _peer.ReadOrNull(chain, _clock()) : null;
+
+    private string WithPeer(string callJson, IReadOnlyList<byte[]>? chain)
+    {
+        if (ReadPeer(chain) is not string id) return callJson;
+        JsonObject with = JsonNode.Parse(callJson, documentOptions: DeepRead)!.AsObject();
+        with["peerSpiffeId"] = id;
+        return with.ToJsonString(TrustNative.Writing);
+    }
+
+    /// <summary>
+    /// What a call with these arguments must name as its resource, so the sending side signs the same text a guard
+    /// checks. <paramref name="argumentsJson"/> is the call's arguments as a JSON object; an argument named
+    /// "credential" is left out. Without <paramref name="template"/> it is the canonical text of all of them; with
+    /// one, such as "reports/{path}", the template filled from them.
+    /// </summary>
+    /// <exception cref="VouchException">The arguments cannot make a resource.</exception>
+    public static string CallResource(string argumentsJson, string? template = null)
+    {
+        ArgumentNullException.ThrowIfNull(argumentsJson);
+        JsonElement answer = GuardNative.Parse(GuardNative.GuardRules(GuardNative.Request("callResource", w =>
+        {
+            w.WriteText("arguments", argumentsJson);
+            w.WriteText("resource", template);
+        })));
+        return answer.Text("resource") ?? throw new VouchException(answer.Text("problem") ?? "the arguments cannot make a resource");
     }
 
     private static void Demand(Decision decision)

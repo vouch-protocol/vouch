@@ -88,6 +88,7 @@ function issue(request: Record<string, unknown>): Record<string, unknown> {
 
 /** The core's refusal as the reference raises it: a parent of the wrong kind is a TypeError. */
 function refusal(error: unknown): Error {
+  // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
   const message = coreMessage(error).replace(/^json error: /, '');
   return message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
 }

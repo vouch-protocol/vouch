@@ -29,10 +29,11 @@ final class FeatureNamesTests: XCTestCase {
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
+        _ = Guard.callResource(_:template:)
         _ = Guard.check(_:_:)
         _ = Guard.checkAgentCard(_:singleUse:)
         _ = Guard.checkOpenAIToolCall(_:credential:resource:amount:)
-        _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
+        _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:peerCertificate:)
         _ = Guard.self
         _ = GuardReason.self
         _ = HasuraWebhook.self

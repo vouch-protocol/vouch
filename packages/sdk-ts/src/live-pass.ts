@@ -96,6 +96,7 @@ function verifyLivePassCore(
       clockSkewSeconds: opts.clockSkewSeconds ?? 30,
     });
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new TypeError(coreMessage(error).replace(/^json error: /, ''));
   }
 }
@@ -126,6 +127,7 @@ export function evaluateTrust(livePass: unknown, threshold: number, now?: Date |
       now: nowText(now),
     });
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new Error(coreMessage(error).replace(/^json error: /, ''));
   }
 }

@@ -24,6 +24,10 @@ public struct Call: Sendable {
     public var peerSpiffeId: String?
     /// A `VouchSpiffeBinding` that came with the call, as JSON.
     public var spiffeBinding: String?
+    /// The client certificate the caller's TLS connection showed, in DER, leaf first.
+    /// When it is set, or the guard reads certificates, the workload comes from it
+    /// alone and ``peerSpiffeId`` is ignored.
+    public var peerCertificate: [Data]?
     /// The call's arguments, as one JSON object. A call under a job card needs
     /// them: the card's lines are checked against them, and its credential signs
     /// their hash as the resource (``Job/callResource(cardId:arguments:)``). Give
@@ -33,7 +37,7 @@ public struct Call: Sendable {
     public init(
         _ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
         livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil,
-        arguments: String? = nil
+        peerCertificate: [Data]? = nil, arguments: String? = nil
     ) {
         self.action = action
         self.resource = resource
@@ -44,8 +48,14 @@ public struct Call: Sendable {
         self.consume = consume
         self.peerSpiffeId = peerSpiffeId
         self.spiffeBinding = spiffeBinding
+        self.peerCertificate = peerCertificate
         self.arguments = arguments
     }
+}
+
+/// Why ``Guard/callResource(_:template:)`` could not make a resource.
+public struct CallResourceError: Error, Equatable, Sendable {
+    public let problem: String
 }
 
 /// The guard's answer for one call.
@@ -246,6 +256,7 @@ public final class Guard: @unchecked Sendable {
     private let log: (String) throws -> Void
     let core: GuardCore
     private let spiffe: SpiffeBindings?
+    private let peerCertificate: PeerCertificate?
     private let onSpan: ((String) throws -> Void)?
     private let partners: [String]
     private let versions: SeenVersions
@@ -291,6 +302,8 @@ public final class Guard: @unchecked Sendable {
     ///     about who gave and who got each grant. Nil or an error refuses the call.
     ///   - authorityEpochs: the epochs each grant of a chain is checked against.
     ///   - spiffe: the SPIFFE bindings that say which workload may call.
+    ///   - peerCertificate: reads each caller's workload from its client certificate.
+    ///     Then an ID your code passes in never counts. It needs `spiffe`.
     ///   - onSpan: takes one span for each decision, as JSON: `{"name", "attributes",
     ///     "events"}`. An error from it changes no decision.
     ///   - spanPartners: the DIDs whose refusals a span may name.
@@ -316,7 +329,7 @@ public final class Guard: @unchecked Sendable {
         lastPulse: ((String) throws -> Date?)? = nil, epochs: ((String) throws -> [String: Int]?)? = nil,
         escrowKey: String? = nil, revocationRegistry: ((String) throws -> Bool?)? = nil,
         authorityEpochs: AuthorityEpochs? = nil, spiffe: SpiffeBindings? = nil,
-        onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
+        peerCertificate: PeerCertificate? = nil, onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() },
         log: @escaping (String) throws -> Void = { fputs($0 + "\n", stderr) }, audit: Audit? = nil,
         jobStore: JobStore? = nil
@@ -335,8 +348,8 @@ public final class Guard: @unchecked Sendable {
         }
         try self.init(
             policy: policy.policy(), core: .native, replayStore: replayStore, sources: sources,
-            escrowKey: escrowKey, spiffe: spiffe, onSpan: onSpan, spanPartners: spanPartners, clock: clock, log: log,
-            audit: audit, jobStore: jobStore)
+            escrowKey: escrowKey, spiffe: spiffe, peerCertificate: peerCertificate, onSpan: onSpan,
+            spanPartners: spanPartners, clock: clock, log: log, audit: audit, jobStore: jobStore)
     }
 
     /// The functions a developer gave, each with the form its answers take. A text
@@ -377,7 +390,7 @@ public final class Guard: @unchecked Sendable {
     init(
         policy: Policy, core: GuardCore, replayStore: ReplayStore? = nil, sources: [Source] = [],
         versions: SeenVersions = .shared, escrowKey: String? = nil, spiffe: SpiffeBindings? = nil,
-        onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
+        peerCertificate: PeerCertificate? = nil, onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in },
         audit: Audit? = nil, say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError,
         jobStore: JobStore? = nil
@@ -387,6 +400,14 @@ public final class Guard: @unchecked Sendable {
                 "\(policy.source): /network/replayStore: it names a store that servers share. Give the guard "
                     + "that store: Guard(policy, replayStore: ...)")
         }
+        // What is read would be of no use, and a call would run whatever
+        // workspace it came from.
+        guard peerCertificate == nil || spiffe != nil else {
+            throw PolicyError(
+                "peerCertificate says which workspace a call comes from, and the guard does not check it. Say "
+                    + "which workspace each agent may call from: "
+                    + "Guard(policy, spiffe: try SpiffeBindings(file: \"bindings.json\"))")
+        }
         self.policy = policy
         self.core = core
         self.store = replayStore ?? MemoryReplayStore.shared
@@ -394,6 +415,7 @@ public final class Guard: @unchecked Sendable {
         self.versions = versions
         self.escrowKey = escrowKey
         self.spiffe = spiffe
+        self.peerCertificate = peerCertificate
         self.onSpan = onSpan
         self.partners = spanPartners
         self.clock = clock
@@ -587,7 +609,10 @@ public final class Guard: @unchecked Sendable {
             var members = [
                 Json.Member("action", .string(call.action)), Json.Member("resource", .string(call.resource)),
             ]
-            for (name, value) in [("target", call.target), ("tier", call.tier), ("peerSpiffeId", call.peerSpiffeId)] {
+            // Where a certificate can be involved, an ID your code passed in never counts.
+            var peer = call.peerSpiffeId
+            if peerCertificate != nil || call.peerCertificate != nil { peer = try readPeer(call.peerCertificate) }
+            for (name, value) in [("target", call.target), ("tier", call.tier), ("peerSpiffeId", peer)] {
                 if let value = value { members.append(Json.Member(name, .string(value))) }
             }
             if amount == nil, let spent = call.amount { members.append(Json.Member("amount", .number(String(spent)))) }
@@ -646,9 +671,11 @@ public final class Guard: @unchecked Sendable {
     ///     the caller left out.
     ///   - schemaDefaults: for a tool without a schema, the values it fills in, as
     ///     one JSON object. Give one of the two.
+    ///   - peerCertificate: the client certificate of the caller's connection, in DER,
+    ///     leaf first, for a guard that reads certificates.
     public func checkToolCall(
         _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
-        schemaDefaults: String? = nil
+        schemaDefaults: String? = nil, peerCertificate: [Data]? = nil
     ) -> Decision {
         // The call as the trail shows it: never its arguments.
         var seen = Guard.shown(nil)
@@ -665,11 +692,15 @@ public final class Guard: @unchecked Sendable {
                 let arguments = read["arguments"], arguments.members != nil
             else { throw GuardFailure.badAnswer }
             seen = Guard.shown(tool: call)
+            var sent = call
+            if let id = try readPeer(peerCertificate), let members = call.members {
+                sent = .object(members.filter { $0.name != "peerSpiffeId" } + [Json.Member("peerSpiffeId", .string(id))])
+            }
             var asSent = Json.object([])
             if let given = try JsonReader.read(paramsJson)["arguments"]?.members {
                 asSent = .object(given.filter { !$0.name.utf8.elementsEqual("credential".utf8) })
             }
-            let (asked, job) = Guard.jobCall(credential.string, call, [arguments, asSent])
+            let (asked, job) = Guard.jobCall(credential.string, sent, [arguments, asSent])
             var (decision, line) = try decide(credential.string, asked, arguments: job)
             if decision.allowed { decision.arguments = arguments.text }
             return (decision, line)
@@ -699,12 +730,12 @@ public final class Guard: @unchecked Sendable {
     /// The same check of an MCP `tools/call`, for `async` code.
     public func checkToolCall(
         _ paramsJson: String, resource: String? = nil, amount: String? = nil, inputSchema: String? = nil,
-        schemaDefaults: String? = nil
+        schemaDefaults: String? = nil, peerCertificate: [Data]? = nil
     ) async -> Decision {
         await Guard.elsewhere {
             self.checkToolCall(
                 paramsJson, resource: resource, amount: amount, inputSchema: inputSchema,
-                schemaDefaults: schemaDefaults)
+                schemaDefaults: schemaDefaults, peerCertificate: peerCertificate)
         }
     }
 
@@ -719,6 +750,30 @@ public final class Guard: @unchecked Sendable {
         await withCheckedContinuation { done in
             DispatchQueue.global().async { done.resume(returning: work()) }
         }
+    }
+
+    // MARK: The caller's workload
+
+    private func readPeer(_ chain: [Data]?) throws -> String? {
+        guard let reader = peerCertificate, let chain = chain else { return nil }
+        return reader.readOrNil(chain, at: try time())
+    }
+
+    /// What a call with these arguments must name as its resource, so the sending side
+    /// signs the same text a guard checks. `argumentsJson` is the call's arguments as a
+    /// JSON object; an argument named "credential" is left out. Without `template` it is
+    /// the canonical text of all of them; with one, such as `"reports/{path}"`, the
+    /// template filled from them.
+    /// - Throws: ``CallResourceError`` when the arguments cannot make one.
+    public static func callResource(_ argumentsJson: String, template: String? = nil) throws -> String {
+        let answer = try GuardCore().askGuard([
+            Json.Member("fn", .string("callResource")), Json.Member("arguments", .string(argumentsJson)),
+            Json.Member("resource", .text(template)),
+        ])
+        guard let resource = answer["resource"]?.string else {
+            throw CallResourceError(problem: answer["problem"]?.string ?? "the arguments cannot make a resource")
+        }
+        return resource
     }
 
     // MARK: Deciding

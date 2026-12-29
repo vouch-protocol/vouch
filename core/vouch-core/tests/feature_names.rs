@@ -38,6 +38,8 @@ use vouch_core::sdk::authorize_oversight_step as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::build_census as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::call_resource as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::check_advancement as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::check_pipeline_step as _;
@@ -72,6 +74,8 @@ use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AgentIdentity as _;
 #[cfg(feature = "sdk")]
+use vouch_core::sdk::AgentIdentity as _;
+#[cfg(feature = "sdk")]
 use vouch_core::sdk::Audit as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::AuditTrail as _;
@@ -91,6 +95,8 @@ use vouch_core::sdk::GuardOptions as _;
 use vouch_core::sdk::GuardOptions as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::GuardOptions as _;
+#[cfg(feature = "sdk")]
+use vouch_core::sdk::GuardReason as _;
 #[cfg(feature = "sdk")]
 use vouch_core::sdk::HasuraWebhook as _;
 #[cfg(feature = "sdk")]
@@ -128,8 +134,6 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::AgentIdentity::save;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::verify;
-    #[cfg(feature = "sdk")]
-    let _ = vouch_core::sdk::AgentIdentity::verify_with;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Guard::check;
     #[cfg(feature = "sdk")]

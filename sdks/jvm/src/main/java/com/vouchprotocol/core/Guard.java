@@ -64,6 +64,7 @@ public final class Guard {
     private final long clockSkew;
     private final String target;
     private final SpiffeBindings spiffe;
+    private final PeerCertificate peerCertificate;
     private final Consumer<Map<String, Object>> span;
     private final List<String> partners;
     private volatile String told;
@@ -88,6 +89,13 @@ public final class Guard {
      * @throws PolicyException when the policy cannot protect anything as it is written
      */
     public Guard(Policy policy, Options options) {
+        // What is read would be of no use, and a call would run whatever
+        // workspace it came from.
+        if (options.peerCertificate != null && options.spiffe == null) {
+            throw new PolicyException("peerCertificate says which workspace a call comes from, and the guard does not "
+                    + "check it. Say which workspace each agent may call from: "
+                    + "new Guard.Options().spiffe(SpiffeBindings.fromFile(Paths.get(\"bindings.json\")))");
+        }
         this.policy = policy.text();
         this.clockSkew = policy.clockSkewSeconds();
         this.core = policy.core();
@@ -102,6 +110,7 @@ public final class Guard {
         this.revoked = new RevokedList(policy.file(), policy.revokedList());
         this.target = policy.target();
         this.spiffe = options.spiffe;
+        this.peerCertificate = options.peerCertificate;
         this.span = options.span;
         this.partners = options.partners;
         this.jobStore = options.jobStore;
@@ -254,7 +263,7 @@ public final class Guard {
     public Decision check(String credential, Call call) {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call == null ? null : call.action(),
-                () -> decide(credential, sent[0] = call.toJson(), null, call.jobArguments(), null, null),
+                () -> decide(credential, sent[0] = callJson(call), null, call.jobArguments(), null, null),
                 () -> shown(sent[0])));
     }
 
@@ -304,7 +313,7 @@ public final class Guard {
         Objects.requireNonNull(amount, "amount");
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call == null ? null : call.action(), () -> {
-            Map<String, Object> read = call.toJson();
+            Map<String, Object> read = callJson(call);
             read.remove("amount");
             return decide(credential, sent[0] = read, null, call.jobArguments(), amount, null);
         }, () -> shown(sent[0])));
@@ -504,7 +513,8 @@ public final class Guard {
                 throw new BadAnswer("the credential is not text");
             }
             // The call goes back to the core exactly as it came: it can say that it must be refused.
-            Map<String, Object> call = GuardNative.object(read.get("call"));
+            Map<String, Object> call = new LinkedHashMap<>(GuardNative.object(read.get("call")));
+            readPeer(call, tool.peerCertificate);
             action[0] = JsonReader.string(call, "action");
             seen[0] = call;
             Map<String, Object> arguments = GuardNative.object(read.get("arguments"));
@@ -521,6 +531,69 @@ public final class Guard {
             }
             return decide((String) credential, call, arguments, null);
         }, () -> shownTool(seen[0])));
+    }
+
+    // -- the caller's workload ------------------------------------------------
+
+    /**
+     * The call as the core takes it, with the workload taken from the
+     * certificate whenever one can be involved: then an ID your code passed in
+     * never counts.
+     */
+    private Map<String, Object> callJson(Call call) {
+        Map<String, Object> json = call.toJson();
+        if (peerCertificate != null || call.certificate() != null) {
+            json.remove("peerSpiffeId");
+            readPeer(json, call.certificate());
+        }
+        return json;
+    }
+
+    private void readPeer(Map<String, Object> call, List<byte[]> chain) {
+        if (peerCertificate == null || chain == null) {
+            return;
+        }
+        String id = peerCertificate.readOrNull(chain, clock.instant());
+        if (id != null) {
+            call.put("peerSpiffeId", id);
+        }
+    }
+
+    /**
+     * What a call with these arguments must name as its resource, so the sending
+     * side signs the same text a guard checks. An argument named "credential" is
+     * left out. Without a template it is the canonical text of all of them; with
+     * one, such as "reports/{path}", the template filled from them.
+     *
+     * @param argumentsJson the call's arguments, as a JSON object
+     * @param template the template, or null
+     * @return the resource
+     * @throws Vouch.VouchException when the arguments cannot make one
+     */
+    public static String callResource(String argumentsJson, String template) {
+        Objects.requireNonNull(argumentsJson, "argumentsJson");
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("fn", "callResource");
+        request.put("arguments", argumentsJson);
+        request.put("resource", template);
+        Map<String, Object> answer = GuardNative.ask(GuardNative.CORE::guardRules, request);
+        Object resource = answer.get("resource");
+        if (!(resource instanceof String)) {
+            Object problem = answer.get("problem");
+            throw new Vouch.VouchException(problem instanceof String ? (String) problem
+                    : "the arguments cannot make a resource");
+        }
+        return (String) resource;
+    }
+
+    /**
+     * {@link #callResource(String, String)} for all the arguments.
+     *
+     * @param argumentsJson the call's arguments, as a JSON object
+     * @return the resource
+     */
+    public static String callResource(String argumentsJson) {
+        return callResource(argumentsJson, null);
     }
 
     // -- the decision ---------------------------------------------------------
@@ -1177,6 +1250,7 @@ public final class Guard {
         private String escrowKey;
         private Audit audit;
         private SpiffeBindings spiffe;
+        private PeerCertificate peerCertificate;
         private Consumer<Map<String, Object>> span;
         private List<String> partners = Collections.emptyList();
         private JobStore jobStore;
@@ -1333,6 +1407,19 @@ public final class Guard {
         }
 
         /**
+         * Read each caller's workload from its client certificate
+         * ({@link Call#peerCertificate}). Then an ID your code passes in never
+         * counts. It needs {@link #spiffe}.
+         *
+         * @param reader the certificate reader
+         * @return these options
+         */
+        public Options peerCertificate(PeerCertificate reader) {
+            this.peerCertificate = Objects.requireNonNull(reader, "reader");
+            return this;
+        }
+
+        /**
          * Take one span for each decision, to put on your tracer:
          * {@code {"name", "attributes", "events"}}. An error from the hook
          * changes no decision.
@@ -1415,6 +1502,7 @@ public final class Guard {
         private String amount;
         private String inputSchema;
         private String schemaDefaults;
+        private List<byte[]> peerCertificate;
 
         /** A tool whose credential is for exactly the arguments of the call. */
         public Tool() {}
@@ -1427,6 +1515,18 @@ public final class Guard {
          */
         public Tool resource(String template) {
             this.resource = template;
+            return this;
+        }
+
+        /**
+         * The client certificate the caller's TLS connection showed, in DER,
+         * leaf first, for {@link Options#peerCertificate}.
+         *
+         * @param chain the certificates
+         * @return this tool
+         */
+        public Tool peerCertificate(List<byte[]> chain) {
+            this.peerCertificate = chain;
             return this;
         }
 
