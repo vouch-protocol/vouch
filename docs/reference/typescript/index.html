@@ -413,6 +413,7 @@ the same trail should share one writer process.</p>
 <p>Start with <code>BudgetVerifier</code>, <code>FileLimitStore</code>, <code>PaceKeeper</code>, <code>ReputationEngine</code>, <code>compileTask</code>, <code>TaskGrantGuard</code>, <code>IssuingEpochs</code>. The guide is at <a href="https://vouch-protocol.org/help/#limits-every-language">https://vouch-protocol.org/help/#limits-every-language</a></p>
 <p><code>FileLimitStore</code> keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use <code>MemoryLimitStore</code> there, or keep the file on Linux or macOS.</p>
 <p>Also new in the next release: a signed list of an operator's devices. Start with <code>enrollCensusDevice</code> and <code>buildCensus</code>.</p>
+<p>Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with <code>provePosition</code>, <code>checkPipelineStep</code>, <code>checkAdvancement</code>, <code>registerConcern</code>, <code>decideStepAdmission</code>, <code>checkRedlineOrdering</code>, <code>collectDisclosureRound</code>, <code>authorizeOversightStep</code>, <code>admitWorkload</code>, <code>attestRestraint</code>.</p>
 </div></div>
 <div class="col-sidebar">
 <div class="page-menu">
