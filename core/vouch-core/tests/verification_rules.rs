@@ -389,6 +389,7 @@ fn an_embedded_grant_and_its_link_carry_every_required_field() {
     let ok = decide_with(&chained(&grant_body, &|_| {}), roots.clone());
     assert!(ok.valid, "{:?}", ok.reason);
     // The signed grant: envelope, version, subject id, action, resource.
+    #[allow(clippy::type_complexity)]
     let edits: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
         (
             "no Vouch context",

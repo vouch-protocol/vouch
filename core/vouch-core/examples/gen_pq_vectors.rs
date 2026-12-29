@@ -707,6 +707,7 @@ fn main() {
     let ed_public = ed.public_key();
     let (ml_public, slh_public) = (ml.public_key(), slh.public_key());
     // (name, members, keys handed over, verify_proof_set, the dual helper)
+    #[allow(clippy::type_complexity)]
     let set_table: Vec<(&str, Vec<&str>, Vec<&str>, bool, bool)> = vec![
         (
             "all three proofs",

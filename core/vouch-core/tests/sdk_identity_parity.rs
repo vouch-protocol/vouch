@@ -206,7 +206,21 @@ fn a_saved_identity_opens_again() {
     assert!(location.contains("encrypted"), "{location}");
     // Loading reads the environment, so the whole of it is set here, in the
     // one test that touches it.
-    for name in ["VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT"] {
+    // The old names too: one left set on this computer is refused with a
+    // note on what replaced it.
+    for name in [
+        "VOUCH_KEY",
+        "VOUCH_DID",
+        "VOUCH_GRANT",
+        "VOUCH_PRIVATE_KEY",
+        "VOUCH_ED25519_SEED",
+        "VOUCH_PRIVATE_SEED",
+        "VOUCH_KEYSTORE",
+        "VOUCH_SIDECAR_KMS",
+        "VOUCH_AUTO_IDENTITY",
+        "VOUCH_AUTO_IDENTITY_DOMAIN",
+        "VOUCH_KEY_PASSWORD",
+    ] {
         std::env::remove_var(name);
     }
     std::env::set_var("VOUCH_DIR", &dir);

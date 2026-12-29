@@ -1913,7 +1913,7 @@ class HeartbeatRefused(HeartbeatError):
       reasons: the refusal codes, such as "canary_chain_broken".
       answer: the whole answer, as the `vouch vitals` service sends it
         ({"ok": false, "reasons": [...], and "evidence", "equivocation" or
-        "lineage_head" when there are any}).
+        "lineageHead" when there are any}).
 
     Example:
       ```python
@@ -2048,7 +2048,7 @@ class Vitals:
 
     def _answer(self, heartbeat: Any) -> Dict[str, Any]:
         """The answer to one heartbeat, as the `vouch vitals` service sends
-        it: {"ok": true, "live_pass": <signed live pass>, "reasons": []}
+        it: {"ok": true, "livePass": <signed live pass>, "reasons": []}
         or {"ok": false, "reasons": [...], ...}."""
         from vouch.credential import sign_live_pass
 
@@ -2056,25 +2056,25 @@ class Vitals:
         if not isinstance(body, dict):
             return {
                 "ok": False,
-                "live_pass": None,
+                "livePass": None,
                 "reasons": ["schema_invalid:not a JSON object"],
             }
         result = self._vitals.validate(body)
         answer: Dict[str, Any] = {
             "ok": bool(result.ok),
-            "live_pass": None,
+            "livePass": None,
             "reasons": list(result.reasons),
         }
         for name in ("evidence", "warnings"):
             value = getattr(result, name, None)
             if value:
                 answer[name] = list(value)
-        for name in ("equivocation", "lineage_head"):
+        for name, key in (("equivocation", "equivocation"), ("lineage_head", "lineageHead")):
             value = getattr(result, name, None)
             if isinstance(value, dict):
-                answer[name] = value
+                answer[key] = value
         if result.ok and result.live_pass is not None:
-            answer["live_pass"] = sign_live_pass(result.live_pass, self._signer)
+            answer["livePass"] = sign_live_pass(result.live_pass, self._signer)
         return answer
 
     def check(self, heartbeat: Any) -> Dict[str, Any]:
@@ -2093,7 +2093,7 @@ class Vitals:
         if not answer["ok"]:
             reasons = [str(r) for r in answer.get("reasons") or []]
             raise HeartbeatRefused(refusal_words(reasons), reasons=reasons, answer=answer)
-        return answer["live_pass"]
+        return answer["livePass"]
 
     def __repr__(self) -> str:
         return f"Vitals({self.did!r})"

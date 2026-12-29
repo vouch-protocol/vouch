@@ -605,6 +605,7 @@ mod tests {
         read_own_file(path, "policy file").map_err(|e| e.to_string())
     }
 
+    #[allow(clippy::field_reassign_with_default)]
     fn policy(file: Option<PathBuf>, revoked_list: Option<&str>) -> Policy {
         let mut read = core::Policy::default();
         read.source = "<test>".into();

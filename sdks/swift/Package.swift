@@ -53,8 +53,9 @@ let package = Package(
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
             // budget.json links test-vectors/limits/budget.json,
-            // reputation.json links test-vectors/reputation/vector.json and
-            // governor.json links test-vectors/governor/vector.json.
+            // reputation.json links test-vectors/reputation/vector.json,
+            // governor.json links test-vectors/governor/vector.json and
+            // pacing.json links test-vectors/pacing/vector.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -80,6 +81,7 @@ let package = Package(
                 .process("Resources/budget.json"),
                 .process("Resources/reputation.json"),
                 .process("Resources/governor.json"),
+                .process("Resources/pacing.json"),
             ]
         ),
     ]

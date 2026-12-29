@@ -85,6 +85,8 @@ pub use calls::{sign_tools, CallError, CallOptions, McpSession, SignToolsOptions
 pub use capability::{build_capability, chain_caveats, evaluate_caveat, verify_capability};
 pub use deliberation::{check_execution, commit_intent, execute, verify_intent, veto_intent};
 pub use fetch::{safe_fetch_did_document, safe_fetch_did_log, safe_fetch_json, Network};
+pub use heartbeat::{HeartbeatSession, HeartbeatTarget};
+pub use vitals::{HeartbeatRefused, Vitals, VitalsOptions};
 pub use guard::{
     Audit, AuthorityEpochs, Call, Decision, Guard, GuardOptions, HasuraResponse, HasuraWebhook,
     MemoryRevocationStore, Refused, RevocationRegistry, RevocationStore, SpiffeBindings,

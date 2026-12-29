@@ -97,7 +97,7 @@ def answer_of(vitals: HeartbeatVitals, signer: Signer, body: Dict[str, Any]) -> 
     result = vitals.validate(body)
     out = _normalize(result)
     if result.ok:
-        out["live_pass"] = sign_live_pass(result.live_pass, signer)
+        out["livePass"] = sign_live_pass(result.live_pass, signer)
     return out
 
 
@@ -1038,7 +1038,7 @@ def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
         return "allowed" if decision.allowed else (decision.reason, decision.note)
 
     good, session, _ = heartbeat(boss, 3)
-    live_pass = good.json()["live_pass"]
+    live_pass = good.json()["livePass"]
     assert good.status_code == 200 and ask(live_pass) == "allowed"
     assert client.get(f"/live-passes/{agent.did}/{session}").status_code == 200
     revoke(boss.did)
@@ -1057,9 +1057,9 @@ def test_what_a_revoked_authority_signed_counts_nowhere(tmp_path):
     assert decision.allowed, decision.note
     # Another authority still counts, and a list that is damaged stops all.
     good, _, _ = heartbeat(other, 5)
-    assert good.status_code == 200 and ask(good.json()["live_pass"]) == "allowed"
+    assert good.status_code == 200 and ask(good.json()["livePass"]) == "allowed"
     (tmp_path / "vouch-revoked.json").write_text("{")
-    assert ask(good.json()["live_pass"]) != "allowed"
+    assert ask(good.json()["livePass"]) != "allowed"
     refused, session, state = heartbeat(other, 6)
     assert refused.status_code == 503
     pushed = client.post("/authority-state", json=state)
@@ -1124,7 +1124,7 @@ def test_what_a_stolen_authority_said_before_it_was_revoked(tmp_path):
     assert answer.status_code == 200, answer.json()
     assert v.highest_authority_epoch(agent.did) == 2
     signed = agent.sign({"action": "read", "target": "files", "resource": "x"})
-    live_pass = answer.json()["live_pass"]
+    live_pass = answer.json()["livePass"]
     decision = guard.check(signed, Call("read", "x", tier="sensitive", live_pass=live_pass))
     assert decision.allowed, decision.note
     assert v.is_revoked(mine[0]) and not v.is_revoked(good.did)

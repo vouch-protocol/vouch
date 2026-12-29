@@ -360,7 +360,7 @@ describe('trust_entropy vector, through evaluateTrust', () => {
     test(c.name, () => {
       const at = (c.input.at_time as string | undefined) ?? v.pinned.now;
       const threshold = (c.input.threshold as number | undefined) ?? 0;
-      const got = evaluateTrust(c.input.live_pass, threshold, at);
+      const got = evaluateTrust(c.input.livePass, threshold, at);
       expect(got.trust).toBeCloseTo(c.expected.trust as number, 15);
       if (c.function === 'evaluate_trust') {
         expect(got.passed).toBe(c.expected.passed);

@@ -139,12 +139,12 @@ const GUARD_DETAILS: &[&str] = &[
 ///   not a DID of plain text is an error for every call, so ask for one span
 ///   when tracing is turned on.
 /// - `verify`: `decision` (`valid`, `reason`, `passport`) and `credential`.
-/// - `live_pass.verify`: `decision` (`ok`, `reason`) and `live_pass`.
+/// - `live_pass.verify`: `decision` (`ok`, `reason`) and `livePass`.
 /// - `sign` or `delegate`: `did` (the signer), `intent`, and `credential`
 ///   once there is one. The intent says which of the two it is: with a
 ///   delegatee it is `delegate`.
 ///
-/// `credential` and `live_pass` are JSON objects or their text. They are read
+/// `credential` and `livePass` are JSON objects or their text. They are read
 /// only when the check passed.
 ///
 /// An error means there is no span. It must never change a decision.

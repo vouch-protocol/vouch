@@ -792,7 +792,7 @@ like any other Vouch credential. See `reference/verified-contributor.md`.
 - **User wants to stop an agent at their server, or take back a grant** -> `vouch revoke`.
 - **User needs to revoke individual credentials** -> BitstringStatusList.
 - **User needs to revoke a compromised key** -> DID-level revocation registry (`vouch.status.registry`).
-- **User wants continuous trust** -> Heartbeat Protocol with vitals service quorum (Python only today). `vouch vitals` runs a vitals service.
+- **User wants continuous trust** -> Heartbeat Protocol. An agent sends heartbeats and a `Vitals` service checks them in Python, TypeScript, Go and Rust (`agent.heartbeat(to=...)`, `Vitals(identity).check(...)`, `agent.start_heartbeats(...)`; names per language in `reference/language-sdks.md`). A vitals service quorum is Python only today. `vouch vitals` runs a vitals service.
 - **User wants signing keys in a cloud service** -> Ed25519 keys in AWS KMS or Google Cloud KMS (`VOUCH_KEY=kms:aws:<key>` for `vouch sidecar`, `AWSKMSProvider`, `GCPKMSProvider`). Azure Key Vault has no Ed25519 keys.
 - **User needs a suspended or breached mandate to bite immediately, before trust decays** -> Authority Freshness (`vouch.status.authority`): the authority publishes a signed `AuthorityState` with a monotonic `authorityEpoch` and a status, and a guard whose policy sets `freshness` tiers and whose `authority_source` returns `AuthorityFacts` rejects a live pass minted under an older epoch. `sensitive` is a local integer comparison; `critical` also requires a live M-of-N co-sign read at action time.
 - **User cares about audit trail** -> all of the above, plus the reputation engine for behaviour tracking.
