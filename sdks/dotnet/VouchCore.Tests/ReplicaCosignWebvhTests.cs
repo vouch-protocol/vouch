@@ -46,12 +46,6 @@ public class ReplicaCosignWebvhTests
         throw new FileNotFoundException("test-vectors/" + path);
     }
 
-    private static string Words(string error)
-    {
-        int at = error.IndexOf(": ", StringComparison.Ordinal);
-        return at < 0 ? error : error[(at + 2)..];
-    }
-
     private static byte[] Seed(long n)
     {
         var seed = new byte[32];
@@ -76,7 +70,7 @@ public class ReplicaCosignWebvhTests
                 if (expect["error"] is JsonNode error)
                 {
                     var e = Assert.Throws<VouchException>(() => IdentityRules(request));
-                    Assert.Equal(error.GetValue<string>(), Words(e.Message));
+                    Assert.Equal(error.GetValue<string>(), e.Message);
                 }
                 else
                 {
@@ -183,7 +177,7 @@ public class ReplicaCosignWebvhTests
         {
             string request = c!["request"]!.ToJsonString();
             if (c["expect"]!["error"] is JsonNode error)
-                Assert.Equal(error.GetValue<string>(), Words(Assert.Throws<VouchException>(() => Vouch.AuthorityStateRules(request)).Message));
+                Assert.Equal(error.GetValue<string>(), Assert.Throws<VouchException>(() => Vouch.AuthorityStateRules(request)).Message);
             else
                 Assert.True(JsonNode.DeepEquals(c["expect"], JsonNode.Parse(Vouch.AuthorityStateRules(request))), c["name"]!.GetValue<string>());
         }

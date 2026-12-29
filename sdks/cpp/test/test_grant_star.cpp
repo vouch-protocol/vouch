@@ -47,11 +47,8 @@ int main() {
         check(false, resource + ": " + thrown.what());
         continue;
       }
-      // The C ABI puts the core's error kind, "json error: ", in front.
       const std::string said = thrown.what();
-      const std::string words = error->as_text();
-      check(said.size() >= words.size() && said.compare(said.size() - words.size(), words.size(), words) == 0,
-            resource + ": " + said);
+      check(said == error->as_text(), resource + ": " + said);
       refused++;
     }
   }

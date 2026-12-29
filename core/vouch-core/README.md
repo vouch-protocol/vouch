@@ -122,13 +122,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(shop.did(), "did:web:shop.example.com");
 
     // Save it in your Vouch Protocol folder, locked with a password, and open
-    // it again. VOUCH_KEY_PASSPHRASE unlocks it.
+    // it again. VOUCH_KEY_PASSPHRASE unlocks it. The folder is ~/.vouch, or
+    // the one VOUCH_DIR names: this example keeps to a folder of its own.
+    let folder = std::env::temp_dir().join(format!("vouch-example-{}", std::process::id()));
+    std::env::set_var("VOUCH_DIR", &folder);
     shop.save(Some("a long passphrase"), None)?;
     std::env::set_var("VOUCH_KEY_PASSPHRASE", "a long passphrase");
     let again = AgentIdentity::load_saved(Some(shop.did()))?;
 
     // With None, load_saved uses what VOUCH_KEY names: a key, a file or a DID.
     assert_eq!(again.did(), shop.did());
+    std::fs::remove_dir_all(&folder)?;
     Ok(())
 }
 ```

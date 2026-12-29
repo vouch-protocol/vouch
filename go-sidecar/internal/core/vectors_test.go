@@ -175,7 +175,7 @@ func TestIssuanceVector(t *testing.T) {
 				if c.Expect.Error == nil {
 					t.Fatalf("refused: %v", err)
 				}
-				if got := strings.TrimPrefix(err.Error(), "json error: "); got != *c.Expect.Error {
+				if got := err.Error(); got != *c.Expect.Error {
 					t.Fatalf("refused %q, want %q", got, *c.Expect.Error)
 				}
 				return

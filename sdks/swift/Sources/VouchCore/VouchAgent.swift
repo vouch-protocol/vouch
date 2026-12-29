@@ -47,8 +47,10 @@ public struct VouchAgent {
         }
     }
 
-    /// The Ed25519 signature of `input`, the bytes a heartbeat rule hands back to sign.
-    func signBytes(_ input: Data) throws -> Data {
+    /// The 64-byte Ed25519 signature of `input`: the bytes a heartbeat rule or a
+    /// limit record hands back to sign.
+    public func signBytes(_ input: Data) throws -> Data {
+        if let refusal = refusal { throw refusal }
         guard let backend = backend else { return try Vouch.sign(seed: seedData, message: input) }
         guard let signature = try? backend(input), signature.count == 64 else {
             throw CoreError.Core(message: "the signing backend did not sign")
@@ -765,14 +767,7 @@ public struct AgentVerifyOptions {
 public typealias AgentIdentity = VouchAgent
 
 /// An agent signs the records a limit makes.
-extension VouchAgent: RecordSigner {
-    /// The 64-byte Ed25519 signature of `input`.
-    public func signBytes(_ input: Data) throws -> Data {
-        if let refusal = refusal { throw refusal }
-        if let backend = backend { return try backend(input) }
-        return try Vouch.sign(seed: try seedData, message: input)
-    }
-}
+extension VouchAgent: RecordSigner {}
 
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto

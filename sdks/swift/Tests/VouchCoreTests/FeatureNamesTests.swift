@@ -41,6 +41,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = LivePass.verify(_:vitalsKey:at:clockSkewSeconds:allowSelfIssued:subjectPublicKey:)
         _ = MemoryReplayStore.self
         _ = Multikey.encodeEd25519Public(_:)
+        _ = Pacing.buildCensus(_:enrollments:publicKeys:)
         _ = Pacing.paceEpoch(epoch:paceLambda:effectiveFrom:scope:classOverrides:statement:)
         _ = Policy.checkRules(did:action:target:resource:chain:)
         _ = Policy.load(_:)

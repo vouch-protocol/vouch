@@ -1205,6 +1205,13 @@ export {
   type LoadAuthorizationOptions,
   type CheckLoadOptions,
   type LoadDecision,
+  enrollCensusDevice,
+  decommissionCensusDevice,
+  buildCensus,
+  chainCensus,
+  censusDeviceDids,
+  Census,
+  type CensusAnswer,
 } from './limits/pacing';
 
 // Reputation: a kept score, signed receipts, a ledger and proofs of a score.

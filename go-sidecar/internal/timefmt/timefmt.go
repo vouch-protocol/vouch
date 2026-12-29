@@ -19,7 +19,6 @@ package timefmt
 import (
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
@@ -45,7 +44,7 @@ func rules(request map[string]any) (map[string]any, error) {
 	if err != nil {
 		var ce *core.Error
 		if errors.As(err, &ce) {
-			return nil, &refusal{msg: strings.TrimPrefix(ce.Msg, "json error: ")}
+			return nil, &refusal{msg: ce.Msg}
 		}
 		return nil, err
 	}
