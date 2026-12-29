@@ -1,5 +1,5 @@
 {
-  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit`, `linkIndex` and `reason` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; a child rate (cl per cw seconds) is within its parent (pl per pw seconds) only if cl <= pl and cl * ceil(pw / cw) <= pl, in exact integers (no burst the parent forbids), limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels, a lone surrogate anywhere in the request, or a number that is not finite (1e400) is malformed; a TTL budget refuses a link whose effective window is open; a numeric policy key is a ceiling only when it is 'max' followed by an ASCII uppercase letter, an ASCII digit, '_' or nothing, and a floor by the same rule with 'min', and every other numeric key is restated unchanged; under a policy that names a currency, a link that states intent.amount states the same intent.currency, else the reason is 'currency_mismatch'.",
+  "description": "v1.7 capability-attenuation delegation-chain validation vectors. Each case is a request to the delegation validator and the expected verdict. Every conforming implementation (Rust core, Python, Go, TypeScript) MUST produce the expected verdict. Request/verdict schema is defined in core::attenuation::validate_chain_json. A runner sends `requestJson` as is when a case has it; otherwise it serialises `request`, first setting the value at `inflate.path` to `inflate.char` repeated `inflate.count` times when a case has `inflate`. Only `valid`, `code`, `dimension`, `limit`, `linkIndex` and `reason` are pinned. Rules: a dimension a link writes as null or with the wrong type is refused on every link, and a malformed root bound refuses the chain; a resource with a backslash, %2F or %5C (any case), an ASCII control character, or a '.' or '..' segment (with %2e read as '.') before the first '?' or '#' is refused; a child rate (cl per cw seconds) is within its parent (pl per pw seconds) only if cl <= pl and cl * ceil(pw / cw) <= pl, in exact integers (no burst the parent forbids), limits are integers 0..2^53-1, windows are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds 0..120 (an integral float such as 2.0 counts as 2); a request option that is present must be well formed (null included); trustedRoots is a list of strings and an empty list trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is larger than 1 MiB is refused with limit 'size', and JSON nested deeper than 128 levels, a lone surrogate anywhere in the request, or a number that is not finite (1e400) is malformed; a TTL budget refuses a link whose effective window is open; a numeric policy key is a ceiling only when it is 'max' followed by an ASCII uppercase letter, an ASCII digit, '_' or nothing, and a floor by the same rule with 'min', and every other numeric key is restated unchanged; under a policy that names a currency, a link that states intent.amount states the same intent.currency, else the reason is 'currency_mismatch', unless the link fails an earlier check (action, target, resource, time, rate or a weaker policy), which is then the one named, with no reason.",
   "spec": "w3c-cg-report v1.7 §9.3-9.6",
   "now": "2026-04-26T10:00:00Z",
   "cases": [
@@ -7159,6 +7159,79 @@
               "action": "pay",
               "amount": 1,
               "currency": null
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "policy",
+        "reason": "currency_mismatch"
+      }
+    },
+    {
+      "name": "currency_missing_after_action_rejected_names_action",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "steal",
+              "amount": 10
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z"
+          }
+        ],
+        "nowIso": "2026-04-26T10:00:00Z"
+      },
+      "expect": {
+        "valid": false,
+        "code": "scope_exceeds_parent",
+        "dimension": "action"
+      }
+    },
+    {
+      "name": "currency_missing_over_cap_rejected",
+      "request": {
+        "chain": [
+          {
+            "issuer": "did:web:root",
+            "subject": "did:web:a",
+            "intent": {
+              "action": "pay"
+            },
+            "validFrom": "2026-04-26T09:00:00Z",
+            "validUntil": "2026-04-26T12:00:00Z",
+            "policy": {
+              "maxSpend": 5000,
+              "currency": "INR"
+            }
+          },
+          {
+            "issuer": "did:web:a",
+            "subject": "did:web:b",
+            "intent": {
+              "action": "pay",
+              "amount": 6000
             },
             "validFrom": "2026-04-26T09:00:00Z",
             "validUntil": "2026-04-26T12:00:00Z"

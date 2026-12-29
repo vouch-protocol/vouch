@@ -3266,6 +3266,14 @@ pub fn delegation_links(request_json: &str) -> Result<String, JsError> {
     json_call(request_json, vouch_core::issuance::delegation_links_json)
 }
 
+/// The intent as a signer signs it under a parent grant or grant chain:
+/// {"parentCredential", "intent"} to the intent, with the currency the grants'
+/// policy names added to an amount or a sub-grant's policy that has none.
+#[wasm_bindgen(js_name = intentInGrantCurrency)]
+pub fn intent_in_grant_currency(request_json: &str) -> Result<String, JsError> {
+    json_call(request_json, vouch_core::issuance::intent_in_grant_currency_json)
+}
+
 /// Check the proofs of a parent grant or grant chain with the keys at hand,
 /// as signing under it does: {"parentCredential", "now", "documents"?,
 /// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",

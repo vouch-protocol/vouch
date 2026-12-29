@@ -15,7 +15,9 @@ Numeric policy rule (Specification 9.3, policy dimension):
   - any other numeric key (minutesPerDay, maximumSpend, MAXspend) must be
     restated unchanged.
 Currency: under a policy that names a currency, a link that states an amount
-states the same intent.currency (reason currency_mismatch).
+states the same intent.currency (reason currency_mismatch). A link that
+fails an earlier check (action, target, resource, time, rate or a weaker
+policy) is refused for that, with no reason.
 Spend: a child whose intent carries `amount` may not exceed the parent's
 `policy.maxSpend`. Inheritance: a dimension a link omits is inherited from its
 parent, so a later link is compared against the inherited value.
@@ -289,6 +291,16 @@ def limit_name_cases() -> List[Dict[str, Any]]:
     spend(
         "currency_null_on_action_rejected",
         {"action": "pay", "amount": 1, "currency": None},
+        CURRENCY,
+    )
+    spend(
+        "currency_missing_after_action_rejected_names_action",
+        {"action": "steal", "amount": 10},
+        {"valid": False, "code": "scope_exceeds_parent", "dimension": "action"},
+    )
+    spend(
+        "currency_missing_over_cap_rejected",
+        {"action": "pay", "amount": 6000},
         CURRENCY,
     )
     spend(
@@ -967,7 +979,9 @@ DESCRIPTION = (
     "key is a ceiling only when it is 'max' followed by an ASCII uppercase letter, an ASCII "
     "digit, '_' or nothing, and a floor by the same rule with 'min', and every other numeric "
     "key is restated unchanged; under a policy that names a currency, a link that states "
-    "intent.amount states the same intent.currency, else the reason is 'currency_mismatch'."
+    "intent.amount states the same intent.currency, else the reason is 'currency_mismatch', "
+    "unless the link fails an earlier check (action, target, resource, time, rate or a "
+    "weaker policy), which is then the one named, with no reason."
 )
 
 

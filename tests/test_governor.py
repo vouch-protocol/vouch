@@ -1821,6 +1821,24 @@ def test_f5_f3_a_malformed_tool_entry_is_refused(w, entry):
         _task(w, {"search": entry})
 
 
+def test_a_call_under_a_cap_in_one_currency_is_signed_in_it(w):
+    standing = delegate(
+        action=["transfer"],
+        target=TARGET,
+        resource=gv.CALL_RESOURCE,
+        to=w.gov.did,
+        signer=w.owner,
+        valid_seconds=86400,
+        policy={"maxSpend": 1000, "currency": "INR"},
+    )
+    chain = _task(w, {"transfer": TRANSFER}, standing=standing)["transfer"]
+    assert _policy(chain)["currency"] == "INR"
+    governed = w.call("transfer", RENT, chain=chain)
+    assert governed.credential["credentialSubject"]["intent"]["currency"] == "INR"
+    assert governed.reasoned_action["credentialSubject"]["intent"]["currency"] == "INR"
+    assert w.tool_guard().check(governed.credential, "transfer", RENT).allowed
+
+
 def test_f2_a_task_grant_carries_the_standing_policy_forward(w):
     capped = _capped(w)
     chain = _task(w, {"transfer": TRANSFER}, standing=capped)["transfer"]

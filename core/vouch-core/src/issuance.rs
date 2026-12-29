@@ -369,14 +369,17 @@ pub fn links_from_parent(
     let child =
         delegation::capability_view(&json!({"credentialSubject": {"intent": intent}}), false);
     let capability = grant_chain::chain_capability(&grants, false)?;
-    if let Err(dimension) = attenuation::non_expansion(&capability, &child) {
+    if let Err(why) = attenuation::first_broader(&capability, &child) {
         // What a caller cannot guess from the dimension's name.
-        if let Some(currency) = attenuation::currency_mismatch(&capability, &child) {
-            return Err(refused(format!(
-                "Delegation refused (currency_mismatch): {}",
-                attenuation::currency_help(&currency)
-            )));
-        }
+        let dimension = match why {
+            attenuation::Broader::Currency(currency) => {
+                return Err(refused(format!(
+                    "Delegation refused (currency_mismatch): {}",
+                    attenuation::currency_help(&currency)
+                )));
+            }
+            attenuation::Broader::Scope(dimension) => dimension,
+        };
         let cap = capability
             .pointer("/policy/maxSpend")
             .filter(|cap| dimension == attenuation::Dimension::Policy && !cap.is_null());
@@ -497,6 +500,40 @@ fn clamp_to_parent(
 
 /// The unsigned credential the reference builds for `req` (everything but
 /// the proof). Errors with the reference's refusal text.
+/// `intent` with the currency of the grants it is signed under, when their
+/// policy names a currency (text): an `amount` with no `currency` member at
+/// all is in that currency, and a `policy` object with no `currency` member
+/// keeps it, and the credential says so. A member that is there, even a
+/// wrong one or null, is kept as it is and checked as it is. Grants that
+/// cannot be read add nothing: the signing checks refuse them.
+fn with_grant_currency(parent: &Value, intent: &Value) -> Option<Value> {
+    let fields = intent.as_object()?;
+    let amount = fields.contains_key("amount") && !fields.contains_key("currency");
+    let policy = fields
+        .get("policy")
+        .and_then(Value::as_object)
+        .filter(|p| !p.contains_key("currency"));
+    if !amount && policy.is_none() {
+        return None;
+    }
+    let grants = grant_chain::parent_grants(parent).ok()?;
+    let capability = grant_chain::chain_capability(&grants, false).ok()?;
+    let currency = capability
+        .pointer("/policy/currency")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())?;
+    let mut filled = fields.clone();
+    if amount {
+        filled.insert("currency".into(), json!(currency));
+    }
+    if let Some(policy) = policy {
+        let mut policy = policy.clone();
+        policy.insert("currency".into(), json!(currency));
+        filled.insert("policy".into(), Value::Object(policy));
+    }
+    Some(Value::Object(filled))
+}
+
 pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); req);
     check_issuer(&req.issuer_did)?;
@@ -512,20 +549,28 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
     };
     let mut chain = req.delegation_chain.clone();
     let mut parent_digest: Option<String> = None;
+    let mut intent = &req.intent;
+    let filled = req
+        .parent_credential
+        .as_ref()
+        .and_then(|parent| with_grant_currency(parent, &req.intent));
+    if let Some(filled) = &filled {
+        intent = filled;
+    }
     if let Some(parent) = &req.parent_credential {
-        if !req.intent.is_object() {
+        if !intent.is_object() {
             return Err(refused("intent must be a dict"));
         }
         let links = links_from_parent(
             parent,
-            &req.intent,
+            intent,
             &req.issuer_did,
             &req.now,
             &req.known_keys,
         )?;
         let direct = &links[links.len() - 1]["parentCredential"];
         (start, valid_seconds) = clamp_to_parent(direct, now, start, valid_seconds)?;
-        if grant_chain::is_grant_intent(&req.intent) {
+        if grant_chain::is_grant_intent(intent) {
             parent_digest = Some(
                 grant_chain::grant_digest(direct).map_err(|_| refused(PARENT_NOT_PLAIN_JSON))?,
             );
@@ -535,8 +580,8 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
         }
     }
 
-    validate_intent(&req.intent)?;
-    let delegatee = req.intent.get("delegatee").and_then(Value::as_str);
+    validate_intent(intent)?;
+    let delegatee = intent.get("delegatee").and_then(Value::as_str);
     if delegatee.is_some_and(|d| grant_chain::same_principal(d, &req.issuer_did)) {
         return Err(refused(format!(
             "Delegation refused: a grant cannot name its own issuer as the delegatee ({})",
@@ -567,7 +612,7 @@ pub fn prepare_credential(req: &IssueRequest) -> Result<Value> {
         "vouchVersion".into(),
         json!(crate::credentials::PROTOCOL_VERSION),
     );
-    subject.insert("intent".into(), req.intent.clone());
+    subject.insert("intent".into(), intent.clone());
     if let Some(score) = req.reputation_score {
         subject.insert("reputationScore".into(), json!(score.clamp(0, 100)));
     }
@@ -985,6 +1030,21 @@ pub fn delegation_links_json(request: &Value) -> Result<Value> {
     )?))
 }
 
+/// The intent as a signer signs it under `parentCredential` (a grant or a
+/// grant chain): an `amount` or a sub-grant's `policy` with no `currency`
+/// gets the currency the grants' policy names. `{"parentCredential",
+/// "intent"}` to the intent, unchanged when there is nothing to add.
+pub fn intent_in_grant_currency_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let obj = request
+        .as_object()
+        .ok_or_else(|| refused("the request must be a JSON object"))?;
+    refuse_unknown_members(obj, &["parentCredential", "intent"])?;
+    let parent = obj.get("parentCredential").unwrap_or(&Value::Null);
+    let intent = obj.get("intent").unwrap_or(&Value::Null);
+    Ok(with_grant_currency(parent, intent).unwrap_or_else(|| intent.clone()))
+}
+
 /// [`check_parent_grants`] as JSON: `{"parentCredential", "now"}`, and
 /// `documents`, `resolvedKeys`, `mldsa44Keys` and `slhdsa128Keys` as for
 /// [`issue_json`], to `{"refusal", "unchecked": [{"did", "what",
@@ -1199,11 +1259,55 @@ mod tests {
             assert!(refused.contains("Set intent.currency to INR"), "{refused}");
         }
         spend["currency"] = json!("INR");
-        let same = under(inr, spend);
+        let same = under(inr.clone(), spend);
         assert!(
             !same.contains("currency") && !same.contains("non-expansion"),
             "{same}"
         );
+        // An action outside the grant is refused for that, even with no
+        // currency: the first check it fails is named.
+        let steal = json!({"action": "steal", "target": "bank", "resource": "pay", "amount": 10});
+        let refused = under(inr, steal);
+        assert!(refused.contains("non-expansion rule"), "{refused}");
+        assert!(!refused.contains("currency_mismatch"), "{refused}");
+    }
+
+    #[test]
+    fn a_signer_states_the_currency_of_the_grant_it_signs_under() {
+        let grant = |policy: Value| {
+            json!({
+                "issuer": "did:web:root", "proof": {},
+                "credentialSubject": {"id": "did:web:root", "intent": {
+                    "action": "pay", "delegatee": "did:web:agent", "policy": policy,
+                }},
+            })
+        };
+        let inr = grant(json!({"maxSpend": 100, "currency": "INR"}));
+        let filled = with_grant_currency(&inr, &json!({"action": "pay", "amount": 5}));
+        assert_eq!(filled, Some(json!({"action": "pay", "amount": 5, "currency": "INR"})));
+        // A sub-grant's cap is in the same currency.
+        let sub = json!({"action": "pay", "delegatee": "did:web:b", "policy": {"maxSpend": 50}});
+        assert_eq!(
+            with_grant_currency(&inr, &sub),
+            Some(json!({"action": "pay", "delegatee": "did:web:b",
+                        "policy": {"maxSpend": 50, "currency": "INR"}}))
+        );
+        // What the caller states is kept, and checked as it is.
+        for stated in [json!("USD"), json!("inr"), json!(null)] {
+            let intent = json!({"action": "pay", "amount": 5, "currency": stated});
+            assert_eq!(with_grant_currency(&inr, &intent), None, "{intent}");
+        }
+        let restated = json!({"action": "pay", "delegatee": "did:web:b",
+                              "policy": {"maxSpend": 50, "currency": "USD"}});
+        assert_eq!(with_grant_currency(&inr, &restated), None);
+        // No currency in the grant, no amount or policy, or a currency that is
+        // not text: nothing is added.
+        let plain = grant(json!({"maxSpend": 100}));
+        assert_eq!(with_grant_currency(&plain, &json!({"action": "pay", "amount": 5})), None);
+        assert_eq!(with_grant_currency(&inr, &json!({"action": "pay"})), None);
+        let odd = grant(json!({"maxSpend": 100, "currency": 5}));
+        assert_eq!(with_grant_currency(&odd, &json!({"action": "pay", "amount": 5})), None);
+        assert_eq!(with_grant_currency(&json!("x"), &json!({"amount": 5})), None);
     }
 
     #[test]

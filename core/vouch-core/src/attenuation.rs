@@ -642,12 +642,50 @@ pub fn malformed_dimension(link: &Value) -> Option<Dimension> {
 // Non-expansion between an adjacent (parent, child) pair
 // --------------------------------------------------------------------------
 
+/// Why a child broadens its parent: the first check it fails, in the order
+/// [`non_expansion`] makes them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Broader {
+    /// The child is broader on this dimension.
+    Scope(Dimension),
+    /// The child states an amount, and not in the currency its parent's
+    /// policy names (see [`currency_mismatch`]). Its dimension is policy.
+    Currency(String),
+}
+
+impl Broader {
+    /// The dimension the failure is on.
+    pub fn dimension(&self) -> Dimension {
+        match self {
+            Broader::Scope(dimension) => *dimension,
+            Broader::Currency(_) => Dimension::Policy,
+        }
+    }
+}
+
 /// Verify that `child` does not broaden `parent` on any dimension. Returns the
 /// offending [`Dimension`] on failure. A malformed dimension on either side
 /// ([`malformed_dimension`]) is reported as that dimension: a child cannot
 /// erase a bound with `null`, and nothing can be shown to sit inside a
 /// malformed parent bound.
 pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), Dimension> {
+    first_broader(parent, child).map_err(|why| why.dimension())
+}
+
+/// [`non_expansion`] with the reason: the first check the child fails, so a
+/// currency refusal is named only when the currency is what failed first.
+pub fn first_broader(parent: &Value, child: &Value) -> core::result::Result<(), Broader> {
+    within_before_currency(parent, child).map_err(Broader::Scope)?;
+    // currency: an amount under a policy that names a currency is in that
+    // currency, stated and spelled the same (Specification 9.3).
+    if let Some(currency) = currency_mismatch(parent, child) {
+        return Err(Broader::Currency(currency));
+    }
+    within_spend(parent, child).map_err(Broader::Scope)
+}
+
+/// Every check of [`non_expansion`] before the currency one.
+fn within_before_currency(parent: &Value, child: &Value) -> core::result::Result<(), Dimension> {
     crate::nesting::deep_guard!(Err(Dimension::Action); parent, child);
     if let Some(dim) = malformed_dimension(child) {
         return Err(dim);
@@ -710,12 +748,14 @@ pub fn non_expansion(parent: &Value, child: &Value) -> core::result::Result<(), 
             return Err(Dimension::Policy);
         }
     }
+    Ok(())
+}
 
-    // currency: an amount under a policy that names a currency is in that
-    // currency, stated and spelled the same (Specification 9.3).
-    if currency_mismatch(parent, child).is_some() {
-        return Err(Dimension::Policy);
-    }
+/// The spend check of [`non_expansion`], after the currency one.
+fn within_spend(parent: &Value, child: &Value) -> core::result::Result<(), Dimension> {
+    let empty = Map::new();
+    let c_intent = intent(child).unwrap_or(&empty);
+    let p_pol = parent.get("policy").filter(|p| !p.is_null());
 
     // spend: under the parent's maxSpend, an action states its intent.amount
     // and it stays within the cap (Specification 9.3).
@@ -950,11 +990,14 @@ pub fn validate_chain(
         if link_str(parent, "subject") != link_str(child, "issuer") {
             return Err(DelegationReject::SubjectIssuerMismatch { link_index: i });
         }
-        if let Err(dimension) = non_expansion(&effective, child) {
-            if let Some(currency) = currency_mismatch(&effective, child) {
-                return Err(DelegationReject::CurrencyMismatch { currency });
+        match first_broader(&effective, child) {
+            Ok(()) => {}
+            Err(Broader::Currency(currency)) => {
+                return Err(DelegationReject::CurrencyMismatch { currency })
             }
-            return Err(DelegationReject::ScopeExceedsParent { dimension });
+            Err(Broader::Scope(dimension)) => {
+                return Err(DelegationReject::ScopeExceedsParent { dimension })
+            }
         }
         effective = inherit(&effective, child);
         windows.push(window(&effective).map_err(|e| malformed(e.to_string()))?);
