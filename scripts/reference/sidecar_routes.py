@@ -282,7 +282,8 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "method": "get",
         "summary": "Is the sidecar up",
         "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether "
-        "it signs with the post-quantum proof, its validity window and when it last signed.",
+        "it signs with the post-quantum proof, its validity window, when it last signed, and how its own "
+        "heartbeats go.",
         "responses": {
             "200": {
                 "description": "The sidecar's state.",
@@ -307,6 +308,46 @@ ROUTES: Dict[str, Dict[str, Any]] = {
                                 "defaultValiditySeconds": {"type": "integer"},
                                 "maxValiditySeconds": {"type": "integer"},
                                 "lastSignedAt": {"type": ["string", "null"], "format": "date-time"},
+                                "heartbeat": {
+                                    "type": ["object", "null"],
+                                    "description": "The sidecar's own heartbeats (heartbeat.client in "
+                                    "the policy), in facts; null when it sends none.",
+                                    "properties": {
+                                        "vitals": {
+                                            "type": ["string", "null"],
+                                            "description": "The vitals service's DID, once known.",
+                                        },
+                                        "sessionId": {"type": ["string", "null"]},
+                                        "livePass": {
+                                            "type": ["object", "null"],
+                                            "description": "The current live pass while it is valid, "
+                                            "for the agent to send with its calls.",
+                                        },
+                                        "intervalSeconds": {"type": "integer"},
+                                        "lastBeatAt": {
+                                            "type": ["string", "null"],
+                                            "format": "date-time",
+                                        },
+                                        "lastPassAt": {
+                                            "type": ["string", "null"],
+                                            "format": "date-time",
+                                        },
+                                        "passValidUntil": {
+                                            "type": ["string", "null"],
+                                            "format": "date-time",
+                                        },
+                                        "sent": {"type": "integer"},
+                                        "failed": {
+                                            "type": "integer",
+                                            "description": "Tries that got no live pass.",
+                                        },
+                                        "lastProblem": {"type": ["string", "null"]},
+                                        "waitingToReport": {
+                                            "type": "integer",
+                                            "description": "Signatures not yet in a heartbeat.",
+                                        },
+                                    },
+                                },
                             },
                         }
                     }

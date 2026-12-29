@@ -1786,7 +1786,7 @@
       "key": "heartbeat.client",
       "pointer": "/heartbeat/client",
       "section": "heartbeat",
-      "description": "The agent side: where the agent sends its heartbeats and how often.",
+      "description": "The agent side: where the agent sends its heartbeats and how often. The signing sidecar reads it too, with the vitals service's DID pinned in heartbeat.vitals as its only entry: it then sends its own heartbeats, with facts only (how many requests it signed and when it signed the last). They show the sidecar is running and holds its key. They do not show that the agent behind it behaves.",
       "type": "object",
       "allowed": "",
       "refusals": []

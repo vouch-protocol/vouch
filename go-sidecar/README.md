@@ -143,6 +143,22 @@ docker run --rm -p 127.0.0.1:8877:8877 \
 
 Inside a container the sidecar listens on all addresses for the port mapping to reach it, so it needs `VOUCH_SIDECAR_TOKEN`. In a Kubernetes pod, where the agent shares localhost with the sidecar, leave `--host` and the token out. Over plain http the SDK clients send a token only to a nearby sidecar: one on this machine, at a private address such as 172.18.0.2, or named by one word with no dot, such as `vouch-sidecar`. For a sidecar anywhere else, use an https address.
 
+### Heartbeats from the sidecar
+
+The sidecar can send heartbeats to a vitals service by itself. Name the service in the policy:
+
+```json
+{ "heartbeat": { "vitals": ["did:key:z6Mk..."], "client": { "vitals": "https://vitals.example.com", "interval": "60s" } } }
+```
+
+It then sends a signed heartbeat every interval, signed with its own key. A heartbeat carries facts only: how many requests the sidecar signed since the last one (`apiCalls`) and when it signed the last (`lastCallAt`). It carries no score and no judgment.
+
+So a live pass from these heartbeats says one thing: the sidecar is running and still holds its key. It does not say the agent behind the sidecar behaves. The sidecar signs what the agent asks for, within the policy, and the guards and the policy rules are what decide whether a call goes ahead.
+
+Signing never waits for a heartbeat. When the vitals service is down or refuses, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. Once its last live pass ends, guards that ask for a live pass refuse its calls until a heartbeat gets through again. It never follows a redirect. The vitals service's DID must be pinned in `heartbeat.vitals`, as its only entry: the sidecar never asks the service who it is, and does not start without it, or with several DIDs listed there. A did:web service also needs its key in `trust.keys`. A live pass that does not check out against that key is not used. `GET /health` shows how it is going under `heartbeat`: the last heartbeat, the last live pass and when it ends, how many tries failed and why the last one did. The current live pass is there too, as `livePass`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. With no `heartbeat.client`, the sidecar sends nothing, as before. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
+
+Each session makes a session key in memory and names it in its signed first heartbeat, so a job pass from the vitals service can name it. That first heartbeat also commits to a restart secret, which no heartbeat shows. The sidecar keeps its last session and that secret in `~/.vouch/keys/lineage`, readable only by you, under a lock. After a restart, the new session names the last one and shows its secret, so the vitals service knows the same sidecar goes on and gives it job passes at once. The folder must be writable (`VOUCH_DIR` moves it), or the sidecar does not start. A copy of the key running somewhere else has neither: when the vitals service sees two sessions of one key at once, it stops job passes for that key until the owner lifts the stop. A second sidecar with the same key and `heartbeat.client` on the same computer does not start. A copy of the whole `~/.vouch/keys` folder, such as a restored backup, carries the secret too, and the vitals service catches it at the first heartbeat the original sends after it. A throwaway key (`VOUCH_KEY=ephemeral`) keeps nothing. `vouch sidecar` runs this same binary, so it works the same way there.
+
 ## Use it as a Go module
 
 The module carries more than the sidecar:
@@ -211,7 +227,7 @@ pass := agent.LivePass()
 agent.StopHeartbeats()
 ```
 
-A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain` the chain of secrets that links one heartbeat to the next.
+A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain` the chain of secrets that links one heartbeat to the next. A program that holds a `*signer.Signer` and no identity (the sidecar does, when its key lives in a cloud key service) starts its session with `signer.NewSignerHeartbeatSession`. `session.RecordCalls(endpoint, count, at)` records many calls at once, and `session.Send(target, again)` sends one heartbeat and reads the answer, as the timer does.
 
 ## Audit trail, history and actions that wait
 

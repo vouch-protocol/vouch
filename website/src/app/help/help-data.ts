@@ -5013,6 +5013,16 @@ A key file uses the one Multikey format (see "Pointing a service at a key" in [M
 
 \`GET /health\` returns 200 OK, with a JSON body saying whether it's ready and when it last signed.
 
+## Heartbeats from the sidecar
+
+Put \`"heartbeat": {"vitals": ["did:key:z6Mk..."], "client": {"vitals": "https://vitals.example.com", "interval": "60s"}}\` in the policy, and the sidecar sends a heartbeat signed with its own key to that vitals service every interval, and gets back a live pass.
+
+A heartbeat holds facts only: how many requests the sidecar signed, and when it signed the last. It shows the sidecar is running and holds its key. It does not show that the agent behind it behaves.
+
+Signing never waits for a heartbeat. While the vitals service is down, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. When its last live pass ends, guards that ask for one refuse its calls until a heartbeat gets through. \`GET /health\` shows how the heartbeats go, under \`heartbeat\`. The vitals service's DID must be pinned in \`heartbeat.vitals\`, as its only entry: the sidecar never asks the service who it is, and does not start without it. A did:web service also needs its key in \`trust.keys\`. A live pass that does not check out against that key is not used. The current live pass is there too, as \`livePass\`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
+
+Each session names a session key of its own in its signed first heartbeat, with a commitment to a restart secret that no heartbeat shows. The sidecar keeps its last session and that secret in \`~/.vouch/keys/lineage\`, readable only by you. After a restart, its new session names the last one and shows the secret, so the vitals service gives it job passes at once. A copy of the key running elsewhere has neither, and when the vitals service sees two sessions of one key at once it stops job passes for that key until the owner lifts the stop.
+
 ## Observability
 
 The sidecar writes JSON logs to stdout. For metrics, run it next to the Python verifier's Prometheus exporter. For tracing requests across services, the Go sidecar has an OpenTelemetry exporter (\`--otel-endpoint\`).

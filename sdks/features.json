@@ -1064,7 +1064,9 @@
         "HeartbeatSession.interval_index", "HeartbeatSession.new", "HeartbeatSession.retry",
         "HeartbeatSession.record_api_call", "HeartbeatSession.session_id", "NewHeartbeatSession",
         "heartbeat_agent::*", "AgentIdentity.heartbeat_to", "AgentIdentity.live_pass",
-        "AgentIdentity.retry_heartbeat", "AgentIdentity.start_heartbeats_with"
+        "AgentIdentity.retry_heartbeat", "AgentIdentity.start_heartbeats_with",
+        "HeartbeatSession.RecordCalls", "HeartbeatSession.Send", "NewSignerHeartbeatSession",
+        "NewSignerHeartbeatSessionWith", "HeartbeatSession.SessionKey"
       ]
     },
     {

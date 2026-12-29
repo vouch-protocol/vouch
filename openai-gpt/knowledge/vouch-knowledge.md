@@ -121,6 +121,8 @@ When an AI model drives your agent, run the signer in a separate process. The mo
 
 There is one sidecar, the Go `vouch-sidecar` binary, and it reads the policy file. Python (`vouch sidecar`) and TypeScript (`vouch-sidecar-ts`) only find and start it, and each has a small client.
 
+With `heartbeat.client.vitals` in the policy, and the vitals service's DID pinned in `heartbeat.vitals` as its only entry, the sidecar sends its own signed heartbeats to that vitals service every interval. It never asks the service who it is. They hold facts only: how many requests it signed and when it signed the last. They show the sidecar is running and holds its key, and they do not show that the agent behind it behaves. Signing never waits for them: while the vitals service is down the sidecar keeps signing and retries after a growing wait, and guards that ask for a live pass refuse its calls once the last pass ends. Each session names a session key of its own in its signed first heartbeat, with a commitment to a restart secret that no heartbeat shows. The sidecar keeps its last session and that secret in `~/.vouch/keys/lineage`, readable only by you. After a restart, its new session names the last one and shows the secret, so the vitals service gives it job passes at once. A copy of the key running elsewhere has neither, and when the vitals service sees two sessions of one key at once it stops job passes for that key until the owner lifts the stop.
+
 ### Robotics
 
 Vouch Protocol covers robots and embodied agents (AI with a physical body) with twenty-one open capabilities. They're built on the same Verifiable Credentials as everything above.
