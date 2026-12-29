@@ -147,7 +147,7 @@ public sealed class Decision
 
     /// <summary>
     /// The yes a call under a job card would get, for a rule beside the guard to judge
-    /// before the store is asked: who the core knows the caller to be, from one of its refusals.
+    /// before the call is marked: who the core knows the caller to be, from one of its refusals.
     /// </summary>
     internal static Decision WouldBeYes(Decision known, JsonElement arguments)
         => new(true, null)
@@ -932,8 +932,7 @@ public sealed class Guard
         string? jobStore = _jobStore?.StoreId;
         bool marked = false;
         JsonObject? taken = null;
-        // Who the caller is, as the core knows it at a job's mark, and whether the rule beside the guard has run.
-        Decision? caller = null;
+        // Whether the rule beside the guard has run, at a job's mark.
         bool hooked = false;
         // Read once, so that the whole call is decided on one reading of it.
         string? listed = _revoked?.ForCall();
@@ -972,14 +971,6 @@ public sealed class Guard
             {
                 case "take":
                     if (taken is not null) throw new JsonException("the core asked the job store twice");
-                    // A rule beside the guard judges the call before the store is asked, so a call it
-                    // refuses uses no slot, files no request and spends no yes.
-                    if (last is not null && caller is not null)
-                    {
-                        hooked = true;
-                        if (last(Decision.WouldBeYes(caller, arguments)) is { } refused)
-                            return refused.Allowed ? throw new JsonException("a refusal that allows") : refused;
-                    }
                     taken = TakeJob(answer.GetProperty("take"), jobArguments, Later(now));
                     break;
                 case "fetch":
@@ -992,8 +983,14 @@ public sealed class Guard
                     if (jobMark != (answer.GetProperty("ifFirst").ValueKind == JsonValueKind.Null) || (jobMark && (marked || taken is not null)))
                         throw new JsonException("a mark this guard does not know");
                     if (!jobMark) return Mark(answer, now, arguments, last);
-                    // The core names the caller in each of its refusals: kept for the rule beside the guard.
-                    caller = Decision.Read(answer.GetProperty("ifUsed"));
+                    // A rule beside the guard judges the call before it is marked, so a call it refuses
+                    // uses no credential, no slot and no yes. The core names the caller in each refusal.
+                    if (last is not null)
+                    {
+                        hooked = true;
+                        if (last(Decision.WouldBeYes(Decision.Read(answer.GetProperty("ifUsed")), arguments)) is { } refused)
+                            return refused.Allowed ? throw new JsonException("a refusal that allows") : refused;
+                    }
                     if (MarkUsed(answer, now) is { } notFirst) return notFirst;
                     marked = true;
                     break;
@@ -1003,8 +1000,8 @@ public sealed class Guard
                     // A call under a job card went through the replay store before it was counted.
                     if (decision.Allowed && consume && !marked) throw new JsonException("a yes that did not go through the replay store");
                     if (decision.Allowed && !newest) throw new InvalidOperationException(OldLog);
-                    // A job call that was not marked (one that is not used up) has nothing to build the
-                    // would-be yes from before its take, so its rule beside the guard runs here, as before.
+                    // A call that was not marked (one that is not used up) has no mark to judge it at,
+                    // so its rule beside the guard runs here, as before.
                     return decision.Allowed && !hooked && last?.Invoke(decision) is { } refusal ? refusal : decision;
                 default:
                     throw new JsonException("an answer this version does not know");

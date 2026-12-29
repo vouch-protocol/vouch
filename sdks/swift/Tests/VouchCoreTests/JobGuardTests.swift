@@ -171,7 +171,8 @@ final class JobGuardTests: XCTestCase {
         let arguments = #"{"customer_id":"C1"}"#
         let resource = try Job.callResource(cardId: job.cardId, arguments: arguments)
         let call = Call("crm_lookup", resource, arguments: arguments)
-        let refused = job.gate.check(try job.sign("crm_lookup", arguments), call, last: refuser.last)
+        let credential = try job.sign("crm_lookup", arguments)
+        let refused = job.gate.check(credential, call, last: refuser.last)
         XCTAssertFalse(refused.allowed)
         XCTAssertEqual(refused.reason, "not a trusted input")
         XCTAssertEqual(refuser.seen.count, 1)
@@ -182,8 +183,9 @@ final class JobGuardTests: XCTestCase {
         let held = try VJ.parse(store.read())
         XCTAssertEqual(held["lines"], .arr([]))
         XCTAssertEqual(held["requests"], .arr([]))
-        // A good call with a fresh credential still gets the slot, and the check ran once for it.
-        XCTAssertTrue(job.gate.check(try job.sign("crm_lookup", arguments), call, last: refuser.last).allowed)
+        // The same credential was not used up: it goes through for a good call,
+        // gets the slot, and the check ran once for it.
+        XCTAssertTrue(job.gate.check(credential, call, last: refuser.last).allowed)
         XCTAssertEqual(refuser.seen.count, 2)
         XCTAssertEqual(try lines(store).map { $0["n"] }, [.int(1)])
     }
@@ -196,6 +198,7 @@ final class JobGuardTests: XCTestCase {
         let refused = job.gate.check(try job.sign("deploy", prod), call, last: Refuser().last)
         XCTAssertEqual(refused.reason, "not a trusted input")
         XCTAssertEqual(try VJ.parse(store.read())["requests"], .arr([]))
+        XCTAssertEqual(try VJ.parse(store.read())["lines"], .arr([]))
     }
 
     func testAMarkedCallIsNotCountedTwice() throws {

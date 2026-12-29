@@ -303,7 +303,8 @@ class JobGuardTest {
             seen.add(first);
             return Decision.refused("the task does not allow this call", null, null, "crm_lookup", first);
         };
-        Decision refused = hooked(f, "crm_lookup", args, f.sign("crm_lookup", args), no);
+        String credential = f.sign("crm_lookup", args);
+        Decision refused = hooked(f, "crm_lookup", args, credential, no);
         assertFalse(refused.allowed());
         assertEquals("the task does not allow this call", refused.reason());
         assertEquals(1, seen.size());
@@ -312,9 +313,9 @@ class JobGuardTest {
         assertEquals("C1", seen.get(0).arguments().get("customer_id"));
         assertEquals(List.of(), list(read(store).get("lines")));
         assertEquals(List.of(), list(read(store).get("requests")));
-        // A later good call, with a fresh credential, still gets the slot.
+        // The refused call used nothing: the same credential then goes through and gets the slot.
         int[] asked = {0};
-        Decision yes = hooked(f, "crm_lookup", args, f.sign("crm_lookup", args), first -> {
+        Decision yes = hooked(f, "crm_lookup", args, credential, first -> {
             asked[0]++;
             return null;
         });
@@ -322,11 +323,11 @@ class JobGuardTest {
         assertEquals(1, asked[0]);
         assertEquals(List.of(1L), column(store, "lines", "n"));
         // An ask line the last check refuses files no request.
-        Decision deploy = hooked(f, "deploy", "{\"env\":\"prod\"}", f.sign("deploy", "{\"env\":\"prod\"}"), no);
+        String deployed = f.sign("deploy", "{\"env\":\"prod\"}");
+        Decision deploy = hooked(f, "deploy", "{\"env\":\"prod\"}", deployed, no);
         assertFalse(deploy.allowed());
         assertEquals(List.of(), list(read(store).get("requests")));
-        assertEquals("job_ask", Family.code(hooked(f, "deploy", "{\"env\":\"prod\"}",
-                f.sign("deploy", "{\"env\":\"prod\"}"), first -> null)));
+        assertEquals("job_ask", Family.code(hooked(f, "deploy", "{\"env\":\"prod\"}", deployed, first -> null)));
         assertEquals(List.of(1L), column(store, "requests", "n"));
     }
 

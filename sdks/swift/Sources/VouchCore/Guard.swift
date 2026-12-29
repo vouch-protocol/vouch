@@ -779,9 +779,6 @@ public final class Guard: @unchecked Sendable {
         let arguments: Json
         var marked = false
         var taken: Json?
-        /// Who the caller is, as the core said at the mark: the would-be yes
-        /// the last check sees.
-        var caller: [Json.Member] = []
 
         var json: Json {
             var members = [Json.Member("storeId", .text(storeId)), Json.Member("arguments", arguments)]
@@ -825,35 +822,35 @@ public final class Guard: @unchecked Sendable {
             case "done":
                 // A yes for a credential that works once comes through the store
                 // only: here, or at the mark before a job card's count.
-                // The last check of a job call ran before the take.
+                // The last check of a job call ran before the mark.
                 return try finished(answer["decision"], yesMayStand: !usedOnce || job.marked)
             case "mark" where answer["then"]?.string == "step":
                 // A call under a job card is marked used first, then counted.
                 guard job.taken == nil, !job.marked, answer["ifFirst"]?.isNull == true else {
                     throw GuardFailure.badAnswer
                 }
-                // The core fills in who the caller is on every refusal.
-                let known = answer["ifUsed"]
-                job.caller = ["issuer", "tier", "passport"].map { Json.Member($0, known?[$0] ?? .null) }
-                if let refused = try markUsed(answer, now: now) { return refused }
-                job.marked = true
-            case "mark":
-                return try mark(answer, now: now, last: last)
-            case "take":
-                guard job.taken == nil else { throw GuardFailure.badAnswer }
-                // The last check runs before any store is asked, so a call it
-                // refuses uses no slot, no request and no yes. A call that is
-                // not used up (consume false) has no mark, so nothing to build
-                // the yes from: there the last check does not run, as before.
-                if job.marked, let last = last {
-                    var pending = try Decision(
-                        .object([Json.Member("allowed", .bool(true))] + job.caller), yesMayStand: true)
+                // The last check runs before the mark, so a call it refuses
+                // uses no credential, no slot, no request and no yes. The would-be
+                // yes says who the caller is, as the core does on every refusal.
+                if let last = last {
+                    let known = answer["ifUsed"]
+                    let caller = ["issuer", "tier", "passport"].map { Json.Member($0, known?[$0] ?? .null) }
+                    var pending = try Decision(.object([Json.Member("allowed", .bool(true))] + caller), yesMayStand: true)
                     pending.arguments = job.arguments.text
                     if let refusal = try last(pending) {
                         guard !refusal.allowed else { throw GuardFailure.badAnswer }
                         return (refusal, Guard.failureLine(refusal))
                     }
                 }
+                if let refused = try markUsed(answer, now: now) { return refused }
+                job.marked = true
+            case "mark":
+                return try mark(answer, now: now, last: last)
+            case "take":
+                guard job.taken == nil else { throw GuardFailure.badAnswer }
+                // The last check ran at the mark. A call that is not used up
+                // (consume false) has no mark, so nothing to build the yes from:
+                // there the last check does not run, as before.
                 job.taken = takeJob(answer["take"], arguments: job.arguments, now: now)
             case "fetch":
                 try fetch(answer["fetch"], livePass: livePass, amount: amount, into: &answers, until: fetchUntil)

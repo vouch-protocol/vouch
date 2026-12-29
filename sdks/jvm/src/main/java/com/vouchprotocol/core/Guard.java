@@ -736,9 +736,7 @@ public final class Guard {
         job.put("storeId", jobStore == null ? null : jobStore.storeId());
         job.put("arguments", jobArguments == null ? new LinkedHashMap<String, Object>() : jobArguments);
         request.put("job", job);
-        // The yes the core would give a job call, kept at its mark, for this
-        // SDK's own last check before the store is asked.
-        Decision wouldBe = null;
+        // A job call asks this SDK's own last check at its mark, never again.
         boolean lastAsked = false;
         request.put("revokedList", revokedNow());
         if (escrowKey != null) request.put("escrowKey", escrowKey);
@@ -765,18 +763,6 @@ public final class Guard {
                 if (job.containsKey("taken")) {
                     throw new BadAnswer("the core asked the job store twice");
                 }
-                // A rule of this SDK's own may still refuse, before the store
-                // is asked: a refused call uses no slot, no request and no yes.
-                if (last != null && wouldBe != null && !lastAsked) {
-                    lastAsked = true;
-                    Decision refusal = last.refusal(wouldBe);
-                    if (refusal != null) {
-                        if (refusal.allowed()) {
-                            throw new BadAnswer("a refusal that allows");
-                        }
-                        return refusal;
-                    }
-                }
                 job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now));
                 continue;
             }
@@ -787,9 +773,9 @@ public final class Guard {
                 if (decision.allowed() && consume && !Boolean.TRUE.equals(job.get("marked"))) {
                     throw new BadAnswer("the core allowed a call and did not mark its credential used");
                 }
-                // A job call asked its last check before the take. A call that
-                // is not used up (consume false) has no job mark to build the
-                // yes from, so it is asked here, as for every other call.
+                // A job call asked its last check at its mark. A call that is
+                // not used up (consume false) has no job mark to build the yes
+                // from, so it is asked here, as for every other call.
                 if (decision.allowed() && last != null && !lastAsked) {
                     Decision refusal = last.refusal(decision);
                     if (refusal != null) decision = refusal;
@@ -809,7 +795,22 @@ public final class Guard {
                     yes.put("issuer", used.get("issuer"));
                     yes.put("tier", used.get("tier"));
                     yes.put("passport", used.get("passport"));
-                    wouldBe = new Decision(yes, arguments);
+                    // A rule of this SDK's own may still refuse, before the
+                    // replay store is asked: a refused call uses no
+                    // credential, no slot, no request and no yes.
+                    if (last != null) {
+                        if (trouble[0] != null) {
+                            throw new BadAnswer(trouble[0]);
+                        }
+                        lastAsked = true;
+                        Decision refusal = last.refusal(new Decision(yes, arguments));
+                        if (refusal != null) {
+                            if (refusal.allowed()) {
+                                throw new BadAnswer("a refusal that allows");
+                            }
+                            return refusal;
+                        }
+                    }
                 }
                 decision = mark(answer, arguments, trouble[0], now, last, jobMark);
                 if (decision == null) {

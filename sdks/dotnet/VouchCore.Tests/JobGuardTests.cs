@@ -238,11 +238,11 @@ public sealed class JobGuardTests : IDisposable
     }
 
     /// <summary>A call through the guard with a rule beside it, as the governor's tool check runs one.</summary>
-    private static Decision Hooked(Family f, string action, string args, Func<Decision, Decision?> last)
+    private static Decision Hooked(Family f, string action, string args, Func<Decision, Decision?> last, string? credential = null)
     {
         using var read = System.Text.Json.JsonDocument.Parse(args);
         var call = new Call(action, Job.CallResource(f.CardId, args));
-        return f.Guard.CheckHooked(f.Sign(action, args), call, read.RootElement.Clone(), last);
+        return f.Guard.CheckHooked(credential ?? f.Sign(action, args), call, read.RootElement.Clone(), last);
     }
 
     [Fact]
@@ -251,12 +251,13 @@ public sealed class JobGuardTests : IDisposable
         var store = new MemoryJobStore();
         var f = new Family(store.StoreId, store);
         const string args = """{"customer_id":"C1"}""";
+        string credential = f.Sign("crm_lookup", args);
         Decision? seen = null;
         Decision refused = Hooked(f, "crm_lookup", args, yes =>
         {
             seen = yes;
             return Decision.Refused(GuardReason.DidNotVerify, "not today", null, "crm_lookup", yes);
-        });
+        }, credential);
         Assert.False(refused.Allowed);
         Assert.Equal("not today", refused.Detail);
         // The rule saw the would-be yes, with who the caller is and the arguments.
@@ -265,11 +266,15 @@ public sealed class JobGuardTests : IDisposable
         Assert.Equal("C1", seen.Arguments.GetProperty("customer_id").GetString());
         Assert.Empty(Read(store)["lines"]!.AsArray());
         Assert.Empty(Read(store)["requests"]!.AsArray());
-        // A later good call with a fresh credential still gets the slot, and the rule runs once.
+        // The refusal used nothing up: the same credential then goes through and gets the slot,
+        // and the rule runs once.
         int asked = 0;
-        Assert.True(Hooked(f, "crm_lookup", args, _ => { asked++; return null; }).Allowed);
+        Assert.True(Hooked(f, "crm_lookup", args, _ => { asked++; return null; }, credential).Allowed);
         Assert.Equal(1, asked);
         Assert.Equal(new[] { "1" }, Column(store, "lines", "n"));
+        // A fresh credential for another customer is counted as well.
+        Assert.True(Hooked(f, "crm_lookup", """{"customer_id":"C2"}""", _ => null).Allowed);
+        Assert.Equal(new[] { "2" }, Column(store, "lines", "n"));
     }
 
     [Fact]
@@ -277,12 +282,14 @@ public sealed class JobGuardTests : IDisposable
     {
         var store = new MemoryJobStore();
         var f = new Family(store.StoreId, store);
-        Decision refused = Hooked(f, "deploy", """{"env":"prod"}""",
-            yes => Decision.Refused(GuardReason.DidNotVerify, "not today", null, "deploy", yes));
+        const string prod = """{"env":"prod"}""";
+        string credential = f.Sign("deploy", prod);
+        Decision refused = Hooked(f, "deploy", prod,
+            yes => Decision.Refused(GuardReason.DidNotVerify, "not today", null, "deploy", yes), credential);
         Assert.False(refused.Allowed);
         Assert.Empty(Read(store)["requests"]!.AsArray());
-        // Without the rule's no, the same call waits for the owner.
-        Assert.Equal("job_ask", Family.Code(Hooked(f, "deploy", """{"env":"prod"}""", _ => null)));
+        // Without the rule's no, the same credential waits for the owner.
+        Assert.Equal("job_ask", Family.Code(Hooked(f, "deploy", prod, _ => null, credential)));
         Assert.Single(Read(store)["requests"]!.AsArray());
     }
 
