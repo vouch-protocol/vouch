@@ -32,7 +32,7 @@ internal static class LimitRules
         {
             string message = err == IntPtr.Zero ? "unknown error" : (Marshal.PtrToStringUTF8(err) ?? "error");
             if (err != IntPtr.Zero) vouch_string_free(err);
-            throw new VouchException(TrustNative.Words(message));
+            throw new VouchException(message);
         }
         string text = Marshal.PtrToStringUTF8(result) ?? "";
         vouch_string_free(result);
@@ -60,7 +60,7 @@ internal static class LimitRules
     }
 
     // JSON writers put another character in the place of half a character pair. Refuse it instead.
-    private static void Check(JsonNode? node)
+    internal static void Check(JsonNode? node)
     {
         switch (node)
         {
@@ -140,6 +140,9 @@ internal static class LimitRules
         => node is JsonValue v && v.TryGetValue(out string? text) ? text : throw NoStep();
 
     internal static string? MaybeText(JsonNode? node) => node is null ? null : Text(node);
+
+    /// <summary>The text a member holds, or null when it holds something else or is not there.</summary>
+    internal static string? TextIfAny(JsonNode? node) => node is JsonValue v && v.TryGetValue(out string? text) ? text : null;
 
     internal static bool Bool(JsonNode? node)
         => node is JsonValue v && v.TryGetValue(out bool yes) ? yes : throw NoStep();

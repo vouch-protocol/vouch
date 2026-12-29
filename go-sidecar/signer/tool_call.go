@@ -218,12 +218,36 @@ func (g *Guard) checkArguments(credential any, call GuardCall, args callArgument
 		made = &text
 	}
 	return g.concluded(call, shown, made, func() GuardDecision {
-		d := g.decideResource(credential, call, text, asSent, err)
+		d := g.decideResource(credential, g.withJobResource(credential, call, args), text, asSent, err)
 		if then != nil && !d.Allowed {
 			then(&d)
 		}
 		return d
 	})
+}
+
+// withJobResource gives the call the arguments its credential signed, and the
+// credential's claimed resource when it is the job call resource of exactly
+// those arguments. A signer may sign the arguments as the tool gets them (the
+// tool's defaults filled in) or as they were sent, as every SDK's guard
+// accepts. The card's lines are checked on the arguments signed: one the call
+// leaves out that a line rules on is refused by the core, so a tool's own
+// default never slips past a line.
+func (g *Guard) withJobResource(credential any, call GuardCall, args callArguments) GuardCall {
+	if args.problem != nil {
+		return call
+	}
+	call.Arguments = args.counted()
+	parsed, _, _ := g.parse(credential)
+	subject, _ := parsed["credentialSubject"].(map[string]any)
+	intent, _ := subject["intent"].(map[string]any)
+	claimed, _ := intent["resource"].(string)
+	if jobResourceFor(claimed, call.Arguments) != "" {
+		call.jobResource = claimed
+	} else if args.sent != nil && jobResourceFor(claimed, args.sent) != "" {
+		call.Arguments, call.jobResource = args.sent, claimed
+	}
+	return call
 }
 
 // decideResource decides a call for the resource its arguments make, or refuses
@@ -237,6 +261,10 @@ func (g *Guard) decideResource(credential any, call GuardCall, text, asSent stri
 	call.Resource = text
 	if asSent != text && g.signedFor(credential, asSent) {
 		call.Resource = asSent
+	} else if call.jobResource != "" {
+		// A call under a job card signs the hash of its arguments, under the
+		// card's resource. The job step checks the card id against the card.
+		call.Resource = call.jobResource
 	}
 	return g.decide(credential, call)
 }

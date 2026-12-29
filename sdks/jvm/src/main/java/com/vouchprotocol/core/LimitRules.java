@@ -46,7 +46,7 @@ final class LimitRules {
             Pointer error = err.getValue();
             String message = error == null ? "unknown error" : NativeText.read(error);
             if (error != null) Loaded.LIB.vouch_string_free(error);
-            throw new Vouch.VouchException(TrustNative.words(message));
+            throw new Vouch.VouchException(message);
         }
         String text = NativeText.read(result);
         Loaded.LIB.vouch_string_free(result);

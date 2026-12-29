@@ -168,7 +168,9 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 
 ### 4.3 Swarm Governance (PAD-022)
 *Agent Population Limits*
-- [ ] Maximum agent population per organization
+- [x] Job cards: the owner signs one card for a whole job, and the agent and every helper it makes share its limits, counted in one place
+- [x] No fixed cap on how many helpers an agent makes, or how deep: the card's limits hold for the whole family, and a server may set a population limit of its own
+- [ ] Maximum agent population per organization, as a server's own choice
 - [ ] Spawn-rate limiting
 - [ ] Agent lifecycle management (creation → active → decommission)
 - [ ] Fleet-level reputation aggregation
@@ -267,7 +269,7 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 | 019 | Glass Channel | Not started | Phase 3.4 |
 | 020 | Ratchet Lock | Not started | Phase 4.2 |
 | 021 | Inverse Capability Scaling | Not started | Phase 4.2 |
-| 022 | Swarm Governance | Not started | Phase 4.3 |
+| 022 | Swarm Governance | In progress (job cards) | Phase 4.3 |
 
 ---
 

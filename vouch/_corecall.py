@@ -25,25 +25,12 @@ from vouch import _core
 
 CoreError = _core.CoreError
 
-# The kind the core puts in front of some messages (vouch_core::error). The
-# Python API reports the message without it.
-_KIND_PREFIXES = (
-    "json error: ",
-    "invalid did: ",
-    "crypto error: ",
-    "invalid multikey: ",
-    "unknown multicodec prefix: ",
-    "threshold signing error: ",
-)
-
 
 def message(error: BaseException) -> str:
-    """The core's message for a refused request, without the error kind."""
-    text = str(error)
-    for prefix in _KIND_PREFIXES:
-        if text.startswith(prefix):
-            return text[len(prefix) :]
-    return text
+    """The core's message for a refused request. The core gives it in plain
+    words, without the kind of error in front (vouch_core::error::plain_words),
+    the same text every other language shows."""
+    return str(error)
 
 
 # The deepest nesting json_text writes: canonicalize reads up to 512 levels.

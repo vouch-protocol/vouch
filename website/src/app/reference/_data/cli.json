@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,audit,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,audit,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,job,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -1156,7 +1156,7 @@
           "name": "what",
           "flags": [],
           "positional": true,
-          "help": "The agent's DID, or the file its grant is in. With nothing, show the list",
+          "help": "The agent's DID, the file its grant is in, a job card file, or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1231,6 +1231,11 @@
         {
           "command": "vouch revoke grant.json",
           "says": "Take back one grant, and every grant made from it.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke robot-card.stop.json",
+          "says": "On a device that counts a job on its own: stop the job there with the owner's signed stop file.",
           "runs": false
         },
         {
@@ -2906,6 +2911,193 @@
           "runs": false
         }
       ]
+    },
+    {
+      "path": "job",
+      "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
+      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. To stop a job: vouch revoke <its card file>.",
+      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--unlocked-owner-key] [prompt ...]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "prompt",
+          "flags": [],
+          "positional": true,
+          "help": "What the agent is to do, in your words; or: approve N",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--tools FILE",
+          "flags": [
+            "--tools"
+          ],
+          "positional": false,
+          "help": "The agent's tools, as a JSON list",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label."
+        },
+        {
+          "name": "--contacts FILE",
+          "flags": [
+            "--contacts"
+          ],
+          "positional": false,
+          "help": "Your contacts, as a JSON list of {name, values}",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{\"name\": \"Asha\", \"values\": {\"email\": \"asha@acme.com\"}}]."
+        },
+        {
+          "name": "--workspace DIR",
+          "flags": [
+            "--workspace"
+          ],
+          "positional": false,
+          "help": "The folder file tools stay inside, and where the agent runs (default: here)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there."
+        },
+        {
+          "name": "--ro PATH",
+          "flags": [
+            "--ro"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may read",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent must read a folder outside its workspace, such as data it works on."
+        },
+        {
+          "name": "--rx PATH",
+          "flags": [
+            "--rx"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may read and run (an interpreter or toolchain)",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment."
+        },
+        {
+          "name": "--rw PATH",
+          "flags": [
+            "--rw"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may change",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent must change files outside its workspace. Keep it rare: the fence only protects what you leave out."
+        },
+        {
+          "name": "--target TARGET",
+          "flags": [
+            "--target"
+          ],
+          "positional": false,
+          "help": "The guard's target name (default: default)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "default",
+          "useWhen": "Give the name your guard uses as its target. A call signed for one target is not taken at another."
+        },
+        {
+          "name": "--job ID",
+          "flags": [
+            "--job"
+          ],
+          "positional": false,
+          "help": "The job (st_...), for approve, --export and the view",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve, --export or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one."
+        },
+        {
+          "name": "--export N",
+          "flags": [
+            "--export"
+          ],
+          "positional": false,
+          "help": "Write waiting request N to a file, to carry to the owner (a device on its own)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on a device that counts on its own, with no link to the owner, when a call waits for the owner's yes. It writes request N to a file and prints the command the owner runs on it."
+        },
+        {
+          "name": "--import FILE",
+          "flags": [
+            "--import"
+          ],
+          "positional": false,
+          "help": "Keep the owner's yes from a file at this counter, so that call goes through once",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on the device when the owner's yes file comes back. The yes is checked, then kept, and the agent's next try of that exact call goes through, once."
+        },
+        {
+          "name": "--file FILE",
+          "flags": [
+            "--file"
+          ],
+          "positional": false,
+          "help": "With approve: sign your yes to a request file, as a file, with no connection",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve when a request came as a file, such as from a drone with no link. You see the exact call, and your yes is written as a file to carry back. A yes for a device lasts until the card ends, and only that device can use it."
+        },
+        {
+          "name": "--unlocked-owner-key",
+          "flags": [
+            "--unlocked-owner-key"
+          ],
+          "positional": false,
+          "help": "Sign with your key even though it is not locked with a passphrase",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key has no passphrase, and you accept the risk: the agent runs as you and could read that key. The card then says so."
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch job \"Fix the login bug and email Asha when done\" --tools tools.json -- python agent.py",
+          "says": "Turn the prompt into a job card, show it, and run the agent under it on Yes.",
+          "runs": false
+        },
+        {
+          "command": "vouch job",
+          "says": "Show the jobs on this computer, their counts and waiting requests.",
+          "runs": false
+        },
+        {
+          "command": "vouch job approve 7",
+          "says": "Say yes to request 7, once, for that exact call.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke ~/.vouch/jobs/st_.../card.json",
+          "says": "Stop a job: every call under its card is refused.",
+          "runs": false
+        }
+      ],
+      "newIn": "4.5.0"
     },
     {
       "path": "connect",

@@ -14,6 +14,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
         _ = AgentIdentity.issueReplica(action:target:resource:options:)
+        _ = AgentIdentity.jobCard(_:to:tools:target:options:)
         _ = AgentIdentity.load(did:)
         _ = AgentIdentity.save(passphrase:keyDir:)
         _ = AgentIdentity.sign(action:target:resource:options:)
@@ -28,10 +29,11 @@ final class FeatureNamesTests: XCTestCase {
         _ = DidKey.didKeyFromEd25519Public(_:)
         _ = DidWebvh.createLog(seed:domain:path:now:)
         _ = Guard.self
+        _ = Guard.callResource(_:template:)
         _ = Guard.check(_:_:)
         _ = Guard.checkAgentCard(_:singleUse:)
         _ = Guard.checkOpenAIToolCall(_:credential:resource:amount:)
-        _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:)
+        _ = Guard.checkToolCall(_:resource:amount:inputSchema:schemaDefaults:peerCertificate:)
         _ = Guard.self
         _ = GuardReason.self
         _ = HasuraWebhook.self

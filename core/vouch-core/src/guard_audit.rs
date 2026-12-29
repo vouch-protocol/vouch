@@ -56,6 +56,7 @@ const RULES: &[(&str, Rule)] = &[
     ("entry", entry_json),
     ("start", start_json),
     ("record", record_json),
+    ("ready", ready_json),
 ];
 
 /// [`rules_json`] for a request given as JSON text, as the bindings send it.
@@ -63,7 +64,7 @@ pub fn rules_json_text(request: String) -> Result<Value> {
     rules_json(&crate::rule_request::read_json_text(&request)?)
 }
 
-/// `{"fn": "place" | "entry" | "start" | "record", ...}`.
+/// `{"fn": "place" | "entry" | "start" | "record" | "ready", ...}`.
 pub fn rules_json(request: &Value) -> Result<Value> {
     rule_from(RULES, request)?(request)
 }
@@ -605,10 +606,36 @@ mod writing {
         };
         Ok(answer)
     }
+
+    /// `{"path"}` to `{"ready"}`: whether an entry could be written to the
+    /// trail now: the file opens for appending (it is made, empty, when it is
+    /// not there yet). A guard asks this before it takes a slot of a job card
+    /// or uses an owner's yes, when the policy requires an entry: a call that
+    /// would be refused for want of one then takes nothing.
+    pub(super) fn ready_json(request: &Value) -> Result<Value> {
+        let members = object(request, &["fn", "path"])?;
+        let path = some_text(members.get("path"))
+            .ok_or_else(|| refused("path is required"))?
+            .to_string();
+        let ready = (|| -> std::result::Result<(), String> {
+            make(Path::new(&path))?;
+            let mut options = std::fs::OpenOptions::new();
+            options.append(true);
+            crate::trail_file::no_follow(&mut options);
+            options.open(&path).map(drop).map_err(|e| why(&e))
+        })()
+        .is_ok();
+        Ok(json!({"ready": ready}))
+    }
 }
 
 #[cfg(feature = "trail-file")]
-use writing::{record_json, start_json};
+use writing::{ready_json, record_json, start_json};
+
+#[cfg(not(feature = "trail-file"))]
+fn ready_json(_: &Value) -> Result<Value> {
+    refuse("this build writes no trail file")
+}
 
 #[cfg(not(feature = "trail-file"))]
 fn start_json(_: &Value) -> Result<Value> {
@@ -742,5 +769,24 @@ mod cannot_record_tests {
     fn the_reason_is_its_words_alone() {
         let said = super::cannot_record("a.jsonl", "json error: permission denied");
         assert!(said.contains("in a.jsonl (permission denied)."), "{said}");
+    }
+}
+
+#[cfg(all(test, feature = "trail-file"))]
+mod ready_tests {
+    use serde_json::json;
+
+    #[test]
+    fn ready_says_whether_an_entry_could_be_written_now() {
+        let mut random = [0u8; 8];
+        crate::random::fill(&mut random).unwrap();
+        let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let folder = std::env::temp_dir().join(format!("vouch-ready-{hex}"));
+        let path = folder.join("trail.jsonl");
+        let ask = |p: &str| super::rules_json(&json!({"fn": "ready", "path": p})).unwrap();
+        assert_eq!(ask(path.to_str().unwrap())["ready"], true);
+        assert_eq!(ask("/proc/no/such/place/trail.jsonl")["ready"], false);
+        assert!(super::rules_json(&json!({"fn": "ready"})).is_err());
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

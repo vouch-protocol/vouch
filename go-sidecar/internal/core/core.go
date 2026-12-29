@@ -648,7 +648,8 @@ func callSecret(f C.vouch_fn1, request map[string]any, secrets map[string][]byte
 // (vouch_proof_rules): {"op": "hashData" | "prepare" | "attach" | "verify" |
 // "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA-44 "secretKey")
 // are spliced into the request and wiped after the call. A refusal of a key
-// or signature by the strict Ed25519 rules starts "crypto error: ".
+// or signature by the strict Ed25519 rules starts "Ed25519 public key " or
+// "Ed25519 signature ".
 func ProofRules(request map[string]any, secrets map[string][]byte) ([]byte, error) {
 	return callSecret(C.vouch_fn1(C.vouch_proof_rules), request, secrets)
 }
@@ -798,6 +799,14 @@ func Ed25519Sign(seed, message []byte) ([]byte, error) {
 // callWiped). An error means no.
 func LimitsRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
+}
+
+// JobRules runs one job card rule (vouch_job_rules): {"fn": "job.check" |
+// "job.guard" | "job.takeStep" | "job.storeTake" | "approval.verify" | ...}.
+// A request can hold the owner's seed, so its text is wiped after the call
+// (see callWiped). An error means no.
+func JobRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_job_rules), request)
 }
 
 // MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |

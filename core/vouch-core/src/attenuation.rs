@@ -740,6 +740,30 @@ pub fn inherit(parent_effective: &Value, child: &Value) -> Value {
     Value::Object(out)
 }
 
+/// True when a link after the first carries a `policy.job` (a job card) that
+/// its parent's effective policy lacks, or a different one. A job card may
+/// only be the first grant of a chain: a child may add a policy key its parent
+/// lacks, so without this rule an agent could write itself a card.
+/// `views` are capability views, root first.
+pub fn job_misplaced(views: &[Value]) -> bool {
+    crate::nesting::deep_guard!(true; views);
+    let job = |v: &Value| v.get("policy").and_then(|p| p.get("job")).cloned();
+    let Some(first) = views.first() else {
+        return false;
+    };
+    let mut effective = first.clone();
+    for child in &views[1..] {
+        if let Some(theirs) = job(child) {
+            match job(&effective) {
+                Some(parent) if json_equal(&parent, &theirs) => {}
+                _ => return true,
+            }
+        }
+        effective = inherit(&effective, child);
+    }
+    false
+}
+
 /// Walk root to leaf comparing each step against its parent's EFFECTIVE
 /// capability (inherited dimensions included). Returns the first offending
 /// dimension; a malformed dimension on the root is reported too.

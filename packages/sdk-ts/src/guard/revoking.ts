@@ -604,7 +604,7 @@ const LOCK_MIN_AGE_MS = 2_000;
  * none). A program id means something only in its own namespace. As
  * `lock_text` in vouch/policy/_edit.py.
  */
-function lockText(fs: Fs): string {
+export function lockText(fs: Fs): string {
   return `${process.pid}@${lockPlace(fs)}\n`;
 }
 
@@ -701,7 +701,7 @@ function letGo(fs: Fs, lock: string, ours: string): void {
  * when what was renamed is not what was judged, it is put back and this
  * waits. Whether the lock may be tried again at once.
  */
-function clearIfLeftBehind(fs: Fs, lock: string): boolean {
+export function clearIfLeftBehind(fs: Fs, lock: string): boolean {
   let text: string;
   let age: number;
   try {

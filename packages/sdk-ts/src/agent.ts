@@ -42,7 +42,9 @@ import {
   openKeystore,
   SLHDSA128,
   StoredIdentity,
+  type StoredKey,
 } from './keystore';
+import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
 import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantResourceProblem } from './grant-chain';
@@ -60,6 +62,20 @@ import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
+import {
+  issueJobCard,
+  reviewJobCard,
+  showJobCard,
+  signJobApproval,
+  signJobStop,
+  suggestJobCard,
+  type JobCardBody,
+  type JobContact,
+  type JobRequest,
+  type JobStore,
+  type JobSuggestRequest,
+  type JobTool,
+} from './job';
 
 export interface AgentCreateOptions {
   defaultExpirySeconds?: number;
@@ -205,15 +221,37 @@ export class Agent {
   }
 
   /**
-   * Rehydrate an Agent from stored keys (no new identity is minted).
+   * Open an existing identity (no new identity is minted).
    *
-   * The keys must belong together: a `publicKeyJwk`, when given, must be the
-   * public half of `privateKeyJwk`, and a did:key DID must name that same key
-   * (a did:web DID names a document, so it cannot be checked offline).
+   * With no arguments, it opens this computer's identity, as Python's
+   * `AgentIdentity.load()` does: the key `VOUCH_KEY` names (a key file or an
+   * inline key), signing as `VOUCH_DID` or the DID the key file names; else
+   * the identity `VOUCH_DID` names among those `vouch init` saved, else the
+   * only one saved. A locked identity opens with `VOUCH_KEY_PASSPHRASE`. The
+   * raw key stays gated. This is how an agent that `vouch job` starts finds
+   * the identity made for it.
+   *
+   * With a key, it opens that key as `did`. The keys must belong together: a
+   * `publicKeyJwk`, when given, must be the public half of `privateKeyJwk`,
+   * and a did:key DID must name that same key (a did:web DID names a
+   * document, so it cannot be checked offline).
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity } from '@vouch-protocol-official/sdk';
+   *
+   * process.env.VOUCH_KEY = 'ephemeral';
+   * await AgentIdentity.load().catch((e) => console.log(e.message)); // names no saved identity
+   * delete process.env.VOUCH_KEY;
+   * // In an agent `vouch job` started: its own identity, from VOUCH_KEY.
+   * ```
    *
    * @throws IdentityError the key is not an Ed25519 private key, or the public
-   *   key or the did:key does not belong to it.
+   *   key or the did:key does not belong to it; with no arguments, no saved
+   *   identity can be used (the message says why and what to run).
+   * @throws KeySourceError `VOUCH_KEY` names no usable key.
    */
+  static load(): Promise<Agent>;
   static load(
     privateKeyJwk: string,
     did: string,
@@ -222,7 +260,23 @@ export class Agent {
       defaultExpirySeconds?: number;
       allowKeyExport?: boolean;
     }
-  ): Agent {
+  ): Agent;
+  static load(
+    privateKeyJwk?: string,
+    did?: string,
+    opts?: {
+      publicKeyJwk?: string;
+      defaultExpirySeconds?: number;
+      allowKeyExport?: boolean;
+    }
+  ): Agent | Promise<Agent> {
+    if (privateKeyJwk === undefined) {
+      if (did !== undefined || opts !== undefined) {
+        return Promise.reject(new TypeError('Agent.load: a DID or options need the private key with them'));
+      }
+      return Agent.loadSaved();
+    }
+    if (did === undefined) throw new TypeError('Agent.load: a private key needs its DID');
     let derived: string;
     try {
       derived = publicJwkFromPrivate(privateKeyJwk);
@@ -260,6 +314,47 @@ export class Agent {
     const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
     return new Agent(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
+  }
+
+  /** `load()` with no arguments: `VOUCH_KEY`, else the saved identity. */
+  private static async loadSaved(): Promise<Agent> {
+    const spec = keySpec(process.env);
+    if (spec !== null && spec.kind === 'ephemeral') {
+      throw new IdentityError(
+        'VOUCH_KEY=ephemeral names no saved identity: make one with AgentIdentity.create(undefined, { persist: false })'
+      );
+    }
+    if (spec !== null) {
+      const key = loadPrivateKey(spec);
+      const did = (process.env[DID_ENV] ?? '').trim() || key.did || didKeyFor(key.privateKeyJwk);
+      const opened = Agent.load(key.privateKeyJwk, did, { allowKeyExport: false });
+      if (key.mldsa44 === undefined) return opened;
+      const extra: StoredKey = {
+        id: MLDSA44_KEY_ID,
+        alg: MLDSA44,
+        publicKey: encodeMLDSA44Public(key.mldsa44.publicKey),
+        privateKey: key.mldsa44.secretKey,
+      };
+      return new Agent({ ...opened.identity, additionalKeys: [extra] }, undefined, false);
+    }
+    const store = new EncryptedFileKeyStore({ password: process.env[PASSPHRASE_ENV] || undefined });
+    const saved = store.identities();
+    if (saved.length === 0) {
+      throw new IdentityError(
+        `no identity is saved in ${store.directory} and VOUCH_KEY is not set. Run: vouch init`
+      );
+    }
+    const named = (process.env[DID_ENV] ?? '').trim();
+    const wanted = named || (saved.length === 1 ? saved[0].did : undefined);
+    if (wanted === undefined) {
+      throw new IdentityError(
+        `${saved.length} identities are saved in ${store.directory}. Set VOUCH_DID to the one to open`
+      );
+    }
+    if (!saved.some((entry) => entry.did === wanted)) {
+      throw new IdentityError(`no identity ${wanted} is saved in ${store.directory}`);
+    }
+    return Agent.fromStore(wanted, store, { allowKeyExport: false });
   }
 
   /**
@@ -368,6 +463,103 @@ export class Agent {
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
     return (await grantFor(this.signerInstance, opts?.parentCredential)).sign(this.signerInstance, opts);
+  }
+
+  /**
+   * Sign a job card for the agent `to`, with this identity as the owner: one
+   * grant for a whole job, which the agent and every helper it makes work
+   * under, with one set of limits counted at `store`. For owners who run a
+   * service; from a terminal, `vouch job` does this.
+   *
+   * The prompt and the tools become the card with no model (the core's
+   * suggester). With `suggest`, your own model proposes the body instead,
+   * and the core puts it through the same floor. The card's screen goes to
+   * `approve(screen, body)`, and only `true` signs. With no `approve` nothing
+   * is signed: a library never waits for someone to type.
+   *
+   * @throws Error there is no `approve`, the owner said no, or the card is
+   *   not one the core takes.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, MemoryJobStore } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const agent = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const card = await owner.jobCard('Look up 20 customers', {
+   *   to: agent.did,
+   *   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }],
+   *   target: 'acme-dev',
+   *   store,
+   *   approve: (screen) => { console.log(screen); return true; },
+   * });
+   * ```
+   */
+  async jobCard(
+    prompt: string,
+    opts: {
+      to: string;
+      tools: JobTool[];
+      target: string;
+      store: JobStore;
+      approve?: (screen: string, body: JobCardBody) => boolean | Promise<boolean>;
+      suggest?: (request: JobSuggestRequest) => JobCardBody | Promise<JobCardBody>;
+      contacts?: JobContact[];
+      endsIn?: number;
+      workspace?: string;
+      keyLocked?: boolean;
+    }
+  ): Promise<VouchCredential> {
+    if (opts.approve === undefined) {
+      throw new Error(
+        'nobody can say yes to this job card here. Pass approve (a function that shows the card and ' +
+          'returns true on yes), or run: vouch job'
+      );
+    }
+    const request: JobSuggestRequest = { prompt, tools: opts.tools };
+    if (opts.contacts !== undefined) request.contacts = opts.contacts;
+    if (opts.workspace !== undefined) request.workspace = opts.workspace;
+    const body =
+      opts.suggest === undefined
+        ? suggestJobCard(request).body
+        : reviewJobCard(await opts.suggest(request), request).body;
+    if (opts.endsIn !== undefined) body.endsIn = opts.endsIn;
+    const labels: Record<string, string> = {};
+    for (const tool of opts.tools) if (tool.label) labels[tool.name] = tool.label;
+    const screen = showJobCard({ body, agentDid: opts.to, labels, fence: 'off', keyLocked: opts.keyLocked ?? false });
+    if ((await opts.approve(screen, body)) !== true) {
+      throw new Error('the owner said no, so no job card was signed');
+    }
+    return issueJobCard(this, opts.to, body, { storeId: opts.store.storeId, target: opts.target });
+  }
+
+  /**
+   * Sign your yes, as the card's owner, to one request a job counter filed
+   * (`store.read().requests`). A yes to a request a device filed on its own
+   * names that device, so only it may spend it, and lasts until the card ends
+   * by default; any other yes lasts 300 seconds by default and at most 900.
+   * Keep it at the counter with `store.approve(request.n, yes, card)`.
+   *
+   * @throws Error this identity is not the card's owner, or the request is not one the core takes.
+   */
+  async signJobApproval(
+    card: VouchCredential | Record<string, unknown>,
+    request: JobRequest | Record<string, unknown>,
+    seconds?: number
+  ): Promise<Record<string, unknown>> {
+    return signJobApproval(this, card, request, seconds);
+  }
+
+  /**
+   * Sign your stop of a card, as its owner: a file every counter of that card
+   * honours (`store.stop(stop, card)`), for the card's whole window. It stops
+   * that card and no other.
+   *
+   * @throws Error this identity is not the card's owner.
+   */
+  async signJobStop(card: VouchCredential | Record<string, unknown>): Promise<Record<string, unknown>> {
+    return signJobStop(this, card);
   }
 
   /**

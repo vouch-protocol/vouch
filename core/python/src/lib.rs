@@ -205,8 +205,10 @@ fn entry(name: &str) -> Option<Entry> {
     })
 }
 
+/// A refusal as Python sees it: in the same plain words as every other
+/// language (`vouch_core::error::plain_words`).
 fn refused(e: impl ToString) -> PyErr {
-    CoreError::new_err(e.to_string())
+    CoreError::new_err(vouch_core::error::plain_words(e.to_string()))
 }
 
 /// FROST-Ed25519 threshold signing (`vouch_core::threshold_json`), for
@@ -346,6 +348,7 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "transport_rules" => vouch_core::transport_rules::rules_json_text,
         "media_rules" => vouch_core::media_rules::rules_json_text,
         "limits_rules" => vouch_core::limits::rules_json_text,
+        "job_rules" => vouch_core::job::rules_json_text,
         "identity_rules" => vouch_core::identity::rules_json_text,
         // The OS vault that keeps the lock of a saved identity (vaultPut,
         // vaultGet, vaultForget). The answer of vaultPut and vaultGet is the

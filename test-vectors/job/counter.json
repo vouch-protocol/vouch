@@ -1,0 +1,1833 @@
+{
+  "about": [
+    "The job counter, played step by step. One card, a lead, a helper, the helper's own helper and a second helper that may deploy.",
+    "Each step: the time, the core's job check of the call, its arguments, what a memory counter answers at that time (taken; the random request id left out), and job.answer.",
+    "events: after that many steps, 'approve' has the owner sign a yes to request n with approval.build (the test owner's seed, at 'now', lasting 'seconds'; the request id is each counter's own) and the counter keeps it; 'stop' stops the job.",
+    "A yes counts only for the agent that asked, and only while it lasts: the counter checks it again each time it would use it.",
+    "end: what the counter holds at the end (request ids left out), and job.family of its members."
+  ],
+  "storeId": "st_Q1JwEcfjTrUkR4C4EngWCg",
+  "owner": {
+    "seed": "bc05534bf0987a3ed8e6aaed0e9907cd2aedc3ba5874e13363d4b2680f49ffc9",
+    "now": "2026-12-28T12:05:00Z"
+  },
+  "card": {
+    "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1"
+    ],
+    "id": "urn:uuid:1c53443d-ba8e-4263-9d99-f2d9a7848bd6",
+    "type": [
+      "VerifiableCredential",
+      "VouchCredential"
+    ],
+    "issuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+    "validFrom": "2026-12-28T21:40:43Z",
+    "validUntil": "2026-12-28T22:40:43Z",
+    "credentialSubject": {
+      "id": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+      "vouchVersion": "1.0",
+      "intent": {
+        "action": [
+          "crm_lookup",
+          "deploy",
+          "send_email"
+        ],
+        "target": "acme-dev",
+        "resource": "job:FQFLEF129tmc3TJ3eN5BdW",
+        "delegatee": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "policy": {
+          "job": {
+            "format": 1,
+            "title": "Look up customers and email Asha",
+            "lines": [
+              {
+                "id": "l1",
+                "action": "crm_lookup",
+                "different": "customer_id",
+                "max": 20
+              },
+              {
+                "id": "l2",
+                "action": "send_email",
+                "where": {
+                  "to": {
+                    "value": "asha@acme.com"
+                  }
+                },
+                "max": 1
+              },
+              {
+                "id": "a1",
+                "action": "deploy",
+                "ask": true
+              }
+            ],
+            "countedAt": {
+              "store": "st_Q1JwEcfjTrUkR4C4EngWCg"
+            }
+          }
+        }
+      }
+    },
+    "proof": {
+      "@context": [
+        "https://www.w3.org/ns/credentials/v2",
+        "https://vouch-protocol.com/contexts/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-28T21:40:43Z",
+      "verificationMethod": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ#z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2CwPyZRic4bFLpgDRgG6zpTPE41SN9AD1BgobAZdYzuv4xon1h3BeSMyASyHqc6d1Qq1di6fSoek2yyy8pk8xf7i"
+    }
+  },
+  "steps": [
+    {
+      "what": "customer 1 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "7ec658c985844c1ccb359eeb79ab7b268fb0376d02182abdc08f2c1d890dc274",
+        "requestKey": "52fcf4163efecfdd71ce05479943b263876065fca5e4d7bb874072481a1dde37",
+        "credentialKey": "33ebe9da1cf0d0531832a9faaed423009d665e26078665da65cba35535dc875a",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "54f73d782a9679f9a2d63e019378451ba03a2924f4ca9847d252d62bce5e3415"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 2 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "aece8aa6c6ef8e4ee3145df3cda8b1ca6d39e4d5dae4a9cdb704c07b2d5ea5d5",
+        "requestKey": "0afe95d5cb8251316a4f79da7e538e2c24aa3094691a8f7e99fa37775c548a58",
+        "credentialKey": "f5af21421a43723427f45f2f62675821ff083087201ec2b7ed6ad0693032faaf",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "18c4c9b10645178daba2bed3e943dbcdcd09f2b3cec563c0dbc35f5960a1e6ed"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C2"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 3 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "727848651ce285f9b9c81c52a78705fb3df8185ef45ab86244274c3e8317ae69",
+        "requestKey": "42564ced6872e89ab641d6611d54aedcdf7f32d7450ae71db38efb5b94951f57",
+        "credentialKey": "e72b4bca109b6dd1450ad9f0ac96055a3abf0397666eb54c9afe4b39bc1302d7",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "ecf3fa02eb125b7f72cc0523e462d38bc0c7e98f8454ebe8c6b8a907cbd4217e"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C3"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 4 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "1317feac7fcf80ce401a3f57a2212fcabacbf2050957ba0380717824f398b92d",
+        "requestKey": "defe30eb35f01206a45c875509dbee6d7f00a3435faa14a8770ef2af5dab3889",
+        "credentialKey": "8c4fdc18f5f2a7cd07c8eeb1add6ab1e258b178b2edfd1d054693a857d579443",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "cc7d360ed63798bdd28024de888574f68fc48fb8c07906f1d1b1df3915ffb7cd"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C4"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 5 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "bdba59a722036c6f8368c69575d5c963ad6f4253c7d53cfcbc14d2dca762ac84",
+        "requestKey": "897da52560446a1b9949808ecbff22f4d210e62e4b47158881a9f52c9f83d95e",
+        "credentialKey": "464810ea877c1dfd41baa6ca14d2ab54f446c545e95b6d5b9cbdd6d7df4be353",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "34a08a3c30844597bb03a11d546922327c969251717414ac96b2e40a0790de0b"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C5"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 6 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "b572fd438318c5dde62d29acce0b4de1d7b2d4f5e2070b1c0bf409850c9f2775",
+        "requestKey": "c2ea2a98d14a2089312dc85795690d78e7f937ce2c5ca23d1111c5fc787229a7",
+        "credentialKey": "202c38583334ad1eb338262cbc0ec475d1676dd12ea0e38ad66c90dbb417b2b8",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "99bbb4e2d39b11cf71d30ab7906a751aa97003507b12966570b2338321d4a4f2"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C6"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 7 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "1451be809bd844c172fc94da1f7b12fae5745ee9d57b187fcc954956ea7f7866",
+        "requestKey": "d4f10812921b5960bc1de5073cf5c76dfc259478a072347a271e3f605d6acf49",
+        "credentialKey": "e76743bccc21a25de81f26e80eff1c7b3123aa56a6170c706665912bb144397e",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "4025e2a9eed067aeaea391f0062f1270ab21976b3478e9b730e9319697706f73"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C7"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 8 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "efc9a05ff47a11d1e53679b783c0cec995b2086a403900e1a2697102565047f7",
+        "requestKey": "242951b31ace5bc1fcc9ee1ff82c4370b1f34abf1e884be457bee548ccf9cba8",
+        "credentialKey": "c30eba72a4c31582f40844974e66f4b5865f0d678e6fe9e26ebb42d5d19030f5",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "f3207ec5690716166d1c1d577e272984e88a1dbd6991f6f8b6f974bcb5eae8f6"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C8"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 9 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "be5e25ba4e4b4091ec1e76a06ba91f91b45352ecbc442c2c7cfd25eba6d3a946",
+        "requestKey": "86808c259ce6ff7a5e55d05c6b530387d21aef69157163d3030ce5be0beaf489",
+        "credentialKey": "0cc5e5142d6b69a431824ed56ea833eed5c3c6fe0d0f9d4543abebe53d6f5e1e",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "7f58193062b09529643c478d34e752f237eb6da33170d877463a934dbd196380"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C9"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 10 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "13046ac01f0cb44e6e6e7c6f7c1b1332e5644785c33bf5c62717b6e20d58cb34",
+        "requestKey": "a55b32516cf9c22953d00a8ba48d50e334f72d7632f18c9e096cf193a231eef0",
+        "credentialKey": "060ed42833123a00f608934eb6fc9654a377fcb0d2ed90f1d4a051321b4917f9",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "bf6e9bb92d96ca36e43eee3b61166cb51dee8e1fa8213c518ebe7016b9c5cc51"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C10"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 11 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "95578d7f303613d54ca4801c43cdc2029392e0bcbafc940bbad54c2d4062cc5d",
+        "requestKey": "438b77d2a911d1d89cea47ca184032b9ce1e1145e4b22517b2414a1d43ee2ae4",
+        "credentialKey": "279bac2b3bac8a1f218125794d61c088eaf33f7066149daf26c790e3f01b0153",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "b4a8586139565ab0f6c3bda8fc3592ff5d1a87abf40777fbbcd001904f3c6087"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C11"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 12 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "f62d74c89ba843cd8e16d9b073c44e911687383551ecc0cf2d38f7ecdb55168d",
+        "requestKey": "e090a434e39610488ea9bf39cfc2088a2762c28c23af3c012019129af7e18bd0",
+        "credentialKey": "f452f834fcb3abb747c33519daec0ad869aedf73e70079cc9f44203f819e06d3",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "39d4e42529abdf1f7b7e44ad68c8b3a0b6050cd52f2afc02e314e724e6f51941"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C12"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 13 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "212523ab1090779e6a5ae74192a3c1ff655655ce4384879ae9cdf2472dc37a8e",
+        "requestKey": "9ed5ef413ed80534f1d7ddfb5906c2c8f6d95d523d6c81dc62b4e27194276e85",
+        "credentialKey": "57f33a415b9a6b46277dadb4a178fc66c9b0e4efbfa0e4262870d3ba319b7d0c",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "c437a7077da908c4f5e32756661fa99dc3c6d845b982061d9a11fdaeaa0834b6"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C13"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 14 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "16945cfb46851a4f23aa4d73f145a417ccb40ba31905750214220a69a67faded",
+        "requestKey": "725391c5787244eee7624c7811d7e5731575410002c76e1a724b772b97dee800",
+        "credentialKey": "b3d9401de7f51ed0920dae6f96f5c8a6c7729a8a2ca42a72e3983a643696a53b",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "092f22e3b7c15d6d952f7d884c3ad358b15e9d19fd117347aca99ef1378bf1e5"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C14"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 15 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "c5fdcb5e8ad7a492bea1868b7d633a38e660a3eac3ce4fcfee525a50d9738380",
+        "requestKey": "04968c2f795719a24eaf9974d98f5634b1e0755c5ed2f273b0dd0da0087fe9fc",
+        "credentialKey": "5e402612bbe6ace3c0123e0b81dce5d82ab5e2a4f015c19f7e666060ba0695a3",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "93b5469324a2fcb481a31667b0311ab5268e83116b5ec5f589dbad4ee5fbbd80"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C15"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 16 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "922df94439e9e269eb7c697a15b02b404d8b3bdb1964d93f038857540cd1a8ee",
+        "requestKey": "7bccf0cfd65a2179ade932979849ef860e455b51060cfce02c4d44c49e0b27ef",
+        "credentialKey": "f5c65c650bf1343e4b8df5238be9576c33f0ffbaa47f88d4ffc88531bc1024ac",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "c6ed92ea990fd5904ca06eb004a60978229d543e7d4bc3271a3b33a63efe2b67"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C16"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 17 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "2d49f5615796cdf719a4af95d55162f46bcb215e8b681f48c5cdccf937536a49",
+        "requestKey": "8a37033b1818e26cef804081c6334d44510426257800b38e254f4210b37a3a24",
+        "credentialKey": "a4dac66c50b12654f81b3da6f12adbbab0971efb689225863c82166ce2c7346a",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "b0bcf88296cee0a067ce0855c0e06b7f8e36c1abec0376df92b34c478fe91231"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C17"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 18 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "fc4c3565179ba26ce9055072e97cab4b29ab7b3e757342e5e244719ae8ebdeda",
+        "requestKey": "8c4e4553e233a9867a8d15ff2c5ef97d2454be6adbb58c08c3796624aa5e71d3",
+        "credentialKey": "4d11a514bfb5e75f528d0d1bd5842dfef43ad90c3f909bfb0d91ebd7a8124208",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "2c7921ef2c4c3eb926385df09c1c05e00f19e5297a1595ab84559a1fd3289515"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C18"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "customer 19 of 20",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "25efd5c81bb90fcb67c28efb2b848b12c061fd7fc9d50b43f4405cb4acca95e7",
+        "requestKey": "c6f35e1aea9d2c6ba39c469149c3d837a8299a414930b985e7f9968b52673151",
+        "credentialKey": "584d8bddb49e784ca1ac75b69752e9b22aecb8572a36a8227bcb0ca510143341",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "afe43f4430ba2dbc9cc59b24c27f304243fab8a09b19611ac4306d7cacff8c76"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C19"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "a helper: c1 is not C1, the 20th",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "98cf09b9ba50ed84ab16418fbcd42be73d47ca2b7cb7eed740fa8c6f3700ef32",
+        "requestKey": "8c5d2fa0d88c3af318bfe7e08888fdfd6949a8539af8bd3472964fc884877032",
+        "credentialKey": "ee7578c25c38f0eb4a6421e6649e5760e781489b5d026d952b845c7e4bf42caf",
+        "caller": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          },
+          {
+            "did": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+            "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "115ce295f3003a91ba10307e96d9e394868aa68b817e2444c46058ba99463758"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "c1"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "the 21st customer: full",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "9368f1feabdf9742d42c5449802522a30c204d19465b9bebe13bcd4cb8f3bfab",
+        "requestKey": "26460df7ef78cdcec2bcccaddbdd29b7fc3b902df56303194c4033d169319811",
+        "credentialKey": "3cb4d41d2eebb56e349c665c4d32661cd049394470a605582a5d9b787c35a18b",
+        "caller": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          },
+          {
+            "did": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+            "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq"
+          },
+          {
+            "did": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+            "parent": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "3445947b73f96a7de78fb255f8f9e5d7b0a99166cd725176bec849ea7247a6b5"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C20"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 20,
+          "limit": 20,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 1
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner."
+      }
+    },
+    {
+      "what": "C5 again takes no slot",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "bdba59a722036c6f8368c69575d5c963ad6f4253c7d53cfcbc14d2dca762ac84",
+        "requestKey": "897da52560446a1b9949808ecbff22f4d210e62e4b47158881a9f52c9f83d95e",
+        "credentialKey": "ebca894052c9abaa9596041925b3b792ea286e2909cb3de6829e1d0a351fe1f9",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "34a08a3c30844597bb03a11d546922327c969251717414ac96b2e40a0790de0b"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C5"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "C20 again: the same open request",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "9368f1feabdf9742d42c5449802522a30c204d19465b9bebe13bcd4cb8f3bfab",
+        "requestKey": "26460df7ef78cdcec2bcccaddbdd29b7fc3b902df56303194c4033d169319811",
+        "credentialKey": "13ed989f91a8c6d540a116a6c0c4a42619946fae0ce432acb2054ccd8e708419",
+        "caller": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          },
+          {
+            "did": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+            "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq"
+          },
+          {
+            "did": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+            "parent": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "3445947b73f96a7de78fb255f8f9e5d7b0a99166cd725176bec849ea7247a6b5"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C20"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 20,
+          "limit": 20,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 1
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner."
+      }
+    },
+    {
+      "what": "another new customer: a new request",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "40a579da9fd35db4c107414313e560f7811fd2ee3330d93eadc3c6364842d850",
+        "requestKey": "4c66b08786309d84ffde21d90ea1b081085589229c8538304b92bb466b969a0e",
+        "credentialKey": "6a653a8fc16d1fdeaa424466a37319b7c46db5dcedaf5aa69dc61dad52f19d23",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "744c068c2cb5368b0aeba5b6ff12be787487eb73c69b46b68a4389fd246125f2"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C21"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l1",
+          "used": 20,
+          "limit": 20,
+          "noun": "customers",
+          "kind": "different"
+        },
+        "request": 2
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 20 of 20 customers used. Ask the owner for more. Request 2 is waiting for the owner."
+      }
+    },
+    {
+      "what": "one signed call shown twice",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "bdba59a722036c6f8368c69575d5c963ad6f4253c7d53cfcbc14d2dca762ac84",
+        "requestKey": "897da52560446a1b9949808ecbff22f4d210e62e4b47158881a9f52c9f83d95e",
+        "credentialKey": "ebca894052c9abaa9596041925b3b792ea286e2909cb3de6829e1d0a351fe1f9",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "34a08a3c30844597bb03a11d546922327c969251717414ac96b2e40a0790de0b"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C5"
+      },
+      "taken": {
+        "answer": "already_used"
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_already_used",
+        "reason": "call already counted",
+        "detail": "This signed call was counted once already. Sign the call again to make a new one."
+      }
+    },
+    {
+      "what": "the one email",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "2edf00665fa026cb2d468d13c23ad9f68a7b84ebbbdc83b8045c4938405d1120",
+        "requestKey": "a8a7694ed17f4b31a6aaf57ab4cb2f9baf0f4d087e4b738dc52107fe14add5cf",
+        "credentialKey": "f88aa0685ab1f47f232de121532ee12271aa8d0d68d90be15f30df4f8ca33f22",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "send_email",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l2",
+            "keyHex": "6045fb27c5785b19548db1d9ba7872a01d4ab0a5a154cc6016d4e0cb09380a9e",
+            "kind": "calls",
+            "lineId": "l2",
+            "noun": "calls to send_email",
+            "limit": 1
+          }
+        ]
+      },
+      "arguments": {
+        "to": "asha@acme.com"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "a second email: full",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "2edf00665fa026cb2d468d13c23ad9f68a7b84ebbbdc83b8045c4938405d1120",
+        "requestKey": "a8a7694ed17f4b31a6aaf57ab4cb2f9baf0f4d087e4b738dc52107fe14add5cf",
+        "credentialKey": "d08006cc646f88302d9a9622b667e6c8a278c085d3554e5a7a103859a94407c4",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "send_email",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l2",
+            "keyHex": "6045fb27c5785b19548db1d9ba7872a01d4ab0a5a154cc6016d4e0cb09380a9e",
+            "kind": "calls",
+            "lineId": "l2",
+            "noun": "calls to send_email",
+            "limit": 1
+          }
+        ]
+      },
+      "arguments": {
+        "to": "asha@acme.com"
+      },
+      "taken": {
+        "answer": "full",
+        "full": {
+          "lineId": "l2",
+          "used": 1,
+          "limit": 1,
+          "noun": "calls to send_email",
+          "kind": "calls"
+        },
+        "request": 3
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_full",
+        "reason": "job limit reached",
+        "detail": "Stopped: 1 of 1 calls to send_email used. Ask the owner for more. Request 3 is waiting for the owner."
+      }
+    },
+    {
+      "what": "deploy waits for the owner",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "requestKey": "a73b91ce2104f09d8841ed7f9e451ae2941117f3962f67b5c7a6fc7b1069ba5b",
+        "credentialKey": "4aef090fe42e89d62ea22380cda6c837e9ad777f3db5b24c3eccfdf84fbebdd9",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:a1",
+            "keyHex": "4cbc0ea99df57d7aabfa8efa26a5752d4d98831bb856031d82a22b4acacffa33",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 4
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 4 is waiting for the owner."
+      }
+    },
+    {
+      "what": "another helper asks for the same deploy: the lead's yes is not its own",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "requestKey": "15201b51f62cfee752739d1af1095f6fbf8891ee9ec22a292522fbf8d0c20d41",
+        "credentialKey": "ca88cd0f0542b03e8edea6f65b1ddcb6de636c3309e372ddc70f43f1ff3d466d",
+        "caller": "did:key:z6MknLsmHRpUDhnTA97exXXc7wjCbr2E3Wpo7HLskyGeKuza",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          },
+          {
+            "did": "did:key:z6MknLsmHRpUDhnTA97exXXc7wjCbr2E3Wpo7HLskyGeKuza",
+            "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:a1",
+            "keyHex": "4cbc0ea99df57d7aabfa8efa26a5752d4d98831bb856031d82a22b4acacffa33",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 5
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 5 is waiting for the owner."
+      }
+    },
+    {
+      "what": "the owner said yes: deploy goes once",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "requestKey": "a73b91ce2104f09d8841ed7f9e451ae2941117f3962f67b5c7a6fc7b1069ba5b",
+        "credentialKey": "107264ea0d9b06857afad94cfef72621aeb613820dd9f8c5fd4f639746d701b1",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:a1",
+            "keyHex": "4cbc0ea99df57d7aabfa8efa26a5752d4d98831bb856031d82a22b4acacffa33",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "allowed"
+      },
+      "answer": {
+        "allowed": true
+      }
+    },
+    {
+      "what": "a second deploy asks again",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "requestKey": "a73b91ce2104f09d8841ed7f9e451ae2941117f3962f67b5c7a6fc7b1069ba5b",
+        "credentialKey": "ff2acb00a35b48178518e41512c0ada921707c6fc55fe3a1b297929967f9c626",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:a1",
+            "keyHex": "4cbc0ea99df57d7aabfa8efa26a5752d4d98831bb856031d82a22b4acacffa33",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 6
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 6 is waiting for the owner."
+      }
+    },
+    {
+      "what": "a yes that ran out is no yes when it is used: asked again",
+      "now": "2026-12-28T12:07:00Z",
+      "check": {
+        "kind": "ask",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "requestKey": "a73b91ce2104f09d8841ed7f9e451ae2941117f3962f67b5c7a6fc7b1069ba5b",
+        "credentialKey": "145729c90ad46b92792f234fc6b568a4d6d54713468561c7062c29c6d2b28986",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "deploy",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:a1",
+            "keyHex": "4cbc0ea99df57d7aabfa8efa26a5752d4d98831bb856031d82a22b4acacffa33",
+            "kind": "ask",
+            "lineId": "a1",
+            "noun": "calls to deploy"
+          }
+        ]
+      },
+      "arguments": {
+        "env": "prod"
+      },
+      "taken": {
+        "answer": "need_approval",
+        "request": 7
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_ask",
+        "reason": "needs the owner's approval",
+        "detail": "Waiting: 'deploy' needs the owner's yes first. Ask the owner. Request 7 is waiting for the owner."
+      }
+    },
+    {
+      "what": "stopped: even a counted customer",
+      "now": "2026-12-28T12:05:00Z",
+      "check": {
+        "kind": "limited",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "cardIssuer": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+        "cardStore": "st_Q1JwEcfjTrUkR4C4EngWCg",
+        "callDigest": "7ec658c985844c1ccb359eeb79ab7b268fb0376d02182abdc08f2c1d890dc274",
+        "requestKey": "52fcf4163efecfdd71ce05479943b263876065fca5e4d7bb874072481a1dde37",
+        "credentialKey": "4128ce7d6c315a27d1f04ca49437c6d9e753ac37fe22744ab4d9263a9c95aa0b",
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "family": [
+          {
+            "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+            "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+          }
+        ],
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "title": "Look up customers and email Asha",
+        "takes": [
+          {
+            "key": "job:uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg:l1",
+            "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+            "kind": "different",
+            "lineId": "l1",
+            "noun": "customers",
+            "limit": 20,
+            "valueDigest": "54f73d782a9679f9a2d63e019378451ba03a2924f4ca9847d252d62bce5e3415"
+          }
+        ]
+      },
+      "arguments": {
+        "customer_id": "C1"
+      },
+      "taken": {
+        "answer": "stopped"
+      },
+      "answer": {
+        "allowed": false,
+        "code": "job_stopped",
+        "reason": "job stopped",
+        "detail": "Stopped: the owner stopped this job."
+      }
+    }
+  ],
+  "events": [
+    {
+      "after": 28,
+      "kind": "approve",
+      "n": 4,
+      "seed": "bc05534bf0987a3ed8e6aaed0e9907cd2aedc3ba5874e13363d4b2680f49ffc9",
+      "seconds": 300,
+      "now": "2026-12-28T12:05:00Z"
+    },
+    {
+      "after": 31,
+      "kind": "approve",
+      "n": 6,
+      "seed": "bc05534bf0987a3ed8e6aaed0e9907cd2aedc3ba5874e13363d4b2680f49ffc9",
+      "seconds": 60,
+      "now": "2026-12-28T12:05:00Z"
+    },
+    {
+      "after": 32,
+      "kind": "stop"
+    }
+  ],
+  "end": {
+    "lines": [
+      {
+        "keyHex": "1a49dd0b326c27ac16aaf7cb0b2bfe582d7637bd1d9db5951acc1ca2c57719ed",
+        "n": 20,
+        "total": 0,
+        "values": 20
+      },
+      {
+        "keyHex": "4cbc0ea99df57d7aabfa8efa26a5752d4d98831bb856031d82a22b4acacffa33",
+        "n": 1,
+        "total": 0,
+        "values": 0
+      },
+      {
+        "keyHex": "6045fb27c5785b19548db1d9ba7872a01d4ab0a5a154cc6016d4e0cb09380a9e",
+        "n": 1,
+        "total": 0,
+        "values": 0
+      }
+    ],
+    "requests": [
+      {
+        "kind": "full",
+        "lineId": "l1",
+        "callDigest": "9368f1feabdf9742d42c5449802522a30c204d19465b9bebe13bcd4cb8f3bfab",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "arguments": {
+          "customer_id": "C20"
+        },
+        "caller": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+        "title": "Look up customers and email Asha",
+        "n": 1,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "full",
+        "lineId": "l1",
+        "callDigest": "40a579da9fd35db4c107414313e560f7811fd2ee3330d93eadc3c6364842d850",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "crm_lookup",
+        "target": "acme-dev",
+        "arguments": {
+          "customer_id": "C21"
+        },
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "title": "Look up customers and email Asha",
+        "n": 2,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "full",
+        "lineId": "l2",
+        "callDigest": "2edf00665fa026cb2d468d13c23ad9f68a7b84ebbbdc83b8045c4938405d1120",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "send_email",
+        "target": "acme-dev",
+        "arguments": {
+          "to": "asha@acme.com"
+        },
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "title": "Look up customers and email Asha",
+        "n": 3,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "title": "Look up customers and email Asha",
+        "n": 4,
+        "approved": true,
+        "used": true
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6MknLsmHRpUDhnTA97exXXc7wjCbr2E3Wpo7HLskyGeKuza",
+        "title": "Look up customers and email Asha",
+        "n": 5,
+        "approved": false,
+        "used": false
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "title": "Look up customers and email Asha",
+        "n": 6,
+        "approved": true,
+        "used": false
+      },
+      {
+        "kind": "ask",
+        "lineId": "a1",
+        "callDigest": "a27a2b59b78057a6dcc20ae8474ea1478f54910d256e879e46e6aac8227d690c",
+        "cardDigest": "uEiBc_MYgxlYdKjEyjpGJ5Hyr-8vBnWn3xre0z4r-OdIHfg",
+        "cardId": "FQFLEF129tmc3TJ3eN5BdW",
+        "action": "deploy",
+        "target": "acme-dev",
+        "arguments": {
+          "env": "prod"
+        },
+        "caller": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "title": "Look up customers and email Asha",
+        "n": 7,
+        "approved": false,
+        "used": false
+      }
+    ],
+    "members": [
+      {
+        "did": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+        "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq"
+      },
+      {
+        "did": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+        "parent": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP"
+      },
+      {
+        "did": "did:key:z6MknLsmHRpUDhnTA97exXXc7wjCbr2E3Wpo7HLskyGeKuza",
+        "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq"
+      },
+      {
+        "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+        "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ"
+      }
+    ],
+    "family": {
+      "members": [
+        {
+          "did": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+          "parent": "did:key:z6Mknmb4cbR1oJNuAagspnLLwroJrH6XktYMPsD4gShywFHQ",
+          "depth": 0,
+          "helpers": 2
+        },
+        {
+          "did": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+          "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+          "depth": 1,
+          "helpers": 1
+        },
+        {
+          "did": "did:key:z6MknLsmHRpUDhnTA97exXXc7wjCbr2E3Wpo7HLskyGeKuza",
+          "parent": "did:key:z6MkuctmPTZZAfLHd7tC7JSzvFyrXvvMedTtnBJXqcF4F4Xq",
+          "depth": 1,
+          "helpers": 0
+        },
+        {
+          "did": "did:key:z6Mkhy3YogdRhLihmW62SmCfx3NPuX7JuJvRZRMxEzWG6piQ",
+          "parent": "did:key:z6Mkh83bBJgAZZ7mJ5qiQQptUakSkD1V2NPePYFw1FsvpfqP",
+          "depth": 2,
+          "helpers": 0
+        }
+      ],
+      "count": 4,
+      "helpers": 3,
+      "depth": 2,
+      "note": "Your agent now has 3 helpers, 2 levels deep."
+    }
+  }
+}

@@ -747,7 +747,7 @@ The second verifier trusts someone else, so it refuses the chain, and names the 
 
 Two reasons.
 
-**It looks like a stolen key.** Every running agent checks in with heartbeats, and one identity can hold one live session at a time. Two copies with one key open two sessions at once. That is exactly what a copied, stolen key looks like, so the heartbeat check stops the agent. See [Heartbeats and live trust](/concepts/heartbeats/).
+**It looks like a stolen key.** Every running agent checks in with heartbeats, and one identity can hold one live session at a time. Two copies with one key open two sessions at once. That is exactly what a copied, stolen key looks like, so the heartbeat check stops the agent. This applies where the guard requires a live pass. See [Heartbeats and live trust](/concepts/heartbeats/).
 
 **You can't tell the copies apart.** With one identity, every log line says the same name. When one copy does something odd, you can't say which one it was, or stop only that one.
 
@@ -900,7 +900,7 @@ So an attacker who blocks the network gets a refusal, never a pass.
 
 A server keeps a fetched list for up to 5 minutes. So a cancel shows up within about 5 minutes.
 
-For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on, and guards refuse it at once on sensitive and critical actions. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
+For an agent that must stop this second, use heartbeats. The authority behind the agent moves its status on and bumps its counter. For sensitive and critical actions, a guard that requires a live pass and has the new counter refuses the agent at once. For a critical action, the guard can also ask the authority to co-sign its status live, at that moment. See [Heartbeats and live trust](/concepts/heartbeats/).
 
 To stop one copy of an agent and keep the others running, give each copy its own identity. See [Copies of an agent](/concepts/replicas/).
 
@@ -922,7 +922,7 @@ One thing to get right: the list gives each credential a slot. Save its counter 
 
 ## It is not instant everywhere
 
-Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats.
+Revoking does not stop a credential everywhere in the same second. Servers see it the next time they fetch the list, within about 5 minutes. For an instant stop, use heartbeats: on sensitive and critical actions, a guard that requires a live pass and has the new counter from the authority refuses the agent at once.
 
 ## Stop an agent from your own code
 
@@ -1163,9 +1163,9 @@ A credential signed in the morning can't know any of this. Something has to keep
 1. Every minute, the agent sends a signed heartbeat to a vitals service. A vitals service is a small service, with an identity of its own, that keeps an eye on agents.
 2. The vitals service checks the heartbeat follows on from the last one.
 3. It answers with a live pass that lasts 2 minutes. The live pass says "this agent was here a moment ago".
-4. A guard asks for a current live pass with each call.
+4. A guard that requires a live pass asks for a current one with each call.
 
-If the agent stops sending, its live pass runs out, and trust ends on its own. There is nothing to clean up.
+If the agent stops sending, its live pass runs out, and trust ends on its own. There is nothing to clean up. This applies where the guard requires a live pass.
 
 ## The vitals service and the guard
 
@@ -1190,7 +1190,7 @@ So if you run copies of an agent on purpose, give each copy its own identity. Th
 
 The authority behind an agent publishes a signed status, with a counter that only goes up. Suspend the agent, and the counter moves.
 
-Guards compare the counter and refuse old live passes at once. You choose how strict to be, for each kind of action:
+For sensitive and critical actions, a guard that requires a live pass and has the new counter refuses old live passes at once. You choose how strict to be, for each kind of action:
 
 - **Routine** (the default): time alone.
 - **Sensitive:** also checks the counter.

@@ -21,6 +21,9 @@ an `eddsa-jcs-2022` Data Integrity proof. The key never reaches the model.
 - `verify(credential_json, ...)`: check a credential another agent or service
   presented. An issuer this server does not trust answers `UNTRUSTED ISSUER`.
 - `get_identity()`: the DID this server signs as.
+- `job_status()`: under a job card, what is used so far and the calls waiting
+  for the owner's yes. Under a card, give `sign` the call's `arguments` (a JSON
+  object) instead of a resource. Only the owner can approve or stop the job.
 - `delegate(action, target, resource, to=None, valid_seconds=None, max_spend=None, ...)`:
   hand a narrowed grant to another agent's DID. `max_spend` caps what one
   action under it may spend.
