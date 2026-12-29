@@ -1065,3 +1065,5 @@ Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPa
 `signer.NewFileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
+
+Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `signer.ProvePosition`, `signer.CheckPipelineStep`, `signer.CheckAdvancement`, `signer.RegisterConcern`, `signer.DecideStepAdmission`, `signer.CheckRedlineOrdering`, `signer.CollectDisclosureRound`, `signer.AuthorizeOversightStep`, `signer.AdmitWorkload`, `signer.AttestRestraint`.

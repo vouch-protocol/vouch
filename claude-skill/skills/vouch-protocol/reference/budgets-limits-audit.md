@@ -518,6 +518,7 @@ What to know:
 - **Money is exact.** Pass amounts as text, such as `"40.25"`.
 - **A refusal from a pace keeper never means "use your default rate".** Keep
   the last pace.
-- **The other pacing checks** (ordering, device census, disclosure, dissent,
-  prediction records, safety lines, custody and oversight) and the domain grade
-  are used from Python.
+- **The other pacing checks** (ordering, the device census, proof of restraint,
+  compute custody, oversight, registered steps, safety lines, the pipeline
+  bound, two-sided disclosure, sealed concerns and the sequential delay) are in
+  every language too. The domain grade is used from Python.

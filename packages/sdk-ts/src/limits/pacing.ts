@@ -9,27 +9,13 @@
 import { b64 } from '../core';
 import type { Signer } from '../signer';
 import { BudgetPublicKey, publicKeyMember } from './budgets';
+import { ask, signed } from './rules';
 import { LimitStore, limitStoreOrDefault, limitsCall, protocolNow, runLimit } from './store';
 
 type Json = Record<string, unknown>;
 
 /** A time, or a protocol time already written. */
 export type PacingTime = Date | string;
-
-function ask<T>(name: string, request: Json, member: string): T {
-  return limitsCall<Record<string, T>>({ ...request, fn: `pacing.${name}` })[member];
-}
-
-/** Sign, with `signer`, the unsigned credential a rule makes. */
-async function signed(signer: Signer, name: string, issuerMember: string, request: Json): Promise<Json> {
-  const now = new Date();
-  const credential = ask<Json>(
-    name,
-    { ...request, [issuerMember]: signer.getDid(), validFrom: protocolNow(now) },
-    'credential'
-  );
-  return signer.attachProof(credential, { created: now });
-}
 
 function holderKeys(keys: Record<string, BudgetPublicKey>): Json {
   return Object.fromEntries(Object.entries(keys).map(([did, key]) => [did, publicKeyMember(key)]));
@@ -59,7 +45,7 @@ export interface PaceEpochOptions {
  * ```
  */
 export function paceEpoch(options: PaceEpochOptions): Json {
-  return ask('pace.paceEpoch', { ...options, effectiveFrom: protocolNow(options.effectiveFrom) }, 'record');
+  return ask('pace.paceEpoch', { ...options, effectiveFrom: protocolNow(options.effectiveFrom) }, 'record', 'o');
 }
 
 /**
@@ -74,7 +60,7 @@ export function paceEpoch(options: PaceEpochOptions): Json {
  * ```
  */
 export function epochDigest(record: Json): string {
-  return ask('pace.epochDigest', { record }, 'digest');
+  return ask('pace.epochDigest', { record }, 'digest', 's');
 }
 
 /**
@@ -147,7 +133,7 @@ export function verifyEpoch(
   return ask(
     'pace.verifyEpoch',
     { record, endorsements, policy, holderPublicKeys: holderKeys(holderPublicKeys) },
-    'reasons'
+    'reasons', 'ls'
   );
 }
 
@@ -169,7 +155,7 @@ export function selectEpoch(
   return ask(
     'pace.selectEpoch',
     { records, at: protocolNow(options.at), floorEpoch: options.floorEpoch, lastAccepted: options.lastAccepted },
-    'record'
+    'record', 'o?'
   );
 }
 
@@ -205,7 +191,7 @@ export function effectiveLambda(record: Json | null, options: EffectiveLambdaOpt
       lastObserved: lastObserved === undefined ? undefined : protocolNow(lastObserved),
       at: protocolNow(at),
     },
-    'lambda'
+    'lambda', 'n'
   );
 }
 
@@ -229,7 +215,7 @@ export function effectiveStanding(options: {
   return ask(
     'pace.effectiveStanding',
     { ...options, anchoredAt: protocolNow(options.anchoredAt), at: protocolNow(options.at) },
-    'standing'
+    'standing', 'n'
   );
 }
 
@@ -244,7 +230,7 @@ export function effectiveStanding(options: {
  * ```
  */
 export function permittedClasses(standing: number, thresholds?: Record<string, number>): string[] {
-  return ask('pace.permittedClasses', { standing, thresholds }, 'classes');
+  return ask('pace.permittedClasses', { standing, thresholds }, 'classes', 'ls');
 }
 
 /**
@@ -258,7 +244,7 @@ export function permittedClasses(standing: number, thresholds?: Record<string, n
  * ```
  */
 export function permits(consequenceClass: string, standing: number, thresholds?: Record<string, number>): boolean {
-  return ask<unknown>('pace.permits', { consequenceClass, standing, thresholds }, 'permits') === true;
+  return ask<boolean>('pace.permits', { consequenceClass, standing, thresholds }, 'permits', 'b');
 }
 
 /**
@@ -273,7 +259,7 @@ export function permits(consequenceClass: string, standing: number, thresholds?:
  * ```
  */
 export function halfLifeSeconds(paceLambda: number): number {
-  return ask<number | null>('pace.halfLifeSeconds', { paceLambda }, 'seconds') ?? Infinity;
+  return ask<number | null>('pace.halfLifeSeconds', { paceLambda }, 'seconds', 'n?') ?? Infinity;
 }
 
 /** What {@link PaceKeeper.accept} found. */
@@ -386,7 +372,7 @@ function tensorList(tensors: readonly Tensor[]): Json[] {
  * ```
  */
 export function canonicalTensorDigest(tensors: readonly Tensor[]): string {
-  return ask('loadAuth.canonicalTensorDigest', { tensors: tensorList(tensors) }, 'digest');
+  return ask('loadAuth.canonicalTensorDigest', { tensors: tensorList(tensors) }, 'digest', 's');
 }
 
 /**
@@ -401,7 +387,7 @@ export function canonicalTensorDigest(tensors: readonly Tensor[]): string {
  * ```
  */
 export function deriveWeightIdentifier(tensorDigest: string): string {
-  return ask('loadAuth.deriveWeightIdentifier', { tensorDigest }, 'identifier');
+  return ask('loadAuth.deriveWeightIdentifier', { tensorDigest }, 'identifier', 's');
 }
 
 /**
@@ -416,7 +402,7 @@ export function deriveWeightIdentifier(tensorDigest: string): string {
  * ```
  */
 export function identifierFor(tensors: readonly Tensor[]): string {
-  return ask('loadAuth.identifierFor', { tensors: tensorList(tensors) }, 'identifier');
+  return ask('loadAuth.identifierFor', { tensors: tensorList(tensors) }, 'identifier', 's');
 }
 
 export interface LoadAuthorizationOptions {
@@ -451,7 +437,7 @@ export function loadAuthorization(options: LoadAuthorizationOptions): Json {
   return ask(
     'loadAuth.loadAuthorization',
     { ...options, anchoredAt: protocolNow(options.anchoredAt) },
-    'record'
+    'record', 'o'
   );
 }
 
@@ -472,7 +458,7 @@ export function loadAuthorization(options: LoadAuthorizationOptions): Json {
  * ```
  */
 export function authorizationDigest(record: Json): string {
-  return ask('loadAuth.authorizationDigest', { record }, 'digest');
+  return ask('loadAuth.authorizationDigest', { record }, 'digest', 's');
 }
 
 /**
@@ -533,7 +519,7 @@ export function runtimeAttestation(
  * ```
  */
 export function attenuateEnvelope(envelope: Json, standing: number, thresholds?: Record<string, number>): Json {
-  return ask('loadAuth.attenuateEnvelope', { envelope, standing, thresholds }, 'envelope');
+  return ask('loadAuth.attenuateEnvelope', { envelope, standing, thresholds }, 'envelope', 'o');
 }
 
 /**
@@ -549,7 +535,7 @@ export function attenuateEnvelope(envelope: Json, standing: number, thresholds?:
  * ```
  */
 export function isAttenuation(derived: Json, authorized: Json): boolean {
-  return ask<unknown>('loadAuth.isAttenuation', { derived, authorized }, 'attenuation') === true;
+  return ask<boolean>('loadAuth.isAttenuation', { derived, authorized }, 'attenuation', 'b');
 }
 
 export interface CheckLoadOptions {
@@ -818,5 +804,5 @@ export function chainCensus(
  * ```
  */
 export function censusDeviceDids(enrollments: readonly Json[]): string[] {
-  return ask('census.censusDeviceDids', { enrollments }, 'deviceDids');
+  return ask('census.censusDeviceDids', { enrollments }, 'deviceDids', 'ls');
 }
