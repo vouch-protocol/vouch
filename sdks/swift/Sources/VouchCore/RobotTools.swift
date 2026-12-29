@@ -148,30 +148,12 @@ private func robotRules(_ request: Json) throws -> Json {
 }
 
 /// A robot tools rule that signs. The request `members` gets the member `who`,
-/// `{"did": did, "seed": <seed in standard base64>}`. The seed is written as
-/// base64 straight into the request's UTF-8 bytes, so no string of it is ever
-/// made, and those bytes are wiped after the call (the core wipes its copy).
+/// `{"did": did, "seed": <seed in standard base64>}`. Swift strings cannot be
+/// wiped, so the request text that carries the seed stays in memory until it
+/// is freed. The seed's own bytes (`Data`) are wiped by their owner.
 private func signedRobotRules(_ members: [Member], who: String, did: String, seed: Data) throws -> Json {
-    let rest = Data(Json.object(members.filter { $0.name != who }).text.utf8)
-    let head = Data(("{" + Json.string(who).text + ":{\"did\":" + Json.string(did).text + ",\"seed\":\"").utf8)
-    var encoded = seed.base64EncodedData()
-    let more = rest.count > 2
-    // head, the base64 seed, "}, the rest after its "{" (or "}" when empty).
-    var request = Data(capacity: head.count + encoded.count + 2 + (more ? rest.count : 1))
-    defer {
-        request.resetBytes(in: 0..<request.count)
-        encoded.resetBytes(in: 0..<encoded.count)
-    }
-    request.append(head)
-    request.append(encoded)
-    request.append(contentsOf: [UInt8(ascii: "\""), UInt8(ascii: "}")])
-    if more {
-        request.append(UInt8(ascii: ","))
-        request.append(rest.dropFirst())
-    } else {
-        request.append(UInt8(ascii: "}"))
-    }
-    return try JsonReader.read(VouchCore.robotToolsRulesBytes(requestJson: request))
+    let person: Json = .object([Member("did", .string(did)), Member("seed", .string(seed.base64EncodedString()))])
+    return try robotRules(.object([Member(who, person)] + members.filter { $0.name != who }))
 }
 
 private func get(_ value: Json, _ name: String) -> Json { value[name] ?? .null }

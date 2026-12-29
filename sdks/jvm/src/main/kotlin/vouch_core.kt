@@ -1323,8 +1323,6 @@ internal interface UniffiForeignFutureCompleteVoid : com.sun.jna.Callback {
 
 
 
-
-
 // A JNA Library to expose the extern-C FFI definitions.
 // This is an implementation detail which will be called internally by the public API.
 
@@ -1471,8 +1469,6 @@ internal interface UniffiLib : Library {
     fun uniffi_vouch_core_uniffi_fn_func_revoked_list_file(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
-    ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_robot_tools_rules_bytes(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(`paramsJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -2198,8 +2194,6 @@ internal interface UniffiLib : Library {
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules(
     ): Short
-    fun uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules_bytes(
-    ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update(
     ): Short
     fun uniffi_vouch_core_uniffi_checksum_func_robotics_attach_status(
@@ -2893,9 +2887,6 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules() != 30820.toShort()) {
-        throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
-    }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules_bytes() != 17435.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 22935.toShort()) {
@@ -5119,16 +5110,6 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     uniffiRustCallWithError(CoreException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(
         FfiConverterString.lower(`requestJson`),_status)
-}
-    )
-    }
-    
-
-    @Throws(CoreException::class) fun `robotToolsRulesBytes`(`requestJson`: kotlin.ByteArray): kotlin.String {
-            return FfiConverterString.lift(
-    uniffiRustCallWithError(CoreException) { _status ->
-    UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_robot_tools_rules_bytes(
-        FfiConverterByteArray.lower(`requestJson`),_status)
 }
     )
     }

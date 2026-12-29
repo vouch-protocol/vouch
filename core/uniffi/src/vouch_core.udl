@@ -776,10 +776,6 @@ namespace vouch_core {
     // JSON rule entry ({"fn": ...}).
     [Throws=CoreError]
     string robot_tools_rules(string request_json);
-    // robot_tools_rules on the request's UTF-8 bytes, for a request that holds
-    // a seed: the core wipes its copy of the bytes, and the caller wipes its own.
-    [Throws=CoreError]
-    string robot_tools_rules_bytes(bytes request_json);
     [Throws=CoreError]
     MediaBytes media_bytes(string request_json, bytes data);
 

@@ -2851,18 +2851,6 @@ pub fn robot_tools_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::robot_tools::rules_json_text)
 }
 
-/// [`robot_tools_rules`] on the request's UTF-8 bytes, for a request that
-/// holds a seed. A language whose strings cannot be wiped (Swift) builds the
-/// request as bytes with the seed spliced in and wipes them after the call;
-/// the core wipes its own copy.
-pub fn robot_tools_rules_bytes(request_json: Vec<u8>) -> Result<String, CoreError> {
-    let text = String::from_utf8(request_json).map_err(|e| {
-        zeroize::Zeroize::zeroize(&mut e.into_bytes());
-        CoreError::Core("the request is not UTF-8 text".into())
-    })?;
-    secret_json_rule(text, vouch_core::robot_tools::rules_json_text)
-}
-
 /// The media rules that read a whole file or sound (see `vouch_media_bytes`).
 /// `data` in the answer is the marked sound of "watermarkEmbed", else None.
 pub fn media_bytes(request_json: String, data: Vec<u8>) -> Result<MediaBytes, CoreError> {
