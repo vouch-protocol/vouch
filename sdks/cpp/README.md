@@ -935,3 +935,24 @@ Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`)
 `vouch::FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `vouch::MemoryLimitStore` there, or keep the file on Linux or macOS.
 
 Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
+
+## Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits. Include `vouch_job.hpp`.
+
+```cpp
+auto store = std::make_shared<vouch::job::MemoryJobStore>();  // or vouch::job::FileJobStore(id, "", true)
+vouch::JobCardOptions options;
+options.to = agent.did();
+options.tools_json = R"([{"name": "crm_lookup", "arguments": ["customer_id"]}])";
+options.target = "acme-dev";
+options.store = store;
+options.approve = [](const std::string& screen, const std::string&) { std::cout << screen; return true; };
+const std::string card = owner.job_card("Look up 20 customers", options);
+
+vouch::GuardOptions guard_options;
+guard_options.job_store = store;
+vouch::Guard guard(vouch::Policy::load("vouch-policy.json"), guard_options);
+```
+
+The agent signs each call under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and the guard gets the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. A guard with no job store refuses every call under a card.

@@ -49,6 +49,7 @@
 #endif
 
 #include "vouch.hpp"
+#include "vouch_job.hpp"
 #include "vouch_json.hpp"
 #include "vouch_replay.hpp"
 
@@ -767,6 +768,10 @@ struct Call {
   std::optional<std::string> spiffe_binding;    // a VouchSpiffeBinding that came with the call, as JSON
   bool peer_read = false;                       // your server looked which workload calls, whatever it found
   std::optional<std::string> log_resource;      // what the log line shows in place of the resource
+  // The call's arguments, as a JSON object without the credential. A call
+  // under a job card signs their hash, and the card's lines are checked and
+  // counted on them. check_tool_call sets them.
+  std::optional<std::string> arguments;
 };
 
 namespace guard_detail {
@@ -1236,6 +1241,12 @@ struct GuardOptions {
   // Where the guard records each decision. Default: as the policy says, which
   // is vouch-audit.jsonl next to the policy file.
   std::optional<Audit> audit;
+
+  // Where calls under a job card are counted: a job::MemoryJobStore, or a
+  // job::FileJobStore that every guard on the computer shares. Give it the
+  // store the card was signed for (JobCardOptions::store). Without one, every
+  // call under a job card is refused, with nothing counted.
+  std::shared_ptr<job::JobStore> job_store;
 };
 
 // -- stopping an agent from code (new in 4.5.0) -------------------------------------
@@ -1497,7 +1508,9 @@ class Guard {
       const Json& call = read.at("call");
       const std::string tool = call.at("action").as_text();
       seen = tool_seen(call);
-      Decision out = ask(input_of(Json::text_or_null(credential), call), consumes(call));
+      const Json sent = Json::text_or_null(credential);
+      Decision out = ask(input_of(sent, job_call(sent, call, read.at("arguments"))), consumes(call), nullptr, nullptr,
+                         read.at("arguments"));
       if (out.allowed()) {
         out.tool_ = tool;
         out.arguments_ = read.at("arguments").dump();
@@ -1545,7 +1558,8 @@ class Guard {
       const std::string tool = read.at("call").at("action").as_text();
       const std::string arguments = read.at("arguments").dump();
       seen = tool_seen(read.at("call"));
-      Decision out = ask(input_of(credential, read.at("call")), true);
+      Decision out = ask(input_of(credential, job_call(credential, read.at("call"), read.at("arguments"))), true,
+                         nullptr, nullptr, read.at("arguments"));
       if (out.allowed()) {
         out.tool_ = tool;
         out.arguments_ = arguments;
@@ -1586,7 +1600,15 @@ class Guard {
       } catch (const JsonError&) {
         return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the call is not UTF-8");
       }
-      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last);
+      Json arguments;
+      if (call.arguments) {
+        try {
+          arguments = Json::parse(*call.arguments);
+        } catch (const JsonError&) {
+          return Decision::refused(REASON_MISMATCH, DETAIL_NOT_CANONICAL, "the arguments are not JSON");
+        }
+      }
+      return ask(input_of(Json::text_or_null(credential), asked), call.consume, amount, last, arguments);
     });
   }
 
@@ -1880,7 +1902,7 @@ class Guard {
   // it again in each round: the same call, and every answer so far. `input` says
   // which call: credential and call, or card and singleUse.
   Decision ask(const Json& input, bool consume, const Amount& amount = nullptr,
-               const LastCheck* last = nullptr) const {
+               const LastCheck* last = nullptr, const Json& arguments = Json()) const {
     auto moment = now();
     const Clock::time_point deadline = Clock::now() + fetch_budget_;
     Json request = Json::object();
@@ -1894,6 +1916,16 @@ class Guard {
     if (!bound.is_null()) request.set("workspace", bound);
     if (!options_.escrow_key.empty()) request.set("escrowKey", Json::text(options_.escrow_key));
     Json answers = Json::object();
+    // What the guard did so far for a call under a job card. Without a job
+    // store the core refuses every such call, with nothing counted.
+    Json job;
+    if (options_.job_store) {
+      job = Json::object();
+      job.set("storeId", Json::text(options_.job_store->store_id()));
+      job.set("arguments", arguments.is_null() ? Json::object() : arguments);
+      request.set("job", job);
+    }
+    bool judged = false;  // the last check ran already
     for (int round = 1; round <= kMaxRounds; round++) {
       moment = std::max(moment, now());  // a fetch takes time, and time only goes on
       request.set("now", Json::text(guard_detail::protocol_time(moment)));
@@ -1904,23 +1936,54 @@ class Guard {
         fetch(step.at("fetch"), answers, deadline, amount);
         continue;
       }
-      if (next != "mark" && next != "done") throw VouchError("the core named a step the guard does not know");
+      if (next != "mark" && next != "done" && next != "take") {
+        throw VouchError("the core named a step the guard does not know");
+      }
       const Json& seen = step.at("seen");
       for (const std::string& did : seen.names()) {
         if (!guard_detail::DidVersions::shared().keep(did, seen.at(did).as_text())) {
           throw VouchError("a later version of a DID's log was seen in the meantime");
         }
       }
+      if (next == "take") {
+        // A call under a job card, marked and checked again: count it.
+        if (job.is_null()) throw VouchError("the core asked for a job store the guard does not have");
+        job.set("taken", job_take(step.at("take"), arguments, moment));
+        request.set("job", job);
+        continue;
+      }
+      const Json* then = step.find("then");
+      const bool job_mark = next == "mark" && then != nullptr && then->is_text() && then->as_text() == "step";
       // A call that uses its credential up is allowed by "mark" and never here.
-      if (next == "mark" && last != nullptr) {
-        Decision first(step.at("ifFirst"), true);  // what the mark would allow
+      // The last check runs once, before the mark and, for a call under a job
+      // card, before any job store is asked: a call it refuses uses no slot,
+      // no request and no yes. A job call that does not use its credential
+      // up (consume false) is never marked, so it has no last check, as
+      // before.
+      if (next == "mark" && last != nullptr && !judged) {
+        judged = true;
+        // A job call's mark allows nothing yet: the check sees the call as the
+        // core knows it so far (the issuer and passport of the core's ifUsed
+        // answer), and can only refuse.
+        Decision first(step.at(job_mark ? "ifUsed" : "ifFirst"), !job_mark);
+        first.allowed_ = true;
         std::optional<Decision> refusal = (*last)(first);
         if (refusal) {
           refusal->allowed_ = false;
           return *refusal;
         }
       }
-      return next == "mark" ? mark(step, moment) : Decision(step.at("decision"), !consume);
+      if (job_mark) {
+        if (job.is_null()) throw VouchError("the core asked for a job store the guard does not have");
+        const char* answer = marked(step, moment);
+        if (std::string(answer) != "ifFirst") return Decision(step.at(answer), false);
+        job.set("marked", Json::boolean(true));
+        request.set("job", job);
+        continue;
+      }
+      // A job call is allowed at "done", once it was marked and counted.
+      const bool counted = !job.is_null() && job.find("taken") != nullptr && job.find("marked") != nullptr;
+      return next == "mark" ? mark(step, moment) : Decision(step.at("decision"), !consume || counted);
     }
     throw VouchError("the decision took too many rounds");
   }
@@ -1928,6 +1991,51 @@ class Guard {
   // Mark the credential as used, last of all. The core gave three finished
   // answers, and only a clear first use picks the one that can allow.
   Decision mark(const Json& step, std::chrono::system_clock::time_point moment) const {
+    const char* answer = marked(step, moment);
+    return Decision(step.at(answer), std::string(answer) == "ifFirst");
+  }
+
+  // Ask the job store what the core said to ask ({store, storeId, check}).
+  // A store that throws, or answers no JSON, is a store that cannot answer.
+  Json job_take(const Json& take, const Json& arguments, std::chrono::system_clock::time_point moment) const {
+    try {
+      const std::string check = take.at("check").dump();
+      const std::string said =
+          take.at("store").as_text() == "free"
+              ? options_.job_store->free(check)
+              : options_.job_store->take(check, arguments.is_null() ? "{}" : arguments.dump(),
+                                         job::detail::protocol_time(moment));
+      return Json::parse(said);
+    } catch (...) {
+      Json out = Json::object();
+      out.set("answer", Json::text("unavailable"));
+      return out;
+    }
+  }
+
+  // The call, with the credential's claimed resource when it is the job call
+  // resource of exactly these arguments. The job step checks the card id
+  // against the card.
+  static Json job_call(const Json& credential, const Json& call, const Json& arguments) {
+    try {
+      if (!credential.is_text() || arguments.is_null()) return call;
+      const Json read = Json::parse(credential.as_text());
+      const std::string claimed = read.at("credentialSubject").at("intent").at("resource").as_text();
+      const std::string prefix = "job:";
+      if (claimed.rfind(prefix, 0) != 0) return call;
+      const std::string card_id = claimed.substr(prefix.size(), claimed.find('/') - prefix.size());
+      if (card_id.empty() || job::call_resource(card_id, arguments.dump()) != claimed) return call;
+      Json out = call;
+      out.set("resource", Json::text(claimed));
+      return out;
+    } catch (...) {
+      return call;
+    }
+  }
+
+  // Which of the core's answers the replay store picks: "ifFirst" only for a
+  // clear first use.
+  const char* marked(const Json& step, std::chrono::system_clock::time_point moment) const {
     const Json& replay = step.at("replay");
     const std::string& key = replay.at("key").as_text();
     const double expires_at = replay.at("expiresAt").as_number();
@@ -1954,9 +2062,9 @@ class Guard {
       const double answered = still_good();  // a slow store may forget an ended key while it answers
       // A binding may end while the store is asked.
       const Json* until = step.find("bindingUntil");
-      if (until != nullptr && answered > until->as_number()) return Decision(step.at("ifBindingEnded"), false);
+      if (until != nullptr && answered > until->as_number()) return "ifBindingEnded";
     }
-    return Decision(step.at(answer), first);
+    return answer;
   }
 
   Json can() const {
