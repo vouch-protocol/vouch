@@ -8,6 +8,12 @@
 //!
 //! The operator's device census is here too.
 //!
+//! So are the other parts of the pacing profile, one function for each rule:
+//! proven ordering, pipeline bounds, sequential delays, sealed concerns,
+//! registered steps, committed limits, disclosure rounds, oversight ratios,
+//! compute custody and proof of restraint. A function that makes a signed
+//! record takes the signer and the time to date it (`None`: now).
+//!
 //! The rules are those of `vouch.profiles.pacing.pace`, `load_auth` and
 //! `census` in Python. Records are JSON values. An error is a
 //! refusal.
@@ -20,6 +26,30 @@ use std::time::SystemTime;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use serde_json::{json, Map, Value};
+
+use super::protocol_time;
+
+mod custody;
+mod disclosure;
+mod dissent;
+mod fuse;
+mod ordering;
+mod oversight;
+mod prereg;
+mod recursion;
+mod redline;
+mod restraint;
+
+pub use custody::*;
+pub use disclosure::*;
+pub use dissent::*;
+pub use fuse::*;
+pub use ordering::*;
+pub use oversight::*;
+pub use prereg::*;
+pub use recursion::*;
+pub use redline::*;
+pub use restraint::*;
 
 use super::limits::{
     allowed, default_limit_store, named, reasons_of, refused, rule, run, taken, time_text,
@@ -65,6 +95,89 @@ fn texts(value: &Value) -> Result<Vec<String>> {
         .as_array()
         .and_then(|all| all.iter().map(|t| t.as_str().map(str::to_owned)).collect())
         .ok_or_else(|| refused(NO_ANSWER))
+}
+
+/// [`ask`] on a request that holds or gives a secret: it goes to the core as a
+/// text, and the text and what the core read from it are wiped.
+fn ask_secret(name: &str, params: Value, member: &str) -> Result<Value> {
+    taken(answer_secret(name, params)?, member)
+}
+
+fn answer_secret(name: &str, params: Value) -> Result<Value> {
+    let request = named(&format!("pacing.{name}"), &params);
+    let mut params = params;
+    crate::jcs::wipe_strings(&mut params);
+    let mut request = Value::Object(request?);
+    let written = serde_json::to_string(&request);
+    crate::jcs::wipe_strings(&mut request);
+    let written = written.map_err(|_| refused("the request cannot be written"))?;
+    crate::limits::rules_json_text(written)
+}
+
+/// The whole answer, when it holds every one of `members`.
+fn answered(answer: Value, members: &[&str]) -> Result<Value> {
+    for member in members {
+        if answer.get(member).is_none() {
+            return Err(refused(NO_ANSWER));
+        }
+    }
+    if members.contains(&"reasons") {
+        texts(&answer["reasons"])?;
+    }
+    Ok(answer)
+}
+
+fn whole(name: &str, params: Value, members: &[&str]) -> Result<Value> {
+    let request = Value::Object(named(&format!("pacing.{name}"), &params)?);
+    answered(rule(&request)?, members)
+}
+
+fn whole_secret(name: &str, params: Value, members: &[&str]) -> Result<Value> {
+    answered(answer_secret(name, params)?, members)
+}
+
+/// `answer` with the unsigned credential at `member` signed. A null stays.
+fn sign_member(
+    signer: &dyn RecordSigner,
+    mut answer: Value,
+    member: &str,
+    now: Option<SystemTime>,
+) -> Result<Value> {
+    let unsigned = answer[member].take();
+    if !unsigned.is_null() {
+        answer[member] = with_proof(signer, unsigned, now)?;
+    }
+    Ok(answer)
+}
+
+fn object_of(value: Value) -> Result<Value> {
+    match value {
+        Value::Object(_) => Ok(value),
+        _ => Err(refused(NO_ANSWER)),
+    }
+}
+
+fn list(value: Value) -> Result<Vec<Value>> {
+    match value {
+        Value::Array(items) => Ok(items),
+        _ => Err(refused(NO_ANSWER)),
+    }
+}
+
+fn optional(value: Value) -> Option<Value> {
+    Some(value).filter(|v| !v.is_null())
+}
+
+fn optional_text(value: Value) -> Result<Option<String>> {
+    optional(value).map(text).transpose()
+}
+
+fn uint(value: Value) -> Result<u64> {
+    value.as_u64().ok_or_else(|| refused(NO_ANSWER))
+}
+
+fn optional_uint(value: Value) -> Result<Option<u64>> {
+    optional(value).map(uint).transpose()
 }
 
 // ---------------------------------------------------------------------------

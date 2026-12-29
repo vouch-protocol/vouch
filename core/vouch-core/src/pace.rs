@@ -366,7 +366,7 @@ fn cmp_num(a: Num, b: Num) -> Option<Ordering> {
 }
 
 /// Python's `==` on two values read from JSON: `1 == 1.0 == True`.
-fn py_eq(a: &Value, b: &Value) -> bool {
+pub(crate) fn py_eq(a: &Value, b: &Value) -> bool {
     fn numeric(v: &Value) -> Option<Num> {
         match v {
             Value::Bool(b) => Some(Num::Int(i128::from(*b))),

@@ -73,7 +73,7 @@ You set identity up once with `vouch init`, or point `VOUCH_KEY` at a key (and
 finds it in this order:
 
 1. an explicit `signer=` argument,
-2. the key `VOUCH_KEY` names (a key file, `keyring:<did>`, `kms:aws:<key>`,
+2. the key `VOUCH_KEY` names (a key file, `kms:aws:<key>`,
    `kms:gcp:<key version>`, the key itself, or `ephemeral` for a throwaway key
    that is logged loudly),
 3. the on-disk keystore at `~/.vouch/keys`: the only saved identity, or the one `VOUCH_DID` names. With several saved and none named, the call is refused with a list of them.
@@ -236,8 +236,8 @@ identity unless you ask for `VOUCH_KEY=ephemeral`.
 You do not have to restart a running agent after `vouch init`. While no
 identity is saved, the agent looks again at most every two seconds, so a call
 made about two seconds after `vouch init` is signed. When looking for the
-identity fails with an error (an OS keyring that `VOUCH_KEY` names and that
-cannot be read yet, because it is still locked, say), the agent also looks
+identity fails with an error (an OS vault that holds the identity's lock
+and cannot be read yet, because it is still locked, say), the agent also looks
 again two seconds later. Fixed another problem (a locked or damaged
 identity, several saved and none named, a `VOUCH_DID` that names none of
 them, a broken `VOUCH_KEY`)? Restart the agent and it signs.

@@ -1,0 +1,3287 @@
+{
+ "cases": [
+  {
+   "answer": {
+    "steps": 1000
+   },
+   "name": "no increment",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 0
+   }
+  },
+  {
+   "answer": {
+    "steps": 1500
+   },
+   "name": "a small increment",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1
+   }
+  },
+  {
+   "answer": {
+    "steps": 5000
+   },
+   "name": "four units",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 4
+   }
+  },
+  {
+   "answer": {
+    "steps": 1112
+   },
+   "name": "a fraction",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 0.37
+   }
+  },
+  {
+   "answer": {
+    "steps": 21690144
+   },
+   "name": "a large increment",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1234.5678
+   }
+  },
+  {
+   "answer": {
+    "steps": 100000000
+   },
+   "name": "the ceiling",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1000000000.0
+   }
+  },
+  {
+   "answer": {
+    "steps": 1000
+   },
+   "name": "a negative increment",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": -5
+   }
+  },
+  {
+   "answer": {
+    "steps": 47408
+   },
+   "name": "an increment that is text",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": " 2_0.5 "
+   }
+  },
+  {
+   "answer": {
+    "steps": 1500
+   },
+   "name": "an increment that is true",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": true
+   }
+  },
+  {
+   "answer": {
+    "steps": 1000
+   },
+   "name": "an increment of nan",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "nan"
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment of infinity",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "inf"
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment that is not a number",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "much"
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment that is null",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": null
+   }
+  },
+  {
+   "error": true,
+   "name": "a power too large",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1e+300
+   }
+  },
+  {
+   "answer": {
+    "steps": 118
+   },
+   "name": "smaller parameters",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 9,
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    }
+   }
+  },
+  {
+   "answer": {
+    "steps": 29
+   },
+   "name": "parameters as text",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 3,
+    "parameters": {
+     "baseSteps": "7",
+     "exponent": "2",
+     "stepsPerUnit": "2.5"
+    }
+   }
+  },
+  {
+   "answer": {
+    "steps": 1415213
+   },
+   "name": "a power of one half",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 2,
+    "parameters": {
+     "exponent": 0.5,
+     "stepsPerUnit": 1000000
+    }
+   }
+  },
+  {
+   "answer": {
+    "steps": 1500
+   },
+   "name": "an exponent of zero",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 0,
+    "parameters": {
+     "exponent": 0
+    }
+   }
+  },
+  {
+   "answer": {
+    "steps": 1415
+   },
+   "name": "float parameters",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 2,
+    "parameters": {
+     "baseSteps": 1.9,
+     "maxSteps": 5000.9
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a ceiling below the base",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 9
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a negative rate",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "stepsPerUnit": -1
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a negative exponent",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "exponent": -1
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "a base that is null",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": null
+    }
+   }
+  },
+  {
+   "answer": {
+    "steps": 1500
+   },
+   "name": "an extra parameter",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "note": "x"
+    }
+   }
+  },
+  {
+   "answer": {
+    "steps": 1500
+   },
+   "name": "empty parameters",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {}
+   }
+  },
+  {
+   "answer": {
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0"
+   },
+   "name": "a seed",
+   "request": {
+    "fn": "pacing.fuse.deriveSeed",
+    "logRoot": "uLogRoot",
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "error": true,
+   "name": "no log root",
+   "request": {
+    "fn": "pacing.fuse.deriveSeed",
+    "logRoot": "",
+    "registrationDigest": "r"
+   }
+  },
+  {
+   "error": true,
+   "name": "no registration",
+   "request": {
+    "fn": "pacing.fuse.deriveSeed",
+    "logRoot": "r",
+    "registrationDigest": ""
+   }
+  },
+  {
+   "answer": {
+    "proof": {
+     "checkpointInterval": 1000,
+     "checkpoints": [],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+     "steps": 0
+    }
+   },
+   "name": "no steps",
+   "request": {
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 0
+   }
+  },
+  {
+   "answer": {
+    "proof": {
+     "checkpointInterval": 1000,
+     "checkpoints": [],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "uHwrRxi3ycRfZ3RHu3p1mGQX3J17tYVPUK4PNBCm6VT4",
+     "steps": 1
+    }
+   },
+   "name": "one step",
+   "request": {
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 1
+   }
+  },
+  {
+   "answer": {
+    "proof": {
+     "checkpointInterval": 1000,
+     "checkpoints": [],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    }
+   },
+   "name": "short of one checkpoint",
+   "request": {
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    }
+   },
+   "name": "with checkpoints",
+   "request": {
+    "checkpointInterval": 10,
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "uq9hqukGZzDOrszFH6dj-nd8iBKX9fjlniR-oy99EPNg",
+     "steps": 30
+    }
+   },
+   "name": "ending on a checkpoint",
+   "request": {
+    "checkpointInterval": 10,
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 30
+   }
+  },
+  {
+   "answer": {
+    "proof": {
+     "checkpointInterval": 1,
+     "checkpoints": [
+      "uHwrRxi3ycRfZ3RHu3p1mGQX3J17tYVPUK4PNBCm6VT4",
+      "u0VwBqtoYE6P6_PjV4UJc0vsW0Zl38pW46_SBwH9YbOc"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "u_OLoupK0m5ijoYZRrnmtHz0e8jcxVMSFHXo6_w2waaU",
+     "steps": 3
+    }
+   },
+   "name": "an interval of zero",
+   "request": {
+    "checkpointInterval": 0,
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 3
+   }
+  },
+  {
+   "error": true,
+   "name": "negative steps",
+   "request": {
+    "fn": "pacing.fuse.evaluate",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": -1
+   }
+  },
+  {
+   "answer": {
+    "valid": true
+   },
+   "name": "a good chain",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": true
+   },
+   "name": "no steps",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 1000,
+     "checkpoints": [],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+     "steps": 0
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 0
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "negative steps",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": -1
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "another step count",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 26
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "another function",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "other",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": true
+   },
+   "name": "a step count as text",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": "25"
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": true
+   },
+   "name": "a step count as a float",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25.5
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "error": true,
+   "name": "a step count that is null",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": null
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "an interval of zero",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 0,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "error": true,
+   "name": "an interval that is null",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": null,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "another interval",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 11,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "a checkpoint missing",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "checkpoints swapped",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY",
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "a checkpoint that is a number",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      1,
+      2
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": true
+   },
+   "name": "a checkpoint with letters that are skipped",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-!. AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": true
+   },
+   "name": "a checkpoint with padding after it",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g=",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "an output that is not multibase",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "e9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "an output cut short",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "an output outside ASCII",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o\u00e9",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "checkpoints that are text",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": "ab",
+     "function": "sha256-chain-checkpointed/v1",
+     "output": "ue9TcszE16-P5JLCTPnjHp27RUEtTWaL5zvteP4-3P5o",
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "no output",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {
+     "checkpointInterval": 10,
+     "checkpoints": [
+      "uxHW-AWpBFHeiJ-Mq1Mlp9OniAX9m4rg2A5xAi-Gqk_g",
+      "uOznM3_R6t0sb0R2xnGj6NxalsTyKy0JOha3a2a8tgTY"
+     ],
+     "function": "sha256-chain-checkpointed/v1",
+     "output": null,
+     "steps": 25
+    },
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "a proof that is text",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": "proof",
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "valid": false
+   },
+   "name": "an empty proof",
+   "request": {
+    "fn": "pacing.fuse.verify",
+    "proof": {},
+    "seed": "uibZLd0m4OpaDyCc6IlwZPfyQW9JGr2kSLyXXUN4VMi0",
+    "steps": 25
+   }
+  },
+  {
+   "answer": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "deploymentClass": "internal",
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:test:201",
+     "issuer": "did:web:operator.example",
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    }
+   },
+   "name": "a step of two units",
+   "request": {
+    "checkpointInterval": 8,
+    "fn": "pacing.fuse.advancementCredential",
+    "id": "urn:test:201",
+    "increment": 2.0,
+    "logRoot": "uLogRoot",
+    "measurement": 12.0,
+    "operator": "did:web:operator.example",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "referencePoint": 10.0,
+    "registrationDigest": "uRegistration",
+    "stepId": "advance-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 1000,
+       "exponent": 1.5,
+       "maxSteps": 100000000,
+       "stepsPerUnit": 500.0
+      },
+      "delayProof": {
+       "checkpointInterval": 1000,
+       "checkpoints": [],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "urc_WsagZlx3ecBAOC1vtGDArSKa8vsY-CncRyApDL78",
+       "steps": 1000
+      },
+      "deploymentClass": "internal",
+      "id": "advance-1",
+      "increment": 0.0,
+      "logRoot": "uLogRoot",
+      "measurement": 1.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 1.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 1000
+     },
+     "id": "urn:test:202",
+     "issuer": "did:web:operator.example",
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    }
+   },
+   "name": "default parameters",
+   "request": {
+    "fn": "pacing.fuse.advancementCredential",
+    "id": "urn:test:202",
+    "increment": 0,
+    "logRoot": "uLogRoot",
+    "measurement": 1,
+    "operator": "did:web:operator.example",
+    "referencePoint": 1,
+    "registrationDigest": "uRegistration",
+    "stepId": "advance-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 1000,
+       "checkpoints": [],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "uHhncolA3JExluQC6DnnAJC8koi3IyG1HA7-Qi0HvDWo",
+       "steps": 14
+      },
+      "deploymentClass": "public",
+      "id": "advance-1",
+      "increment": 1.0,
+      "logRoot": "uLogRoot",
+      "measurement": 1.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 0.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 14
+     },
+     "id": "urn:test:203",
+     "issuer": "did:web:operator.example",
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    }
+   },
+   "name": "a deployment class",
+   "request": {
+    "deploymentClass": "public",
+    "fn": "pacing.fuse.advancementCredential",
+    "id": "urn:test:203",
+    "increment": 1,
+    "logRoot": "uLogRoot",
+    "measurement": 1,
+    "operator": "did:web:operator.example",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "referencePoint": 0,
+    "registrationDigest": "uRegistration",
+    "stepId": "advance-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "bad parameters",
+   "request": {
+    "fn": "pacing.fuse.advancementCredential",
+    "increment": 1,
+    "logRoot": "uLogRoot",
+    "measurement": 1,
+    "operator": "did:web:operator.example",
+    "parameters": {
+     "exponent": -1
+    },
+    "referencePoint": 0,
+    "registrationDigest": "uRegistration",
+    "stepId": "advance-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "error": true,
+   "name": "a measurement of infinity",
+   "request": {
+    "fn": "pacing.fuse.advancementCredential",
+    "increment": 0,
+    "logRoot": "uLogRoot",
+    "measurement": "inf",
+    "operator": "did:web:operator.example",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "referencePoint": 0,
+    "registrationDigest": "uRegistration",
+    "stepId": "advance-1",
+    "validFrom": "2026-01-01T00:00:00Z"
+   }
+  },
+  {
+   "answer": {
+    "reasons": []
+   },
+   "name": "a good step",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_parameters_mismatch",
+     "sequential_steps_insufficient"
+    ]
+   },
+   "name": "other parameters expected",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "seed_mismatch",
+     "delay_proof_invalid"
+    ]
+   },
+   "name": "another log root",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uOther",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": []
+   },
+   "name": "the increment expected",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "expectedIncrement": 2,
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "increment_mismatch"
+    ]
+   },
+   "name": "another increment expected",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "expectedIncrement": 3,
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "increment_mismatch"
+    ]
+   },
+   "name": "an expected increment that is text",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "expectedIncrement": "2",
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "invalid_proof"
+    ]
+   },
+   "name": "another key",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"-VxqXf8DH6x7GmpUtmEMrrg7Offopmvhb_X6pKUR7S0\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "invalid_proof"
+    ]
+   },
+   "name": "a changed record",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "x",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "increment_mismatch"
+    ]
+   },
+   "name": "an increment that does not add up",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 13.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cd",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3wdefj53CuUVy7zXRT9PACsvRJ4KRJSD6DuKok5uMojiWAw4Mq2BmZZqpTqMTTcu3njuXdoDAvGuRZCTkED5vDet",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "increment_mismatch"
+    ]
+   },
+   "name": "an increment that is text",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": "2",
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000ce",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4yQNefe4c2TrN7zWmBaZKCKee13cJhuiDeWsA3Jixv9oWoMwgWgHe2exS6p5L3zfjoJA56xLw3ef7QtYqqgofC6f",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "increment_mismatch"
+    ]
+   },
+   "name": "no measurement",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cf",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zuNxr7CfuF3LQ6dDqkqJtKaxhBkhbP3LxpY63z4MJrxuppFjhZj1eC6xG4Qwuy3zMBjsrUjBd3nz3n6NAVt1LhPU",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_parameters_mismatch"
+    ]
+   },
+   "name": "parameters that are a list",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": [
+       1
+      ],
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d0",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2AXgmaDZR8QRR3T9aLctnEf5Zdyio9B35wWLCh1QaDhEA9zpT49CpyM8Vr6xniMifTgaAcLm1fGJhHvW1eFQaeQ7",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_parameters_mismatch"
+    ]
+   },
+   "name": "a parameter missing",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d1",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5VYCDah7Fmb34j7bohc2umfdaBtfCAZrDXqdnpUDwoMbc5FCug1fM1JVimjH2vDJLpvzqvvP3yFczuUHH7caPeJT",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": []
+   },
+   "name": "a committed parameter that is text",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": "200",
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_parameters_mismatch",
+     "delay_parameters_mismatch"
+    ]
+   },
+   "name": "a committed parameter that is bad",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "exponent": "x",
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_parameters_mismatch"
+    ]
+   },
+   "name": "an extra committed parameter",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "note": 1,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "sequential_steps_insufficient"
+    ]
+   },
+   "name": "too few steps",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 20
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d2",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zMWBuzNB4E7hcVNmiAJqWEi1JJ23sPaAEAQfT58V6YWzfd2CNRpA943FS644JbkMh3ZHzv9LHM91e4GeQifzWkBc",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "sequential_steps_insufficient"
+    ]
+   },
+   "name": "steps as a float",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21.5
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d3",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z57AHGnHZ7bgsAWy4bjH8gfpFkRgDrUr9NfnNcCx6vwp9qha2zvq9AQCuKgyHjftURNkdS4s4qUrxrQQF4vbxSALX",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_exceeds_verifier_limits"
+    ]
+   },
+   "name": "steps over the ceiling",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 201
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d4",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z2RaYva9Q58VLb9DjCTn4tAsRSxdd3bwQKxqkUaFZfsY8kdwVy3wJW1wodLN3w9bvsqFaGRyVnuwyyL8qfzpc57Wm",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_invalid"
+    ]
+   },
+   "name": "more steps than the proof has",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 22
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d5",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4WU9rpqTDbNB1TGA3is3YbyzLwuYA1cxRLv2S7iBBJx8r7SDFBEB9rzTuCyPuKV2JgTsW23hyqFuUTT1A2tcnLa6",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_invalid"
+    ]
+   },
+   "name": "no proof",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d6",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zkCXSkWgG32CS7txb82u6ZDvvWueyYNQkHisfE6J3tSw3TGBQ7KzxFifqtTJt4o3fpjuazdqcXtFjJtMuWF6mTrQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_invalid"
+    ]
+   },
+   "name": "a proof that is a list",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": [
+       1
+      ],
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d7",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z5RQwkhP5aiBrqV8b9RqmRLqBkWzsM4C7AB9DYe7naAYSmamiEuJFnLcVLAyCwWQ85AfJN7dvPNxPCD7UxNHiKnGo",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_invalid"
+    ]
+   },
+   "name": "a proof with no interval",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "function": "x"
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d8",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z3J1StzmQcT6V6wazznAR6LFguH3rEXzNrJjYoT9ufn2ozFQxAKw9yxbzZmJqcGS88M2N85rLHrS6Jd1sqApJWfeH",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_invalid"
+    ]
+   },
+   "name": "a proof step count that is text",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": "x"
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000d9",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zdhjEu8YKR2DJ4e5D96r4FfyM613Cdi9ffJBCkjjGeMxznuLJrTTF4uxWn1uMWYXLdqNrG1tYFw3ZUjkTYk2BWS5",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_exceeds_verifier_limits"
+    ]
+   },
+   "name": "an interval too long",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "maxCheckpointInterval": 7,
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": []
+   },
+   "name": "an interval just allowed",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "maxCheckpointInterval": 8,
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "error": true,
+   "name": "a limit that is text",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000cc",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zTfteKk1UVqfj3tedox5zMefcpZheWytTy2SzSewDDCAPmE72d3oWGNMihcZg5QR6zxsFBMXcxyvkZj7dEh1xRkQ",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "maxCheckpointInterval": "8",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "delay_proof_exceeds_verifier_limits"
+    ]
+   },
+   "name": "an interval that is a float",
+   "request": {
+    "credential": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "credentialSubject": {
+      "delayParameters": {
+       "baseSteps": 10,
+       "exponent": 1.5,
+       "maxSteps": 200,
+       "stepsPerUnit": 4.0
+      },
+      "delayProof": {
+       "checkpointInterval": 8.5,
+       "checkpoints": [
+        "u1XX-MrUZ-Y_R2rbY2QGKXdT2yK2cJbFwWUS71TvCzPc",
+        "uKpzB1jp0dkXugyr23aTHTDv9-OP4M9gtr_iW7cqk-hI"
+       ],
+       "function": "sha256-chain-checkpointed/v1",
+       "output": "u0u5I0eYoOk8jmq67LZqdjvzm8-9T62o0pFu44QXIqTI",
+       "steps": 21
+      },
+      "id": "advance-1",
+      "increment": 2.0,
+      "logRoot": "uLogRoot",
+      "measurement": 12.0,
+      "operator": "did:web:operator.example",
+      "referencePoint": 10.0,
+      "registrationDigest": "uRegistration",
+      "requiredSteps": 21
+     },
+     "id": "urn:uuid:00000000-0000-0000-0000-0000000000da",
+     "issuer": "did:web:operator.example",
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "created": "2026-01-01T00:00:00Z",
+      "cryptosuite": "eddsa-jcs-2022",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "zYrzDsuNRwEUabip5tAMQArVtvGmcZ6AQRLyFaQQpK4MTR6MiXsnzLr8QjJMDG3QUvRtRgAg5yxDPnvaaBQN2uys",
+      "type": "DataIntegrityProof",
+      "verificationMethod": "did:web:operator.example#key-1"
+     },
+     "type": [
+      "VerifiableCredential",
+      "VouchAdvancementCredential"
+     ],
+     "validFrom": "2026-01-01T00:00:00Z"
+    },
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "reasons": [
+     "invalid_proof"
+    ]
+   },
+   "name": "not a record",
+   "request": {
+    "credential": "text",
+    "fn": "pacing.fuse.checkAdvancement",
+    "logRoot": "uLogRoot",
+    "operatorPublicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"cN-eInmtvsbRK_KSEYTJIi6yTthSAFv2QBOfUuWc2a4\"}",
+    "parameters": {
+     "baseSteps": 10,
+     "maxSteps": 200,
+     "stepsPerUnit": 4.0
+    },
+    "registrationDigest": "uRegistration"
+   }
+  },
+  {
+   "answer": {
+    "unlocked": [
+     "internal",
+     "partners",
+     "flag"
+    ]
+   },
+   "name": "some stages",
+   "request": {
+    "cumulativeSteps": 100,
+    "fn": "pacing.fuse.stageUnlock",
+    "stages": [
+     {
+      "class": "internal",
+      "steps": 0
+     },
+     {
+      "class": "partners",
+      "steps": 100
+     },
+     {
+      "class": "public",
+      "steps": 1000
+     },
+     {
+      "class": 5,
+      "steps": 1
+     },
+     {
+      "class": "flag",
+      "steps": true
+     },
+     {
+      "class": "float",
+      "steps": 1.0
+     },
+     {
+      "class": "none"
+     }
+    ]
+   }
+  },
+  {
+   "answer": {
+    "unlocked": [
+     "internal",
+     "partners",
+     "flag"
+    ]
+   },
+   "name": "a float total",
+   "request": {
+    "cumulativeSteps": 999.5,
+    "fn": "pacing.fuse.stageUnlock",
+    "stages": [
+     {
+      "class": "internal",
+      "steps": 0
+     },
+     {
+      "class": "partners",
+      "steps": 100
+     },
+     {
+      "class": "public",
+      "steps": 1000
+     },
+     {
+      "class": 5,
+      "steps": 1
+     },
+     {
+      "class": "flag",
+      "steps": true
+     },
+     {
+      "class": "float",
+      "steps": 1.0
+     },
+     {
+      "class": "none"
+     }
+    ]
+   }
+  },
+  {
+   "answer": {
+    "unlocked": [
+     "internal"
+    ]
+   },
+   "name": "no steps done",
+   "request": {
+    "cumulativeSteps": 0,
+    "fn": "pacing.fuse.stageUnlock",
+    "stages": [
+     {
+      "class": "internal",
+      "steps": 0
+     },
+     {
+      "class": "partners",
+      "steps": 100
+     },
+     {
+      "class": "public",
+      "steps": 1000
+     },
+     {
+      "class": 5,
+      "steps": 1
+     },
+     {
+      "class": "flag",
+      "steps": true
+     },
+     {
+      "class": "float",
+      "steps": 1.0
+     },
+     {
+      "class": "none"
+     }
+    ]
+   }
+  },
+  {
+   "error": true,
+   "name": "a total that is text",
+   "request": {
+    "cumulativeSteps": "9",
+    "fn": "pacing.fuse.stageUnlock",
+    "stages": [
+     {
+      "class": "internal",
+      "steps": 0
+     },
+     {
+      "class": "partners",
+      "steps": 100
+     },
+     {
+      "class": "public",
+      "steps": 1000
+     },
+     {
+      "class": 5,
+      "steps": 1
+     },
+     {
+      "class": "flag",
+      "steps": true
+     },
+     {
+      "class": "float",
+      "steps": 1.0
+     },
+     {
+      "class": "none"
+     }
+    ]
+   }
+  },
+  {
+   "error": true,
+   "name": "a stage that is not an object",
+   "request": {
+    "cumulativeSteps": 5,
+    "fn": "pacing.fuse.stageUnlock",
+    "stages": [
+     "x"
+    ]
+   }
+  },
+  {
+   "answer": {
+    "unlocked": []
+   },
+   "name": "no stages",
+   "request": {
+    "cumulativeSteps": 5,
+    "fn": "pacing.fuse.stageUnlock",
+    "stages": []
+   }
+  }
+ ]
+}

@@ -3068,6 +3068,19 @@
       ]
     },
     {
+      "id": "cl-named-vault-never-passed-over",
+      "source": "CHANGELOG.md",
+      "text": "A vault you name that says no stops the save; it is never passed over.",
+      "tests": [
+        "core/vouch-core/tests/os_vault.rs::a_vault_that_is_asked_for_by_name_and_refuses_is_not_passed_over",
+        "tests/test_os_vault.py::test_a_vault_named_that_refuses_is_not_passed_over"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-verifier-also-refuses-two-different-names-in-one",
       "source": "CHANGELOG.md",
       "text": "A verifier also refuses two different names in one chain that have the same Ed25519 key.",
@@ -5322,6 +5335,19 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-windows-key-file-others-can-read-refused",
+      "source": "CHANGELOG.md",
+      "text": "On Windows, a key file that other users can read or change is refused, as `chmod 600` refuses it elsewhere, and the message gives the `icacls` command that makes it private.",
+      "tests": [
+        "core/vouch-core/src/identity_store.rs::a_windows_key_file_others_can_read_is_refused",
+        "core/vouch-core/src/identity_store.rs::on_windows_a_key_file_others_can_read_is_refused_until_it_is_fixed",
+        "core/vouch-core/src/windows_acl.rs::only_the_user_the_system_and_administrators_may_read_or_change_it"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -7711,6 +7737,32 @@
         "dotnet",
         "jvm",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-pacing-checks-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same refusal words as Python.",
+      "tests": [
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_restraint_vectors",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_redline_vectors",
+        "packages/sdk-ts/tests/pacing-vectors.test.ts::plays every case",
+        "go-sidecar/signer::TestPacingRuleVectors",
+        "sdks/dotnet/VouchCore.Tests/PacingRulesTests.cs::EveryPacingCaseHoldsThroughThePublicFunctions",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/PacingVectorsTest.java::theWrappersGiveTheSharedAnswers",
+        "sdks/swift/Tests/VouchCoreTests/PacingVectorsTests.swift::testTheWrappersGiveTheSharedAnswers",
+        "sdks/cpp/test/test_pacing_rules.cpp::every pacing case holds through the public functions"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift",
+        "cpp"
       ]
     },
     {

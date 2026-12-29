@@ -107,7 +107,7 @@ describe('private key files are checked on the opened file', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-keystore-'));
     const keys = await generateIdentity();
     const did = 'did:web:agent.example';
-    const store = new EncryptedFileKeyStore({ keyDir: dir });
+    const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
     const file = await store.save({ did, privateKeyJwk: keys.privateKeyJwk, publicKeyJwk: keys.publicKeyJwk });
     return { store, did, file: fs.existsSync(file) ? file : path.join(dir, fs.readdirSync(dir)[0]) };
   }
@@ -223,12 +223,12 @@ describe('private key files are checked on the opened file', () => {
   (posix ? it : it.skip)('names a linked identity, says how to sign with it, and takes away only the link', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vouch-linked-'));
     const identity = await generateIdentity('a.example');
-    await new EncryptedFileKeyStore({ keyDir: path.join(dir, 'real') }).save(identity);
+    await new EncryptedFileKeyStore({ keyDir: path.join(dir, 'real'), plain: true }).save(identity);
     const real = path.join(dir, 'real', 'did-web-a.example.json');
     fs.mkdirSync(path.join(dir, 'keys'));
     const link = path.join(dir, 'keys', 'did-web-a.example.json');
     fs.symlinkSync(real, link);
-    const store = new EncryptedFileKeyStore({ keyDir: path.join(dir, 'keys') });
+    const store = new EncryptedFileKeyStore({ keyDir: path.join(dir, 'keys'), plain: true });
     await expect(store.load(identity.did)).rejects.toThrow(
       `the identity file ${link} is a link, and links are not followed there. Put the file itself in its place`
     );

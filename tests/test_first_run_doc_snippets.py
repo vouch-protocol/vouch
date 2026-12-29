@@ -72,7 +72,9 @@ def _sources(topic: str) -> List[str]:
 def _run(code: str, tmp_path: Path) -> List[str]:
     home = tmp_path / "home"
     home.mkdir(exist_ok=True)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(home), USERPROFILE=str(home), PYTHONPATH=str(REPO))
     script = tmp_path / "snippet.py"
     script.write_text(code)
@@ -182,7 +184,9 @@ def test_every_runnable_cli_example_runs_in_order(tmp_path):
     shim = shims / "vouch"
     shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m vouch.cli "$@"\n')
     shim.chmod(0o755)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(
         HOME=str(home),
         USERPROFILE=str(home),
@@ -227,7 +231,9 @@ def test_the_documented_delegate_example_works_end_to_end(tmp_path):
     if sys.platform == "win32":
         pytest.skip("the examples are POSIX shell lines")
     example = EXAMPLES["delegate"][0]
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env["PYTHONPATH"] = str(REPO)
 
     def vouch(home, *args):
