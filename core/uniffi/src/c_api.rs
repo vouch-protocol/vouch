@@ -398,6 +398,37 @@ pub extern "C" fn vouch_verify_proof(
     })
 }
 
+/// An optional base64 ML-DSA public key (NULL for none).
+fn mldsa_b64_opt(p: *const c_char) -> Result<Option<Vec<u8>>, String> {
+    match cstr_in_opt(p)? {
+        Some(s) => Ok(Some(unb64(&s)?)),
+        None => Ok(None),
+    }
+}
+
+/// grant_mldsa_keys_json: NULL, or a JSON object of DID to its ML-DSA
+/// Multikey ("u", base64url), for the grants of a chain.
+fn grant_mldsa_keys_opt(p: *const c_char) -> Result<Option<BTreeMap<String, Vec<u8>>>, String> {
+    let Some(text) = cstr_in_opt(p)? else {
+        return Ok(None);
+    };
+    let bad = || {
+        "grant_mldsa_keys_json must be a JSON object of DID to ML-DSA Multikey (\"u\", base64url)"
+            .to_string()
+    };
+    let serde_json::Value::Object(m) = json_text(&text).map_err(|_| bad())? else {
+        return Err(bad());
+    };
+    let mut keys = BTreeMap::new();
+    for (did, key) in m {
+        keys.insert(
+            did,
+            vouch_core::decision::mldsa_key_from_json(&key).ok_or_else(bad)?,
+        );
+    }
+    Ok(Some(keys))
+}
+
 /// Run the full credential verifier and return its JSON verdict
 /// {proofValid, timeValid, chainValid, valid, chainReason}.
 fn verify_json(
@@ -416,6 +447,7 @@ fn verify_json(
         clock_skew_seconds,
         roots,
         None,
+        None,
         true,
     )
 }
@@ -430,12 +462,14 @@ fn verify_keys_json(
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
     grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
+    grant_mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_pq: bool,
 ) -> Result<String, String> {
     let cred = json_text(cred)?;
     let opts = vouch_core::delegation::ChainOptions {
         trusted_roots: roots,
         grant_keys,
+        mldsa_keys: grant_mldsa_keys,
         require_pq,
         slhdsa128_key: slhdsa,
         ..Default::default()
@@ -481,26 +515,49 @@ pub extern "C" fn vouch_verify(
 /// vouch_verify with the trusted starting points a delegation chain must begin
 /// from: trusted_roots_json is a JSON array of root DID strings, for example
 /// ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
-/// trusts nobody. A credential without a chain needs none. Returns JSON
+/// trusts nobody. A credential without a chain needs none.
+/// mldsa_public_b64 is the issuer's ML-DSA public key (base64), or NULL when
+/// it is not known. grant_mldsa_keys_json is NULL or a JSON object of DID to
+/// ML-DSA Multikey ("u", base64url) for the issuers of the chain's grants.
+/// require_post_quantum non-zero (the default rule) refuses a credential or
+/// grant without its ML-DSA proof; zero accepts an Ed25519-only one whose
+/// ML-DSA key is not given (a known key always needs its proof). Returns JSON
 /// {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
 /// are the caller's, as for vouch_verify.
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub extern "C" fn vouch_verify_with_roots(
     credential_json: *const c_char,
     public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     trusted_roots_json: *const c_char,
+    grant_mldsa_keys_json: *const c_char,
+    require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
+        let ml = mldsa_b64_opt(mldsa_public_b64)?;
         let now = cstr_in(now_iso)?;
         let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
-        verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
+        let grant_ml = grant_mldsa_keys_opt(grant_mldsa_keys_json)?;
+        verify_keys_json(
+            &cred,
+            &pk,
+            ml.as_deref(),
+            None,
+            &now,
+            clock_skew_seconds,
+            Some(&roots),
+            None,
+            grant_ml.as_ref(),
+            require_post_quantum != 0,
+        )
     })
 }
 
@@ -552,6 +609,7 @@ pub extern "C" fn vouch_verify_with_keys(
             clock_skew_seconds,
             Some(&roots),
             None,
+            None,
             require_post_quantum != 0,
         )
     })
@@ -568,7 +626,9 @@ fn fleet_post_quantum(
             let mut keys = BTreeMap::new();
             for (did, key) in m {
                 let raw = vouch_core::decision::mldsa_key_from_json(key).ok_or_else(|| {
-                    format!("options.mldsaKeys[{did}] must be an ML-DSA Multikey (\"u\", base64url)")
+                    format!(
+                        "options.mldsaKeys[{did}] must be an ML-DSA Multikey (\"u\", base64url)"
+                    )
                 })?;
                 keys.insert(did.clone(), raw);
             }
@@ -725,23 +785,30 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
 /// the DID itself, and a key given for one must be that key). Every key here
 /// also makes its DID a trusted root: to give keys for grant issuers that are
 /// not trusted roots, use vouch_verify_credential_request ("grantKeys").
-/// The post-quantum proof is required on the credential and every grant;
-/// vouch_verify_credential_request also takes their ML-DSA keys
-/// ("mldsaPublicKey", "grantMldsaKeys") and "requirePostQuantum".
+/// mldsa_public_b64, grant_mldsa_keys_json and require_post_quantum are as
+/// for vouch_verify_with_roots: the issuer's ML-DSA key (or NULL), the
+/// grant issuers' ML-DSA Multikeys by DID (or NULL), and non-zero for the
+/// default rule that every credential and grant carries its ML-DSA proof.
 /// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
 /// Status and replay are the caller's, as for vouch_verify.
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub extern "C" fn vouch_verify_with_root_keys(
     credential_json: *const c_char,
     public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     root_keys_json: *const c_char,
+    grant_mldsa_keys_json: *const c_char,
+    require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
+        let ml = mldsa_b64_opt(mldsa_public_b64)?;
+        let grant_ml = grant_mldsa_keys_opt(grant_mldsa_keys_json)?;
         let now = cstr_in(now_iso)?;
         let given: BTreeMap<String, String> = json_text(&cstr_in(root_keys_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
@@ -756,13 +823,14 @@ pub extern "C" fn vouch_verify_with_root_keys(
         verify_keys_json(
             &cred,
             &pk,
-            None,
+            ml.as_deref(),
             None,
             &now,
             clock_skew_seconds,
             Some(&roots),
             Some(&keys),
-            true,
+            grant_ml.as_ref(),
+            require_post_quantum != 0,
         )
     })
 }
@@ -4839,12 +4907,17 @@ mod tests {
                 CString::new(roots).unwrap(),
             ];
             let mut err: *mut c_char = ptr::null_mut();
+            // These chains test the chain rules with Ed25519-only records:
+            // the verifier opts out of the post-quantum default.
             let out = vouch_verify_with_roots(
                 args[0].as_ptr(),
                 args[1].as_ptr(),
+                ptr::null(),
                 args[2].as_ptr(),
                 30,
                 args[3].as_ptr(),
+                ptr::null(),
+                0,
                 &mut err,
             );
             assert!(!out.is_null() && err.is_null());
@@ -4878,21 +4951,144 @@ mod tests {
         assert_eq!(top_level, 4);
     }
 
-    /// vouch_verify_with_root_keys on one credential, as a verdict object.
+    /// vouch_verify_with_root_keys on one credential, as a verdict object,
+    /// with the post-quantum opt-out: these chains are Ed25519-only.
     fn verify_root_keys(cred: &Value, key_b64: &str, roots: &Value) -> Result<Value, String> {
+        verify_root_keys_pq(cred, key_b64, roots, None, None, 0, "2026-11-10T12:00:00Z")
+    }
+
+    /// vouch_verify_with_root_keys with the ML-DSA key, the grant issuers'
+    /// ML-DSA keys and the post-quantum flag.
+    fn verify_root_keys_pq(
+        cred: &Value,
+        key_b64: &str,
+        roots: &Value,
+        mldsa_b64: Option<&str>,
+        grant_mldsa: Option<&str>,
+        require_post_quantum: i32,
+        now: &str,
+    ) -> Result<Value, String> {
         let args = [
             CString::new(cred.to_string()).unwrap(),
             CString::new(key_b64).unwrap(),
-            CString::new("2026-11-10T12:00:00Z").unwrap(),
+            CString::new(now).unwrap(),
             CString::new(roots.to_string()).unwrap(),
         ];
+        let ml = mldsa_b64.map(|k| CString::new(k).unwrap());
+        let grants = grant_mldsa.map(|k| CString::new(k).unwrap());
         let mut err: *mut c_char = ptr::null_mut();
         let out = vouch_verify_with_root_keys(
             args[0].as_ptr(),
             args[1].as_ptr(),
+            ml.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
             args[2].as_ptr(),
             30,
             args[3].as_ptr(),
+            grants.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            require_post_quantum,
+            &mut err,
+        );
+        let take = |p: *mut c_char| {
+            let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            vouch_string_free(p);
+            s
+        };
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(serde_json::from_str(&take(out)).unwrap())
+        }
+    }
+
+    #[test]
+    fn the_root_paths_take_ml_dsa_keys_and_keep_the_post_quantum_default() {
+        // Every shared post-quantum default case through both root paths:
+        // with the post-quantum rule on (the default) and with the opt-out,
+        // the verdict is the case's.
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/pq-default/vector.json"
+        ))
+        .unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let mut seen = 0;
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let cred = &case["credential"];
+            let now = case["now"].as_str().unwrap();
+            let ed = vouch_core::keys::did_key_to_ed25519(&format!(
+                "did:key:{}",
+                case["keys"]["ed25519"].as_str().unwrap()
+            ))
+            .unwrap();
+            let key = b64(&ed);
+            let ml =
+                vouch_core::decision::mldsa_key_from_json(&case["keys"]["mldsa"]).map(|k| b64(&k));
+            for (rule, require) in [("default", 1), ("optOut", 0)] {
+                // An "error" case is refused too.
+                let want = case["expect"][rule]["valid"].as_bool().unwrap_or(false);
+                let by_keys = verify_root_keys_pq(
+                    cred,
+                    &key,
+                    &serde_json::json!({}),
+                    ml.as_deref(),
+                    None,
+                    require,
+                    now,
+                )
+                .map(|r| r["valid"] == Value::Bool(true))
+                .unwrap_or(false);
+                assert_eq!(by_keys, want, "{name} {rule} (root keys)");
+                let by_roots = verify_roots_pq(cred, &key, ml.as_deref(), require, now)
+                    .map(|r| r["valid"] == Value::Bool(true))
+                    .unwrap_or(false);
+                assert_eq!(by_roots, want, "{name} {rule} (roots)");
+            }
+            seen += 1;
+        }
+        assert!(seen >= 20);
+        // Grant keys must be ML-DSA Multikeys in a JSON object.
+        let good = &v["cases"][16]["credential"];
+        for bad in ["{\"did:x\": \"zabc\"}", "[]", "nope"] {
+            assert!(verify_root_keys_pq(
+                good,
+                "AAAA",
+                &serde_json::json!({}),
+                None,
+                Some(bad),
+                1,
+                "2026-12-28T12:01:00Z"
+            )
+            .is_err());
+        }
+    }
+
+    /// vouch_verify_with_roots with no roots, the issuer's ML-DSA key and the
+    /// post-quantum flag.
+    fn verify_roots_pq(
+        cred: &Value,
+        key_b64: &str,
+        mldsa_b64: Option<&str>,
+        require_post_quantum: i32,
+        now: &str,
+    ) -> Result<Value, String> {
+        let args = [
+            CString::new(cred.to_string()).unwrap(),
+            CString::new(key_b64).unwrap(),
+            CString::new(now).unwrap(),
+            CString::new("[]").unwrap(),
+        ];
+        let ml = mldsa_b64.map(|k| CString::new(k).unwrap());
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = vouch_verify_with_roots(
+            args[0].as_ptr(),
+            args[1].as_ptr(),
+            ml.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            args[2].as_ptr(),
+            30,
+            args[3].as_ptr(),
+            ptr::null(),
+            require_post_quantum,
             &mut err,
         );
         let take = |p: *mut c_char| {
@@ -5136,7 +5332,13 @@ mod tests {
             let mut opts = opts;
             opts["nowIso"] = Value::String(now.into());
             serde_json::from_str(
-                &call3(vouch_verify_delegated_chain, &creds, &roots, &opts.to_string()).unwrap(),
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &creds,
+                    &roots,
+                    &opts.to_string(),
+                )
+                .unwrap(),
             )
             .unwrap()
         };
@@ -5154,8 +5356,13 @@ mod tests {
             let opts = serde_json::json!({"nowIso": now, "mldsaKeys": both,
                 "requirePostQuantum": require});
             let r: Value = serde_json::from_str(
-                &call3(vouch_verify_delegated_chain, &stripped, &roots, &opts.to_string())
-                    .unwrap(),
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &stripped,
+                    &roots,
+                    &opts.to_string(),
+                )
+                .unwrap(),
             )
             .unwrap();
             assert_eq!(r["ok"], Value::Bool(false), "require {require}");
@@ -7020,13 +7227,7 @@ mod wave4_abi_tests {
         let mut bad = STANDARD.decode(&sig).unwrap();
         bad[0] ^= 1;
         assert_eq!(
-            three(
-                vouch_mldsa_verify,
-                public,
-                &message,
-                &STANDARD.encode(bad)
-            )
-            .unwrap(),
+            three(vouch_mldsa_verify, public, &message, &STANDARD.encode(bad)).unwrap(),
             "false"
         );
         // A secret key that is not this public key's is refused before signing.
@@ -7158,7 +7359,10 @@ mod wave4_abi_tests {
         let agent = STANDARD.encode(hex(vector["public_key_hex"].as_str().unwrap()));
         let escrow = STANDARD.encode(hex(vector["escrow_public_key_hex"].as_str().unwrap()));
         // Each record carries two proofs: Ed25519 and ML-DSA-44.
-        let (agent_ml, escrow_ml) = (&vector["mldsa_public_key"], &vector["escrow_mldsa_public_key"]);
+        let (agent_ml, escrow_ml) = (
+            &vector["mldsa_public_key"],
+            &vector["escrow_mldsa_public_key"],
+        );
         for case in vector["cases"].as_array().unwrap() {
             let fresh = one(
                 vouch_reasoning_rules,

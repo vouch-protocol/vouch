@@ -52,7 +52,7 @@ public final class Vouch {
         Pointer vouch_verify_delegated_chain(String credentialsJson, String trustedRootsJson, String optionsJson, PointerByReference err);
         Pointer vouch_fleet_revocation_candidates(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String slhdsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
-        Pointer vouch_verify_with_root_keys(String cred, String pubB64, String nowIso, long skew, String rootKeysJson, PointerByReference err);
+        Pointer vouch_verify_with_root_keys(String cred, String pubB64, String mldsaPubB64, String nowIso, long skew, String rootKeysJson, String grantMldsaKeysJson, int requirePostQuantum, PointerByReference err);
         Pointer vouch_check_credential_status(String cred, String listsJson, String issuerPubB64, String issuerMldsaPubB64, String nowIso, long skew, PointerByReference err);
         Pointer vouch_build_delegation_link(String issuer, String subject, String intentJson, String validFrom, String validUntil, String parentProofValue, PointerByReference err);
         Pointer vouch_verify_chain_time_bound(String chainJson, String nowIso, long skew, PointerByReference err);

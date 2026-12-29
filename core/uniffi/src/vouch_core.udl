@@ -52,7 +52,10 @@ namespace vouch_core {
     [Throws=VouchError]
     VerifyResult verify(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds);
     [Throws=VouchError]
-    VerifyResult verify_with_roots(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots);
+    // verify with the trusted roots a chain must begin from, the issuer's
+    // ML-DSA key, the grant issuers' ML-DSA keys by DID, and the
+    // post-quantum rule (true refuses a record without its ML-DSA proof).
+    VerifyResult verify_with_roots(string credential_json, bytes public_key, bytes? mldsa_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, record<string, bytes>? grant_mldsa_keys, boolean require_post_quantum);
     // Every proof shape: one eddsa-jcs-2022 proof, or a proof set (Ed25519 and
     // ML-DSA-44, which needs the ML-DSA-44 key). The earlier composite proof
     // is refused.
@@ -61,9 +64,10 @@ namespace vouch_core {
     // verify_with_roots as a fleet verifier checks each presented credential:
     // root_keys maps each trusted root DID to its Ed25519 key; the DIDs are the
     // trusted starting points of an embedded chain, and the keys resolve its
-    // grants whose issuer is not a did:key.
+    // grants whose issuer is not a did:key. The ML-DSA keys and the
+    // post-quantum rule are as for verify_with_roots.
     [Throws=VouchError]
-    VerifyResult verify_with_root_keys(string credential_json, bytes public_key, string now_iso, i64 clock_skew_seconds, record<string, bytes> root_keys);
+    VerifyResult verify_with_root_keys(string credential_json, bytes public_key, bytes? mldsa_public_key, string now_iso, i64 clock_skew_seconds, record<string, bytes> root_keys, record<string, bytes>? grant_mldsa_keys, boolean require_post_quantum);
     [Throws=VouchError]
     string replay_key(string issuer, string proof_value);
     // The digest a sub-grant carries in credentialSubject.parentGrantDigest:

@@ -351,26 +351,111 @@ pub fn verify(
 /// '["did:web:yourcompany.com"]' (a bare domain means its did:web); an empty
 /// list trusts nobody. A credential without a chain needs none. Status and
 /// replay are the caller's, as for verify.
+/// The last three arguments may be left out: `mldsaPublicB64` is the
+/// issuer's ML-DSA key (base64), `grantMldsaKeysJson` is a JSON object of
+/// DID to ML-DSA Multikey ("u", base64url) for the chain's grant issuers,
+/// and `requirePostQuantum` (true when left out) refuses a credential or
+/// grant without its ML-DSA proof. A known ML-DSA key always needs its proof.
 #[wasm_bindgen(js_name = verifyWithRoots)]
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_roots(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
     clock_skew_seconds: JsValue,
     trusted_roots_json: &str,
+    mldsa_public_b64: Option<String>,
+    grant_mldsa_keys_json: Option<String>,
+    require_post_quantum: JsValue,
 ) -> Result<String, JsError> {
     let roots: Vec<String> =
         vouch_core::authority_state::parse_json_no_duplicates(trusted_roots_json)
             .map_err(|e| e.to_string())
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| JsError::new("trustedRoots must be a JSON array of strings"))?;
-    verify_verdict(
+    root_verdict(
         credential_json,
         public_b64,
+        mldsa_public_b64,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
-        Some(&roots),
+        &roots,
+        None,
+        grant_mldsa_keys_json,
+        &require_post_quantum,
     )
+}
+
+/// The verdict of the two root paths: the issuer's ML-DSA key, the grant
+/// issuers' ML-DSA keys and the post-quantum rule (true when undefined).
+#[allow(clippy::too_many_arguments)]
+fn root_verdict(
+    credential_json: &str,
+    public_b64: &str,
+    mldsa_public_b64: Option<String>,
+    now_iso: &str,
+    clock_skew_seconds: i64,
+    roots: &[String],
+    grant_keys: Option<&std::collections::BTreeMap<String, Vec<u8>>>,
+    grant_mldsa_keys_json: Option<String>,
+    require_post_quantum: &JsValue,
+) -> Result<String, JsError> {
+    let require_pq = if require_post_quantum.is_undefined() || require_post_quantum.is_null() {
+        true
+    } else {
+        bool_arg(require_post_quantum, "requirePostQuantum")?
+    };
+    let ml = match mldsa_public_b64 {
+        Some(s) => Some(b64d(&s)?),
+        None => None,
+    };
+    let grant_ml = match grant_mldsa_keys_json {
+        None => None,
+        Some(text) => {
+            let bad = || {
+                JsError::new(
+                    "grantMldsaKeys must be a JSON object of DID to ML-DSA Multikey (\"u\", base64url)",
+                )
+            };
+            let Value::Object(m) =
+                vouch_core::authority_state::parse_json_no_duplicates(&text).map_err(|_| bad())?
+            else {
+                return Err(bad());
+            };
+            let mut keys = std::collections::BTreeMap::new();
+            for (did, key) in m {
+                keys.insert(
+                    did,
+                    vouch_core::decision::mldsa_key_from_json(&key).ok_or_else(bad)?,
+                );
+            }
+            Some(keys)
+        }
+    };
+    let opts = delegation::ChainOptions {
+        trusted_roots: Some(roots),
+        grant_keys,
+        mldsa_keys: grant_ml.as_ref(),
+        require_pq,
+        ..Default::default()
+    };
+    let (r, reason) = credentials::verify_with_keys(
+        &parse_credential(credential_json)?,
+        &b64d(public_b64)?,
+        ml.as_deref(),
+        now_iso,
+        clock_skew_seconds,
+        &opts,
+    )
+    .map_err(jerr)?;
+    Ok(json!({
+        "proofValid": r.proof_valid,
+        "timeValid": r.time_valid,
+        "chainValid": r.chain_valid,
+        "valid": r.is_valid(),
+        "chainReason": reason,
+    })
+    .to_string())
 }
 
 /// The top-level verifier for every proof shape: one eddsa-jcs-2022 proof, or
@@ -634,8 +719,7 @@ pub fn mldsa_sign(
     public_b64: &str,
     message_b64: &str,
 ) -> Result<String, JsError> {
-    let kp =
-        pq::MlDsaKeyPair::from_bytes(&b64d(secret_b64)?, &b64d(public_b64)?).map_err(jerr)?;
+    let kp = pq::MlDsaKeyPair::from_bytes(&b64d(secret_b64)?, &b64d(public_b64)?).map_err(jerr)?;
     Ok(b64e(&kp.sign_raw(&b64d(message_b64)?).map_err(jerr)?))
 }
 
@@ -648,13 +732,7 @@ pub fn mldsa_verify(
     let public = b64d(public_b64)?;
     let level = vouch_core::pq::MlDsaLevel::of_public_len(public.len())
         .ok_or_else(|| JsError::new("not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key"))?;
-    pq::verify_raw(
-        level,
-        &public,
-        &b64d(message_b64)?,
-        &b64d(signature_b64)?,
-    )
-    .map_err(jerr)
+    pq::verify_raw(level, &public, &b64d(message_b64)?, &b64d(signature_b64)?).map_err(jerr)
 }
 
 /// Build a dual proof (Ed25519 + ML-DSA-44) and attach it to the credential.
@@ -3182,39 +3260,34 @@ fn key_map(
 /// `rootKeysJson` is {root DID: base64 Ed25519 key}. Its DIDs are the trusted
 /// starting points an embedded delegation chain must begin from, and its keys
 /// resolve chain grants whose issuer is not a did:key. Returns the same
-/// verdict as verify; status and replay are the caller's.
+/// verdict as verify; status and replay are the caller's. The last three
+/// arguments (the ML-DSA keys and `requirePostQuantum`) are as for
+/// verifyWithRoots and may be left out.
 #[wasm_bindgen(js_name = verifyWithRootKeys)]
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_root_keys(
     credential_json: &str,
     public_b64: &str,
     now_iso: &str,
     clock_skew_seconds: JsValue,
     root_keys_json: &str,
+    mldsa_public_b64: Option<String>,
+    grant_mldsa_keys_json: Option<String>,
+    require_post_quantum: JsValue,
 ) -> Result<String, JsError> {
     let grant_keys = key_map(root_keys_json, "rootKeys")?;
     let roots: Vec<String> = grant_keys.keys().cloned().collect();
-    let opts = delegation::ChainOptions {
-        trusted_roots: Some(&roots),
-        grant_keys: Some(&grant_keys),
-        ..Default::default()
-    };
-    let (r, reason) = credentials::verify_with_keys(
-        &parse_credential(credential_json)?,
-        &b64d(public_b64)?,
-        None,
+    root_verdict(
+        credential_json,
+        public_b64,
+        mldsa_public_b64,
         now_iso,
         skew_arg(&clock_skew_seconds)?,
-        &opts,
+        &roots,
+        Some(&grant_keys),
+        grant_mldsa_keys_json,
+        &require_post_quantum,
     )
-    .map_err(jerr)?;
-    Ok(json!({
-        "proofValid": r.proof_valid,
-        "timeValid": r.time_valid,
-        "chainValid": r.chain_valid,
-        "valid": r.is_valid(),
-        "chainReason": reason,
-    })
-    .to_string())
 }
 
 /// Why a presented chain (a JSON array of credential texts, root grant first)

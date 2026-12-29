@@ -58,6 +58,29 @@ final class PqDefaultTests: XCTestCase {
         XCTAssertThrowsError(try Multikey.decode(z))
     }
 
+    // Vouch.verify with trusted roots (a list, then a map of root keys) keeps
+    // the same rule: both signatures by default, the opt-out for an
+    // Ed25519-only credential whose ML-DSA key is not given.
+    func testTheTrustedRootPathsKeepTheRule() throws {
+        var wrong: [String] = []
+        for c in try cases() {
+            let keys = try XCTUnwrap(c["keys"] as? [String: Any])
+            let credential = try AgentIdentity.jsonText(try XCTUnwrap(c["credential"] as? [String: Any]))
+            let ed = try ed25519FromDidKey(did: "did:key:\(try XCTUnwrap(keys["ed25519"] as? String))")
+            let ml = (keys["mldsa"] as? String).flatMap { try? Multikey.decode($0).publicKey }
+            for which in ["default", "optOut"] {
+                let want = (((c["expect"] as? [String: Any])?[which] as? [String: Any])?["valid"] as? Bool) ?? false
+                for root in [TrustedRoot([String]()), TrustedRoot([String: Data]())] {
+                    let got = (try? Vouch.verify(
+                        credential, publicKey: ed, now: try XCTUnwrap(c["now"] as? String), trustedRoot: root,
+                        mldsaPublicKey: ml, requirePostQuantum: which == "default"))?.valid ?? false
+                    if got != want { wrong.append("\(c["name"] ?? "") (\(which), \(root)): got \(got)") }
+                }
+            }
+        }
+        XCTAssertTrue(wrong.isEmpty, wrong.joined(separator: "\n"))
+    }
+
     // A verifier that pinned these identities' keys, made new for each check
     // so that no refusal is only the replay check.
     private func accepted(_ credential: String, _ pinned: AgentIdentity...) throws -> Bool {

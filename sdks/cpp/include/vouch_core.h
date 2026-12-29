@@ -110,15 +110,24 @@ char *vouch_verify(const char *credential_json,
  * vouch_verify with the trusted starting points a delegation chain must begin
  * from: trusted_roots_json is a JSON array of root DID strings, for example
  * ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
- * trusts nobody. A credential without a chain needs none. Returns JSON
+ * trusts nobody. A credential without a chain needs none.
+ * mldsa_public_b64 is the issuer's ML-DSA public key (base64), or NULL when
+ * it is not known. grant_mldsa_keys_json is NULL or a JSON object of DID to
+ * ML-DSA Multikey ("u", base64url) for the issuers of the chain's grants.
+ * require_post_quantum non-zero (the default rule) refuses a credential or
+ * grant without its ML-DSA proof; zero accepts an Ed25519-only one whose
+ * ML-DSA key is not given (a known key always needs its proof). Returns JSON
  * {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
  * are the caller's, as for vouch_verify.
  */
 char *vouch_verify_with_roots(const char *credential_json,
                               const char *public_b64,
+                              const char *mldsa_public_b64,
                               const char *now_iso,
                               int64_t clock_skew_seconds,
                               const char *trusted_roots_json,
+                              const char *grant_mldsa_keys_json,
+                              int32_t require_post_quantum,
                               char **err_out);
 
 /**
@@ -196,17 +205,21 @@ char *vouch_fleet_revocation_candidates(const char *credentials_json, char **err
  * the DID itself, and a key given for one must be that key). Every key here
  * also makes its DID a trusted root: to give keys for grant issuers that are
  * not trusted roots, use vouch_verify_credential_request ("grantKeys").
- * The post-quantum proof is required on the credential and every grant;
- * vouch_verify_credential_request also takes their ML-DSA keys
- * ("mldsaPublicKey", "grantMldsaKeys") and "requirePostQuantum".
+ * mldsa_public_b64, grant_mldsa_keys_json and require_post_quantum are as
+ * for vouch_verify_with_roots: the issuer's ML-DSA key (or NULL), the
+ * grant issuers' ML-DSA Multikeys by DID (or NULL), and non-zero for the
+ * default rule that every credential and grant carries its ML-DSA proof.
  * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
  * Status and replay are the caller's, as for vouch_verify.
  */
 char *vouch_verify_with_root_keys(const char *credential_json,
                                   const char *public_b64,
+                                  const char *mldsa_public_b64,
                                   const char *now_iso,
                                   int64_t clock_skew_seconds,
                                   const char *root_keys_json,
+                                  const char *grant_mldsa_keys_json,
+                                  int32_t require_post_quantum,
                                   char **err_out);
 
 /**

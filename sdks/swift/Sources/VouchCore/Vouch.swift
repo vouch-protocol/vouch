@@ -83,8 +83,11 @@ public enum Vouch {
     /// trusted roots: they also resolve chain grants whose issuer is not a
     /// did:key, and every DID in the map is a trusted root (for grant issuers
     /// that are not trusted roots, use `verifyCredentialRequest` with
-    /// `grantKeys`). This call checks one signature (Ed25519): a credential
-    /// that carries a proof set needs `verifyWithKeys`. credentialStatus is
+    /// `grantKeys`). `mldsaPublicKey` is the issuer's ML-DSA key and
+    /// `grantMldsaKeys` the ML-DSA keys of the chain's grant issuers by DID.
+    /// By default every credential and grant must carry both signatures
+    /// (Ed25519 and ML-DSA); `requirePostQuantum: false` accepts an
+    /// Ed25519-only one whose ML-DSA key is not given. credentialStatus is
     /// not checked here (call `checkCredentialStatus`), and replay protection
     /// is the caller's (see `replayKey`).
     public static func verify(
@@ -92,31 +95,52 @@ public enum Vouch {
         publicKey: Data,
         now: String,
         clockSkewSeconds: Int64 = 30,
-        trustedRoot: TrustedRoot? = nil
+        trustedRoot: TrustedRoot? = nil,
+        mldsaPublicKey: Data? = nil,
+        grantMldsaKeys: [String: Data]? = nil,
+        requirePostQuantum: Bool = true
     ) throws -> VerifyResult {
         guard let root = trustedRoot else {
-            return try VouchCore.verify(
+            if mldsaPublicKey == nil && requirePostQuantum {
+                return try VouchCore.verify(
+                    credentialJson: credentialJson,
+                    publicKey: publicKey,
+                    nowIso: now,
+                    clockSkewSeconds: clockSkewSeconds
+                )
+            }
+            return try VouchCore.verifyWithKeys(
                 credentialJson: credentialJson,
-                publicKey: publicKey,
+                ed25519PublicKey: publicKey,
+                mldsaPublicKey: mldsaPublicKey,
+                slhdsa128PublicKey: nil,
                 nowIso: now,
-                clockSkewSeconds: clockSkewSeconds
+                clockSkewSeconds: clockSkewSeconds,
+                trustedRoots: [],
+                requirePostQuantum: requirePostQuantum
             )
         }
         if let rootKeys = root.keys {
             return try VouchCore.verifyWithRootKeys(
                 credentialJson: credentialJson,
                 publicKey: publicKey,
+                mldsaPublicKey: mldsaPublicKey,
                 nowIso: now,
                 clockSkewSeconds: clockSkewSeconds,
-                rootKeys: rootKeys
+                rootKeys: rootKeys,
+                grantMldsaKeys: grantMldsaKeys,
+                requirePostQuantum: requirePostQuantum
             )
         }
         return try VouchCore.verifyWithRoots(
             credentialJson: credentialJson,
             publicKey: publicKey,
+            mldsaPublicKey: mldsaPublicKey,
             nowIso: now,
             clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: root.dids
+            trustedRoots: root.dids,
+            grantMldsaKeys: grantMldsaKeys,
+            requirePostQuantum: requirePostQuantum
         )
     }
 

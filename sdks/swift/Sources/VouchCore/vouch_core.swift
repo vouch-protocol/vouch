@@ -3891,25 +3891,31 @@ public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsa
     )
 })
 }
-public func verifyWithRootKeys(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, rootKeys: [String: Data])throws  -> VerifyResult {
+public func verifyWithRootKeys(credentialJson: String, publicKey: Data, mldsaPublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, rootKeys: [String: Data], grantMldsaKeys: [String: Data]?, requirePostQuantum: Bool)throws  -> VerifyResult {
     return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
+        FfiConverterOptionData.lower(mldsaPublicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),
-        FfiConverterDictionaryStringData.lower(rootKeys),$0
+        FfiConverterDictionaryStringData.lower(rootKeys),
+        FfiConverterOptionDictionaryStringData.lower(grantMldsaKeys),
+        FfiConverterBool.lower(requirePostQuantum),$0
     )
 })
 }
-public func verifyWithRoots(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String])throws  -> VerifyResult {
+public func verifyWithRoots(credentialJson: String, publicKey: Data, mldsaPublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String], grantMldsaKeys: [String: Data]?, requirePostQuantum: Bool)throws  -> VerifyResult {
     return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_roots(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
+        FfiConverterOptionData.lower(mldsaPublicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),
-        FfiConverterSequenceString.lower(trustedRoots),$0
+        FfiConverterSequenceString.lower(trustedRoots),
+        FfiConverterOptionDictionaryStringData.lower(grantMldsaKeys),
+        FfiConverterBool.lower(requirePostQuantum),$0
     )
 })
 }
@@ -4841,10 +4847,10 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 62892) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 17566) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 62031) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 52454) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 36882) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_version() != 28413) {

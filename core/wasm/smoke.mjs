@@ -804,6 +804,20 @@ const vrk = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_crede
 ok('verifyWithRootKeys refuses an Ed25519-only credential by default', vrk.valid === false && vrk.timeValid === true);
 const vrkWrong = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), core.ed25519FromDidKey(Object.keys(flat.fleet[0].trustedRoots)[0]), '2026-04-26T10:02:00Z', 30, '{}'));
 ok('verifyWithRootKeys refuses another key', vrkWrong.valid === false);
+// The root paths take the ML-DSA keys and keep the default rule.
+const ml = hybrid.mldsa.public_key_b64;
+const rootRun = (fn, cred, mlKey, pq) => JSON.parse(fn(cred, pub, '2026-04-26T10:02:00Z', 30, fn === core.verifyWithRoots ? '[]' : '{}', mlKey, undefined, pq));
+for (const [name, fn] of [['verifyWithRoots', core.verifyWithRoots], ['verifyWithRootKeys', core.verifyWithRootKeys]]) {
+  ok(`${name} accepts a proof set with its ML-DSA key`, rootRun(fn, signedDual, ml, undefined).proofValid === true);
+  ok(`${name} refuses a proof set without its ML-DSA key`, rootRun(fn, signedDual, undefined, true).proofValid === false);
+  ok(`${name} takes the Ed25519-only opt-out`, rootRun(fn, JSON.stringify(eddsa.signed_credential), undefined, false).proofValid === true);
+  ok(`${name} refuses an Ed25519-only credential once its ML-DSA key is known`,
+    rootRun(fn, JSON.stringify(eddsa.signed_credential), ml, false).proofValid === false);
+  ok(`${name} refuses a requirePostQuantum that is not true or false`,
+    refuses(() => rootRun(fn, signedDual, ml, 'yes')));
+  ok(`${name} refuses grant keys that are not ML-DSA Multikeys`,
+    refuses(() => fn(signedDual, pub, '2026-04-26T10:02:00Z', 30, fn === core.verifyWithRoots ? '[]' : '{}', ml, '{"did:x":"zabc"}', true)));
+}
 const secretShares = core.recoverySplitSecret(Buffer.from('a secret of thirty-two bytes!!!!').toString('base64'), 2, 3);
 const shareList = JSON.parse(secretShares);
 ok('recovery split and combine', shareList.length === 3 &&

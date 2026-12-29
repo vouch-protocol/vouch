@@ -131,6 +131,8 @@ jobs:
         run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk
       - name: Build the UniFFI facade
         run: cargo build --manifest-path core/uniffi/Cargo.toml
+      - name: Test the UniFFI facade and the C ABI
+        run: cargo test --manifest-path core/uniffi/Cargo.toml
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
 

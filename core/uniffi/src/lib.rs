@@ -136,11 +136,13 @@ fn verify_inner(
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
     grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
+    grant_mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
     let opts = delegation::ChainOptions {
         trusted_roots: roots,
         grant_keys,
+        mldsa_keys: grant_mldsa_keys,
         require_pq: require_post_quantum,
         slhdsa128_key: slhdsa128_public_key,
         ..Default::default()
@@ -288,6 +290,7 @@ pub fn verify(
         clock_skew_seconds,
         None,
         None,
+        None,
         true,
     )
 }
@@ -295,24 +298,35 @@ pub fn verify(
 /// [`verify`] with the trusted starting points (root DIDs, or bare domains for
 /// their did:web) a delegation chain must begin from; an empty list trusts
 /// nobody. A credential without a chain needs none. Status and replay are the
-/// caller's, as for [`verify`].
+/// caller's, as for [`verify`]. `mldsa_public_key` is the issuer's ML-DSA
+/// key, `grant_mldsa_keys` the ML-DSA keys of the chain's grant issuers by
+/// DID, and `require_post_quantum` (true is the default rule) refuses a
+/// credential or grant without its ML-DSA proof. A known ML-DSA key always
+/// needs its proof.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_roots(
     credential_json: String,
     public_key: Vec<u8>,
+    mldsa_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
     trusted_roots: Vec<String>,
+    grant_mldsa_keys: Option<HashMap<String, Vec<u8>>>,
+    require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
+    let grant_mldsa: Option<BTreeMap<String, Vec<u8>>> =
+        grant_mldsa_keys.map(|m| m.into_iter().collect());
     verify_inner(
         &credential_json,
         &public_key,
-        None,
+        mldsa_public_key.as_deref(),
         None,
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
         None,
-        true,
+        grant_mldsa.as_ref(),
+        require_post_quantum,
     )
 }
 
@@ -325,25 +339,34 @@ pub fn verify_with_roots(
 /// replay are the caller's, as for [`verify`]. Every key here also makes its
 /// DID a trusted root: to give keys for grant issuers that are not trusted
 /// roots, use [`verify_credential_request`] (`grantKeys`).
+/// `mldsa_public_key`, `grant_mldsa_keys` and `require_post_quantum` are as
+/// for [`verify_with_roots`].
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_root_keys(
     credential_json: String,
     public_key: Vec<u8>,
+    mldsa_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
     root_keys: HashMap<String, Vec<u8>>,
+    grant_mldsa_keys: Option<HashMap<String, Vec<u8>>>,
+    require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
     let grant_keys: BTreeMap<String, Vec<u8>> = root_keys.into_iter().collect();
     let roots: Vec<String> = grant_keys.keys().cloned().collect();
+    let grant_mldsa: Option<BTreeMap<String, Vec<u8>>> =
+        grant_mldsa_keys.map(|m| m.into_iter().collect());
     verify_inner(
         &credential_json,
         &public_key,
-        None,
+        mldsa_public_key.as_deref(),
         None,
         &now_iso,
         clock_skew_seconds,
         Some(&roots),
         Some(&grant_keys),
-        true,
+        grant_mldsa.as_ref(),
+        require_post_quantum,
     )
 }
 
@@ -374,6 +397,7 @@ pub fn verify_with_keys(
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_roots),
+        None,
         None,
         require_post_quantum,
     )

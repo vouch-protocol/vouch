@@ -1767,12 +1767,12 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_keys(RustBuffer credenti
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOT_KEYS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOT_KEYS
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(RustBuffer credential_json, RustBuffer public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer root_keys, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(RustBuffer credential_json, RustBuffer public_key, RustBuffer mldsa_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer root_keys, RustBuffer grant_mldsa_keys, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credential_json, RustBuffer public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credential_json, RustBuffer public_key, RustBuffer mldsa_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, RustBuffer grant_mldsa_keys, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERSION
