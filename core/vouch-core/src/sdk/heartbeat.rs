@@ -103,17 +103,17 @@ impl HeartbeatSession {
         self.state.record(event.as_object().expect("an object"))
     }
 
-    /// Record one call the agent made, for the activity summary.
+    /// Record one call the agent made, for the activity summary. The next
+    /// heartbeat's `lastCallAt` is now.
     pub fn record_api_call(
         &mut self,
         endpoint: &str,
         tokens: u64,
         resource: Option<&str>,
-        drift: Option<f64>,
     ) -> Result<()> {
         let event = json!({"calls": [{
-            "endpoint": endpoint, "tokens": tokens, "resource": resource, "drift": drift,
-        }]});
+            "endpoint": endpoint, "tokens": tokens, "resource": resource,
+        }], "now": now_iso()});
         self.state.record(event.as_object().expect("an object"))
     }
 

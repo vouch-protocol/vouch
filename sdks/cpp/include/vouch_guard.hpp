@@ -762,6 +762,7 @@ struct Call {
   std::optional<double> amount;                 // what the call spends; the credential must say the same
   bool consume = true;                          // false for a document that may be shown many times
   std::optional<std::string> live_pass;   // a LivePass that came with the call, as JSON
+  std::optional<std::string> session_proof;  // a job call's session proof that came with it, as JSON
   std::optional<std::string> resource_as_sent;  // a second text for the same call that counts too
   std::optional<std::string> resource_error;    // why there is no resource: the call is refused
   std::optional<std::string> peer_spiffe_id;    // the caller's SPIFFE ID; a guard that cannot check it refuses
@@ -1896,6 +1897,7 @@ class Guard {
     out.set("consume", Json::boolean(call.consume));
     if (call.amount) out.set("amount", Json::number(*call.amount));
     if (call.live_pass) out.set("livePass", parsed(*call.live_pass));
+    if (call.session_proof) out.set("sessionProof", parsed(*call.session_proof));
     const auto optional = [&](const char* name, const std::optional<std::string>& text) {
       if (text) out.set(name, Json::text(*text));
     };

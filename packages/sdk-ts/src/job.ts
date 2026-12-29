@@ -305,6 +305,89 @@ export function jobCallResource(cardId: string, args: Record<string, unknown>): 
   return jobRule<{ resource: string }>('job.callResource', { cardId, arguments: args }).resource;
 }
 
+/**
+ * What the guard's session step needs of a call under a card counted at a
+ * vitals service: `{vitals, cardDigest, cardUntil}`, or null for any other call.
+ *
+ * @example
+ * ```ts
+ * import { jobPassContext } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(jobPassContext({ type: ['VerifiableCredential'] })); // null
+ * ```
+ */
+export function jobPassContext(credential: Record<string, unknown>): Record<string, unknown> | null {
+  return jobRule<{ job: Record<string, unknown> | null }>('job.passContext', { credential }).job;
+}
+
+function seedHex(seed: Uint8Array): string {
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new TypeError('the session seed must be 32 bytes');
+  return Buffer.from(seed).toString('hex');
+}
+
+/**
+ * The session proof of `call`, the signed call credential, by the session key
+ * with this 32-byte Ed25519 seed, made at `created` (a protocol time). It
+ * travels beside the call: as `_meta["com.vouch-protocol/session-proof"]` in
+ * MCP and as the `Vouch-Session-Proof` header in HTTP.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ *
+ * const seed = new Uint8Array(randomBytes(32));
+ * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
+ * ```
+ */
+export function sessionProof(call: Record<string, unknown>, seed: Uint8Array, created: string = jobTime()): Record<string, unknown> {
+  return jobRule<{ sessionProof: Record<string, unknown> }>('job.sessionProofBuild', {
+    call,
+    sessionSeed: seedHex(seed),
+    created,
+  }).sessionProof;
+}
+
+/**
+ * The session key (an Ed25519 Multikey) of a 32-byte session seed. The
+ * vitals service names it in each job pass it signs for the agent.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { sessionKeyOf } from '@vouch-protocol-official/sdk';
+ *
+ * const sessionKey = sessionKeyOf(new Uint8Array(randomBytes(32))); // "z6Mk..."
+ * ```
+ */
+export function sessionKeyOf(seed: Uint8Array): string {
+  return jobRule<{ sessionKey: string }>('job.sessionProofBuild', {
+    call: {},
+    sessionSeed: seedHex(seed),
+    created: '1970-01-01T00:00:00Z',
+  }).sessionKey;
+}
+
+/**
+ * Why `proof` is not the session key's proof of `call` at `now`, or null when it holds.
+ *
+ * @example
+ * ```ts
+ * import { sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ *
+ * const proof = sessionProof(signedCall, seed);
+ * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
+ * ```
+ */
+export function sessionProofProblem(
+  proof: unknown,
+  call: Record<string, unknown>,
+  sessionKey: string,
+  now: string = jobTime(),
+): string | null {
+  return jobRule<{ problem: string | null }>('job.sessionProofVerify', { sessionProof: proof, call, sessionKey, now }).problem;
+}
+
 /** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. */
 export function jobCallDigest(action: string, target: string, resource: string): string {
   return jobRule<{ callDigest: string }>('job.callDigest', { action, target, resource }).callDigest;

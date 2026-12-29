@@ -287,12 +287,6 @@ pub fn heartbeat_request_problem(d: &Value) -> Option<String> {
             ));
         }
     }
-    if digest
-        .get("intentDriftScore")
-        .is_some_and(Value::is_boolean)
-    {
-        return Some("behavioralDigest.intentDriftScore must be a number".into());
-    }
     if d.get("audience").is_some_and(|a| !audience_ok(a)) {
         return Some(format!(
             "audience must be a vitals service DID or a list of 1 to {MAX_AUDIENCE} of them"

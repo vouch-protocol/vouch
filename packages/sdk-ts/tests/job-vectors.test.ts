@@ -361,3 +361,21 @@ describe('devices that count on their own (shared vector)', () => {
     expect(ids[0]).not.toEqual(ids[1]);
   });
 });
+
+describe('answer.json: signed vitals answers', () => {
+  const ANSWER = load('answer.json');
+  for (const c of ANSWER.cases as Array<Record<string, unknown> & { name: string; kind: string; notKinds: string[] }>) {
+    it(`${c.name}: the same bytes, and good only as an answer of its kind`, () => {
+      const made = jobRule<{ answer: unknown }>('job.countAnswer', {
+        vitals: ANSWER.vitals, seed: ANSWER.seed, kind: c.kind, request: c.request, store: ANSWER.store, said: c.said, now: ANSWER.now,
+      }).answer;
+      expect(jcs(made)).toBe(jcs(c.answer));
+      const asked = { answer: c.answer, vitals: ANSWER.vitals, request: c.request, now: ANSWER.now };
+      expect(jobRule<{ said: unknown }>('job.countVerify', { ...asked, kind: c.kind, store: ANSWER.store }).said).toEqual(c.said);
+      for (const other of c.notKinds) {
+        expect(() => jobRule('job.countVerify', { ...asked, kind: other, store: ANSWER.store })).toThrow();
+      }
+      expect(() => jobRule('job.countVerify', { ...asked, kind: c.kind, store: 'st_other' })).toThrow(/another store/);
+    });
+  }
+});

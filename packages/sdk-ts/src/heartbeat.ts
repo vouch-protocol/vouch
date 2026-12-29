@@ -217,11 +217,12 @@ export class HeartbeatSession {
     this.keepStep({ type: 'record', actions: [action] });
   }
 
-  /** Record one call the agent made, for the activity summary. */
-  recordApiCall(endpoint: string, opts: { tokens?: number; resource?: string; drift?: number } = {}): void {
+  /** Record one call the agent made, for the activity summary. The next heartbeat's lastCallAt is now. */
+  recordApiCall(endpoint: string, opts: { tokens?: number; resource?: string } = {}): void {
     this.keepStep({
       type: 'record',
-      calls: [{ endpoint, tokens: opts.tokens ?? 0, resource: opts.resource ?? null, drift: opts.drift ?? null }],
+      calls: [{ endpoint, tokens: opts.tokens ?? 0, resource: opts.resource ?? null }],
+      now: nowText(),
     });
   }
 

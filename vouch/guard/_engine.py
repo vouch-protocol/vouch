@@ -272,6 +272,9 @@ class Call:
         built without ``spiffe=`` does not check it, so it refuses the call.
       spiffe_binding: a ``VouchSpiffeBinding`` that came with the call. Used
         only by a guard whose bindings accept presented ones.
+      session_proof: the session proof that came beside the call: the call
+        credential signed again by the session key its job pass names. A call
+        under a card counted at a vitals service needs it.
       arguments: the call's arguments, as the caller sent them. A call under
         a job card signs their hash as its resource
         (``job:<card id>/sha256:<hex>``), and the job step matches the card's
@@ -315,6 +318,7 @@ class Call:
     resource_error: Optional[str] = None
     peer_spiffe_id: Optional[str] = None
     spiffe_binding: Optional[Any] = field(default=None, repr=False, compare=False)
+    session_proof: Optional[Any] = field(default=None, repr=False, compare=False)
     resource_as_sent: Optional[str] = None
     amount: Union[None, int, float, Callable[[], Union[int, float]]] = None
     log_args: Optional[str] = None
@@ -1072,6 +1076,13 @@ class Guard:
             "revoked_list": listed,
             "clock_skew": p.credential.clock_skew,
         }
+        # A call under a card counted at a vitals service needs that card's
+        # job pass and a proof by the session key the pass names.
+        job_pass = _job_pass_context(credential) if _maybe_job(credential, call) else None
+        if job_pass is not None:
+            session["job"] = job_pass
+            session["session_proof"] = call.session_proof
+            session["call_credential"] = credential
         # The authority source's answer is kept, so the checks after the
         # look-ups judge the same facts again at a later time.
         facts: List[Any] = []
@@ -1288,12 +1299,17 @@ class Guard:
         late: Any,
     ) -> Optional[Decision]:
         """Do what the core says, one step at a time, until it answers. A
-        refusal from the mark or the late checks ends the call there."""
+        refusal from the mark or the late checks ends the call there. A call
+        counted at a vitals service gets a last look there once the core says
+        yes, as the guard's last step before the tool runs."""
+        counted: Optional[Mapping[str, Any]] = None
         for _ in range(4):
             next_step = step.get("next")
             if next_step == "done":
                 decided = step.get("decision") or {}
-                return None if decided.get("allowed") else _job_decision(decided)
+                if not decided.get("allowed"):
+                    return _job_decision(decided)
+                return None if counted is None else self._last_look(credential, counted)
             if next_step == "mark":
                 refusal = self._mark(credential, self._now())
                 if refusal is not None:
@@ -1312,7 +1328,8 @@ class Guard:
                     if done.get("marked"):
                         self._unmark(credential)
                     return _deny(REASON_AUDIT_NOT_WRITTEN, note="audit_not_written")
-                done["taken"] = self._job_take(step, call)
+                done["taken"] = self._job_take(step, call, credential)
+                counted = step.get("check") or {}
             else:
                 break
             step = self._job_step(credential, call, target, spend, done)
@@ -1322,8 +1339,12 @@ class Guard:
             code="job_store_unavailable",
         )
 
-    def _job_take(self, step: Mapping[str, Any], call: Call) -> Dict[str, Any]:
-        """Ask the job store what the core said to ask, in one locked step."""
+    def _job_take(
+        self, step: Mapping[str, Any], call: Call, credential: Mapping[str, Any]
+    ) -> Dict[str, Any]:
+        """Ask the job store what the core said to ask, in one locked step. A
+        store on another server (a vitals counter) is handed the signed call,
+        which it checks again before it counts."""
         from vouch.job import _rules as job_rules
         from vouch.job.store import FileJobStore
 
@@ -1332,12 +1353,52 @@ class Guard:
             store = self._job_store
             if store is None:
                 store = FileJobStore(str(step.get("storeId")))
+            now = job_rules.now_text(self._now())
+            if getattr(store, "counts_signed_calls", False) is True:
+                return store.count(
+                    checked,
+                    dict(call.arguments or {}),
+                    now,
+                    credential=credential,
+                    live_pass=call.live_pass,
+                    session_proof=getattr(call, "session_proof", None),
+                )
             if step.get("store") == "free":
                 return store.free(checked)
-            now = job_rules.now_text(self._now())
             return store.take(checked, dict(call.arguments or {}), now)
         except Exception as e:  # noqa: BLE001 - a store that cannot say: refused
             return {"answer": "unavailable", "why": type(e).__name__}
+
+    def _last_look(
+        self, credential: Mapping[str, Any], checked: Mapping[str, Any]
+    ) -> Optional[Decision]:
+        """Right before the tool runs, ask a vitals counter whether the job
+        was stopped after this call was counted. A stop, or a counter that
+        cannot answer at this moment, refuses the call. The slot or the yes
+        the count took stays used: a stopped job runs nothing more, and a
+        limit is never passed."""
+        from vouch.job import _rules as job_rules
+
+        store = self._job_store
+        look = getattr(store, "last_look", None)
+        if getattr(store, "counts_signed_calls", False) is not True or not callable(look):
+            return None
+        try:
+            said = look(credential, job_rules.now_text(self._now()))
+        except Exception:  # noqa: BLE001 - a counter that cannot say: refused
+            said = "unavailable"
+        if said == "allowed":
+            return None
+        if said == "stopped":
+            return _job_decision(
+                job_rules.rule("job.answer", check=dict(checked), taken={"answer": "stopped"})
+            )
+        return _deny(
+            "job counter unavailable",
+            "The job counter could not be reached right before the tool was to run, so the call "
+            "was refused. It was counted already.",
+            code="job_store_unavailable",
+        )
 
     def _say_uncounted(self, call: Call, credential: Dict[str, Any]) -> None:
         """Tell the owner, once for each action, that a grant caps what a call
@@ -2394,6 +2455,17 @@ def _maybe_job(credential: Mapping[str, Any], call: Call) -> bool:
 
     resource = call.resource if isinstance(call.resource, str) else ""
     return resource.startswith(job_rules.RESOURCE_PREFIX) or _root_has_card(credential)
+
+
+def _job_pass_context(credential: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """``job.passContext`` for the credential, or None. A card the core cannot
+    read gives None here: the job step refuses that call."""
+    from vouch.job import _rules as job_rules
+
+    try:
+        return job_rules.pass_context(credential)
+    except ValueError:
+        return None
 
 
 def _root_has_card(credential: Mapping[str, Any]) -> bool:

@@ -534,6 +534,9 @@ struct Call<'a> {
     later_round: bool,
     /// A `VouchSpiffeBinding` that came with the call.
     spiffe_binding: Option<&'a Value>,
+    /// The session proof that came beside the call: the call credential
+    /// signed again by the session key its job pass names.
+    session_proof: Option<&'a Value>,
     /// The server looked which workload is calling, whatever it found.
     peer_read: bool,
 }
@@ -557,6 +560,7 @@ impl<'a> Call<'a> {
                 "logArgs",
                 "laterRound",
                 "spiffeBinding",
+                "sessionProof",
                 "peerRead",
             ],
         )?;
@@ -584,6 +588,7 @@ impl<'a> Call<'a> {
             log_args: text("logArgs")?,
             later_round: flag("laterRound", false)?,
             spiffe_binding: members.get("spiffeBinding").filter(|v| !v.is_null()),
+            session_proof: members.get("sessionProof").filter(|v| !v.is_null()),
             peer_read: flag("peerRead", false)?,
         })
     }
@@ -2014,6 +2019,18 @@ impl<'a> Check<'a> {
             Some(Value::Null) => Ok(()),
             refusal => {
                 let text = |name| refusal.and_then(|r| r.get(name)).and_then(Value::as_str);
+                // A job pass refusal carries the job code, with its own words.
+                if let Some(code) = text("code") {
+                    let code = crate::job::CODES
+                        .iter()
+                        .copied()
+                        .find(|c| *c == code)
+                        .unwrap_or(crate::job::CODE_PASS_MISSING);
+                    return Err(Refusal::new(crate::job::reason_for(code))
+                        .detail(text("detail").unwrap_or_default())
+                        .note(text("note"))
+                        .code(Some(code)));
+                }
                 let reason = [REASON_NO_SESSION, REASON_LOW_TRUST, REASON_AUTHORITY]
                     .into_iter()
                     .find(|r| text("reason") == Some(r));
@@ -2035,7 +2052,7 @@ impl<'a> Check<'a> {
             let key = p.trust.key(did).map(|pin| &pin.ed25519);
             vitals_services.insert(did.clone(), json!(key));
         }
-        let request = json!({
+        let mut request = json!({
             "requireSession": tier.require_session,
             "trustThreshold": tier.trust_threshold,
             "livePass": self.call.live_pass,
@@ -2044,6 +2061,20 @@ impl<'a> Check<'a> {
             "vitals": vitals_services,
             "quorum": p.heartbeat.quorum,
         });
+        // A call under a card counted at a vitals service needs that card's
+        // job pass and a proof by the session key the pass names.
+        if let Some(job) = crate::job::pass_context(&verified.credential) {
+            if let Some(did) = job["vitals"].as_str() {
+                if !request["vitals"].get(did).is_some_and(|k| !k.is_null()) {
+                    if let Some(pin) = p.trust.key(did) {
+                        request["vitals"][did] = json!(pin.ed25519);
+                    }
+                }
+            }
+            request["job"] = job;
+            request["sessionProof"] = json!(self.call.session_proof);
+            request["call"] = verified.credential.clone();
+        }
         self.refusal_of(
             live_pass::session_refusal_json,
             request,

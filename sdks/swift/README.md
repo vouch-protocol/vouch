@@ -171,6 +171,26 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent proves every minute or so that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent can send with its calls. Heartbeats and live passes are JSON text.
+
+```swift
+import VouchCore
+
+let agent = try AgentIdentity.create()
+let vitals = try Vitals(AgentIdentity.create())   // the service has its own identity
+
+try agent.startHeartbeats(vitals, every: 60) { problem in print(problem) }
+print(agent.livePass ?? "no live pass yet")
+agent.stopHeartbeats()
+```
+
+- To send one heartbeat yourself, write `let beat = try agent.heartbeat(to: vitals.did)` and then `try vitals.check(beat)`. A refusal throws `HeartbeatRefused`, whose message says why.
+- When the vitals service runs somewhere else, give its DID and your own sender: `agent.startHeartbeats(to: did, send: { beat in ... })`. The sender returns the service's answer as JSON.
+- After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
+- An agent cannot be its own vitals service.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
@@ -814,6 +834,51 @@ let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```swift
+import Foundation
+import VouchCore
+
+// Fresh keys, for trying it out.
+let operatorKeys = try Vouch.generateEd25519()
+let robotKeys = try Vouch.generateEd25519()
+let operatorDid = "did:web:operator.example"
+let robotDid = "did:web:robot.example"
+
+// The operator signs what this robot may do, once.
+var grantOptions = RobotGrantOptions(
+    robot: robotDid, tools: ["move_arm"],
+    area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+grantOptions.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+let grant = try VouchRobotics.issueRobotGrant(
+    operatorDid: operatorDid, operatorSeed: operatorKeys.seed, options: grantOptions)
+
+let spec = #"{"name": "move_arm", "parameters": {"x": "number", "y": "number", "z": "number", "#
+    + #""speed_mps": "number"}, "robotTool": {"force": 0}}"#
+let moveArm = RobotTool(spec: spec) { _ in "moved" }
+
+var options = RobotToolsOptions()
+options.nearHumans = { false }
+options.onRecord = { line in print(line) }   // the record sink
+
+let tools = try RobotTools(
+    tools: [moveArm], robotDid: robotDid, robotSeed: robotKeys.seed, grant: grant,
+    trust: [operatorDid: operatorKeys.publicKey.base64EncodedString()], options: options)
+
+print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}"#))
+// {"output":"moved"}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations, as JSON, to hand to the model.
+- The guard's copy of the robot's seed is cleared when the guard is released.
+- For a did:web robot, give `checkMotorCommand` the robot's public key in `MotorCommand.robotKey`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in
@@ -825,7 +890,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+`FileLimitStore` keeps totals over a restart on Linux and macOS.
 
 Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 

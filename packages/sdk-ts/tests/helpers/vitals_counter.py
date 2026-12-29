@@ -1,0 +1,154 @@
+"""A Python vitals service counting one store, for the TypeScript tests.
+
+Run it with the owner's DID; it prints one JSON line, ``{url, vitals,
+storeId}``, then answers one JSON command per line on stdin:
+
+- ``{"op": "check", "credential", "action", "arguments"}``: the call at a
+  Python guard that counts at this vitals service: ``{allowed, code}``;
+- ``{"op": "stop", "stop", "card"}``: the owner's signed stop, sent to
+  ``POST /stop``: ``{ok}`` or ``{ok: false, error}``;
+- ``{"op": "counts"}``: the store's lines: ``{lines}``;
+- ``{"op": "down"}`` and ``{"op": "up"}``: stop the service, or start it
+  again on the same port.
+
+It keeps nothing on disk: the store is in memory and HOME is not read.
+"""
+
+import json
+import sys
+import threading
+import time
+from typing import Any, Dict, Optional
+
+TARGET = "acme-dev"
+ACTIONS = ("run_tests", "crm_lookup", "send_email", "deploy", "read_file")
+
+
+class Service:
+    def __init__(self, owner: str) -> None:
+        from vouch import AgentIdentity
+        from vouch.heartbeat.vitals import HeartbeatVitals
+        from vouch.job import MemoryJobStore
+        from vouch.servers.vitals.count import VitalsCounter
+        from vouch.servers.vitals.server import create_vitals_app
+
+        self.owner = owner
+        self.identity = AgentIdentity(persist=False)
+        self.store = MemoryJobStore()
+        counter = VitalsCounter(self.store, signer=self.identity._signer, owners=[owner])
+        self.app = create_vitals_app(
+            coordinator=HeartbeatVitals(
+                key_resolver=lambda did: None, vitals_did=self.identity.did
+            ),
+            signer=self.identity._signer,
+            counter=counter,
+        )
+        self.port = 0
+        self._server: Any = None
+        self._thread: Optional[threading.Thread] = None
+        self._guard: Any = None
+
+    @property
+    def url(self) -> str:
+        return f"http://127.0.0.1:{self.port}"
+
+    def up(self) -> None:
+        import uvicorn
+
+        config = uvicorn.Config(self.app, host="127.0.0.1", port=self.port, log_level="error")
+        self._server = uvicorn.Server(config)
+        self._thread = threading.Thread(target=self._server.run, daemon=True)
+        self._thread.start()
+        for _ in range(400):
+            if self._server.started:
+                break
+            time.sleep(0.025)
+        if not self._server.started:
+            raise RuntimeError("the vitals service did not start")
+        self.port = self._server.servers[0].sockets[0].getsockname()[1]
+
+    def down(self) -> None:
+        if self._server is not None:
+            self._server.should_exit = True
+            assert self._thread is not None
+            self._thread.join(10)
+
+    def store_at_vitals(self) -> Any:
+        from vouch.job.vitals import VitalsJobStore
+
+        return VitalsJobStore(self.url, vitals=self.identity.did, store_id=self.store.store_id)
+
+    def check(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        from vouch.guard import Call, Guard
+        from vouch.policy import Rules
+        from vouch.replay import MemoryNonceTracker
+
+        if self._guard is None:
+            rules = Rules(target=TARGET, roots=[self.owner])
+            for action in ACTIONS:
+                rules = rules.allow(action, resource="job:*/*")
+            self._guard = Guard(
+                rules,
+                job_store=self.store_at_vitals(),
+                replay_store=MemoryNonceTracker(),
+                audit=False,
+            )
+        credential = command["credential"]
+        resource = credential["credentialSubject"]["intent"]["resource"]
+        decision = self._guard.check(
+            credential,
+            Call(
+                action=command["action"],
+                resource=resource,
+                arguments=command.get("arguments") or {},
+            ),
+        )
+        return {"allowed": decision.allowed, "code": decision.code}
+
+    def stop(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            self.store_at_vitals().stop(command["stop"], command["card"])
+        except ValueError as e:
+            return {"ok": False, "error": str(e)}
+        return {"ok": True}
+
+    def answer(self, command: Dict[str, Any]) -> Dict[str, Any]:
+        op = command.get("op")
+        if op == "check":
+            return self.check(command)
+        if op == "stop":
+            return self.stop(command)
+        if op == "counts":
+            return {"lines": self.store.read()["lines"]}
+        if op == "down":
+            self.down()
+            return {"ok": True}
+        if op == "up":
+            self.up()
+            return {"ok": True}
+        return {"ok": False, "error": f"no such op: {op!r}"}
+
+
+def main() -> int:
+    service = Service(sys.argv[1])
+    service.up()
+    print(
+        json.dumps(
+            {"url": service.url, "vitals": service.identity.did, "storeId": service.store.store_id}
+        ),
+        flush=True,
+    )
+    for line in sys.stdin:
+        if not line.strip():
+            continue
+        try:
+            reply = service.answer(json.loads(line))
+        except Exception as e:  # noqa: BLE001 - the test reads what went wrong
+            reply = {"ok": False, "error": f"{type(e).__name__}: {e}"}
+        print(json.dumps(reply), flush=True)
+    service.down()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -179,6 +179,8 @@ export {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   LIVE_PASS_META_KEY,
+  SESSION_PROOF_META_KEY,
+  SESSION_PROOF_HEADER,
   INTENT_META_KEY,
   checkResource,
   resourceProblem,
@@ -1191,6 +1193,10 @@ export {
   checkJobCall,
   jobAnswer,
   jobCallDigest,
+  jobPassContext,
+  sessionProof,
+  sessionKeyOf,
+  sessionProofProblem,
   jobCallResource,
   jobCardFromText,
   jobCardText,
@@ -1201,6 +1207,9 @@ export {
   signJobApproval,
   signJobStop,
 } from './job';
+export { FileJobStore, jobsFolder } from './job-file';
+export { VitalsJobStore, countsSignedCalls, DEFAULT_VITALS_TIMEOUT_MS, MAX_VITALS_ANSWER_BYTES } from './job-vitals';
+export type { LastLook, SignedCall, SignedCallCounter, VitalsJobStoreOptions } from './job-vitals';
 export type {
   JobCardBody,
   JobCardLine,

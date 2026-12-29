@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <cstdlib>
 #include <ctime>
 #include <filesystem>
@@ -145,6 +146,75 @@ inline std::string seed_hex(const std::string& b64) {
 // throws VouchError with the core's words.
 inline std::string rule(const std::string& fn, const std::string& request_json) {
   return detail::ask(fn.c_str(), detail::parsed(request_json, "the request")).dump();
+}
+
+// A call under a card counted at a vitals service must come with a job pass (a
+// LivePass from that service, naming the agent's session key and the card) and
+// a session proof by that key over the signed call. Give both to the guard as
+// Call::live_pass and Call::session_proof.
+
+// Where the session proof travels in an MCP tool call's _meta.
+inline constexpr const char* SESSION_PROOF_META_KEY = "com.vouch-protocol/session-proof";
+
+namespace detail {
+
+// {sessionProof, sessionKey} for `call` by the session key with this seed.
+inline Json session_proof_build(Json call, const std::vector<uint8_t>& seed, const std::string& created) {
+  if (seed.size() != 32) throw VouchError("the session seed must be 32 bytes");
+  static const char* digits = "0123456789abcdef";
+  std::string hex;
+  hex.reserve(64);
+  for (uint8_t b : seed) {
+    hex.push_back(digits[b >> 4]);
+    hex.push_back(digits[b & 0xf]);
+  }
+  Json request = Json::object();
+  request.set("call", std::move(call));
+  request.set("sessionSeed", Json::text(hex));
+  request.set("created", Json::text(created));
+  std::fill(hex.begin(), hex.end(), '\0');
+  return ask("job.sessionProofBuild", std::move(request));
+}
+
+}  // namespace detail
+
+// What the guard's session step needs of a call under a card counted at a
+// vitals service, as JSON: {"vitals", "cardDigest", "cardUntil"}. Empty text for
+// any other call.
+inline std::string job_pass_context(const std::string& credential_json) {
+  detail::Json request = detail::Json::object();
+  request.set("credential", detail::parsed(credential_json, "the credential"));
+  const detail::Json answer = detail::ask("job.passContext", std::move(request));
+  const detail::Json* found = answer.find("job");
+  return found == nullptr || found->is_null() ? std::string() : found->dump();
+}
+
+// The session proof (JSON) of `call_json`, the signed call credential, by the
+// session key with this 32-byte Ed25519 seed, made at `created` (a protocol
+// time; empty: now). Throws VouchError when the seed is not 32 bytes.
+inline std::string session_proof(const std::string& call_json, const std::vector<uint8_t>& seed,
+                                 const std::string& created = std::string()) {
+  return detail::session_proof_build(detail::parsed(call_json, "the call"), seed, detail::now_or(created))
+      .at("sessionProof")
+      .dump();
+}
+
+// The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals
+// service names it in each job pass it signs for the agent.
+inline std::string session_key_of(const std::vector<uint8_t>& seed) {
+  return detail::session_proof_build(detail::Json::object(), seed, "1970-01-01T00:00:00Z").at("sessionKey").as_text();
+}
+
+// Why `proof_json` is not `session_key`'s proof of `call_json` at `now` (a
+// protocol time; empty: now). Empty text when it holds.
+inline std::string session_proof_problem(const std::string& proof_json, const std::string& call_json,
+                                         const std::string& session_key, const std::string& now = std::string()) {
+  detail::Json request = detail::Json::object();
+  request.set("sessionProof", detail::parsed(proof_json, "the session proof"));
+  request.set("call", detail::parsed(call_json, "the call"));
+  request.set("sessionKey", detail::Json::text(session_key));
+  request.set("now", detail::Json::text(detail::now_or(now)));
+  return detail::text_member(detail::ask("job.sessionProofVerify", std::move(request)), "problem");
 }
 
 // The resource a call under a card signs: job:<card id>/sha256:<hex>, the hex

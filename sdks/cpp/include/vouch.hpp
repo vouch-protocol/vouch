@@ -757,9 +757,12 @@ class JobStore;
 }  // namespace job
 namespace detail {
 struct CallAccess;
+struct HeartbeatAccess;
 }  // namespace detail
 
 // An identity bundled with its signer.
+class Vitals;
+
 class Agent {
   using Json = detail::Json;
 
@@ -884,6 +887,25 @@ class Agent {
   // card on its own honours (a counter's stop() with it and the card), for
   // the card's whole window. Include vouch_job.hpp to use it.
   std::string sign_job_stop(const std::string& card_json) const;
+
+  // Heartbeats (include vouch_heartbeat.hpp). One signed heartbeat for the
+  // vitals service `to` (its DID); vitals.check(heartbeat) gives the live
+  // pass. With retry, the last heartbeat again with a fresh time.
+  std::string heartbeat(const std::string& to, bool retry = false) const;
+  // The same for several vitals services at once (a quorum).
+  std::string heartbeat_to(const std::vector<std::string>& to, bool retry = false) const;
+  // Send a heartbeat now and then every `every` seconds, on a thread of its
+  // own, until stop_heartbeats(). on_problem hears each refusal or failed send.
+  void start_heartbeats(const Vitals& vitals, double every = 60,
+                        std::function<void(const std::string&)> on_problem = {}) const;
+  // The same through your own sender: it takes the heartbeat and gives back
+  // the service's answer.
+  void start_heartbeats(const std::string& did, std::function<std::string(const std::string&)> send,
+                        double every = 60, std::function<void(const std::string&)> on_problem = {}) const;
+  // Stop the heartbeats. The next session follows the one that ended.
+  void stop_heartbeats() const;
+  // The latest live pass the timer got, while it is valid, or "".
+  std::string live_pass() const;
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
@@ -1154,6 +1176,7 @@ class Agent {
 
  private:
   friend struct detail::CallAccess;
+  friend struct detail::HeartbeatAccess;
   friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
   Agent(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)

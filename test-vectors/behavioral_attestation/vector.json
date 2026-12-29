@@ -1,5 +1,5 @@
 {
-  "description": "Behavioural-attestation digest vectors (Specification 11.3). digest() aggregates recorded signals (apiCalls, tokensConsumed, resourcesAccessed, intentDriftScore=mean of drift samples). The scorer cases pin the three reference aggregators; the validate cases give one valid and three invalid digests (validate raises on the invalid ones).",
+  "description": "Behavioural-attestation digest vectors (Specification 11.3). digest() counts recorded signals (apiCalls, tokensConsumed, resourcesAccessed, and lastCallAt, the time of the latest call). The validate cases give one valid and five invalid digests (validate raises on the invalid ones); any member outside the list, such as the old intentDriftScore, is refused.",
   "module": "vouch.heartbeat.behavioral",
   "spec_reference": "Specification 11.3",
   "version": "1.0",
@@ -12,28 +12,23 @@
           {
             "endpoint": "https://api.example.com/orders",
             "tokens": 120,
-            "resource": "order:1",
-            "drift": 0.5
+            "resource": "order:1"
           },
           {
             "endpoint": "https://api.example.com/orders",
             "tokens": 80,
-            "resource": "order:1",
-            "drift": 0.25
+            "resource": "order:1"
           },
           {
             "endpoint": "https://api.example.com/users",
             "tokens": 50,
-            "resource": "user:7",
-            "drift": 0.0
+            "resource": "user:7"
           }
         ],
         "resource_accesses": [
           "config:flags"
         ],
-        "drift_samples": [
-          0.25
-        ]
+        "now": "2026-01-01T00:00:00Z"
       },
       "expected": {
         "digest": {
@@ -44,54 +39,8 @@
             "user:7",
             "config:flags"
           ],
-          "intentDriftScore": 0.25
+          "lastCallAt": "2026-01-01T00:00:00Z"
         }
-      }
-    },
-    {
-      "name": "mean_drift_scorer",
-      "function": "mean_drift_scorer",
-      "input": {
-        "samples": [
-          0.5,
-          0.25,
-          0.0,
-          0.25
-        ]
-      },
-      "expected": {
-        "score": 0.25
-      }
-    },
-    {
-      "name": "max_drift_scorer",
-      "function": "max_drift_scorer",
-      "input": {
-        "samples": [
-          0.5,
-          0.25,
-          0.0,
-          0.25
-        ]
-      },
-      "expected": {
-        "score": 0.5
-      }
-    },
-    {
-      "name": "ewma_drift_scorer_alpha_0.3",
-      "function": "ewma_drift_scorer",
-      "input": {
-        "alpha": 0.3,
-        "samples": [
-          0.5,
-          0.25,
-          0.0,
-          0.25
-        ]
-      },
-      "expected": {
-        "score": 0.28325
       }
     },
     {
@@ -106,7 +55,7 @@
             "user:7",
             "config:flags"
           ],
-          "intentDriftScore": 0.25
+          "lastCallAt": "2026-01-01T00:00:00Z"
         }
       },
       "expected": {
@@ -120,8 +69,7 @@
         "digest": {
           "apiCalls": -1,
           "tokensConsumed": 0,
-          "resourcesAccessed": [],
-          "intentDriftScore": 0.0
+          "resourcesAccessed": []
         }
       },
       "expected": {
@@ -136,7 +84,7 @@
           "apiCalls": 1,
           "tokensConsumed": 0,
           "resourcesAccessed": [],
-          "intentDriftScore": 1.5
+          "intentDriftScore": 0.0
         }
       },
       "expected": {
@@ -149,8 +97,37 @@
       "input": {
         "digest": {
           "apiCalls": 1,
+          "tokensConsumed": 0
+        }
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "validate_behavioral_digest_invalid_3",
+      "function": "validate_behavioral_digest",
+      "input": {
+        "digest": {
+          "apiCalls": 1,
           "tokensConsumed": 0,
-          "resourcesAccessed": []
+          "resourcesAccessed": [],
+          "lastCallAt": 1
+        }
+      },
+      "expected": {
+        "valid": false
+      }
+    },
+    {
+      "name": "validate_behavioral_digest_invalid_4",
+      "function": "validate_behavioral_digest",
+      "input": {
+        "digest": {
+          "apiCalls": 1,
+          "tokensConsumed": 0,
+          "resourcesAccessed": [],
+          "lastCallAt": "2026-01-15T10:30:00"
         }
       },
       "expected": {

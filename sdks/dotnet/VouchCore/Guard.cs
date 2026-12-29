@@ -32,6 +32,12 @@ public sealed record Call(string Action, string Resource)
     /// <summary>The live pass that came with the call, as JSON.</summary>
     public string? LivePass { get; init; }
 
+    /// <summary>
+    /// The session proof that came with a call under a job card counted at a vitals
+    /// service, as JSON. It is made by the session key the job pass names.
+    /// </summary>
+    public string? SessionProof { get; init; }
+
     /// <summary>The caller's workload, as your server read it from its mTLS certificate. A guard that cannot check it refuses the call.</summary>
     public string? PeerSpiffeId { get; init; }
 
@@ -66,6 +72,7 @@ public sealed record Call(string Action, string Resource)
         }
         writer.WriteBoolean("consume", Consume);
         if (LivePass is not null) writer.WriteJson("livePass", LivePass);
+        if (SessionProof is not null) writer.WriteJson("sessionProof", SessionProof);
         if (PeerSpiffeId is not null) writer.WriteText("peerSpiffeId", PeerSpiffeId);
         if (SpiffeBinding is not null) writer.WriteJson("spiffeBinding", SpiffeBinding);
         if (PeerRead) writer.WriteBoolean("peerRead", true);

@@ -582,13 +582,13 @@ class JobVectorsTest {
         AgentIdentity local = AgentIdentity.create(null);
         byte[] seed = Base64.getDecoder().decode(local.seedB64());
         AgentIdentity held = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
-                in -> LimitRules.ed25519(Base64.getEncoder().encodeToString(seed), in));
+                in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(Base64.getEncoder().encodeToString(seed), Base64.getEncoder().encodeToString(in))));
         String card = held.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
                 .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").store(new MemoryJobStore())
                 .approve((s, b) -> true));
         assertTrue(local.verify(card));
         AgentIdentity wrong = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
-                in -> LimitRules.ed25519(AgentIdentity.create(null).seedB64(), in));
+                in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(AgentIdentity.create(null).seedB64(), Base64.getEncoder().encodeToString(in))));
         assertThrows(VouchAgent.VouchAgentException.class, () -> wrong.jobCard("Look up 20 customers",
                 new VouchAgent.JobCardOptions().to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev")
                         .store(new MemoryJobStore()).approve((s, b) -> true)));

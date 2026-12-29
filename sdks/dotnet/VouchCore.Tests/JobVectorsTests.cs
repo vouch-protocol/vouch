@@ -560,14 +560,14 @@ public class JobVectorsTests
     public void JobCardSignsWithAKeyHeldElsewhere()
     {
         AgentIdentity local = AgentIdentity.Create();
-        AgentIdentity held = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => LimitRules.Ed25519(local.SeedB64, input));
+        AgentIdentity held = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Convert.FromBase64String(HeartbeatCore.Ed25519Sign(local.SeedB64, input)));
         JobCardOptions Options() => new()
         {
             To = AgentIdentity.Create().Did, Tools = Tools, Target = "acme-dev", Store = new MemoryJobStore(), Approve = (_, _) => true,
         };
         Assert.True(local.Verify(held.JobCard("Look up 20 customers", Options())));
         string stranger = AgentIdentity.Create().SeedB64;
-        AgentIdentity wrong = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => LimitRules.Ed25519(stranger, input));
+        AgentIdentity wrong = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Convert.FromBase64String(HeartbeatCore.Ed25519Sign(stranger, input)));
         Assert.Throws<VouchException>(() => wrong.JobCard("Look up 20 customers", Options()));
     }
 
