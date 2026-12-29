@@ -35,6 +35,15 @@ It is not collision avoidance, and it is not a safety-rated controller. Google's
 - `gemini-robotics-er-2-preview` for plain calls.
 - `gemini-robotics-er-2-streaming-preview` for the Live API.
 
+Both are preview models, so they are served on Gemini's preview API (`v1beta`). Recent versions of the `google-genai` package use the stable API (`v1`) unless told otherwise, and the stable API answers "404 NOT_FOUND" for these models. So make the client like this:
+
+```python
+from google import genai
+from google.genai import types
+
+client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))  # reads GEMINI_API_KEY
+```
+
 Set thinking with `thinking_level` (MINIMAL, LOW, MEDIUM or HIGH). MEDIUM is a good balance of speed and care. `thinking_budget` is the older setting and should not be used for new code.
 
 ## Python
