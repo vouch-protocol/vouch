@@ -8530,6 +8530,933 @@
       }
     },
     {
+      "name": "multikey-ed25519-small-order-identity",
+      "description": "The only key is an Ed25519 Multikey of small order (identity).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MkeXATEjyXENzBXBxgC5EHk2JE5aqd7qMGGtDpLUH1e2Sj"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-2",
+      "description": "The only key is an Ed25519 Multikey of small order (order-2).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MkvQQfodDS9hpfvSLcFA5f2iCB9tBXk3PE5b1P8VVsjtRt"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-4-x-even",
+      "description": "The only key is an Ed25519 Multikey of small order (order-4-x-even).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDnP"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-4-x-odd",
+      "description": "The only key is an Ed25519 Multikey of small order (order-4-x-odd).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MkeTG3bFFSLYVU7VqhgZxqr6YzpaGrQtFMh1uvqGy1vDpb"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-8-a-x-even",
+      "description": "The only key is an Ed25519 Multikey of small order (order-8-a-x-even).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6Mkh59EgPEuBMugWwYWVMbZFQmHm8V1tcgLejJJTx6d8KB2"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-8-a-x-odd",
+      "description": "The only key is an Ed25519 Multikey of small order (order-8-a-x-odd).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6Mkh59EgPEuBMugWwYWVMbZFQmHm8V1tcgLejJJTx6d8KDE"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-8-b-x-even",
+      "description": "The only key is an Ed25519 Multikey of small order (order-8-b-x-even).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MksrRtMyx4CiuAvgkmwsiPXKj7ULY8yG49hjvu11gGFbhb"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "multikey-ed25519-small-order-order-8-b-x-odd",
+      "description": "The only key is an Ed25519 Multikey of small order (order-8-b-x-odd).",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MksrRtMyx4CiuAvgkmwsiPXKj7ULY8yG49hjvu11gGFbjo"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": false,
+        "did": "did:web:grade.example",
+        "method": null,
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "the grader can't read this key's format (verification method #key-1)",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 60,
+        "grade": "C",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 0
+        }
+      }
+    },
+    {
+      "name": "card-forged-with-small-order-key",
+      "description": "The card's proof names #key-1, a small-order Ed25519 key, with R the identity and S zero. A real Ed25519 key (#key-2) gives the key points.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z6MkeXATEjyXENzBXBxgC5EHk2JE5aqd7qMGGtDpLUH1e2Sj"
+          },
+          {
+            "id": "did:web:grade.example#key-2",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#key-2"
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "2036-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5gpqPRJBj76Ub3w2kNg66Fam6BsTTXQUGGE9e3Te23TbLQgM9yJKhChCCLKuaAkQezdQm5zoYwEsNo1KoUYKZXCD"
+          }
+        }
+      },
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://agent.grade.example/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:web:grade.example",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:web:grade.example",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://agent.grade.example/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:web:grade.example#key-1",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2AFv15MNPuA84RmU66xw2uMzGipcVxNpzAffoacGVvjFue3CBmf633fAWuiP9cwL9C3z3CJiGgRSFjJfeEcA6QX"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": false,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "declared",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-2",
+          "pq_ready": "no ML-DSA-44 verification method",
+          "has_revocation": "no service in the DID document",
+          "card_identity": "agent card names did:web:grade.example but its vouchCredential is signed by #key-1, which is not an Ed25519 key"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
+      "name": "status-list-arabic-digits",
+      "description": "The status list's validUntil is written with Arabic-Indic digits, which an XML Schema dateTime does not allow.",
+      "did": "did:web:grade.example",
+      "didDocument": {
+        "@context": [
+          "https://www.w3.org/ns/did/v1",
+          "https://w3id.org/security/multikey/v1"
+        ],
+        "id": "did:web:grade.example",
+        "verificationMethod": [
+          {
+            "id": "did:web:grade.example#key-1",
+            "type": "JsonWebKey2020",
+            "controller": "did:web:grade.example",
+            "publicKeyJwk": {
+              "kty": "OKP",
+              "crv": "Ed25519",
+              "x": "cO48mdEjAGSm4LalEktQtXM3YaYTahJvQfceAEj6eFk"
+            }
+          },
+          {
+            "id": "did:web:grade.example#mldsa44-1",
+            "type": "Multikey",
+            "controller": "did:web:grade.example",
+            "publicKeyMultibase": "z4sdddkUnAKpcfx9ULYZXFNp1fMVcrveoncjj9vmNpwrUETqJW4c4b6EgtiGmxphzfWKDHTEfE2wueXhNy76X3LLQzrdSxNQGq4PRZGnCrnZ9FdJEdPRtMSzGAzNbukdsyfKCfXwnkuEt2pJ4wFBVAijQQZhNUWGraQiuJyK6JAkNaA3y4dg7BhZKMUiskzNumfp4n9LoPG74Pj1hW4Wu6LcvCBBZGY6mUFiakfkG1gk47eFkpMNTbr4WStRNX2bat9HquxqS81c4CPWNJ1oggAo72dXg87uSjwyMi1T9WLd7kzyTTSXE52NyW91bbCo6mq7AagVHpPqbJ1kVCeHQDvbEtcHg2guwxHhasDSqW1x5hvzXiY4V5xau3mYkgEBefiz5mpkwRkoQvECPy5tM32Yw8CL6tGny6oFVySYxwYRdmaaUUoE8FYf7ypRV9Qbwyis9DdgAWhsqNsQkF4dMeY8YtEnoyVSQHkdVX6AoLv1vs7uLg27U5k12jEdTAnezXWQakQuv97hQMUqF2r9oQH8AMgdxE2kNwT441NXavNtMAEThKpvzuEXfjvRsiXoUVKynReMLr5NVBiFfvY2ygWZPnQocSZmuKAWkAbZat3NkvSSCcYDqcmBkFJ1oQLtknTXEKeXSXKaG6FLfTShfPmoRYna5j1SFKbHgW7kt3pnzzq7kDEVxKrtM428mkrogMWkFbqzLizGa1YodoVtvKBusdhZCQ9rnC89qnYPjxDS6wRunou64beMX94fhffJhZU65oqwhGihpWiqEbwEZgEFLRwrzkx5emzpPbVbrt3TjJi8BQJxgscHeLftjXLED5bjfZdk2eEHaCcKCubKrTQ6GJqXa6WehsnWbyaorEGoBhRB4FL8owceQzEXigBUXaJxpCd5pCWMH5aSaGBfaCRC7s2fC1RwqCAnhpjwHYo8GG4KxyjQugtjYPG2awBKEjQrxzhUC6vzNVgE6xkKhvCHETKa1cmRSBXS8iAbNbDvKP1CNjNX27WKke5YvWP3nxTJ2NMGNgPBbLp4sL4QFxshC73omA92XA6zupvfKVtRgRdEsTUbjRWT1z3jZzNKaEyNZmLJwcWzktgmiQNUs2xAGBLC43nzYj386aWJ9LQUEvvWq29bdXbiHWAe1Z9pxFP3YRGQvzPFuZrVpFDupkXDh35o8JWZwDny8gbdRURURr9RncyNofac2dcezxUFsQhbAHVtH7P3R1EXx7aTsyShJJR3WNidMLTWZGfdsZ4B4DfEojSKbgjUfU3jFSMjM49SSYooD3mS1gUPrg5ptpFsvBpiuFrZLrZNR9DZKhE3ux6ChDUxnMAbv3YMPV3zDup29F53g6iXGvTqj4kPQKvs3sUxqznotQdn6GcqfN8FGY4kzbdw5a4eLKYJEo433DoUxVyk1jP4qJPcWTAe47ixnFByh4E9JXs19cUS15Po7hQcPZPpXnz4Kp4ECJddcdddhBnM28VraPPYcQp37ktdRW5bYCuDcsVkzigMujZX7jqRuNj9JfHExSY8wN8oqieWf81TzU38rZ2szFF9JsDqUuZZAh31ttACeNkQvtN1nYw71ExyFftjuYij2pVCKy7CMKQU7prsCvNy1e8oV7BHhRqKpudsjpGpjDNVQa9hHr8h7m2Zsba9VgRxwUqqdsqH5cnjuf6Y3Vb298HF6KpZ2iAtJVkBoSe7Hm2n6tgtotuTCtDGNBHU821VCKd7VJwVr1NS14SX5sJzTi41AjzmWUzAVah9VfhKsyyY8ry4YKnsY5w4jYAo5A93VSWecFWb"
+          }
+        ],
+        "authentication": [
+          "did:web:grade.example#key-1"
+        ],
+        "assertionMethod": [
+          "did:web:grade.example#key-1",
+          "did:web:grade.example#mldsa44-1"
+        ],
+        "service": [
+          {
+            "id": "did:web:grade.example#revocation",
+            "type": "BitstringStatusList",
+            "serviceEndpoint": "https://grade.example/credentials/status/1.json"
+          }
+        ]
+      },
+      "documents": {
+        "https://grade.example/credentials/status/1.json": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2"
+          ],
+          "id": "https://grade.example/credentials/status/1.json",
+          "type": [
+            "VerifiableCredential",
+            "BitstringStatusListCredential"
+          ],
+          "issuer": "did:web:grade.example",
+          "validFrom": "2026-01-01T00:00:00Z",
+          "validUntil": "\u0662\u0660\u0663\u0666-01-01T00:00:00Z",
+          "credentialSubject": {
+            "id": "https://grade.example/credentials/status/1.json#list",
+            "type": "BitstringStatusList",
+            "statusPurpose": "revocation",
+            "encodedList": "uH4sIAAAAAAAC_-3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA"
+          },
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2"
+            ],
+            "type": "DataIntegrityProof",
+            "cryptosuite": "eddsa-jcs-2022",
+            "created": "2026-01-01T00:00:00Z",
+            "verificationMethod": "did:web:grade.example#key-1",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5RAXuNB4F8DLV1KZ9tryyEbReSWefSZ23FRuwJVW8PTiUAjAwwY87kTA3ADCaf74bLLNY7g4Z1hSNKLLCL8seS9e"
+          }
+        }
+      },
+      "cards": [],
+      "expected": {
+        "has_did": true,
+        "has_verification_method": true,
+        "did": "did:web:grade.example",
+        "method": "did:web, Ed25519 (JWK)",
+        "pq_ready": true,
+        "has_revocation": false,
+        "has_card_identity": false,
+        "card_identity": "no",
+        "reasons": {
+          "has_did": "DID document id is did:web:grade.example",
+          "has_verification_method": "verification method #key-1",
+          "pq_ready": "ML-DSA-44 key #mldsa44-1 in assertionMethod",
+          "has_revocation": "status list https://grade.example/credentials/status/1.json has an unreadable validUntil",
+          "card_identity": "no agent card"
+        }
+      },
+      "scored": {
+        "score": 100,
+        "grade": "A",
+        "breakdown": {
+          "resolvable_did": 60,
+          "valid_verification_method": 40
+        }
+      }
+    },
+    {
       "name": "method-id-with-escape-codes",
       "description": "The only key holds a private key, under a method id with escape-codes.",
       "did": "did:web:grade.example",
@@ -10773,6 +11700,505 @@
               "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
               "proofPurpose": "assertionMethod",
               "proofValue": "zPZie1nibw9GitTHfssC1b4muFHKoETZcu4i3f59AVLSTSmB5sDRAgBn83VPpe45Y2KG4BJeZhZrbp3Jv7hevDb6"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
+      }
+    },
+    {
+      "name": "did-key-signed-a-card-about-someone-else",
+      "description": "A did:key that signed the card's vouchCredential, bound to the card's url, about another DID.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://agent.grade.example/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:web:other.example",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://agent.grade.example/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3rcCF3jGE3vsqCpRReprZrNiMqcsXDjfvLKr81yCs9jHzmMZwKv5fzvpRjnmKjj5xX9BTSG4dC3JiXkjUcMgZTdE"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
+      }
+    },
+    {
+      "name": "did-key-signed-a-card-about-the-domain",
+      "description": "A did:key that signed the card's vouchCredential about the domain's own did:web.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://agent.grade.example/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:web:agent.grade.example",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://agent.grade.example/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z3oAectVTbEE9hqFh572GL8i7vN3cqb7YPnApmW88YUev633L9UYv6PXi5o9NS7anQmF424gxBozwaNgPdrDZrJUb"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": {
+          "has_did": true,
+          "has_verification_method": true,
+          "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+          "method": "did:key, Ed25519",
+          "reasons": {
+            "has_did": "agent card declares did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, which signed the card's vouchCredential",
+            "has_verification_method": "agent card declares did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, which signed the card's vouchCredential"
+          }
+        },
+        "reason": "agent card declares did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, which signed the card's vouchCredential"
+      }
+    },
+    {
+      "name": "did-key-card-url-with-userinfo",
+      "description": "A did:key that signed a card whose url carries a user name.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://user@agent.grade.example/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://user@agent.grade.example/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z5pEdP7aaRkLywK38M7wPFwM57ZBp2fDP6Ngs1iL2UfAc8EdNApvbixGPy6sytjw5VkK1aBmQQhwFyNNQja3r64UZ"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
+      }
+    },
+    {
+      "name": "did-key-card-url-with-backslash",
+      "description": "A did:key that signed a card whose url holds a backslash.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://agent.grade.example\\@other.example/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://agent.grade.example\\@other.example/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z4scderhCTC7UwvmZHscNyTniJEAY9GaSsNF5VxRAeuMx12vQLt3B71WxSTxShaaQbN9DK2Bu1o9vXxGs1Gp2PfzX"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
+      }
+    },
+    {
+      "name": "did-key-card-url-with-port",
+      "description": "A did:key that signed a card whose url names a port.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://agent.grade.example:443/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://agent.grade.example:443/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2d9oKDxeBHnC9NYgPodzUwzU4e97xN4eBbYVhWRxKURvkbnQGh7agiuHXdZLoKuKtfakH5MdiZN6KvtTmLFbyN8a"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
+      }
+    },
+    {
+      "name": "did-key-card-url-with-space",
+      "description": "A did:key that signed a card whose url holds a space.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://agent.grade.example/a 2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://agent.grade.example/a 2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2QtTfXz5Hqec9ScXsMY31nkjseDcZP4deBHECr7yftRhowUZvhrsqLQvZS8VSAxwSQoyybkXbVHfUN5HTrcebqoX"
+            }
+          }
+        }
+      ],
+      "expected": {
+        "signals": null,
+        "reason": "agent card names did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ, but no agent card of agent.grade.example carries a vouchCredential it signed"
+      }
+    },
+    {
+      "name": "did-key-card-url-upper-case-host",
+      "description": "A did:key that signed a card whose url spells the host in capitals.",
+      "domain": "agent.grade.example",
+      "did": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+      "documents": {},
+      "cards": [
+        {
+          "name": "Grade Example Agent",
+          "description": "An agent used by the grader vectors.",
+          "url": "https://AGENT.GRADE.EXAMPLE/a2a",
+          "version": "1.0.0",
+          "capabilities": {
+            "streaming": false
+          },
+          "defaultInputModes": [
+            "text/plain"
+          ],
+          "defaultOutputModes": [
+            "text/plain"
+          ],
+          "skills": [
+            {
+              "id": "qa",
+              "name": "Q&A",
+              "description": "Answers questions."
+            }
+          ],
+          "vouchCredential": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1"
+            ],
+            "id": "urn:uuid:5d3f1a2e-7c4b-4e0a-9b1d-2f6a8c0e4d71",
+            "type": [
+              "VerifiableCredential",
+              "VouchCredential"
+            ],
+            "issuer": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+            "validFrom": "2026-01-01T00:00:00Z",
+            "validUntil": "2036-01-01T00:00:00Z",
+            "credentialSubject": {
+              "id": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "vouchVersion": "1.0",
+              "intent": {
+                "action": "operate",
+                "target": "https://AGENT.GRADE.EXAMPLE/a2a",
+                "resource": "a2a:agent-card"
+              }
+            },
+            "proof": {
+              "@context": [
+                "https://www.w3.org/ns/credentials/v2",
+                "https://vouch-protocol.com/contexts/v1"
+              ],
+              "type": "DataIntegrityProof",
+              "cryptosuite": "eddsa-jcs-2022",
+              "created": "2026-01-01T00:00:00Z",
+              "verificationMethod": "did:key:z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ#z6Mkn46QTznMQjchM4fREF9auAz38G8JztkAXwQVXYfB5ZvQ",
+              "proofPurpose": "assertionMethod",
+              "proofValue": "z2uaajMG7gzDqGNN4zUAmWUUQKRSyDMV9LFr1KwWFkw6r9rMNX1d7gC9eNtvPH2L8hLQfYcEiqhMZh2bM3Pg4S9JU"
             }
           }
         }

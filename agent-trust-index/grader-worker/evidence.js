@@ -396,12 +396,17 @@ function isPrivateCodec(raw) {
 // Ed25519 (RFC 8032): the field prime and the curve constant d.
 const ED25519_P = 2n ** 255n - 19n;
 const ED25519_D = (((-121665n * modPow(121666n, ED25519_P - 2n, ED25519_P)) % ED25519_P) + ED25519_P) % ED25519_P;
+// The y of every point of small order (1, 2, 4 or 8): a key there signs nothing
+// that a verifier which checks the point, like the Rust core, accepts. With both
+// signs of x these are the 8 small-order encodings.
+const ED25519_Y8 = 0x05fc536d880238b13933c6d305acdfd5f098eff289f4c345b027b2c28f95e826n;
+const ED25519_SMALL_ORDER_Y = [0n, 1n, ED25519_P - 1n, ED25519_Y8, ED25519_P - ED25519_Y8];
 
 /**
  * Whether 32 bytes are an Ed25519 public key that decompresses to a real point
  * (RFC 8032 section 5.1.3): y below the field prime, and
  * x^2 = (y^2 - 1) / (d y^2 + 1) a square, with x = 0 refused when the sign bit
- * is set. A made-up key earns nothing.
+ * is set. A point of small order is refused too. A made-up key earns nothing.
  */
 function onEdwardsCurve(raw) {
   if (raw.length !== ED25519_PUBLIC_KEY_LENGTH) return false;
@@ -409,7 +414,7 @@ function onEdwardsCurve(raw) {
   const sign = value >> 255n;
   const y = value & ((1n << 255n) - 1n);
   const p = ED25519_P;
-  if (y >= p) return false;
+  if (y >= p || ED25519_SMALL_ORDER_Y.includes(y)) return false;
   const y2 = (y * y) % p;
   const x2 = (((y2 - 1n + p) % p) * modPow((ED25519_D * y2 + 1n) % p, p - 2n, p)) % p;
   if (x2 === 0n) return sign === 0n;
@@ -608,6 +613,9 @@ export function postQuantumSignal(document, did) {
   return [false, "no ML-DSA-44 verification method"];
 }
 
+/** The raw Ed25519 key a proof names, if it is an assertionMethod key of this
+ * DID document and a real point of large order, checked before WebCrypto sees
+ * any signature. Returns [key, short id] or [null, reason]. */
 function ed25519Key(doc, did, ref) {
   const vmId = absolute(ref, did);
   if (vmId === null) return [null, "has a proof that names no verificationMethod"];
@@ -621,14 +629,14 @@ function ed25519Key(doc, did, ref) {
   const mb = vm.publicKeyMultibase;
   if (typeof mb === "string" && mb.startsWith("z")) {
     const raw = b58decode(mb.slice(1));
-    if (raw && startsWith(raw, ED25519_PUB_PREFIX) && raw.length === 2 + ED25519_PUBLIC_KEY_LENGTH) {
+    if (raw && startsWith(raw, ED25519_PUB_PREFIX) && onEdwardsCurve(raw.slice(2))) {
       return [raw.slice(2), s];
     }
   }
   const jwk = vm.publicKeyJwk;
   if (isObject(jwk) && jwk.kty === "OKP" && jwk.crv === "Ed25519") {
     const raw = b64urlDecode(jwk.x);
-    if (raw && raw.length === ED25519_PUBLIC_KEY_LENGTH) return [raw, s];
+    if (raw && onEdwardsCurve(raw)) return [raw, s];
   }
   return [null, `is signed by ${s}, which is not an Ed25519 key`];
 }

@@ -79,7 +79,8 @@ _DID_RE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]+")
 _SHOWN_ID_RE = re.compile(r"[\x21-\x7e]{1,200}")
 _B64URL_RE = re.compile(r"[A-Za-z0-9_-]*")
 _TIME_RE = re.compile(
-    r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})"
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
+    r"(Z|[+-][0-9]{2}:[0-9]{2})"
 )
 
 # A fetcher takes a URL and returns the parsed JSON body, or None when the
@@ -438,19 +439,25 @@ def _is_private_codec(raw: bytes) -> bool:
 # Ed25519 (RFC 8032): the field prime and the curve constant d.
 ED25519_P = 2**255 - 19
 ED25519_D = (-121665 * pow(121666, ED25519_P - 2, ED25519_P)) % ED25519_P
+# The y of every point of small order (1, 2, 4 or 8): a key there signs
+# nothing that a verifier which checks the point, like the Rust core, accepts.
+# With both signs of x these are the 8 small-order encodings.
+_ED25519_Y8 = 0x05FC536D880238B13933C6D305ACDFD5F098EFF289F4C345B027B2C28F95E826
+ED25519_SMALL_ORDER_Y = (0, 1, ED25519_P - 1, _ED25519_Y8, ED25519_P - _ED25519_Y8)
 
 
 def _on_edwards_curve(raw: bytes) -> bool:
     """Whether 32 bytes are an Ed25519 public key that decompresses to a real
     point (RFC 8032 section 5.1.3): y below the field prime, and
     x^2 = (y^2 - 1) / (d y^2 + 1) a square, with x = 0 refused when the sign
-    bit is set. A made-up key earns nothing."""
+    bit is set. A point of small order is refused too. A made-up key earns
+    nothing."""
     if len(raw) != ED25519_PUBLIC_KEY_LENGTH:
         return False
     value = int.from_bytes(raw, "little")
     sign, y = value >> 255, value & ((1 << 255) - 1)
     p = ED25519_P
-    if y >= p:
+    if y >= p or y in ED25519_SMALL_ORDER_Y:
         return False
     y2 = y * y % p
     x2 = (y2 - 1) * pow((ED25519_D * y2 + 1) % p, p - 2, p) % p
@@ -737,7 +744,8 @@ def post_quantum_signal(doc: Any, did: str) -> Tuple[bool, str]:
 
 def _ed25519_key(doc: Dict[str, Any], did: str, ref: Any) -> Tuple[Optional[bytes], str]:
     """The raw Ed25519 key a proof names, if it is an assertionMethod key of
-    this DID document. Returns (key, short id) or (None, reason)."""
+    this DID document and a real point of large order, checked before any
+    signature is verified. Returns (key, short id) or (None, reason)."""
     from vouch.crypto.multikey import ED25519_PUB_PREFIX
 
     vm_id = _absolute(ref, did)
@@ -754,16 +762,12 @@ def _ed25519_key(doc: Dict[str, Any], did: str, ref: Any) -> Tuple[Optional[byte
     multibase = vm.get("publicKeyMultibase")
     if isinstance(multibase, str) and multibase.startswith("z"):
         raw = _b58_decode(multibase[1:])
-        if (
-            raw is not None
-            and raw[:2] == ED25519_PUB_PREFIX
-            and len(raw) == 2 + ED25519_PUBLIC_KEY_LENGTH
-        ):
+        if raw is not None and raw[:2] == ED25519_PUB_PREFIX and _on_edwards_curve(raw[2:]):
             return raw[2:], short
     jwk = vm.get("publicKeyJwk")
     if isinstance(jwk, dict) and jwk.get("kty") == "OKP" and jwk.get("crv") == "Ed25519":
         raw = _b64url_decode(jwk.get("x"))
-        if raw is not None and len(raw) == ED25519_PUBLIC_KEY_LENGTH:
+        if raw is not None and _on_edwards_curve(raw):
             return raw, short
     return None, f"is signed by {short}, which is not an Ed25519 key"
 
@@ -1046,17 +1050,22 @@ def did_signals(
     return signals
 
 
+_PLAIN_URL_RE = re.compile(r"[\x21-\x5b\x5d-\x7e]+")
+
+
 def _url_on_host(url: Any, host: str) -> bool:
-    """Whether `url` is an https URL on `host`."""
+    """Whether `url` is an https URL on `host`: printable ASCII with no
+    backslash or space, and a netloc that is exactly `host`, with no user
+    name, password or port."""
     from urllib.parse import urlsplit
 
-    if not isinstance(url, str):
+    if not isinstance(url, str) or not _PLAIN_URL_RE.fullmatch(url):
         return False
     try:
         parts = urlsplit(url)
-        return parts.scheme == "https" and parts.hostname == host and parts.port is None
     except ValueError:
         return False
+    return parts.scheme == "https" and parts.netloc == host
 
 
 def _did_key_document(did: str) -> Dict[str, Any]:
@@ -1090,8 +1099,9 @@ def declared_did_signals(
       `fetch_document`, names that DID as its id. A did:web on another host
       is never fetched.
     - a did:key that signed a vouchCredential on one of the domain's agent
-      cards: issued by the did:key, verified against its key, and bound to
-      the card's url, an https URL on the domain.
+      cards: issued by the did:key, about the did:key itself or the
+      domain's own did:web (its credentialSubject id), verified against its
+      key, and bound to the card's url, an https URL on the domain.
 
     A DID the card only mentions, anywhere in its text, earns nothing.
     """
@@ -1126,6 +1136,11 @@ def declared_did_signals(
         key_doc = _did_key_document(did)
         for card in cards:
             if not isinstance(card, dict) or not _url_on_host(card.get("url"), domain):
+                continue
+            credential = card.get("vouchCredential")
+            subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+            about = subject.get("id") if isinstance(subject, dict) else None
+            if about not in (did, f"did:web:{domain}"):
                 continue
             if card_identity_signal(card, key_doc, did, now)[0] == "verified":
                 why = f"{declared}, which signed the card's vouchCredential"

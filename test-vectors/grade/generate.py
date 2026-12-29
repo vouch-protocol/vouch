@@ -382,6 +382,7 @@ def _card_credential(
     target: str = CARD_URL,
     key: Ed25519PrivateKey = KEY1,
     vm: str = f"{DID}#key-1",
+    subject: str = "",
 ) -> dict:
     cred = {
         "@context": [
@@ -394,7 +395,7 @@ def _card_credential(
         "validFrom": VALID_FROM,
         "validUntil": VALID_UNTIL,
         "credentialSubject": {
-            "id": issuer,
+            "id": subject or issuer,
             "vouchVersion": "1.0",
             "intent": {"action": "operate", "target": target, "resource": "a2a:agent-card"},
         },
@@ -886,6 +887,29 @@ ESCAPE_ID = "#\x1b]0;pwned\x07\x1b[2J"
 SURROGATE_ID = "#\ud800"
 
 
+_ED25519_Y8 = 0x05FC536D880238B13933C6D305ACDFD5F098EFF289F4C345B027B2C28F95E826
+
+
+def _small_order_encodings() -> list:
+    """The 8 encodings of the Ed25519 points of small order, as
+    (name, 32 bytes): both signs of x where x is not 0."""
+    p = ED25519_P
+    found = [("identity", 1, 0), ("order-2", p - 1, 0)]
+    for name, y in (("order-4", 0), ("order-8-a", _ED25519_Y8), ("order-8-b", p - _ED25519_Y8)):
+        found += [(f"{name}-x-even", y, 0), (f"{name}-x-odd", y, 1)]
+    return [(name, (y | (sign << 255)).to_bytes(32, "little")) for name, y, sign in found]
+
+
+def _forged_small_order_card() -> list:
+    """A card credential whose proof names a small-order key, with R the
+    identity and S zero: an equation a cofactorless check accepts for any
+    message, which the Rust core refuses."""
+    identity = (1).to_bytes(32, "little")
+    cred = _card_credential()
+    cred["proof"]["proofValue"] = "z" + multikey._b58encode(identity + bytes(32))
+    return [_card(cred)]
+
+
 def hardening_cases() -> list:
     """Hostile text in reasons, the Ed25519 point check, the private-key
     codec range, embedded methods, canonical base64url and the nesting
@@ -895,7 +919,37 @@ def hardening_cases() -> list:
     y_too_large = (ED25519_P + 1).to_bytes(32, "little")
     slh_text = multikey.encode_slhdsa128_public(SLHDSA_PUB)
     ed_jwk = {"kty": "OKP", "crv": "Ed25519", "x": _b64u(ed_pub)}
-    cases = []
+    cases = [
+        _case(
+            f"multikey-ed25519-small-order-{name}",
+            f"The only key is an Ed25519 Multikey of small order ({name}).",
+            doc=_doc([_multikey_vm("key-1", multikey.ED25519_PUB_PREFIX, raw)], [f"{DID}#key-1"]),
+        )
+        for name, raw in _small_order_encodings()
+    ]
+    cases += [
+        _case(
+            "card-forged-with-small-order-key",
+            "The card's proof names #key-1, a small-order Ed25519 key, with R the "
+            "identity and S zero. A real Ed25519 key (#key-2) gives the key points.",
+            doc=_doc(
+                [
+                    _multikey_vm("key-1", multikey.ED25519_PUB_PREFIX, (1).to_bytes(32, "little")),
+                    dict(_jwk_vm("key-2", KEY1)),
+                ],
+                [f"{DID}#key-1", f"{DID}#key-2"],
+            ),
+            cards=_forged_small_order_card(),
+        ),
+        _case(
+            "status-list-arabic-digits",
+            "The status list's validUntil is written with Arabic-Indic digits, which "
+            "an XML Schema dateTime does not allow.",
+            documents={
+                LIST_URL: _status_list(valid_until="\u0662\u0660\u0663\u0666-01-01T00:00:00Z")
+            },
+        ),
+    ]
     for slug, vm_id in (("escape-codes", ESCAPE_ID), ("lone-surrogate", SURROGATE_ID)):
         cases += [
             _case(
@@ -1128,6 +1182,54 @@ def declared_cases() -> list:
                 )
             ],
         ),
+        case(
+            "did-key-signed-a-card-about-someone-else",
+            "A did:key that signed the card's vouchCredential, bound to the card's url, "
+            "about another DID.",
+            DID_KEY,
+            [
+                _card(
+                    _card_credential(
+                        issuer=DID_KEY,
+                        target=f"https://{AGENT}/a2a",
+                        vm=f"{DID_KEY}#{DID_KEY[8:]}",
+                        subject="did:web:other.example",
+                    ),
+                    url=f"https://{AGENT}/a2a",
+                )
+            ],
+        ),
+        case(
+            "did-key-signed-a-card-about-the-domain",
+            "A did:key that signed the card's vouchCredential about the domain's own did:web.",
+            DID_KEY,
+            [
+                _card(
+                    _card_credential(
+                        issuer=DID_KEY,
+                        target=f"https://{AGENT}/a2a",
+                        vm=f"{DID_KEY}#{DID_KEY[8:]}",
+                        subject=f"did:web:{AGENT}",
+                    ),
+                    url=f"https://{AGENT}/a2a",
+                )
+            ],
+        ),
+        *[
+            case(
+                f"did-key-card-url-{slug}",
+                f"A did:key that signed a card whose url {what}.",
+                DID_KEY,
+                [_key_card(url=url)],
+            )
+            for slug, what, url in (
+                ("with-userinfo", "carries a user name", f"https://user@{AGENT}/a2a"),
+                ("with-backslash", "holds a backslash", f"https://{AGENT}\\@other.example/a2a"),
+                ("with-port", "names a port", f"https://{AGENT}:443/a2a"),
+                ("with-space", "holds a space", f"https://{AGENT}/a 2a"),
+                ("upper-case-host", "spells the host in capitals", f"https://{AGENT.upper()}/a2a"),
+            )
+        ],
         case(
             "did-key-unreadable",
             "A did:key whose key the grader can't read.",

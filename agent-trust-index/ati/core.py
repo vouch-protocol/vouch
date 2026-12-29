@@ -86,8 +86,33 @@ def _next_cursor(metadata: Dict[str, Any]) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+def own_domain(name: str) -> Optional[str]:
+    """The domain an MCP registry name stands for. Names are reverse-DNS, so
+    `com.example/weather` stands for example.com and `io.github.alice/tool`
+    for alice.github.io. None when the name has no such namespace."""
+    namespace = name.split("/", 1)[0].lower()
+    labels = namespace.split(".")
+    if len(labels) < 2 or not all(_LABEL_RE.fullmatch(label) for label in labels):
+        return None
+    return ".".join(reversed(labels))
+
+
+def own_hosts(name: str, hosts: List[str]) -> List[str]:
+    """The hosts that belong to the agent: its own domain and its subdomains.
+    Any other host an agent lists is someone else's, so its signals never
+    count for this agent."""
+    own = own_domain(name)
+    if own is None:
+        return []
+    return sorted({h for h in hosts if h == own or h.endswith("." + own)})
+
+
 def fetch_servers(max_servers: Optional[int]) -> List[AgentRecord]:
-    """Page through the whole MCP registry and pull out each agent's domains."""
+    """Page through the whole MCP registry and pull out each agent's own
+    domains (see `own_hosts`)."""
     records: List[AgentRecord] = []
     cursor: Optional[str] = None
     while True:
@@ -112,12 +137,13 @@ def fetch_servers(max_servers: Optional[int]) -> List[AgentRecord]:
                 host = urlparse(remote.get("url", "")).hostname
                 if host:
                     domains.append(host)
+            name = server.get("name", "") or ""
             records.append(
                 AgentRecord(
-                    name=server.get("name", ""),
+                    name=name,
                     title=server.get("title", "") or "",
                     description=(server.get("description", "") or "")[:160],
-                    domains=sorted(set(domains)),
+                    domains=own_hosts(name if isinstance(name, str) else "", domains),
                 )
             )
 

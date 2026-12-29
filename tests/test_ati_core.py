@@ -128,3 +128,49 @@ def test_a_card_too_deep_to_search_is_passed_over(monkeypatch):
     )
     core.resolve_domain("deep.test")
     assert len(checked) == 2  # the next card is still searched
+
+
+def _registry_page(servers):
+    return {"servers": [{"server": server} for server in servers], "metadata": {}}
+
+
+def test_an_agent_counts_only_its_own_hosts(monkeypatch):
+    page = _registry_page(
+        [
+            {
+                "name": "com.example/weather",
+                "remotes": [
+                    {"url": "https://example.com/mcp"},
+                    {"url": "https://api.example.com/mcp"},
+                    {"url": "https://vouch-protocol.org/mcp"},
+                    {"url": "https://example.com.evil.test/mcp"},
+                    {"url": "https://notexample.com/mcp"},
+                ],
+            },
+            {
+                "name": "io.github.alice/tool",
+                "remotes": [
+                    {"url": "https://alice.github.io/mcp"},
+                    {"url": "https://bob.github.io/mcp"},
+                ],
+            },
+            {"name": "weather", "remotes": [{"url": "https://example.com/mcp"}]},
+            {"name": "com.ex ample/x", "remotes": [{"url": "https://ex ample.com/mcp"}]},
+        ]
+    )
+    monkeypatch.setattr(core, "_fetch_json", lambda url: page)
+    records = {r.name: r.domains for r in core.fetch_servers(None)}
+    assert records == {
+        "com.example/weather": ["api.example.com", "example.com"],
+        "io.github.alice/tool": ["alice.github.io"],
+        "weather": [],
+        "com.ex ample/x": [],
+    }
+
+
+def test_own_domain_reads_the_reverse_dns_name():
+    assert core.own_domain("com.example/weather") == "example.com"
+    assert core.own_domain("COM.Example.mcp/x") == "mcp.example.com"
+    assert core.own_domain("io.github.alice/tool") == "alice.github.io"
+    for name in ("weather", "com/x", "com..example/x", "com.-bad/x", "", "com.exa_mple/x"):
+        assert core.own_domain(name) is None, name

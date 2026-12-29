@@ -142,8 +142,9 @@ _KEY_DID = "did:key:" + multikey.encode_ed25519_public(
 )
 
 
-def _signed_card(url=f"https://{DOMAIN}/a2a", key=_KEY, issuer=_KEY_DID):
-    """An agent card whose vouchCredential `key` signed, bound to `url`."""
+def _signed_card(url=f"https://{DOMAIN}/a2a", key=_KEY, issuer=_KEY_DID, subject=None):
+    """An agent card whose vouchCredential `key` signed, bound to `url`,
+    about `subject` (the issuer unless given)."""
     from vouch.crypto import data_integrity
 
     cred = {
@@ -151,7 +152,10 @@ def _signed_card(url=f"https://{DOMAIN}/a2a", key=_KEY, issuer=_KEY_DID):
         "type": ["VerifiableCredential", "VouchCredential"],
         "issuer": issuer,
         "validFrom": "2026-01-01T00:00:00Z",
-        "credentialSubject": {"id": issuer, "intent": {"action": "operate", "target": url}},
+        "credentialSubject": {
+            "id": subject or issuer,
+            "intent": {"action": "operate", "target": url},
+        },
     }
     vm = f"{issuer}#{issuer[len('did:key:') :]}"
     cred["proof"] = data_integrity.build_proof(cred, key, vm)
@@ -190,6 +194,17 @@ def test_a_did_key_card_not_tied_to_the_domain_earns_nothing(card):
     sig = g.empty_signals()
     assert _declare(_KEY_DID, sig, [card()]) != ""
     assert sig == g.empty_signals()
+
+
+@pytest.mark.parametrize(
+    "subject, counts",
+    [("did:web:other.example", False), ("did:key:z6MkOther", False), (f"did:web:{DOMAIN}", True)],
+)
+def test_a_did_key_counts_only_for_a_credential_about_itself_or_the_domain(subject, counts):
+    sig = g.empty_signals()
+    why = _declare(_KEY_DID, sig, [_signed_card(subject=subject)])
+    assert (why == "") is counts
+    assert sig["has_verification_method"] is counts
 
 
 def test_a_did_key_whose_key_is_unreadable_earns_nothing():

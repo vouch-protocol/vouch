@@ -147,6 +147,85 @@ def test_ed25519_point_check_matches_the_curve(bits):
     assert 64 < refused < 192
 
 
+def _edwards_times_8_is_identity(raw: bytes) -> bool:
+    """[8]P == identity, by plain point arithmetic on the decoded point."""
+    p, d = g.ED25519_P, g.ED25519_D
+    value = int.from_bytes(raw, "little")
+    sign, y = value >> 255, value & ((1 << 255) - 1)
+    x2 = (y * y - 1) * pow(d * y * y + 1, p - 2, p) % p
+    x = pow(x2, (p + 3) // 8, p)
+    if (x * x - x2) % p:
+        x = x * pow(2, (p - 1) // 4, p) % p
+    assert (x * x - x2) % p == 0
+    if x & 1 != sign:
+        x = -x % p
+    point = (x, y)
+    for _ in range(3):
+        (x1, y1) = point
+        t = d * x1 * x1 * y1 * y1 % p
+        point = (
+            2 * x1 * y1 * pow(1 + t, p - 2, p) % p,
+            (y1 * y1 + x1 * x1) * pow(1 - t, p - 2, p) % p,
+        )
+    return point == (0, 1)
+
+
+def test_every_small_order_ed25519_key_is_refused():
+    from vouch.crypto.multikey import _b58decode
+
+    names = [c["name"] for c in VECTOR["cases"] if "ed25519-small-order" in c["name"]]
+    assert len(names) == 8
+    for name in names:
+        case = _case(name)
+        mb = case["didDocument"]["verificationMethod"][0]["publicKeyMultibase"]
+        key = _b58decode(mb[1:])[2:]
+        assert _edwards_times_8_is_identity(key), name
+        assert not g._on_edwards_curve(key), name
+    # A real key is of large order and passes.
+    real = _case("multikey-ed25519")["didDocument"]["verificationMethod"][0]
+    key = _b58decode(real["publicKeyMultibase"][1:])[2:]
+    assert g._on_edwards_curve(key) and not _edwards_times_8_is_identity(key)
+
+
+def test_a_forged_card_proof_from_a_small_order_key_is_not_verified():
+    case = _case("card-forged-with-small-order-key")
+    state, why = g.card_identity_signal(case["cards"][0], case["didDocument"], case["did"], NOW)
+    assert state == "declared"
+    assert why.endswith("is signed by #key-1, which is not an Ed25519 key")
+
+
+def test_a_time_needs_ascii_digits():
+    assert g._parse_time("2036-01-01T00:00:00Z") is not None
+    assert g._parse_time("\u0662\u0660\u0663\u0666-01-01T00:00:00Z") is None
+    assert g._parse_time("2036-01-01T00:00:00+0\u0665:00") is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://user@agent.example/a2a",
+        "https://user:pw@agent.example/a2a",
+        "https://agent.example\\@other.example/a2a",
+        "https://agent.example\\a2a",
+        "https://agent.example:443/a2a",
+        "https://agent.example/a 2a",
+        "https://agent.example/\ta2a",
+        "https://agent.example\x00/a2a",
+        "https://AGENT.example/a2a",
+        "http://agent.example/a2a",
+        "https://agent.example.other.example/a2a",
+        "https://agent.\u00e9xample/a2a",
+    ],
+)
+def test_a_card_url_must_be_plainly_on_the_host(url):
+    assert not g._url_on_host(url, "agent.example")
+
+
+def test_a_card_url_on_the_host():
+    assert g._url_on_host("https://agent.example/a2a", "agent.example")
+    assert g._url_on_host("https://agent.example", "agent.example")
+
+
 def test_non_canonical_base64url_is_refused():
     assert g._b64url_decode("AA") == b"\x00"
     assert g._b64url_decode("AB") is None
