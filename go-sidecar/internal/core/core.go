@@ -841,6 +841,81 @@ func ToolRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_tool_rules), request)
 }
 
+// RobotToolsRules runs one rule of the guard for a robot's tools
+// (vouch_robot_tools_rules): {"fn": "start" | "check" | "approval" | "gate" |
+// "record" | "motorCheck" | "readPeer" | ...}. The request holds the robot's
+// seed: its text is wiped after the call (see callWiped). An error means no.
+func RobotToolsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_robot_tools_rules), request)
+}
+
+// RobotToolsRulesSigned runs one robot-tools rule that signs ("check",
+// "readPeer", "signedRecord", "peerMessage" or "issueGrant"). The request
+// gets the member who, {"did": did, "seed": <seed in standard base64>}, with
+// "mldsaSecretKey" and "mldsaPublicKey" (standard base64) beside them when
+// mldsaSecret is given. The seed and the keys are spliced into the request
+// text, which is made at its full size once and wiped after the call, so no
+// copy of them is left behind.
+func RobotToolsRulesSigned(request map[string]any, who, did string, seed, mldsaSecret, mldsaPublic []byte) ([]byte, error) {
+	if _, taken := request[who]; taken {
+		return nil, errors.New("vouch core: the request already has " + who)
+	}
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	if len(b) < 2 || b[0] != '{' || b[len(b)-1] != '}' {
+		return nil, errors.New("vouch core: the request must be a JSON object")
+	}
+	name, err := Marshal(who)
+	if err != nil {
+		return nil, err
+	}
+	didText, err := Marshal(did)
+	if err != nil {
+		return nil, err
+	}
+	const (
+		open   = `:{"did":`
+		mid    = `,"seed":"`
+		secret = `","mldsaSecretKey":"`
+		public = `","mldsaPublicKey":"`
+	)
+	size := 1 + len(name) + len(open) + len(didText) + len(mid) +
+		base64.StdEncoding.EncodedLen(len(seed)) + 2 + 1 + len(b) - 1
+	if mldsaSecret != nil {
+		size += len(secret) + base64.StdEncoding.EncodedLen(len(mldsaSecret)) +
+			len(public) + base64.StdEncoding.EncodedLen(len(mldsaPublic))
+	}
+	buf := make([]byte, 0, size)
+	defer clear(buf[:cap(buf)])
+	buf = append(buf, '{')
+	buf = append(buf, name...)
+	buf = append(buf, open...)
+	buf = append(buf, didText...)
+	buf = append(buf, mid...)
+	// The buffer has its full size, so growing the slice never moves it.
+	encode := func(value []byte) {
+		start := len(buf)
+		buf = buf[:start+base64.StdEncoding.EncodedLen(len(value))]
+		base64.StdEncoding.Encode(buf[start:], value)
+	}
+	encode(seed)
+	if mldsaSecret != nil {
+		buf = append(buf, secret...)
+		encode(mldsaSecret)
+		buf = append(buf, public...)
+		encode(mldsaPublic)
+	}
+	buf = append(buf, '"', '}')
+	if len(b) > 2 {
+		buf = append(buf, ',')
+	}
+	buf = append(buf, b[1:]...)
+	return call1raw(C.vouch_fn1(C.vouch_robot_tools_rules), buf, true)
+}
+
 // MediaBytes runs one media rule on a whole file or sound (vouch_media_bytes):
 // {"fn": "fileDigest" | "pixelDigest" | "manifestStore" | "watermarkEmbed" |
 // "watermarkDetect", ...}, with the raw bytes beside the request.

@@ -989,6 +989,91 @@ ok, session := robotics.VerifyAccept(accept, keysOf(peer),
 fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold.
+
+```go
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"fmt"
+	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/robotics"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
+)
+
+func main() {
+	// Fresh keys, for trying it out.
+	operatorPub, operatorKey, _ := ed25519.GenerateKey(nil)
+	_, robotKey, _ := ed25519.GenerateKey(nil)
+	operatorMLDSAPub, operatorMLDSA, _ := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	_, robotMLDSA, _ := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	operatorRaw, _ := operatorMLDSAPub.MarshalBinary()
+	operatorMultikey, _ := signer.EncodeMLDSAPublic(operatorRaw)
+	operatorDID, robotDID := "did:web:operator.example", "did:web:robot.example"
+
+	// The operator signs what this robot may do, once.
+	grant, err := robotics.IssueRobotGrant(operatorDID, operatorKey, robotics.RobotGrantOptions{
+		Robot:    robotDID,
+		Tools:    []string{"move_arm"},
+		Area:     map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits:   map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:    time.Hour,
+		MLDSAKey: operatorMLDSA,
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	moveArm := robotics.RobotTool{
+		Spec: map[string]any{
+			"name":       "move_arm",
+			"parameters": map[string]any{"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+			"robotTool":  map[string]any{"force": 0},
+		},
+		Run: func(call robotics.RobotCall) (any, error) { return "moved", nil },
+	}
+
+	nobodyNear := false
+	tools, err := robotics.GuardRobotTools([]robotics.RobotTool{moveArm}, robotDID, robotKey, grant,
+		// The operator's pin: both public keys.
+		map[string]any{operatorDID: map[string]any{
+			"ed25519": base64.RawURLEncoding.EncodeToString(operatorPub),
+			"mldsa":   operatorMultikey,
+		}},
+		robotics.RobotToolsOptions{
+			MLDSAKey:   robotMLDSA,
+			NearHumans: func() (*bool, error) { return &nobodyNear, nil },
+			// The record sink: each decision line, before the tool runs.
+			OnRecord: func(line string) error { fmt.Println(line); return nil },
+		})
+	if err != nil {
+		panic(err)
+	}
+	defer tools.Close()
+
+	fmt.Println(tools.Call("move_arm", map[string]any{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, ""))
+	// map[output:moved]
+}
+```
+
+- The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
+- `Declarations()` gives the Gemini function declarations to hand to the model. A Go map has no order, so set `ParameterOrder` on a `RobotTool` to keep its required arguments in the order the tool takes them (name order otherwise).
+- Each trusted key (`trust`, `Approvers`, `StopAuthorities`, `Peers`) is a pin with both public keys: `{"ed25519": key, "mldsa": ML-DSA Multikey}`.
+- `PostQuantum: signer.Bool(false)` is the opt-out, and it is logged. The robot then signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `RobotPeerMessage` takes the sender's ML-DSA key, and `IssueRobotGrant` takes the operator's in `RobotGrantOptions.MLDSAKey`.
+- `Close()` wipes the guard's copy of the robot's seed and ML-DSA key. Calls after that fail.
+- Give `CheckMotorCommand` the robot's pin in `MotorCommand.RobotKey`. A did:web robot needs it, and so does a did:key robot unless `PostQuantum` is false.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ### Media and transport
 
 (new in the next release: the `media` and `transport` packages)
@@ -1081,7 +1166,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPaceKeeper`, `signer.NewReputationEngine`, `signer.CompileTask`, `signer.NewTaskGrantGuard`, `signer.NewIssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`signer.NewFileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `signer.NewMemoryLimitStore` there, or keep the file on Linux or macOS.
+`signer.NewFileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
 

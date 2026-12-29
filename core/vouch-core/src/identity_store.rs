@@ -278,12 +278,12 @@ fn windows_owner(_: &std::fs::File, _: &str) -> Said<()> {
 /// makes it private.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn windows_list_rule(path: &str, owner: &str, list: Option<&[u8]>, me: &str) -> Said<()> {
-    match crate::windows_acl::judge(owner, list, me) {
+    match crate::windows_acl::judge(owner, list, me, crate::windows_acl::Rights::Key) {
         None => Ok(()),
         Some(why) => Err(format!(
             "the key file can be read or changed by other users ({why}), so it is not used; \
              make it private with: {}",
-            crate::windows_acl::fix(path, me, owner, list)
+            crate::windows_acl::fix(path, me, owner, list, crate::windows_acl::Rights::Key)
         )),
     }
 }

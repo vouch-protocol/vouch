@@ -941,6 +941,89 @@ vouch::Decision decision = gate.check(asked, vouch::Call("read", "reports/q1"));
 std::cout << decision.allowed() << " " << decision.detail() << "\n";
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+Grants, the robot's calls, approvals and hand-overs carry two proofs, Ed25519 and ML-DSA-44, and both must hold.
+
+```cpp
+#include <iostream>
+#include "vouch_robot_tools.hpp"
+
+using vouch::Json;
+namespace rb = vouch::robotics;
+
+// A fresh key pair, for trying it out: seed_b64 and public_b64.
+static Json new_keys() {
+  char* err = nullptr;
+  char* made = vouch_generate_ed25519(&err);
+  Json keys = Json::parse(made);
+  vouch_string_free(made);
+  return keys;
+}
+
+// What another side trusts for a signer: both of its public keys.
+static Json pin(const Json& keys, const Json& mldsa) {
+  Json out = Json::object();
+  out.set("ed25519", keys.at("public_b64"));
+  out.set("mldsa", mldsa.at("multikey"));
+  return out;
+}
+
+int main() {
+  const Json operator_keys = new_keys();
+  const Json operator_mldsa = Json::parse(vouch::generate_mldsa());
+  const Json robot_keys = new_keys();
+  const Json robot_mldsa = Json::parse(vouch::generate_mldsa());
+  const std::string operator_did = "did:web:operator.example";
+  const std::string robot_did = "did:web:robot.example";
+
+  // The operator signs what this robot may do, once.
+  rb::RobotGrantOptions grant_options;
+  grant_options.robot = robot_did;
+  grant_options.tools = {"move_arm"};
+  grant_options.area = Json::parse(R"({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]})");
+  grant_options.limits = Json::parse(R"({"maxForceN": 20, "maxSpeedMps": 0.5})");
+  grant_options.valid = std::chrono::hours(1);
+  grant_options.mldsa_secret_b64 = operator_mldsa.at("secret_b64").as_text();
+  grant_options.mldsa_public_b64 = operator_mldsa.at("public_b64").as_text();
+  const Json grant = rb::issue_robot_grant(operator_did, operator_keys.at("seed_b64").as_text(), grant_options);
+
+  const rb::RobotTool move_arm{
+      Json::parse(R"({"name": "move_arm",
+                      "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+                      "robotTool": {"force": 0}})"),
+      [](const rb::RobotCall&) { return Json::text("moved"); }};
+
+  Json trust = Json::object();
+  trust.set(operator_did, pin(operator_keys, operator_mldsa));
+
+  rb::RobotToolsOptions options;
+  options.mldsa_secret_b64 = robot_mldsa.at("secret_b64").as_text();
+  options.mldsa_public_b64 = robot_mldsa.at("public_b64").as_text();
+  options.near_humans = [] { return std::optional<bool>(false); };
+  // The record sink: each decision line, before the tool runs.
+  options.on_record = [](const std::string& line) { std::cout << line << "\n"; };
+
+  rb::RobotTools tools({move_arm}, robot_did, robot_keys.at("seed_b64").as_text(), grant, trust, options);
+
+  const Json arguments = Json::parse(R"({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2})");
+  std::cout << tools.call("move_arm", arguments).dump() << "\n";  // {"output":"moved"}
+}
+```
+
+- The record sink is `on_record`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- `trust`, `approvers`, `stop_authorities` and `peers` map each DID to a pin with both public keys: `{"ed25519": key, "mldsa": Multikey}`.
+- `post_quantum = false` in `RobotToolsOptions`, `RobotGrantOptions` or `MotorCommand` is the opt-out: Ed25519 alone. The guard and the motor check log it. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `robot_peer_message` takes the sender's ML-DSA key pair beside its seed.
+- The guard's copy of the robot's seed and ML-DSA secret key is wiped when the guard is destroyed.
+- Give `check_motor_command` the robot's pin in `MotorCommand::robot_key`. A did:key robot needs it too, because its ML-DSA key is not in its DID.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Build the example
 
 With the Makefile (gcc or clang):
@@ -982,7 +1065,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`), `vouch::pacing::PaceKeeper` (`vouch_pacing.hpp`), `vouch::reputation::ReputationEngine` (`vouch_reputation.hpp`), `vouch::governor::TaskGrantGuard` (`vouch_governor.hpp`). The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`vouch::FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `vouch::MemoryLimitStore` there, or keep the file on Linux or macOS.
+`vouch::FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 

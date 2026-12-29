@@ -151,8 +151,8 @@ func (s *MemoryLimitStore) Swap(key string, oldText *string, newText string, kee
 // writing are the core's. A file that cannot be read is an error, which a
 // limit answers with a refusal.
 // A program keeps to the file it used: one that went away, or a folder put in
-// its folder's place, is refused. It does not open on Windows, where it
-// cannot check who else may change the file.
+// its folder's place, is refused. On Windows the owner and
+// access list are checked, and a new file is for your user alone.
 type FileLimitStore struct{ path string }
 
 // NewFileLimitStore keeps the records in the file at path. Give the full path:

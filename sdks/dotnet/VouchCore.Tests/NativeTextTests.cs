@@ -93,8 +93,9 @@ public class NativeTextTests
         // takes a pointer in.
         static bool NumberOrString(Type t) =>
             t == typeof(string) || (t.IsPrimitive && t != typeof(IntPtr) && t != typeof(UIntPtr) && t != typeof(char));
-        // GuardNative sends the guard's JSON as UTF-8 bytes it checks itself
-        // (no zero byte, no half character; see GuardTextIsCheckedToo), and
+        // GuardNative sends the guard's JSON (and the robot tools requests that
+        // hold a seed) as UTF-8 bytes it checks itself (no zero byte, no half
+        // character; see GuardTextIsCheckedToo), and
         // UnixFile calls the C library, which is not the core.
         var other = methods
             .Where(m => m.Attributes.HasFlag(MethodAttributes.PinvokeImpl))

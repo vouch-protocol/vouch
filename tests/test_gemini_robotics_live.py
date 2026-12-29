@@ -866,6 +866,18 @@ def test_an_old_message_is_dropped(world):
     assert rt.read_peer_message(message) is None
 
 
+def test_a_peer_message_whose_record_is_not_written_is_refused(world, monkeypatch):
+    peer = AgentIdentity(persist=False)
+    rt = guard(world, Hardware(), peers={peer.did: peer.signer.get_public_key_jwk()})
+    message = robot_peer_message(peer, to=world["robot"].did, text="the shelf is clear")
+
+    def fail(*args, **kwargs):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(rt.trail, "append", fail)
+    assert rt.read_peer_message(message) is None
+
+
 def test_reading_peer_messages_needs_known_peers(world):
     rt = guard(world, Hardware())
     with pytest.raises(ValueError, match="peers"):

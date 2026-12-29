@@ -820,6 +820,66 @@ let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+Grants, the robot's calls, approvals and hand-overs carry two proofs, Ed25519 and ML-DSA-44, and both must hold.
+
+```swift
+import Foundation
+import VouchCore
+
+// Fresh keys, for trying it out.
+let operatorKeys = try Vouch.generateEd25519()
+let robotKeys = try Vouch.generateEd25519()
+let operatorMldsa = try Vouch.generateMldsa()
+let robotMldsa = try Vouch.generateMldsa()
+let operatorDid = "did:web:operator.example"
+let robotDid = "did:web:robot.example"
+
+// The operator signs what this robot may do, once.
+var grantOptions = RobotGrantOptions(
+    robot: robotDid, tools: ["move_arm"],
+    area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+grantOptions.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+grantOptions.mldsaKeys = operatorMldsa
+let grant = try VouchRobotics.issueRobotGrant(
+    operatorDid: operatorDid, operatorSeed: operatorKeys.seed, options: grantOptions)
+
+let spec = #"{"name": "move_arm", "parameters": {"x": "number", "y": "number", "z": "number", "#
+    + #""speed_mps": "number"}, "robotTool": {"force": 0}}"#
+let moveArm = RobotTool(spec: spec) { _ in "moved" }
+
+// What the robot trusts for the operator: both of its public keys.
+let operatorPin = KeyPin(
+    ed25519: operatorKeys.publicKey.base64EncodedString(),
+    mldsa: try Multikey.encodeMldsaPublic(operatorMldsa.publicKey))
+
+var options = RobotToolsOptions()
+options.mldsaKeys = robotMldsa
+options.nearHumans = { false }
+options.onRecord = { line in print(line) }   // the record sink
+
+let tools = try RobotTools(
+    tools: [moveArm], robotDid: robotDid, robotSeed: robotKeys.seed, grant: grant,
+    trust: [operatorDid: operatorPin], options: options)
+
+print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}"#))
+// {"output":"moved"}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations, as JSON, to hand to the model.
+- `trust`, `approvers`, `stopAuthorities` and `peers` map each DID to a `KeyPin` with both public keys.
+- `postQuantum = false` in `RobotToolsOptions`, `RobotGrantOptions` or `MotorCommand` is the opt-out: Ed25519 alone. The guard and the motor check log it. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `robotPeerMessage` takes the sender's ML-DSA key pair in `senderMldsaKeys`.
+- The guard's copy of the robot's seed and ML-DSA secret key is cleared when the guard is released.
+- Give `checkMotorCommand` the robot's pin in `MotorCommand.robotKey`. A did:key robot needs it too, because its ML-DSA key is not in its DID.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in
@@ -831,7 +891,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+`FileLimitStore` keeps totals over a restart on Linux and macOS.
 
 Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 

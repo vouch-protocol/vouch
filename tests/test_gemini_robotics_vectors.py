@@ -83,3 +83,9 @@ def test_a_rate_request_the_core_cannot_read_is_refused(case):
 
     with pytest.raises(ValueError):
         _corecall.call_secret("limits_rules", {"fn": "rate.take", **case["request"]})
+
+
+def test_the_declarations_file_is_what_python_gives():
+    pytest.importorskip("google.genai")
+    want = json.loads((HERE / "declarations.json").read_text(encoding="utf-8"))
+    assert _generator().declarations() == want

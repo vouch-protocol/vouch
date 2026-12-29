@@ -66,6 +66,7 @@ pub mod media;
 pub mod outcomes;
 pub mod pacing;
 pub mod reputation;
+pub mod robot_tools;
 pub mod sidecar;
 pub mod telemetry;
 pub mod tools;
@@ -108,6 +109,10 @@ pub use replay::{
 };
 pub use replica::ReplicaOptions;
 pub use revoke::{revoke, revoked, unrevoke, Revokable, RevokeResult};
+pub use robot_tools::{
+    check_motor_command, issue_robot_grant, robot_peer_message, MotorCheck, MotorCommand,
+    RobotApprovalRequest, RobotCall, RobotGrantOptions, RobotTool, RobotTools, RobotToolsOptions,
+};
 pub use sidecar::SidecarClient;
 pub use tools::*;
 pub use transport::*;

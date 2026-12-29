@@ -65,7 +65,7 @@ identity-store = ["std", "dep:windows-sys", "dep:security-framework"]
 trail-file = ["std"]
 # Changing a server's revoked list on disk, as `vouch revoke` does
 # (src/revoked_file.rs). For native builds. The browser build leaves it off.
-revoked-file = ["std", "trail-file"]
+revoked-file = ["std", "trail-file", "dep:windows-sys"]
 
 [dependencies]
 serde = { version = "1", default-features = false, features = ["alloc", "derive"] }
@@ -116,9 +116,11 @@ rand_core = { version = "0.6", default-features = false }
 scrypt = { version = "0.11", default-features = false, optional = true }
 chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"], optional = true }
 
-# Microsoft's bindings to the Windows API: DPAPI keeps the lock of a saved
-# identity (src/os_vault.rs), and an identity file is made readable and
-# writable by its owner alone (src/windows_acl.rs). Only built on Windows.
+# Microsoft's bindings to the Windows API, to keep files private on Windows,
+# where file modes do nothing: DPAPI keeps the lock of a saved identity
+# (src/os_vault.rs), an identity file is made readable and writable by its
+# owner alone, and the limit file and its folders are checked so that no one
+# else can change them (src/windows_acl.rs). Only built on Windows.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", optional = true, features = [
     "Win32_Foundation",

@@ -10,6 +10,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
@@ -24,11 +25,78 @@ internal static class VouchRules
     [DllImport(Lib)] private static extern IntPtr vouch_media_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_transport_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_tool_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_robot_tools_rules([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_media_bytes([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, byte[] data, UIntPtr dataLen, out IntPtr err);
 
     internal static JsonObject Media(JsonObject request) => Read(vouch_media_rules(request.ToJsonString(), out IntPtr err), err);
     internal static JsonObject Transport(JsonObject request) => Read(vouch_transport_rules(request.ToJsonString(), out IntPtr err), err);
     internal static JsonObject Tool(JsonObject request) => Read(vouch_tool_rules(request.ToJsonString(), out IntPtr err), err);
+
+    // The robot tools rules (RobotTools). The request can hold a seed.
+    internal static JsonObject RobotToolRules(JsonObject request) => Read(vouch_robot_tools_rules(request.ToJsonString(), out IntPtr err), err);
+
+    // A robot tools rule that signs (RobotTools). The request gets the member
+    // who, {"did": did, "seed": <seed in standard base64>} and, when the
+    // signer's ML-DSA key pair is given, "mldsaSecretKey" and "mldsaPublicKey".
+    // The keys are written as base64 straight into the request's UTF-8 bytes,
+    // so no string of the seed or the secret key is ever made, and the bytes
+    // are wiped after the call. The caller wipes seed and mldsaSecret.
+    internal static JsonObject RobotToolRulesSigned(JsonObject request, string who, string did, byte[] seed,
+        byte[]? mldsaSecret = null, byte[]? mldsaPublic = null)
+    {
+        if (request.ContainsKey(who)) throw new ArgumentException("the request already has " + who);
+        byte[] rest = GuardNative.Utf8.GetBytes(request.ToJsonString());
+        if (rest.Length < 2 || rest[0] != (byte)'{' || rest[^1] != (byte)'}')
+            throw new ArgumentException("the request must be a JSON object");
+        byte[] head = GuardNative.Utf8.GetBytes("{" + JsonValue.Create(who)!.ToJsonString() + ":{\"did\":"
+            + JsonValue.Create(did)!.ToJsonString());
+        var keys = new List<(byte[] Name, byte[] Value)> { (GuardNative.Utf8.GetBytes(",\"seed\":\""), seed) };
+        if (mldsaSecret != null) keys.Add((GuardNative.Utf8.GetBytes(",\"mldsaSecretKey\":\""), mldsaSecret));
+        if (mldsaPublic != null) keys.Add((GuardNative.Utf8.GetBytes(",\"mldsaPublicKey\":\""), mldsaPublic));
+        bool more = rest.Length > 2;
+        // head, each key's name, base64 and closing quote, "}", the rest after
+        // its "{" (or "}" when empty), NUL.
+        int length = head.Length + 1 + (more ? rest.Length : 1) + 1;
+        foreach (var (name, value) in keys) length += name.Length + (value.Length + 2) / 3 * 4 + 1;
+        // Pinned, so the garbage collector never moves it and leaves a copy behind.
+        byte[] text = GC.AllocateUninitializedArray<byte>(length, pinned: true);
+        try
+        {
+            // The library reads up to the first zero byte, so there is only the last one.
+            if (rest.AsSpan().IndexOf((byte)0) >= 0 || head.AsSpan().IndexOf((byte)0) >= 0)
+                throw new ArgumentException("the request holds a zero byte");
+            int at = 0;
+            head.CopyTo(text, at);
+            at += head.Length;
+            foreach (var (name, value) in keys)
+            {
+                name.CopyTo(text, at);
+                at += name.Length;
+                if (System.Buffers.Text.Base64.EncodeToUtf8(value, text.AsSpan(at), out _, out int written)
+                    != System.Buffers.OperationStatus.Done)
+                    throw new ArgumentException("a key could not be written");
+                at += written;
+                text[at++] = (byte)'"';
+            }
+            text[at++] = (byte)'}';
+            if (more)
+            {
+                text[at++] = (byte)',';
+                rest.AsSpan(1).CopyTo(text.AsSpan(at));
+                at += rest.Length - 1;
+            }
+            else
+            {
+                text[at++] = (byte)'}';
+            }
+            text[at] = 0;
+            return JsonNode.Parse(GuardNative.RobotToolRules(text))!.AsObject();
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(text);
+        }
+    }
 
     // "watermarkEmbed" writes over data.
     internal static JsonObject Bytes(JsonObject request, byte[] data) =>

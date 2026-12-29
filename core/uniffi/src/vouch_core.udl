@@ -777,6 +777,10 @@ namespace vouch_core {
     string transport_rules(string request_json);
     [Throws=VouchError]
     string tool_rules(string request_json);
+    // The guard for a robot's tools (Gemini Robotics-ER 2 function calls), one
+    // JSON rule entry ({"fn": ...}).
+    [Throws=VouchError]
+    string robot_tools_rules(string request_json);
     [Throws=VouchError]
     MediaBytes media_bytes(string request_json, bytes data);
 

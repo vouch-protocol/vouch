@@ -696,6 +696,69 @@ for (String name : List.of("customers/7", "customers/vip/1")) {
 }
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```java
+import com.vouchprotocol.core.*;
+import java.time.Duration;
+import java.util.*;
+
+public class GuardARobot {
+    // The keys come from your own key store: each party's 32-byte Ed25519 seed and
+    // ML-DSA-44 key pair, and the operator's Ed25519 public key in base64.
+    static void moveTheArm(String operatorDid, byte[] operatorSeed, String operatorPublicKey,
+                           byte[] operatorMldsaSecret, byte[] operatorMldsaPublic,
+                           String robotDid, byte[] robotSeed,
+                           byte[] robotMldsaSecret, byte[] robotMldsaPublic) {
+        // The operator signs what this robot may do, once.
+        Map<String, Object> grant = RobotTools.issueRobotGrant(operatorDid, operatorSeed, new RobotGrantOptions()
+            .robot(robotDid)
+            .mldsaSecretKey(operatorMldsaSecret)
+            .mldsaPublicKey(operatorMldsaPublic)
+            .tools(List.of("move_arm"))
+            .area(Map.of("type", "box", "minM", List.of(0, 0, 0), "maxM", List.of(1, 1, 1)))
+            .limits(Map.of("maxForceN", 20, "maxSpeedMps", 0.5))
+            .valid(Duration.ofHours(1)));
+
+        RobotTool moveArm = new RobotTool(Map.of(
+            "name", "move_arm",
+            "parameters", Map.of("x", "number", "y", "number", "z", "number", "speed_mps", "number"),
+            "robotTool", Map.of("force", 0)),
+            call -> "moved");
+
+        // The pin the robot trusts the operator by: both public keys.
+        Map<String, Object> operatorPin = Map.of("ed25519", operatorPublicKey,
+            "mldsa", Multikey.encodeMldsaPublic(operatorMldsaPublic));
+
+        RobotToolsOptions options = new RobotToolsOptions()
+            .mldsaSecretKey(robotMldsaSecret)
+            .mldsaPublicKey(robotMldsaPublic)
+            .nearHumans(() -> false)
+            .onRecord(line -> System.out.println(line));   // the record sink
+
+        try (RobotTools tools = new RobotTools(List.of(moveArm), robotDid, robotSeed, grant,
+                Map.of(operatorDid, operatorPin), options)) {
+            Map<String, Object> response =
+                tools.call("move_arm", Map.of("x", 0.2, "y", 0.3, "z", 0.1, "speed_mps", 0.2));
+            System.out.println(response);   // {output=moved}
+        }
+    }
+}
+```
+
+- Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold. So each entry in the trust map, `approvers`, `peers` and `stopAuthorities` is a pin: `{"ed25519": key, "mldsa": Multikey}`.
+- The robot, the operator (`RobotGrantOptions`) and a peer sending a message (`robotPeerMessage`) each give their ML-DSA key pair.
+- `postQuantum(false)` is the opt-out, and it is logged: the robot signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed and ML-DSA secret key. Calls after that throw.
+- Give `checkMotorCommand` the robot's pin with `MotorCommand.robotKey(...)`. Its ML-DSA key is not in its DID, so this is needed for a did:key robot too.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Verified
 
 A standalone smoke test (`VouchSmoke`) and the JUnit suite confirm cross-impl
@@ -713,7 +776,7 @@ New in the next release. Give an agent a spending budget, keep its total across 
 
 Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
 
-`FileLimitStore` keeps totals over a restart on Linux and macOS. It does not open on Windows, because there it cannot check who else may change the file. Use `MemoryLimitStore` there, or keep the file on Linux or macOS.
+`FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
 
 Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 

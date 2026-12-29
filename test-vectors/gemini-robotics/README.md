@@ -15,6 +15,14 @@ PYTHONPATH=. python test-vectors/gemini-robotics/generate.py --check  # play it
 Writing signs new grants (they hold for 20 years), so the file changes each
 time it is written. `--check` plays the saved file.
 
+`declarations.json` holds the Gemini function declarations Google's Gen AI
+SDK makes for the vector's tools. Every guard gives these same declarations
+for the same tools. Write it on its own with `--declarations` (it needs
+google-genai); `--check` checks it too. The `label_item` tool is there only
+for its declaration (no grant names it): it has a description, an object
+argument, an argument of a kind the mapping does not know (it gets no type)
+and a default of None (written as no default, so the argument is required).
+
 The parties are fixed Ed25519 seeds, each with an ML-DSA-44 key pair
 (`mldsaPublicKey` and `mldsaSecretKey`, base64) made when the file is
 written. Every grant, approval, stop, heartbeat and status list carries both

@@ -136,6 +136,25 @@ jobs:
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
 
+  rust-windows:
+    name: Rust core on Windows
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust-windows
+          path: |
+            core/vouch-core/target
+      # Who may read or change a file is read from Windows itself. These are the
+      # limit file, the saved key file, their access list checks and the
+      # limits kept in the limit file.
+      - name: Test the limit file and the key file on Windows
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl identity_store sdk::budget sdk::reputation sdk::pacing
+
   microcontrollers:
     name: Rust core without std (microcontrollers)
     needs: changes

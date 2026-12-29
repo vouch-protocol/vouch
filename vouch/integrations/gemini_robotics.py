@@ -1067,6 +1067,11 @@ class RobotTools:
         self._threshold = threshold
         if not _finite(approval_timeout_seconds) or approval_timeout_seconds <= 0:
             raise ValueError("approval_timeout_seconds must be a positive number of seconds")
+        if approval_timeout_seconds > ORDER_SECONDS:
+            raise ValueError(
+                f"approval_timeout_seconds must be at most {ORDER_SECONDS} seconds, "
+                "how long the robot's signed call holds"
+            )
         self._timeout = float(approval_timeout_seconds)
         _check_stop_options(stops, stop_authorities, fleet)
         self._stops = stops
@@ -1796,18 +1801,24 @@ class RobotTools:
         except Exception:  # noqa: BLE001 - a message that does not check out is dropped
             self._try_peer_record(sender, REFUSED, text)
             return None
-        self._try_peer_record(sender, ACCEPTED, text)
+        try:
+            self._peer_record(sender, ACCEPTED, text)
+        except Exception:  # noqa: BLE001 - a message whose record is not written is refused
+            return None
         return text
+
+    def _peer_record(self, sender: Any, decision: str, text: Any) -> None:
+        self.trail.append(
+            "peer_message",
+            actor=self.robot_did,
+            resource=sender if isinstance(sender, str) else None,
+            decision=decision,
+            metadata={"textSha256": _sha256_jcs(text if isinstance(text, str) else "")},
+        )
 
     def _try_peer_record(self, sender: Any, decision: str, text: Any) -> None:
         try:
-            self.trail.append(
-                "peer_message",
-                actor=self.robot_did,
-                resource=sender if isinstance(sender, str) else None,
-                decision=decision,
-                metadata={"textSha256": _sha256_jcs(text if isinstance(text, str) else "")},
-            )
+            self._peer_record(sender, decision, text)
         except Exception:  # noqa: BLE001 - a dropped message stays dropped
             pass
 
@@ -1919,7 +1930,8 @@ def guard_robot_tools(
               (``resolve(tool_name, args)`` returns ``{"point": [x, y, z]}``,
               plus ``forceN`` or ``speedMps`` when it knows them);
             - ``approve``, ``approvers``, ``threshold``, ``approval_timeout_seconds``
-              (seconds, default 60): a person's approval;
+              (seconds, default 60, at most 300: how long the robot's signed
+              call holds): a person's approval;
             - ``stops`` with ``stop_authorities`` and ``fleet``: emergency stops;
             - ``status_lists``: fetches a status list by its URL, for grants
               that can be revoked;

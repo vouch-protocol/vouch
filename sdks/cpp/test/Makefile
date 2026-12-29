@@ -98,10 +98,16 @@ test_media: test_media.cpp ../include/vouch_media.hpp ../include/vouch_trust.hpp
 test_calls: test_calls.cpp ../include/vouch_call.hpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_calls.cpp -o test_calls $(LDFLAGS)
 
+# The guard for a robot's tools (Gemini Robotics-ER 2), with every warning an
+# error, against the shared vector in test-vectors/gemini-robotics.
+test_robot_tools: test_robot_tools.cpp ../include/vouch_robot_tools.hpp ../include/vouch.hpp \
+	../include/vouch_json.hpp ../include/vouch_replay.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_robot_tools.cpp -o $@ $(LDFLAGS)
+
 test_grant_star: test_grant_star.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_grant_star.cpp -o test_grant_star $(LDFLAGS)
 
-run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_pacing_rules
+run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_pacing_rules test_robot_tools
 	LD_LIBRARY_PATH=../lib ./test_grant_star
 	LD_LIBRARY_PATH=../lib ./test_calls
 	LD_LIBRARY_PATH=../lib ./test_fetch
@@ -122,9 +128,10 @@ run: test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh 
 	LD_LIBRARY_PATH=../lib ./test_guard_audit
 	LD_LIBRARY_PATH=../lib ./test_limits
 	LD_LIBRARY_PATH=../lib ./test_pacing_rules
+	LD_LIBRARY_PATH=../lib ./test_robot_tools
 
 clean:
-	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_pacing_rules
+	rm -f test_grant_star test_fetch test_calls test_audit test_trust test_agent test_pq_default test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_pacing_rules test_robot_tools
 
 .PHONY: run guard clean replica_cosign_webvh_memory limits_memory
 
