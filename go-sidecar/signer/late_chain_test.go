@@ -26,7 +26,7 @@ func TestAFleetGrantListThatEndsWhileTheStoreAnswersIsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		return VerifyDelegatedChain([]map[string]any{grant, action}, VerifyDelegatedChainOptions{
-			TrustedRoots:  map[string][]byte{root.signer.DID(): root.signer.PublicKeyEd25519()},
+			TrustedRoot:   map[string][]byte{root.signer.DID(): root.signer.PublicKeyEd25519()},
 			ReplayStore:   store,
 			StatusFetcher: func(string) (map[string]any, error) { return root.list, nil },
 		})
@@ -71,7 +71,7 @@ func TestAnIdentityChainCredentialThatEndsWhileTheStoreAnswersIsRefused(t *testi
 			if err != nil {
 				t.Fatal(err)
 			}
-			ident, err := BuildAgentIdentity(issuer, AgentIdentityOptions{
+			ident, err := BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{
 				SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}, ValidSeconds: life("identity"), ValidFrom: c.start,
 			})
 			if err != nil {

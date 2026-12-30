@@ -82,6 +82,9 @@ print("=" * 60)
 
 # A did:key identity kept in memory (nothing is hosted).
 workflow = vouch.AgentIdentity(persist=False)
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# workflow's ML-DSA key, for the post-quantum proof each credential carries.
+workflow_mldsa_key = workflow.signer.public_key_mldsa_multikey()
 print(f"\n   Workflow Identity: {workflow.did[:50]}...")
 
 
@@ -102,11 +105,15 @@ print("\n   Each node signs its output:\n")
 for node in workflow_nodes:
     credential = sign_node(workflow, node["node"], node["output"])
     signed_nodes.append(credential)
-    print(f"   [{node['node']}] -> signed, proof {credential['proof']['proofValue'][:25]}...")
+    print(
+        f"   [{node['node']}] -> signed, proofs {' + '.join(p['cryptosuite'] for p in credential['proof'])}"
+    )
 
 print("\n   Verify workflow audit trail:\n")
 for credential in signed_nodes:
-    is_valid, passport = vouch.verify(credential, public_key=workflow.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=workflow.public_key_jwk, mldsa_public_key=workflow_mldsa_key
+    )
     if is_valid and passport:
         output = passport.intent.get("output", {})
         amount = output.get("amount", output.get("message", "N/A"))
@@ -125,7 +132,10 @@ webhook_credential = signed_nodes[0]
 
 # Verify what the Webhook actually signed (replay_store=False: already accepted above)
 is_valid, passport = vouch.verify(
-    webhook_credential, public_key=workflow.public_key_jwk, replay_store=False
+    webhook_credential,
+    public_key=workflow.public_key_jwk,
+    mldsa_public_key=workflow_mldsa_key,
+    replay_store=False,
 )
 if is_valid and passport:
     original_amount = passport.intent["output"]["amount"]
@@ -142,7 +152,12 @@ print("   Transfer blocked. Incident flagged for review.")
 # Editing the signed credential itself breaks its proof.
 edited = copy.deepcopy(webhook_credential)
 edited["credentialSubject"]["intent"]["output"]["amount"] = 50000
-outcome = vouch.verify(edited, public_key=workflow.public_key_jwk, replay_store=False)
+outcome = vouch.verify(
+    edited,
+    public_key=workflow.public_key_jwk,
+    mldsa_public_key=workflow_mldsa_key,
+    replay_store=False,
+)
 print(f"\n   Edit the signed amount to 50000, still valid? {outcome[0]} ({outcome.reason})")
 
 # If the attacker forges a new Webhook credential with $50000 using their own key
@@ -154,7 +169,9 @@ forged = sign_node(
 )
 
 print("\n   Attacker forges a new Webhook credential with $50,000...")
-is_valid, _ = vouch.verify(forged, public_key=workflow.public_key_jwk)
+is_valid, _ = vouch.verify(
+    forged, public_key=workflow.public_key_jwk, mldsa_public_key=workflow_mldsa_key
+)
 print(f"   Valid against workflow's trusted key? {is_valid}")
 if not is_valid:
     print("   REJECTED - the signature does not match the workflow's identity")

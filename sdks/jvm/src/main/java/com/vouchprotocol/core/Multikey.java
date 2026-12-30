@@ -8,7 +8,7 @@ import java.util.Map;
 /** A public key as one short text. */
 public final class Multikey {
 
-    /** A decoded public key: "Ed25519", "ML-DSA-44" or "SLH-DSA-SHA2-128s", and its bytes. */
+    /** A decoded public key: "Ed25519", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" or "SLH-DSA-SHA2-128s", and its bytes. */
     public static final class Decoded {
         private final String algorithm;
         private final byte[] publicKey;
@@ -36,7 +36,11 @@ public final class Multikey {
 
     public static String encodeEd25519Public(byte[] publicKey) { return encode("Ed25519", publicKey); }
 
-    public static String encodeMldsa44Public(byte[] publicKey) { return encode("ML-DSA-44", publicKey); }
+    /** An ML-DSA public key as a Multikey. The key's length says its level: 1312 bytes is ML-DSA-44, 1952 ML-DSA-65, 2592 ML-DSA-87. */
+    public static String encodeMldsaPublic(byte[] publicKey) {
+        int length = publicKey == null ? 0 : publicKey.length;
+        return encode(length == 1952 ? "ML-DSA-65" : length == 2592 ? "ML-DSA-87" : "ML-DSA-44", publicKey);
+    }
 
     public static String encodeSlhdsa128Public(byte[] publicKey) { return encode("SLH-DSA-SHA2-128s", publicKey); }
 

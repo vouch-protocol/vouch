@@ -1,12 +1,12 @@
 package signer
 
-import "github.com/cloudflare/circl/sign/mldsa/mldsa44"
+import "github.com/cloudflare/circl/sign"
 
 // verifyAnyDidKey is Verify for tests about other rules: the caller vouches
 // for the did:key issuer (the pin rule has its own tests).
-func verifyAnyDidKey(credential map[string]any, publicKey []byte, skew int64, ml ...*mldsa44.PublicKey) (bool, *CredentialPassport, error) {
+func verifyAnyDidKey(credential map[string]any, publicKey []byte, skew int64, ml ...sign.PublicKey) (bool, *CredentialPassport, error) {
 	cfg := verifyConfig{publicKey: publicKey, skew: skew, noDidKeyPin: true}
-	WithMLDSA44PublicKey(optionalMLDSA44(ml))(&cfg)
+	WithMLDSAPublicKey(optionalMLDSA(ml))(&cfg)
 	ok, passport, _, err := verifyCredentialCfg(credential, cfg)
 	return ok, passport, err
 }
@@ -27,5 +27,5 @@ func namedRoots(roots []string) VerifyOption {
 	if len(roots) == 0 {
 		return func(*verifyConfig) {}
 	}
-	return WithTrustedRoots(roots...)
+	return WithTrustedRoot(roots...)
 }

@@ -69,6 +69,9 @@ print("=" * 60)
 # A did:key identity kept in memory (nothing is hosted).
 agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# agent's ML-DSA key, for the post-quantum proof each credential carries.
+agent_mldsa_key = agent.signer.public_key_mldsa_multikey()
 
 
 def sign_call(signer, call):
@@ -88,12 +91,16 @@ print("\n   Signing all tool calls:\n")
 for call in tool_calls:
     credential = sign_call(agent, call)
     signed_calls.append(credential)
-    print(f"   {call['tool']} -> signed, proof {credential['proof']['proofValue'][:30]}...")
+    print(
+        f"   {call['tool']} -> signed, proofs {' + '.join(p['cryptosuite'] for p in credential['proof'])}"
+    )
 
 print("\n   Verifying all tool calls:\n")
 for credential in signed_calls:
     # Anyone can make a did:key, so the verifier names the agent it trusts.
-    is_valid, passport = vouch.verify(credential, trusted_root=[agent.did])
+    is_valid, passport = vouch.verify(
+        credential, trusted_root=[agent.did], mldsa_public_key=agent_mldsa_key
+    )
     if is_valid and passport:
         args = passport.intent.get("args", {})
         print(f"   OK {passport.action}({json.dumps(args)}) signed by {passport.issuer[:35]}...")
@@ -113,7 +120,9 @@ forged_credential = sign_call(attacker, forged_call)
 print("\n   Attacker forges: transfer $50,000 to attacker_account")
 
 # The receiving service only trusts the REAL agent's key
-is_valid, passport = vouch.verify(forged_credential, public_key=agent.public_key_jwk)
+is_valid, passport = vouch.verify(
+    forged_credential, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+)
 print("\n   Verify forged credential against the real agent's key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
@@ -123,7 +132,10 @@ if not is_valid:
 # Meanwhile, the real credential still verifies
 # (replay_store=False because this credential was already accepted once above)
 is_valid, passport = vouch.verify(
-    signed_calls[0], public_key=agent.public_key_jwk, replay_store=False
+    signed_calls[0],
+    public_key=agent.public_key_jwk,
+    mldsa_public_key=agent_mldsa_key,
+    replay_store=False,
 )
 print("\n   Verify real credential against the real agent's key:")
 print(f"   Valid? {is_valid}")

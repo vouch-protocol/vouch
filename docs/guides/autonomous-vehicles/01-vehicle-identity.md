@@ -9,7 +9,7 @@ A licence plate can be copied. A software key sitting in a config file can be co
 ## Words used here
 
 - **DID (decentralized identifier)**: a name for the vehicle, like `did:key:z6Mk...`, that comes with a public key. Anyone holding the DID can check the vehicle's signatures.
-- **Credential**: a signed statement in the Verifiable Credentials format. Here every credential carries an Ed25519 signature over its canonical bytes.
+- **Credential**: a signed statement in the Verifiable Credentials format. Here every credential carries two signatures over its canonical bytes, Ed25519 and post-quantum ML-DSA, and every check gets the signer's ML-DSA key too.
 - **Secure element**: a tamper-resistant chip in the vehicle (a TPM, a hardware security module or an automotive security chip) that holds a key which never leaves it.
 - **Trust anchor**: the one key a verifier pins in advance and trusts. Everything else is checked back to it.
 - **Recognized issuer**: a manufacturer that the trust anchor has signed off as allowed to issue vehicle identities.
@@ -38,7 +38,7 @@ from vouch.profiles.robotics import (
     ACTION_ISSUE_ROBOT_IDENTITY,
     SoftwareRootOfTrust,
     build_passport,
-    build_robot_identity,
+    build_robot_identity_credential,
     encode_passport,
     mint_robot_identity,
     verify_passport,
@@ -70,29 +70,35 @@ secure_element = SoftwareRootOfTrust(kind="TPM")
 hw_cred = mint_robot_identity(
     car, secure_element, make="Example Motors", model="RT-1", serial="VIN-EXAMPLE-0001"
 )
-ok, subject = verify_robot_identity(hw_cred, {car.did: car.get_public_key_multikey()})
-print(
-    "1. key bound to the secure element:", ok, "| root kind:", subject["hardwareRoot"]["kind"]
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+car_mldsa = {car.did: car.public_key_mldsa_multikey()}
+ok, subject = verify_robot_identity(
+    hw_cred, {car.did: car.get_public_key_multikey()}, mldsa_keys=car_mldsa
 )
+print("1. key bound to the secure element:", ok, "| root kind:", subject["hardwareRoot"]["kind"])
 ```
 
 **2. The manufacturer vouches for the vehicle, and a pinned anchor recognizes the manufacturer.** `verify_robot_identity_chain` walks from the one trust anchor you pinned, to the manufacturer it recognized, to the vehicle. It also checks that the vehicle's own credential names the same DID and key, and that the secure-element signature comes from the exact chip the manufacturer named. Only then is `hardware_rooted` set.
 
 ```python
 # The manufacturer vouches for this car, its key and its secure element.
-maker_cred = build_robot_identity(
+maker_cred = build_robot_identity_credential(
     maker,
     robot_did=car.did,
     hardware_key_multibase=car.get_public_key_multikey(),
     attributes={"make": "Example Motors", "model": "RT-1", "serial": "VIN-EXAMPLE-0001"},
     hardware_root_key_multibase=secure_element.public_key_multibase(),
 )
+# A did:key names the Ed25519 key alone, so the verifier pins each ML-DSA key,
+# as it pins the anchor.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (anchor, maker, car)}
 result = verify_robot_identity_chain(
     maker_cred,
     recognized,
     hw_cred,
     trusted_root=anchor.did,
     robot_public_key=car.get_public_key_multikey(),
+    mldsa_keys=mldsa_keys,
 )
 print(
     "2. chain from the pinned anchor:",
@@ -111,6 +117,7 @@ wrong = verify_robot_identity_chain(
     hw_cred,
     trusted_root=other_anchor.did,
     robot_public_key=car.get_public_key_multikey(),
+    mldsa_keys=mldsa_keys,
 )
 print("   pinned a different anchor:", wrong.ok, "| reason:", wrong.reason)
 
@@ -122,6 +129,7 @@ cloned = verify_robot_identity_chain(
     hw_cred,
     trusted_root=anchor.did,
     robot_public_key=clone.get_public_key_multikey(),
+    mldsa_keys=mldsa_keys,
 )
 print("   clone with another key:", cloned.ok, "| reason:", cloned.reason)
 ```
@@ -142,12 +150,13 @@ passport = build_passport(
 )
 uri = encode_passport(passport)
 fleet_key = {fleet.did: fleet.get_public_key_multikey()}
-ok, summary = verify_passport(uri, fleet_key, trusted_issuers={fleet.did})
+fleet_mldsa = {fleet.did: fleet.public_key_mldsa_multikey()}
+ok, summary = verify_passport(uri, fleet_key, trusted_issuers={fleet.did}, mldsa_keys=fleet_mldsa)
 print("3. passport scan:", ok, "| status:", summary["status"], "| URI prefix:", uri[:15])
 
 forged = copy.deepcopy(passport)
 forged["credentialSubject"]["authorizedActions"].append("emergency-vehicle")
-ok, _ = verify_passport(forged, fleet_key, trusted_issuers={fleet.did})
+ok, _ = verify_passport(forged, fleet_key, trusted_issuers={fleet.did}, mldsa_keys=fleet_mldsa)
 print("   passport with an added permission:", ok)
 
 suspended = build_passport(
@@ -160,7 +169,9 @@ suspended = build_passport(
     status="suspended",
     valid_seconds=3600,
 )
-ok, summary = verify_passport(suspended, fleet_key, trusted_issuers={fleet.did})
+ok, summary = verify_passport(
+    suspended, fleet_key, trusted_issuers={fleet.did}, mldsa_keys=fleet_mldsa
+)
 print("   suspended car scans as:", ok, "| status:", summary["status"])
 ```
 

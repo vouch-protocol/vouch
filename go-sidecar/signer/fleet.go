@@ -14,8 +14,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 )
 
 // EnrollDeviceOptions configures EnrollDevice.
@@ -76,21 +79,8 @@ func fleetRefusal(reason string) FleetResult {
 	return FleetResult{OK: false, Reason: reason, Code: code}
 }
 
-// reasonFleetRootTwice refuses a chain check that names the trusted root
-// under both spellings.
-const reasonFleetRootTwice = "name the trusted root once, as TrustedRoot or TrustedRoots, not both"
-
 // VerifyDelegatedChainOptions configures VerifyDelegatedChain.
 type VerifyDelegatedChainOptions struct {
-	// TrustedRoots is TrustedRoot (the last field) under its first name. It
-	// does the same thing and keeps working: it maps an accepted root issuer
-	// DID to its Ed25519 public key, and the first credential's issuer MUST
-	// appear here. Its credential is checked with this key. To check a root
-	// with every key its DID document lists, verify an action that carries
-	// its chain with VerifyWith and WithDIDDocumentFetcher. Set one of the
-	// two; a call that sets both is refused.
-	TrustedRoots map[string][]byte
-
 	// ClockSkewSeconds tolerates clock drift when checking validity windows
 	// (default 30 if zero; at most 120).
 	ClockSkewSeconds int64
@@ -147,15 +137,26 @@ type VerifyDelegatedChainOptions struct {
 
 	// TrustedRoot names who may issue the first credential of the chain, with
 	// their keys: a map from an accepted root issuer DID to its Ed25519
-	// public key. This is the name every Vouch Protocol SDK uses (trustedRoot,
+	// public key. Every Vouch Protocol SDK uses this name (trustedRoot,
 	// trusted_root). It is a map because this package fetches nothing: the
-	// first credential's issuer must be in it, and it also gives the keys of
-	// later issuers. Nil or empty trusts nobody, so no chain passes.
-	//
-	// TrustedRoots is the same field under its first name. Set one of the
-	// two. When both are set (not nil), the chain is refused before anything
-	// is read: OK is false and Reason says to name the trusted root once.
+	// first credential's issuer must be in it, its credential is checked with
+	// that key, and the map also gives the keys of later issuers. Nil or empty
+	// trusts nobody, so no chain passes. To check a root with every key its
+	// DID document lists, verify an action that carries its chain with
+	// VerifyWith and WithDIDDocumentFetcher.
 	TrustedRoot map[string][]byte
+
+	// MLDSAKeys pins the ML-DSA public keys (of any level) of the chain's
+	// issuers, by DID. A did:key names only the Ed25519 key, so a
+	// post-quantum proof is checked with the key pinned here. A pinned key
+	// always requires its proof, even with RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+
+	// RequirePostQuantum says whether every credential of the chain must
+	// carry a post-quantum proof too. nil, the default, means true: an
+	// Ed25519-only chain is refused. Set it to Bool(false) to accept
+	// Ed25519-only credentials.
+	RequirePostQuantum *bool
 }
 
 // VerifyDelegatedChain verifies a delegation chain from a trusted root down to
@@ -175,7 +176,7 @@ type VerifyDelegatedChainOptions struct {
 // ("credential {i}: delegation_parent_mismatch" or "credential {i}:
 // malformed_delegation"). Then, in order: the first issuer is a trusted root,
 // each credential verifies ("credential {i} failed verification", or
-// "credential {i} needs an ML-DSA-44 key"), its status and the status of
+// "credential {i} needs an ML-DSA key"), its status and the status of
 // every grant it embeds are good (unless WithoutStatusCheck), and nothing is
 // revoked. This package fetches nothing over the network: the status lists
 // come from StatusFetcher.
@@ -185,15 +186,6 @@ func VerifyDelegatedChain(
 	credentials []map[string]any,
 	opts VerifyDelegatedChainOptions,
 ) FleetResult {
-	// One name for the trusted root in a call, checked before a credential
-	// is read.
-	trustedRoot := opts.TrustedRoots
-	if opts.TrustedRoot != nil {
-		if opts.TrustedRoots != nil {
-			return fleetRefusal(reasonFleetRootTwice)
-		}
-		trustedRoot = opts.TrustedRoot
-	}
 	if len(credentials) == 0 {
 		return fleetRefusal("empty chain")
 	}
@@ -258,14 +250,16 @@ func VerifyDelegatedChain(
 			}
 		}
 	}
-	roots := make(map[string]string, len(trustedRoot))
-	for did, key := range trustedRoot {
+	roots := make(map[string]string, len(opts.TrustedRoot))
+	for did, key := range opts.TrustedRoot {
 		roots[did] = base64.StdEncoding.EncodeToString(key)
 	}
 	options := map[string]any{
-		"clockSkewSeconds": skew,
-		"revoked":          revoked,
-		"checkStatus":      !opts.WithoutStatusCheck,
+		"clockSkewSeconds":   skew,
+		"revoked":            revoked,
+		"checkStatus":        !opts.WithoutStatusCheck,
+		"mldsaKeys":          MLDSAKeysText(opts.MLDSAKeys),
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
 	}
 	if opts.MaxDepth != nil {
 		options["maxDepth"] = *opts.MaxDepth
@@ -300,7 +294,7 @@ func VerifyDelegatedChain(
 	options["nowIso"] = formatProtocolTime(wallClock())
 	answer, err := core.FleetVerify(credentialsJSON, roots, options)
 	if err != nil {
-		return fleetRefusal(coreText(err.Error()))
+		return fleetRefusal(err.Error())
 	}
 	var result struct {
 		OK      bool           `json:"ok"`

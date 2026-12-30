@@ -2,7 +2,7 @@
 // reference runs (examples/robotics_ai_act_evidence_pack.py and
 // examples/robotics_vla_accountability_loop.py) onto the WASM producer surface.
 //
-//   1. Regulatory evidence pack: assemble the six credentials (identity, model
+//   1. Regulatory evidence pack: assemble the seven credentials (identity, model
 //      provenance, physical scope, safety record, heartbeat with a motion
 //      digest, perception provenance), check them against all five built-in
 //      conformance profiles, and sign plus verify one point-in-time
@@ -12,7 +12,9 @@
 //      encrypted hash-linked black box, including the tamper-detection case.
 //
 // Follows smoke.mjs: the ok(name, cond) PASS/FAIL harness, the Node ESM crypto
-// polyfill, and fixed seeds so the run is deterministic and needs no RNG.
+// polyfill, and fixed Ed25519 seeds. Every credential carries two proofs,
+// Ed25519 and ML-DSA, as the core signs by default; the ML-DSA key pairs are
+// made fresh on each run, and every check is given them by DID.
 //
 // Run:  node robotics-examples.mjs   (after ./build-npm.sh)
 import init, * as core from './pkg/vouch_core_wasm.js';
@@ -40,6 +42,21 @@ const BLACKBOX_KEY = 'CQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQk=';
 
 const ROBOT_DID = 'did:web:ar7.example.com';
 const ASSESSOR_DID = 'did:web:assessor.example.com';
+
+// The second keys: ML-DSA key pairs for the robot and the assessor. A builder
+// takes them in its params; a check takes the public keys by DID.
+const pqPair = () => {
+  const k = JSON.parse(core.generateMldsa());
+  return { mldsaSecretKey: k.secret_b64, mldsaPublicKey: k.public_b64 };
+};
+const ROBOT_PQ = pqPair();
+const ASSESSOR_PQ = pqPair();
+const RULE = JSON.stringify({
+  mldsaKeys: {
+    [ROBOT_DID]: core.encodeMldsaMultikey(ROBOT_PQ.mldsaPublicKey),
+    [ASSESSOR_DID]: core.encodeMldsaMultikey(ASSESSOR_PQ.mldsaPublicKey),
+  },
+});
 const NOW = '2026-01-01T00:00:00Z';
 
 const ALL_PROFILE_IDS = [
@@ -70,6 +87,7 @@ const attestation = mb64(
 const rootMultikey = core.didKeyFromEd25519(ROOT_PUB).replace('did:key:', '');
 
 const identity = core.roboticsMintIdentity(ROBOT_SEED, JSON.stringify({
+  ...ROBOT_PQ,
   robotDid: ROBOT_DID,
   make: 'Acme Robotics',
   model: 'AR-7',
@@ -79,13 +97,22 @@ const identity = core.roboticsMintIdentity(ROBOT_SEED, JSON.stringify({
   attestation,
   validFrom: NOW,
 }));
-const identitySubject = core.roboticsVerifyIdentity(identity, ROBOT_PUB, ROBOT_DID, undefined, NOW);
+const identitySubject = core.roboticsVerifyIdentity(identity, ROBOT_PUB, ROBOT_DID, undefined, NOW, RULE);
 ok('identity mints and verifies (real hardware-root attestation)',
   JSON.parse(identitySubject).make === 'Acme Robotics');
+ok('identity carries both proofs, Ed25519 and ML-DSA', JSON.parse(identity).proof.length === 2);
+{
+  // A proof set cut down to its Ed25519 proof is refused under the robot's ML-DSA key.
+  const cut = JSON.parse(identity);
+  cut.proof = cut.proof.find((p) => p.cryptosuite === 'eddsa-jcs-2022');
+  ok('identity with its ML-DSA proof cut is refused',
+    core.roboticsVerifyIdentity(JSON.stringify(cut), ROBOT_PUB, ROBOT_DID, undefined, NOW, RULE) === 'null');
+}
 
 // ---- model provenance -----------------------------------------------------
 const CONFIG = { temperature: 0.0, max_torque: 12.5 };
 const provenance = core.roboticsBuildProvenance(ROBOT_SEED, JSON.stringify({
+  ...ROBOT_PQ,
   issuerDid: ROBOT_DID,
   robotDid: ROBOT_DID,
   modelName: 'Gemini Robotics ER 2',
@@ -98,6 +125,7 @@ const provenance = core.roboticsBuildProvenance(ROBOT_SEED, JSON.stringify({
 
 // ---- physical capability scope --------------------------------------------
 const scopeCred = core.roboticsBuildScope(ROBOT_SEED, JSON.stringify({
+  ...ROBOT_PQ,
   issuerDid: ROBOT_DID,
   subjectDid: ROBOT_DID,
   maxForceN: 80.0,
@@ -123,6 +151,7 @@ for (const [eventType, severity, ts] of [
 }
 const summary = core.roboticsSummarizeSafety(JSON.stringify(safetyEntries), safetyHead);
 const safetyRecord = core.roboticsBuildSafetyRecord(ASSESSOR_SEED, JSON.stringify({
+  ...ASSESSOR_PQ,
   issuerDid: ASSESSOR_DID,
   robotDid: ROBOT_DID,
   summary: JSON.parse(summary),
@@ -138,6 +167,7 @@ const motionDigest = core.roboticsMotionDigest(JSON.stringify({
   ],
 }));
 const heartbeat = core.roboticsBuildHeartbeat(ROBOT_SEED, JSON.stringify({
+  ...ROBOT_PQ,
   robotDid: ROBOT_DID,
   sessionId: 'shift-A',
   intervalIndex: 0,
@@ -157,6 +187,7 @@ const perceptionRecord = JSON.parse(core.roboticsPerceptionRecord(JSON.stringify
   timestamp: '2026-01-01T00:00:03Z',
 })));
 const perception = core.roboticsBuildPerception(ROBOT_SEED, JSON.stringify({
+  ...ROBOT_PQ,
   robotDid: ROBOT_DID,
   sensorId: 'cam-front',
   modality: 'camera',
@@ -165,11 +196,19 @@ const perception = core.roboticsBuildPerception(ROBOT_SEED, JSON.stringify({
   validFrom: NOW,
 }));
 
+// ---- emergency stop capability (EU AI Act Art. 14(4)(e)) ------------------
+const killswitch = core.roboticsBuildKillswitch(ASSESSOR_SEED, JSON.stringify({
+  issuerDid: ASSESSOR_DID,
+  target: ROBOT_DID,
+  reason: 'pre-deployment emergency stop drill',
+  validFrom: NOW,
+}));
+
 // ---- check every profile, and sign an attestation per profile -------------
-const base = [identity, provenance, scopeCred, safetyRecord].map(JSON.parse);
+const base = [identity, provenance, scopeCred, safetyRecord, killswitch].map(JSON.parse);
 const full = [...base, JSON.parse(heartbeat), JSON.parse(perception)];
 
-ok('full evidence pack carries six credentials', full.length === 6);
+ok('full evidence pack carries seven credentials', full.length === 7);
 
 // CONFORMS answers "does the evidence cover the clauses this profile maps?",
 // which is a different and weaker claim than "does the robot comply with the
@@ -202,7 +241,7 @@ ok('a conforming ul-3300 report still reports descriptive-only citations',
   ul.conforms === true && ul.citations.descriptive === ul.totalCount &&
   ul.citations['verified-primary'] === 0);
 
-// The base four credentials leave exactly the two documented gaps.
+// The base five credentials leave exactly the two documented gaps.
 const baseGaps = ALL_PROFILE_IDS.filter((pid) =>
   !JSON.parse(core.roboticsCheckConformance(JSON.stringify(base), pid)).conforms);
 ok('base set leaves exactly the iso-ts-15066 and ul-3300 gaps',
@@ -212,12 +251,13 @@ let attestationsOk = true, wrongKeyRejected = true;
 for (const pid of ALL_PROFILE_IDS) {
   const report = core.roboticsCheckConformance(JSON.stringify(full), pid);
   const att = core.roboticsBuildConformanceAttestation(ASSESSOR_SEED, JSON.stringify({
+  ...ASSESSOR_PQ,
     issuerDid: ASSESSOR_DID, robotDid: ROBOT_DID, report: JSON.parse(report), validFrom: NOW,
   }));
-  const subject = JSON.parse(core.roboticsVerifyConformanceAttestation(att, ASSESSOR_PUB, ASSESSOR_DID, NOW));
+  const subject = JSON.parse(core.roboticsVerifyConformanceAttestation(att, ASSESSOR_PUB, ASSESSOR_DID, NOW, RULE));
   if (subject.profileId !== pid || subject.conforms !== true) attestationsOk = false;
   try {
-    const bad = core.roboticsVerifyConformanceAttestation(att, OTHER_PUB, ASSESSOR_DID, NOW);
+    const bad = core.roboticsVerifyConformanceAttestation(att, OTHER_PUB, ASSESSOR_DID, NOW, RULE);
     if (bad && bad !== 'null') wrongKeyRejected = false;
   } catch { /* throwing is also a rejection */ }
 }
@@ -227,7 +267,7 @@ ok('a wrong key is rejected', wrongKeyRejected);
 // ---- 2. VLA accountability loop -------------------------------------------
 console.log('\nVLA accountability loop:');
 
-const provSubject = core.roboticsVerifyProvenance(provenance, ROBOT_PUB, JSON.stringify(CONFIG), ROBOT_DID, NOW);
+const provSubject = core.roboticsVerifyProvenance(provenance, ROBOT_PUB, JSON.stringify(CONFIG), ROBOT_DID, NOW, RULE);
 ok('provenance verifies on load (no provenance, no autonomy)',
   JSON.parse(provSubject).vla.modelName === 'Gemini Robotics ER 2');
 
@@ -245,7 +285,7 @@ let prevHash = core.roboticsGenesisPrevHash();
 const entries = [];
 PLANNED.forEach(([task, action, wantAllowed], i) => {
   // The gate checks the SIGNED scope credential, bound to its issuer.
-  const result = JSON.parse(core.roboticsCheckAction(scopeCred, JSON.stringify(action), ROBOT_PUB, ROBOT_DID, ROBOT_DID, NOW));
+  const result = JSON.parse(core.roboticsCheckAction(scopeCred, JSON.stringify(action), ROBOT_PUB, ROBOT_DID, ROBOT_DID, NOW, RULE));
   if (result.ok !== wantAllowed) gateCorrect = false;
   // seq is a u64 on the Rust side, which wasm-bindgen maps to BigInt.
   const entry = JSON.parse(core.roboticsBlackboxAppend(

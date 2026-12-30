@@ -140,7 +140,7 @@ func reasonedRule(rule string, params map[string]any) (map[string]any, error) {
 
 // VerifyCapability answers whether a chain of limited permissions allows an
 // action: {"chain", "context", "now"?, "clockSkewSeconds"?, "rootIssuer"? or
-// "trustedRoots"?, "maxCaveats"?} to {"ok", "reason"}. keyOf gives an
+// "trustedRoot"?, "maxCaveats"?} to {"ok", "reason"}. keyOf gives an
 // issuer's key (a Multikey, or "" for none: a did:key then uses the key it
 // holds). revoked says whether a link id or a DID is revoked; nil means
 // nothing is. A lookup that fails refuses.
@@ -280,7 +280,7 @@ func AccountabilityPointer(params map[string]any) (map[string]any, error) {
 	return accountabilityRule("accountabilityPointer", params)
 }
 
-// BuildHistory: Takes {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.
+// BuildHistory: Takes {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked.
 func BuildHistory(params map[string]any) (map[string]any, error) {
 	return trailRule("history", params)
 }

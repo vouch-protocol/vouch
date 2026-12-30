@@ -136,7 +136,7 @@ func TestWearAttestationTamperedLevelRejected(t *testing.T) {
 func TestWearChainLinksByProof(t *testing.T) {
 	robot := newRobot(t, "did:web:robot-a.example.com")
 	a := newWearAttestation(t, robot, 0.1, "")
-	proof := a["proof"].(map[string]any)["proofValue"].(string)
+	proof := ProofReference(a)
 	b, err := BuildWearAttestation(robot, BuildWearAttestationOptions{
 		RobotDID:   robot.DID(),
 		WearLevel:  0.3,
@@ -234,7 +234,7 @@ func TestAttenuateForWearOutOfRangeRejected(t *testing.T) {
 // (carrying challenge when given).
 func wearHistory(t *testing.T, robot *signer.Signer, challenge string) (a, b, c map[string]any) {
 	t.Helper()
-	proofOf := func(m map[string]any) string { return m["proof"].(map[string]any)["proofValue"].(string) }
+	proofOf := ProofReference
 	build := func(level float64, prev string, at time.Time, ch string) map[string]any {
 		cred, err := BuildWearAttestation(robot, BuildWearAttestationOptions{
 			RobotDID: robot.DID(), WearLevel: level, PrevProof: prev, AttestedAt: at, ValidFrom: at, Challenge: ch,
@@ -264,7 +264,7 @@ func TestWearChainWholeAtBothEnds(t *testing.T) {
 		t.Fatal("expected a history missing its start to be refused")
 	}
 	// A cut-down history is fine when it links to the part already held.
-	from := a["proof"].(map[string]any)["proofValue"].(string)
+	from := ProofReference(a)
 	if ok, _ := VerifyWearChain([]map[string]any{b, c}, keys, VerifyWearChainOptions{Now: wearT1, FromProof: from}); !ok {
 		t.Fatal("expected a history linking to FromProof to verify")
 	}

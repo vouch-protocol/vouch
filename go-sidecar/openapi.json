@@ -89,7 +89,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -128,7 +145,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -167,7 +201,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -206,7 +257,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -245,7 +313,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -284,7 +369,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -323,7 +425,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -387,12 +506,7 @@
                   "validSeconds": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field."
-                  },
-                  "valid_seconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "description": "Another name for validSeconds."
+                    "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity."
                   },
                   "reputationScore": {
                     "type": "integer",
@@ -403,22 +517,7 @@
                     "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
                   },
                   "parentCredential": {
-                    "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
-                    "oneOf": [
-                      {
-                        "type": "object"
-                      },
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "object"
-                        },
-                        "minItems": 1
-                      }
-                    ]
-                  },
-                  "parent_credential": {
-                    "description": "Another name for parentCredential.",
+                    "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
                     "oneOf": [
                       {
                         "type": "object"
@@ -609,7 +708,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -648,7 +764,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -687,7 +820,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -726,7 +876,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -765,7 +932,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -804,7 +988,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -843,7 +1044,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -882,7 +1100,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -946,12 +1181,7 @@
                   "validSeconds": {
                     "type": "integer",
                     "minimum": 1,
-                    "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field."
-                  },
-                  "valid_seconds": {
-                    "type": "integer",
-                    "minimum": 1,
-                    "description": "Another name for validSeconds."
+                    "description": "How long the credential lasts, in seconds. Left out, the policy's signing.defaultValidity. At most signing.maxValidity."
                   },
                   "reputationScore": {
                     "type": "integer",
@@ -962,22 +1192,7 @@
                     "description": "A credentialStatus entry (a status list position) to put in the credential, so it can be revoked."
                   },
                   "parentCredential": {
-                    "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
-                    "oneOf": [
-                      {
-                        "type": "object"
-                      },
-                      {
-                        "type": "array",
-                        "items": {
-                          "type": "object"
-                        },
-                        "minItems": 1
-                      }
-                    ]
-                  },
-                  "parent_credential": {
-                    "description": "Another name for parentCredential.",
+                    "description": "The grant this agent signs under: a grant object, or a grant chain (a list of grants, root first). The sidecar checks the intent against it and builds the chain links. Leave it out while the sidecar runs with VOUCH_GRANT: every credential is then signed under that grant.",
                     "oneOf": [
                       {
                         "type": "object"
@@ -1072,7 +1287,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1111,7 +1343,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1150,7 +1399,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1189,7 +1455,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1228,7 +1511,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1267,7 +1567,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1306,7 +1623,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1345,7 +1679,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1435,7 +1786,7 @@
       "get": {
         "operationId": "health",
         "summary": "Is the sidecar up",
-        "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window and when it last signed.",
+        "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window, when it last signed, and how its own heartbeats go.",
         "responses": {
           "200": {
             "description": "The sidecar's state.",
@@ -1484,6 +1835,76 @@
                         "null"
                       ],
                       "format": "date-time"
+                    },
+                    "heartbeat": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "description": "The sidecar's own heartbeats (heartbeat.client in the policy), in facts; null when it sends none.",
+                      "properties": {
+                        "vitals": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "description": "The vitals service's DID, once known."
+                        },
+                        "sessionId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "livePass": {
+                          "type": [
+                            "object",
+                            "null"
+                          ],
+                          "description": "The current live pass while it is valid, for the agent to send with its calls."
+                        },
+                        "intervalSeconds": {
+                          "type": "integer"
+                        },
+                        "lastBeatAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "lastPassAt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "passValidUntil": {
+                          "type": [
+                            "string",
+                            "null"
+                          ],
+                          "format": "date-time"
+                        },
+                        "sent": {
+                          "type": "integer"
+                        },
+                        "failed": {
+                          "type": "integer",
+                          "description": "Tries that got no live pass."
+                        },
+                        "lastProblem": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "waitingToReport": {
+                          "type": "integer",
+                          "description": "Signatures not yet in a heartbeat."
+                        }
+                      }
                     }
                   }
                 }
@@ -1550,7 +1971,7 @@
       "get": {
         "operationId": "pubkey",
         "summary": "The public keys",
-        "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa44.",
+        "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 public key under mldsa.",
         "responses": {
           "200": {
             "description": "The public keys.",
@@ -1565,7 +1986,7 @@
                     "publicKeyMultibase": {
                       "type": "string"
                     },
-                    "mldsa44": {
+                    "mldsa": {
                       "type": "object"
                     }
                   }
@@ -1599,7 +2020,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }
@@ -1670,7 +2108,24 @@
                     "verifier_budget_exceeded",
                     "malformed_delegation",
                     "delegation_chain_required",
-                    "nonce_replay"
+                    "nonce_replay",
+                    "job_outside",
+                    "job_full",
+                    "job_ask",
+                    "job_arguments_mismatch",
+                    "job_no_card",
+                    "job_card_misplaced",
+                    "job_wrong_store",
+                    "job_store_unavailable",
+                    "job_stopped",
+                    "job_already_used",
+                    "job_pass_missing",
+                    "job_pass_wrong_vitals",
+                    "job_pass_stale",
+                    "job_session_proof_missing",
+                    "job_session_proof_invalid",
+                    "job_paused",
+                    "job_frozen"
                   ]
                 }
               }

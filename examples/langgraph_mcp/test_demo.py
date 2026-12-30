@@ -58,8 +58,7 @@ async def calendar_server(folder: Path) -> AsyncIterator[ClientSession]:
 
 
 def _stranger() -> Signer:
-    identity = generate_identity()
-    return Signer(private_key=identity.private_key_jwk, did=identity.did)
+    return Signer.from_keypair(generate_identity())
 
 
 def _attacks(folder: Path) -> Dict[str, Optional[Dict[str, Any]]]:

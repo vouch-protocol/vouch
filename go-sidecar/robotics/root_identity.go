@@ -30,6 +30,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -58,8 +61,8 @@ type RobotIdentityChainResult struct {
 	HardwareRooted bool
 }
 
-// BuildRobotIdentityOptions configures BuildRobotIdentity.
-type BuildRobotIdentityOptions struct {
+// BuildRobotIdentityCredentialOptions configures BuildRobotIdentityCredential.
+type BuildRobotIdentityCredentialOptions struct {
 	// RobotDID is the robot's DID (the subject of this credential). Required.
 	RobotDID string
 	// HardwareKeyMultibase is the robot's hardware-rooted Ed25519 key as a
@@ -83,16 +86,22 @@ type BuildRobotIdentityOptions struct {
 	// verifier tell the robot's hardware attestation comes from that exact
 	// hardware; without it the chain verifies but is never hardware-rooted.
 	HardwareRootKeyMultibase string
+	// PostQuantum says whether the credential carries the manufacturer's
+	// post-quantum proof too. nil, the default, means yes: the Ed25519 proof
+	// plus the ML-DSA proof, so the issuer's signer needs its ML-DSA key.
+	// signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
-// BuildRobotIdentity issues an authority robot identity: a recognized
+// BuildRobotIdentityCredential issues an authority robot identity: a recognized
 // manufacturer binds RobotDID, its hardware-rooted key (HardwareKeyMultibase,
 // the robot's Ed25519 key as a multikey), and identity Attributes (make, model,
 // serial, owner). The manufacturer must be a recognized issuer for the
 // issueRobotIdentity action. The credential is an AgentIdentityCredential so the
 // shared identity-chain verification applies, with the hardware key and a robot
-// marker carried in the bound identity attributes.
-func BuildRobotIdentity(issuerSigner *signer.Signer, opts BuildRobotIdentityOptions) (map[string]any, error) {
+// marker carried in the bound identity attributes. It is a different call from
+// MintRobotIdentity, where the robot signs for itself.
+func BuildRobotIdentityCredential(issuerSigner *signer.Signer, opts BuildRobotIdentityCredentialOptions) (map[string]any, error) {
 	if opts.RobotDID == "" {
 		return nil, errors.New("robotics: robot DID is required")
 	}
@@ -114,20 +123,11 @@ func BuildRobotIdentity(issuerSigner *signer.Signer, opts BuildRobotIdentityOpti
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
 	}
+	if opts.PostQuantum != nil {
+		request["postQuantum"] = *opts.PostQuantum
+	}
 	return signer.BuildTrustCredential(issuerSigner, request, opts.ValidSeconds,
 		365*24*3600, opts.ValidFrom, opts.Created, opts.CredentialID)
-}
-
-// BuildRobotIdentityCredentialOptions configures BuildRobotIdentityCredential.
-// It is BuildRobotIdentityOptions under its shared name: one type, two names.
-type BuildRobotIdentityCredentialOptions = BuildRobotIdentityOptions
-
-// BuildRobotIdentityCredential is BuildRobotIdentity by its shared name, like
-// signer.BuildAgentIdentityCredential. A maker signs it about a robot. It is a
-// different call from MintRobotIdentity, where the robot signs for itself. It
-// calls BuildRobotIdentity, so both give the same credential.
-func BuildRobotIdentityCredential(issuerSigner *signer.Signer, opts BuildRobotIdentityCredentialOptions) (map[string]any, error) {
-	return BuildRobotIdentity(issuerSigner, opts)
 }
 
 // VerifyRobotIdentityChainOptions configures VerifyRobotIdentityChain.
@@ -140,11 +140,6 @@ type VerifyRobotIdentityChainOptions struct {
 	// RootCredential is an optional Root of Trust credential to check for
 	// self-consistency against TrustedRoot.
 	RootCredential map[string]any
-	// TrustedRoots is PinnedKeys (the last field) under its first name. It
-	// does the same thing and keeps working: an optional map of DID ->
-	// Ed25519 public key for offline pinning of non-did:key issuers. Set
-	// TrustedRoots or PinnedKeys, never both.
-	TrustedRoots map[string]ed25519.PublicKey
 	// ClockSkewSeconds is the allowed clock drift for temporal checks, 0 to
 	// 120. nil means the default of 30 seconds; signer.ClockSkew(0) means
 	// exactly zero.
@@ -156,17 +151,19 @@ type VerifyRobotIdentityChainOptions struct {
 	// Ed25519 public key, so nothing has to be fetched for that DID. It is
 	// optional. Use it for an issuer whose DID is not a did:key. Python
 	// (pinned_keys), TypeScript (pinnedKeys) and Go use this name.
-	//
-	// TrustedRoots is the same field under its first name. Set one of the
-	// two. When both are set (not nil), the check is refused before anything
-	// is read: Ok is false and Reason says to give the keys once.
-	// TrustedRoot (one DID) goes together with either.
 	PinnedKeys map[string]ed25519.PublicKey
+	// MLDSAKeys pins the ML-DSA public keys (of any level) of the root, the
+	// manufacturer and the robot, by DID. A did:key names only the Ed25519
+	// key, so each post-quantum proof is checked with the key pinned here. A
+	// pinned key always requires its proof, even with RequirePostQuantum
+	// false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum says whether the root's and the manufacturer's
+	// credentials, and the robot's own hardware credential, must carry a
+	// post-quantum proof too. nil, the default, means true. Set it to
+	// signer.Bool(false) to accept Ed25519-only ones.
+	RequirePostQuantum *bool
 }
-
-// ReasonPinnedKeysTwice refuses a robot identity chain check that gives the
-// keys it holds under both spellings.
-const ReasonPinnedKeysTwice = "give this once, as PinnedKeys or TrustedRoots, not both"
 
 // VerifyRobotIdentityChain verifies a robot's identity against a single pinned
 // Vouch root, confirming both provenance and hardware-rooting.
@@ -195,14 +192,6 @@ func VerifyRobotIdentityChain(
 	fail := func(reason string) RobotIdentityChainResult {
 		return RobotIdentityChainResult{Ok: false, Reason: reason, RootDID: opts.TrustedRoot}
 	}
-	// Checked first, before any credential is read.
-	if opts.PinnedKeys != nil && opts.TrustedRoots != nil {
-		return fail(ReasonPinnedKeysTwice)
-	}
-	pinnedKeys := opts.TrustedRoots
-	if opts.PinnedKeys != nil {
-		pinnedKeys = opts.PinnedKeys
-	}
 	if opts.TrustedRoot == "" {
 		return RobotIdentityChainResult{Ok: false, Reason: "no_trusted_root"}
 	}
@@ -217,7 +206,7 @@ func VerifyRobotIdentityChain(
 	// "verifyRobotChain"): the authority chain for issueRobotIdentity, the
 	// vouched hardware key, the robot's own credential under RobotPublicKey,
 	// its subject and key, and the hardware root. Go answers the issuers' keys
-	// (TrustedRoots, else did:key).
+	// (PinnedKeys, else did:key).
 	request := map[string]any{
 		"op":                 "verifyRobotChain",
 		"authorityIdentity":  authorityIdentity,
@@ -226,6 +215,8 @@ func VerifyRobotIdentityChain(
 		"robotPublicKey":     base64.StdEncoding.EncodeToString(opts.RobotPublicKey),
 		"trustedRoot":        opts.TrustedRoot,
 		"clockSkewSeconds":   skew,
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
+		"mldsaKeys":          signer.MLDSAKeysText(opts.MLDSAKeys),
 	}
 	if opts.RootCredential != nil {
 		request["root"] = opts.RootCredential
@@ -233,7 +224,7 @@ func VerifyRobotIdentityChain(
 	if !opts.Now.IsZero() {
 		request["now"] = opts.Now.UTC().Format("2006-01-02T15:04:05.999999999Z")
 	}
-	result, err := signer.WalkRootOfTrust(request, pinnedKeys, nil)
+	result, err := signer.WalkRootOfTrust(request, opts.PinnedKeys, nil)
 	if err != nil {
 		return fail("malformed_request")
 	}

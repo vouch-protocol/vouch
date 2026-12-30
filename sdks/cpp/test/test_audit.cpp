@@ -145,6 +145,7 @@ static void deliberation_and_justification_vectors() {
     params.set("justification", Json::text(item.at("justification").dump()));
     params.set("credential", Json::text(item.at("credential").dump()));
     params.set("publicKey", justification.at("public_key_b64"));
+    params.set("mldsaPublicKey", justification.at("mldsa_public_multikey"));
     const Json* records = item.find("records");
     if (records != nullptr && !records->is_null()) {
       Json artifacts = Json::object();
@@ -171,6 +172,189 @@ static void deliberation_and_justification_vectors() {
     check(expected.is_null() ? reason.empty() : reason == expected.as_text(),
           "justification: " + item.at("name").as_text() + " got " + reason);
   }
+}
+
+// The event-triggered intent recheck, each record with its two proofs.
+static void intent_recheck_vector() {
+  const Json vector = Json::parse(slurp(kVectors + "intent-recheck/vector.json"));
+  const auto base64_of_hex = [](const std::string& hex) {
+    std::vector<uint8_t> raw;
+    for (size_t i = 0; i + 1 < hex.size(); i += 2)
+      raw.push_back(static_cast<uint8_t>(std::stoi(hex.substr(i, 2), nullptr, 16)));
+    return vouch::detail::base64_encode(raw);
+  };
+  const std::string agent = base64_of_hex(vector.at("public_key_hex").as_text());
+  const std::string escrow = base64_of_hex(vector.at("escrow_public_key_hex").as_text());
+  for (const Json& item : vector.at("cases").as_list()) {
+    const std::string name = item.at("name").as_text();
+    const int tier = static_cast<int>(item.at("tier").as_number());
+    Json recheck = Json::object();
+    recheck.set("fn", Json::text("recheckIntentFreshness"));
+    recheck.set("credential", item.at("credential"));
+    recheck.set("tier", item.at("tier"));
+    recheck.set("lastPulse", item.at("last_pulse"));
+    recheck.set("now", item.at("now"));
+    recheck.set("clockSkewSeconds", Json::parse("30"));
+    recheck.set("escrowPublicKey", Json::text(escrow));
+    recheck.set("escrowMldsaPublicKey", vector.at("escrow_mldsa_public_key"));
+    // The vector's ages are the reference ones, opted into.
+    if (tier == 3 || tier == 4) {
+      recheck.set("requirement", Json::parse(vouch::reasoning_rules(
+                                     "{\"fn\":\"referenceRequirement\",\"tier\":" +
+                                     std::to_string(tier) + "}")));
+    }
+    const Json fresh = Json::parse(vouch::reasoning_rules(recheck.dump()));
+    check(fresh.at("reason").dump() == item.at("expected_reason").dump(), "recheck: " + name);
+
+    Json params = Json::object();
+    params.set("credential", item.at("credential"));
+    params.set("publicKey", Json::text(agent));
+    params.set("escrowPublicKey", Json::text(escrow));
+    params.set("mldsaPublicKey", vector.at("mldsa_public_key"));
+    params.set("escrowMldsaPublicKey", vector.at("escrow_mldsa_public_key"));
+    params.set("requireEscrow", Json::boolean(false));
+    params.set("now", item.at("now"));
+    params.set("clockSkewSeconds", Json::parse("30"));
+    const Json got = Json::parse(vouch::check_reasoned_action(params.dump()));
+    check(got.at("reason").dump() == item.at("expected_check_reason").dump(),
+          "recheck, checked: " + name);
+  }
+}
+
+// Whether a signed record's "proof" is a list of proofs.
+static bool is_proof_set(const std::string& record) {
+  return !refused([&] { Json::parse(record).at("proof").as_list(); });
+}
+
+// Reasoned actions and escrow receipts carry two proofs, Ed25519 and
+// ML-DSA-44, unless the caller opts out on both sides.
+static void reasoned_records_need_both_proofs() {
+  const Json vector = Json::parse(slurp(kVectors + "justification/vector.json"));
+  const Json& first = vector.at("sign").as_list()[0];
+  const auto text_of = [&vector](const char* name) { return vector.at(name).as_text(); };
+  const auto with_keys = [&](Json request) {
+    request.set("mldsaSecretKey", vector.at("mldsa_secret_key_b64"));
+    request.set("mldsaPublicKey", vector.at("mldsa_public_key_b64"));
+    return request;
+  };
+  const auto classical = [](Json request) {
+    request.set("postQuantum", Json::boolean(false));
+    return request;
+  };
+  const auto lacks_key = [](const std::function<void()>& run) {
+    try {
+      run();
+    } catch (const vouch::VouchError& e) {
+      return std::string(e.what()).find("holds no post-quantum key") != std::string::npos;
+    }
+    return false;
+  };
+  // The Ed25519 proof of a record with two, as someone who strips one leaves it.
+  const auto stripped = [](const std::string& record) {
+    Json out = Json::parse(record);
+    out.set("proof", Json(out.at("proof").as_list()[0]));
+    return out.dump();
+  };
+
+  Json action = Json::object();
+  action.set("seed", vector.at("seed_b64"));
+  action.set("issuerDid", vector.at("did"));
+  action.set("verificationMethod", vector.at("verification_method"));
+  action.set("intent", first.at("intent"));
+  action.set("justification", first.at("justification"));
+  action.set("validFrom", vector.at("signed_at"));
+  action.set("credentialId", Json::text("urn:uuid:1"));
+  check(lacks_key([&] { vouch::sign_reasoned_action(action.dump()); }),
+        "signReasonedAction needs an ML-DSA key");
+  Json half = action;
+  half.set("mldsaPublicKey", vector.at("mldsa_public_key_b64"));
+  check(refused([&] { vouch::sign_reasoned_action(half.dump()); }), "half an ML-DSA key");
+  const std::string both = vouch::sign_reasoned_action(with_keys(action).dump());
+  check(Json::parse(both).at("proof").as_list().size() == 2, "a reasoned action has two proofs");
+  const std::string one = vouch::sign_reasoned_action(classical(action).dump());
+  check(!is_proof_set(one), "postQuantum false signs one proof");
+
+  const auto reason = [&](const std::string& credential, bool known, bool required) {
+    Json params = Json::object();
+    params.set("credential", Json::parse(credential));
+    params.set("publicKey", vector.at("public_key_b64"));
+    params.set("requireEscrow", Json::boolean(false));
+    if (known) params.set("mldsaPublicKey", vector.at("mldsa_public_multikey"));
+    if (!required) params.set("requirePostQuantum", Json::boolean(false));
+    const Json got = Json::parse(vouch::check_reasoned_action(params.dump()));
+    return got.at("reason").is_null() ? std::string() : got.at("reason").as_text();
+  };
+  check(reason(both, true, true).empty(), "both proofs are accepted");
+  for (const std::string& alone : {one, stripped(both)}) {
+    check(reason(alone, false, true) == "invalid_proof", "Ed25519 alone is refused by default");
+    check(reason(alone, false, false).empty(), "Ed25519 alone when the caller allows it");
+    check(reason(alone, true, false) == "invalid_proof",
+          "Ed25519 alone is refused when the ML-DSA key is known");
+  }
+  check(reason(both, false, false) == "invalid_proof", "a proof set needs the ML-DSA key");
+
+  Json shown = Json::object();
+  shown.set("justification", Json::text(first.at("justification").dump()));
+  shown.set("credential", Json::text(stripped(both)));
+  shown.set("publicKey", vector.at("public_key_b64"));
+  const auto why = [&] {
+    const Json got = Json::parse(vouch::verify_justification(shown.dump()));
+    return got.find("reason") && !got.at("reason").is_null() ? got.at("reason").as_text()
+                                                             : std::string();
+  };
+  check(why() == "invalid_proof", "verify_justification refuses Ed25519 alone by default");
+  shown.set("requirePostQuantum", Json::boolean(false));
+  check(why() != "invalid_proof", "verify_justification when the caller allows Ed25519 alone");
+  shown.set("mldsaPublicKey", vector.at("mldsa_public_multikey"));
+  check(why() == "invalid_proof", "verify_justification with the ML-DSA key known");
+
+  Json reseal = Json::object();
+  reseal.set("fn", Json::text("resealIntent"));
+  reseal.set("seed", vector.at("seed_b64"));
+  reseal.set("issuerDid", vector.at("did"));
+  reseal.set("verificationMethod", vector.at("verification_method"));
+  reseal.set("intent", first.at("intent"));
+  reseal.set("anchors", first.at("justification").at("evidenceAnchors"));
+  reseal.set("now", vector.at("signed_at"));
+  reseal.set("credentialId", Json::text("urn:uuid:2"));
+  check(lacks_key([&] { vouch::reasoning_rules(reseal.dump()); }),
+        "resealIntent needs an ML-DSA key");
+  check(is_proof_set(vouch::reasoning_rules(with_keys(reseal).dump())),
+        "resealIntent signs two proofs");
+  check(!is_proof_set(vouch::reasoning_rules(classical(reseal).dump())),
+        "resealIntent with postQuantum false");
+
+  // The vector's keys stand in for the escrow's.
+  Json receipt = Json::object();
+  receipt.set("fn", Json::text("buildEscrowReceipt"));
+  receipt.set("escrowSeed", vector.at("seed_b64"));
+  receipt.set("escrowDid", vector.at("did"));
+  receipt.set("escrowVerificationMethod", vector.at("verification_method"));
+  receipt.set("agentDid", vector.at("did"));
+  receipt.set("committedDigest", first.at("expected_digest"));
+  receipt.set("depositedAt", vector.at("signed_at"));
+  receipt.set("credentialId", Json::text("urn:uuid:3"));
+  check(lacks_key([&] { vouch::reasoning_rules(receipt.dump()); }),
+        "buildEscrowReceipt needs an ML-DSA key");
+  const std::string full = vouch::reasoning_rules(with_keys(receipt).dump());
+  const auto valid = [&](const std::string& signed_receipt, bool known, bool required) {
+    Json params = Json::object();
+    params.set("fn", Json::text("verifyEscrowReceipt"));
+    params.set("receipt", Json::parse(signed_receipt));
+    params.set("escrowPublicKey", vector.at("public_key_b64"));
+    if (known) params.set("escrowMldsaPublicKey", vector.at("mldsa_public_multikey"));
+    if (!required) params.set("requirePostQuantum", Json::boolean(false));
+    return Json::parse(vouch::reasoning_rules(params.dump())).at("valid").as_boolean();
+  };
+  check(valid(full, true, true), "a receipt with both proofs is valid");
+  for (const std::string& alone :
+       {vouch::reasoning_rules(classical(receipt).dump()), stripped(full)}) {
+    check(!valid(alone, false, true), "an Ed25519 receipt is refused by default");
+    check(valid(alone, false, false), "an Ed25519 receipt when the caller allows it");
+    check(!valid(alone, true, false), "an Ed25519 receipt with the ML-DSA key known");
+  }
+  check(!text_of("mldsa_public_multikey").empty() && text_of("mldsa_public_multikey")[0] == 'u',
+        "the ML-DSA key is a u Multikey");
 }
 
 static void audit_trail() {
@@ -291,6 +475,8 @@ static void capabilities() {
 int main() {
   history_vector();
   deliberation_and_justification_vectors();
+  intent_recheck_vector();
+  reasoned_records_need_both_proofs();
   audit_trail();
   outcomes();
   capabilities();

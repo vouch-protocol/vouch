@@ -210,6 +210,6 @@ describe('the DID revocation registry', () => {
 // PyFloat is what parsePyJson gives for 5.0: a session digest keeps it apart from 5.
 test('a session digest tells 5 from 5.0', () => {
   const of = (amount: unknown) =>
-    sessionVars({}, { iss: 'did:web:a.example', delegationChain: [], intent: { amount } })['X-Hasura-Vouch-Intent'];
+    sessionVars({}, { issuer: 'did:web:a.example', delegationChain: [], intent: { amount } })['X-Hasura-Vouch-Intent'];
   expect(of(new PyFloat(5))).not.toBe(of(5));
 });

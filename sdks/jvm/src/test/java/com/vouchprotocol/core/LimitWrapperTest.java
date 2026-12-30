@@ -272,7 +272,8 @@ class LimitWrapperTest {
         String did = (String) p.get("did");
         java.util.Base64.Encoder base64 = java.util.Base64.getEncoder();
         return AgentIdentity.load(did, base64.encodeToString(HexFormat.of().parseHex((String) p.get("seed"))),
-                base64.encodeToString(Multikey.decode(did.substring("did:key:".length())).publicKey()));
+                        base64.encodeToString(Multikey.decode(did.substring("did:key:".length())).publicKey()))
+                .withMldsaKeys((String) p.get("mldsaSecretKey"), (String) p.get("mldsaPublicKey"));
     }
 
     @Test

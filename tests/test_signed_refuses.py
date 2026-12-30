@@ -49,7 +49,7 @@ import pytest
 import vouch
 import vouch.autosign as autosign
 from vouch import _operator_grant
-from vouch import Agent, Signer, generate_identity
+from vouch import AgentIdentity, Signer, generate_identity
 from vouch.autosign import SigningRefusedError, current_credential
 from vouch.keys import KeyManager
 
@@ -64,7 +64,7 @@ class _BrokenSigner(Signer):
     def sign(self, *args, **kwargs):
         raise RuntimeError("the hardware key is unplugged: plug it in")
 
-    sign_hybrid = sign
+    sign_post_quantum = sign
 
 
 @pytest.fixture(autouse=True)
@@ -489,7 +489,7 @@ def test_the_core_sign_tools_refuses_too(kind, broken):
 
 
 def test_a_refusal_clears_the_credential_of_an_earlier_call():
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     vouch.signed(_payer([]), signer=agent.signer)("ann")
     assert current_credential() is not None
     with pytest.raises(SigningRefusedError):
@@ -599,7 +599,7 @@ def test_a_signed_function_in_a_tool_signs_once_and_can_be_signed_again(
     """With an identity, the call is signed once. Signed again, nothing
     stacks; signed again with a signer, the call is signed once, with that
     signer. The same as before this change."""
-    did, agent, ran = _init(keystore), Agent(persist=False), []
+    did, agent, ran = _init(keystore), AgentIdentity(persist=False), []
     make, sign_tools, call, inside = _tool_kit(framework)
     [tool] = sign_tools([make(vouch.signed(_payer(ran)))])
     depth = _layers(inside(tool))
@@ -659,9 +659,9 @@ def test_a_copy_of_a_signed_tool_keeps_its_grant():
     still signs under its grant. Before: it was signed with no grant."""
     from vouch.integrations._toolsign import CallSigner, wrap_callable
 
-    owner, me, ran = Agent(persist=False), Agent(persist=False), []
+    owner, me, ran = AgentIdentity(persist=False), AgentIdentity(persist=False), []
     grant = owner.delegate(action="pay", target="bank", resource="acct/alice", to=me.did)
-    signing = CallSigner("x", signer=me.signer, parent=grant, resource="acct/{to}")
+    signing = CallSigner("x", signer=me.signer, parent_credential=grant, resource="acct/{to}")
     tool = wrap_callable(_payer(ran), "pay", signing)
     copy = types.FunctionType(
         tool.__code__, tool.__globals__, tool.__name__, tool.__defaults__, tool.__closure__
@@ -705,13 +705,17 @@ def test_a_decorator_that_changes_the_amount_cannot_spend_past_the_grant(framewo
     function signs the 500 it gets, so a grant that caps spend at 100 refuses
     it, through every helper, as before this change. No helper signs the 5
     the decorator was given."""
-    owner, me, ran = Agent(persist=False), Agent(persist=False), []
+    owner, me, ran = AgentIdentity(persist=False), AgentIdentity(persist=False), []
     grant = owner.delegate(
         action="pay", target="bank", resource="accounts", to=me.did, max_spend=100
     )
 
     @vouch.signed(
-        signer=me.signer, parent=grant, target="bank", resource="accounts", amount="amount"
+        signer=me.signer,
+        parent_credential=grant,
+        target="bank",
+        resource="accounts",
+        amount="amount",
     )
     def pay(to: str, amount: int) -> str:
         """Pay someone."""
@@ -726,15 +730,18 @@ def test_a_decorator_that_changes_the_amount_cannot_spend_past_the_grant(framewo
     assert ran == [] and words in said, said
 
 
+# With the real defaults: a signer that is told post_quantum=False counts as
+# one given an option, and this test is about a wrapper given none.
+@pytest.mark.post_quantum_default
 def test_a_partial_signs_what_it_passes_on():
     """A partial that fills in who is paid: the signed function signs that
     name, so a grant for alice refuses it, as before this change."""
     from vouch.integrations._toolsign import CallSigner, wrap_callable
 
-    owner, me, ran = Agent(persist=False), Agent(persist=False), []
+    owner, me, ran = AgentIdentity(persist=False), AgentIdentity(persist=False), []
     grant = owner.delegate(action="send", target="alice", resource="notes", to=me.did)
 
-    @vouch.signed(signer=me.signer, parent=grant, target="{to}", resource="notes")
+    @vouch.signed(signer=me.signer, parent_credential=grant, target="{to}", resource="notes")
     def send(to: str, note: str) -> str:
         ran.append(to)
         return f"sent to {to}"
@@ -765,7 +772,7 @@ _M_HELPERS = [
 def test_a_template_filled_from_a_default_signs_through_every_helper(framework, signatures):
     """The function signs the arguments it gets, its own defaults included,
     so the call runs everywhere, as before this change."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
 
     @vouch.signed(signer=me.signer, resource="cal/{user}/{day}")
     def book(user: str, day: str = "today") -> str:
@@ -783,7 +790,7 @@ def test_a_template_that_does_not_fit_is_refused_through_every_helper(framework)
     through every helper as when called directly, and the message names the
     argument. Before: the call ran, signed with the action's name as its
     resource."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
 
     @vouch.signed(signer=me.signer, resource="notes/{folder}")
     def save(text: str, folder: Optional[str] = None) -> str:
@@ -808,7 +815,7 @@ def test_an_openai_template_that_does_not_fit_refuses_the_call(framework):
     refused with SigningRefusedError naming the argument (a FunctionTool
     answers the model with it), as ``@signed`` refuses. Before: the
     template's ValueError came out, and the FunctionTool answered with it."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
 
     def save(text: str, folder: Optional[str] = None) -> str:
         """Save a note."""
@@ -828,7 +835,7 @@ def test_an_openai_template_that_does_not_fit_refuses_the_call(framework):
 def test_an_openai_function_tool_signs_the_amount_the_function_gets():
     """The SDK turns the model's "12.5" into a Decimal, and the function signs
     that. The same before this change."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
 
     @vouch.signed(signer=me.signer, amount="amount")
     def pay(to: str, amount: Decimal) -> str:
@@ -850,7 +857,7 @@ def test_a_node_from_a_llama_index_tool_reads_no_grant(framework, monkeypatch, t
     from vouch.integrations.langgraph import sign_node
     from vouch.integrations.llama_index import sign_tools
 
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     _grant_named(monkeypatch, tmp_path, to=me.did)
 
     @sign_node(signer=me.signer)
@@ -873,10 +880,10 @@ def test_strands_never_leaves_a_call_handed_over_while_it_waits():
 
     from vouch.integrations.strands import sign_tools
 
-    owner, me, ran = Agent(persist=False), Agent(persist=False), []
+    owner, me, ran = AgentIdentity(persist=False), AgentIdentity(persist=False), []
     grant = owner.delegate(action="pay", target="bank", resource="acct/alice", to=me.did)
 
-    @vouch.signed(signer=me.signer, parent=grant, target="bank", resource="acct/{to}")
+    @vouch.signed(signer=me.signer, parent_credential=grant, target="bank", resource="acct/{to}")
     def pay(to: str, n: int) -> str:
         """Pay someone."""
         ran.append(to)
@@ -906,10 +913,15 @@ def test_a_function_a_helper_signed_can_be_signed_again_under_a_grant(helper, si
 
     from vouch.integrations.llama_index import sign_tools
 
-    owner, me, ran = Agent(persist=False), Agent(persist=False), []
+    owner, me, ran = AgentIdentity(persist=False), AgentIdentity(persist=False), []
     grant = owner.delegate(action="pay", target="bank", resource="accounts", to=me.did)
     [tool] = sign_tools([FunctionTool.from_defaults(fn=vouch.signed(_payer(ran)))])
-    options = {"signer": me.signer, "parent": grant, "target": "bank", "resource": "accounts"}
+    options = {
+        "signer": me.signer,
+        "parent_credential": grant,
+        "target": "bank",
+        "resource": "accounts",
+    }
     del signatures[:]  # the grant's own
     assert "paid bob" in str(_through(helper, tool.real_fn, **options)(to="bob"))
     assert ran == ["bob"] and [made[:2] for made in signatures] == [(me.did, "pay")]
@@ -939,7 +951,7 @@ def test_a_refused_call_leaves_no_credential_behind(framework, signed, why, keys
 
 
 def test_google_adk_leaves_no_earlier_credential_behind():
-    vouch.signed(_payer([]), signer=Agent(persist=False).signer)("ann")
+    vouch.signed(_payer([]), signer=AgentIdentity(persist=False).signer)("ann")
     assert current_credential() is not None
     ran = []
     _assert_refused(lambda: _adk(_payer(ran))(to="bob"), ran, STATES["no identity"])
@@ -973,7 +985,7 @@ def test_a_call_whose_on_signed_fails_leaves_no_credential_behind(framework):
     """on_signed (often the audit sink) fails, so the call does not run, and
     its credential is not left current. Before: current_credential() still
     gave the credential of the call that did not run."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     options = {"signer": me.signer, "on_signed": _on_signed_fails}
     if framework == "google-adk":  # it takes on_signed from the function's own settings
         call = _through(framework, vouch.signed(_body(framework, ran), **options))
@@ -1004,7 +1016,7 @@ def test_an_on_signed_that_signs_never_changes_the_credential_the_call_runs_with
     the tool still runs with the credential of its own call, and
     ``current_credential()`` inside it gives that one. The case of review 15:
     it gave the audit note's."""
-    me, inside = Agent(persist=False), []
+    me, inside = AgentIdentity(persist=False), []
 
     def pay(to: str) -> str:
         """Pay someone."""
@@ -1035,7 +1047,7 @@ def test_a_signed_function_inside_a_tool_gets_the_tools_credential_whatever_on_s
     ``vouch_credential`` and as ``current_credential()``, even when the
     tool's ``on_signed`` signed something else in between. The case of
     review 15: it got the audit note."""
-    me, inside = Agent(persist=False), []
+    me, inside = AgentIdentity(persist=False), []
 
     @vouch.signed(signer=me.signer, target="bank")
     def pay(to: str, vouch_credential=None) -> str:
@@ -1059,7 +1071,7 @@ def test_an_async_on_signed_is_refused_when_the_tool_is_made(framework):
     """Nothing awaits on_signed, so an async one would never run (and the call
     would run unaudited). It is refused when the tool is made. Before: the
     call ran, and the audit never did."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     options = {"signer": me.signer, "on_signed": _async_audit}
     if framework == "google-adk":  # it takes on_signed from the function's own settings
         made = _outcome(lambda: _through(framework, vouch.signed(_body(framework, ran), **options)))
@@ -1074,7 +1086,7 @@ def test_an_on_signed_that_returns_a_coroutine_refuses_the_call(framework, recwa
     """A plain function that hands back a coroutine: the call does not run,
     no credential stays current, and the coroutine is closed, never left
     unawaited."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     options = {"signer": me.signer, "on_signed": lambda credential: _async_audit(credential)}
     if framework == "google-adk":
         call = _through(framework, vouch.signed(_body(framework, ran), **options))
@@ -1104,7 +1116,7 @@ def test_an_async_on_signed_of_any_kind_is_refused_when_the_tool_is_made(audit):
     """An object whose async ``__call__`` comes from a base class is refused
     when the tool is made too. Before: only its call was refused."""
     with pytest.raises(TypeError, match="on_signed must be a plain function"):
-        vouch.signed(_payer([]), signer=Agent(persist=False).signer, on_signed=audit)
+        vouch.signed(_payer([]), signer=AgentIdentity(persist=False).signer, on_signed=audit)
 
 
 @pytest.mark.parametrize("schedule", ["create_task", "ensure_future"])
@@ -1112,7 +1124,7 @@ def test_an_on_signed_that_schedules_the_audit_lets_the_call_run(schedule):
     """on_signed starts the audit as a task and does not wait for it. That
     is its own choice, so the call runs and the audit runs, as before this
     change. Only a coroutine nobody started is refused."""
-    me, ran, audited = Agent(persist=False), [], []
+    me, ran, audited = AgentIdentity(persist=False), [], []
 
     async def send_audit(credential):
         audited.append(credential["credentialSubject"]["intent"]["action"])
@@ -1144,7 +1156,7 @@ def test_an_on_signed_that_is_interrupted_leaves_no_credential_behind(framework)
     framework helpers and Google ADK it was."""
     from vouch.integrations._toolsign import CallSigner
 
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     options = {"signer": me.signer, "on_signed": _interrupts}
     if framework == "call-signer":
         call = lambda to: CallSigner("x", **options).sign("pay", {"to": to})  # noqa: E731
@@ -1163,7 +1175,7 @@ def test_a_langchain_tool_hands_back_no_credential_when_on_signed_fails():
 
     from vouch.integrations.langchain import sign_tools
 
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     [tool] = sign_tools([make_tool(_payer(ran))], signer=me.signer, on_signed=_on_signed_fails)
     assert "audit store down" in _said(_outcome(lambda: tool.invoke({"to": "bob"})))
     assert ran == [] and current_credential() is None
@@ -1176,7 +1188,7 @@ def test_sign_tool_call_leaves_no_earlier_credential_when_the_grant_is_unusable(
     the earlier call's credential is no longer current."""
     from vouch.integrations.openai import sign_tool_call
 
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     call = {"id": "c1", "function": {"name": "send", "arguments": '{"to": "bob"}'}}
     assert sign_tool_call(call, signer=me.signer) is current_credential()
     (tmp_path / "grant.json").write_text("not a grant")
@@ -1218,11 +1230,11 @@ def test_pydantic_ai_stops_when_a_tool_calls_itself_outside_its_grant(keystore):
     """The tool moved money, then called itself for a second move outside
     its grant. The model is never told it "did not run": the run stops."""
     pytest.importorskip("pydantic_ai")
-    owner, me = Agent(persist=False), Agent(persist=False)
+    owner, me = AgentIdentity(persist=False), AgentIdentity(persist=False)
     grant = owner.delegate(action="move", target="bank", resource="accounts", to=me.did)
     moved = []
 
-    @vouch.signed(signer=me.signer, parent=grant, target="bank", resource="{acct}")
+    @vouch.signed(signer=me.signer, parent_credential=grant, target="bank", resource="{acct}")
     def move(acct: str) -> str:
         moved.append(acct)
         if acct == "accounts/7":
@@ -1258,7 +1270,7 @@ def test_pydantic_ai_still_stops_when_a_helper_is_refused_inside_a_tool_that_ran
     """A refusal from inside the tool body, after it started, is not answered
     as "the tool did not run": it stops the run, as before."""
     pytest.importorskip("pydantic_ai")
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     ran = []
     helper = vouch.signed(_payer([]))  # no identity: refused
 
@@ -1454,9 +1466,9 @@ def _refused_in_child(kind, keys, admin_folder):
         return f"paid {to}"
 
     if kind == "grant":
-        owner, me = Agent(persist=False), Agent(persist=False)
+        owner, me = AgentIdentity(persist=False), AgentIdentity(persist=False)
         grant = owner.delegate(action="pay", target="bank", resource="accounts", to=me.did)
-        [tool] = vouch.sign_tools([pay], signer=me.signer, parent=grant, action="refund")
+        [tool] = vouch.sign_tools([pay], signer=me.signer, parent_credential=grant, action="refund")
     else:
         [tool] = vouch.sign_tools([pay])
     return tool("bob")
@@ -1506,7 +1518,7 @@ class _SaysNo(Signer):
     def sign(self, *args, **kwargs):
         raise ValueError("the HSM said no: check its PIN")
 
-    sign_hybrid = sign
+    sign_post_quantum = sign
 
 
 @pytest.mark.parametrize("make", ["signed_tool", "sign_tools"])
@@ -1527,7 +1539,7 @@ def test_openai_refuses_a_signer_that_fails_with_a_value_error(make):
         SigningRefusedError, match=r"pay was not run: it cannot be signed \(the HSM"
     ):
         tool(to="bob")
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     misfit = openai.signed_tool(_payer(ran), signer=agent.signer, resource="{account}")
     with pytest.raises(SigningRefusedError, match=r"names \{account\}, which this call"):
         misfit(to="bob")
@@ -1539,7 +1551,7 @@ def test_openai_lets_your_own_target_function_fail_as_itself(error):
     """The same before this change: a bug in your own code is not a refusal."""
     from vouch.integrations import openai
 
-    agent, ran = Agent(persist=False), []
+    agent, ran = AgentIdentity(persist=False), []
 
     def target(arguments):
         raise error("my own bug")
@@ -1641,7 +1653,7 @@ class _GivesBack(Signer):
             return self.made(self, *args, **kwargs)
         return self.made
 
-    sign_hybrid = sign
+    sign_post_quantum = sign
 
 
 def _an_earlier_call(signer, intent=None, **options):
@@ -1698,10 +1710,12 @@ def test_a_signer_that_gives_back_no_credential_under_a_grant_is_refused_whateve
     that cannot be signed run unsigned."""
     ran = []
     signer = _gives_back(kind)
-    grant = Agent(persist=False).delegate(action="pay", target="b", resource="r", to=signer.did)
+    grant = AgentIdentity(persist=False).delegate(
+        action="pay", target="b", resource="r", to=signer.did
+    )
     words = GIVES_BACK[kind][1]
     _assert_refused_through(
-        framework, _body(framework, ran), ran, words, signer=signer, parent=grant
+        framework, _body(framework, ran), ran, words, signer=signer, parent_credential=grant
     )
     assert current_credential() is None
 
@@ -1811,7 +1825,7 @@ class _Keeps(Signer):
             self.kept = Signer.sign(self, intent, **options)
         return self.kept
 
-    sign_hybrid = sign
+    sign_post_quantum = sign
 
 
 @pytest.mark.parametrize("framework", FRAMEWORKS)
@@ -1837,7 +1851,7 @@ def test_check_credential_binds_the_credential_to_the_call_it_was_signed_for(kin
     once in a process."""
     from vouch._operator_grant import NoCredentialError, check_credential
 
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     intent = {"action": "pay", "target": "bank", "resource": "inv-2", "amount": 5}
     made = me.signer.sign(intent)
     if kind == "an earlier call's credential":
@@ -2023,16 +2037,22 @@ def test_under_a_grant_a_signer_that_leaves_the_grant_out_is_refused(framework):
         return Signer.sign(signer, intent, **options)
 
     signer.made = drops
-    grant = Agent(persist=False).delegate(action="pay", target="b", resource="r", to=signer.did)
+    grant = AgentIdentity(persist=False).delegate(
+        action="pay", target="b", resource="r", to=signer.did
+    )
     _assert_refused_through(
-        framework, _body(framework, ran), ran, OTHER, signer=signer, parent=grant
+        framework, _body(framework, ran), ran, OTHER, signer=signer, parent_credential=grant
     )
 
 
 def test_check_credential_ties_a_credential_to_the_grant_it_was_signed_under():
     from vouch._operator_grant import NoCredentialError, check_credential
 
-    root, me, other = Agent(persist=False), Agent(persist=False), Agent(persist=False)
+    root, me, other = (
+        AgentIdentity(persist=False),
+        AgentIdentity(persist=False),
+        AgentIdentity(persist=False),
+    )
     grant = root.delegate(action="read", target="t", resource="r/", to=me.did)
     another = root.delegate(action="read", target="t", resource="r/", to=me.did)
     intent = {"action": "read", "target": "t", "resource": "r/x"}
@@ -2115,7 +2135,7 @@ def test_an_adapter_that_calls_agent_sign_runs_and_its_credential_counts_once():
     """The agent checks what its signer gave back, and the helper checks it
     again: once taken in, a credential is not counted a second time, and
     the same credential given back again is still refused."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
 
     class Adapter:
         did = me.did
@@ -2146,10 +2166,11 @@ def test_an_adapter_that_calls_agent_sign_runs_and_its_credential_counts_once():
     assert ran == ["bob"]
 
 
+@pytest.mark.post_quantum_default  # a new identity holds its ML-DSA key
 def test_a_proof_set_is_checked_proof_by_proof():
     from vouch.autosign import sign_intent
 
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     made = [sign_intent("pay", target="b", resource="r", signer=me.signer, post_quantum=True)]
     made.append(sign_intent("pay", target="b", resource="r", signer=me.signer, post_quantum=True))
     assert [len(m["proof"]) for m in made] == [2, 2] and made[0]["id"] != made[1]["id"]
@@ -2207,7 +2228,7 @@ def test_google_adk_audit_names_the_identity_that_signed(keystore):
     integrator = VouchIntegrator()
     entries = []
     integrator._log_to_cloud = lambda entry, level: entries.append(entry)
-    own = Agent(persist=False)
+    own = AgentIdentity(persist=False)
     [pay] = integrator.sign_tools([_payer([])])
     [own_pay] = integrator.sign_tools([vouch.signed(_payer([]), signer=own.signer)])
     with pytest.raises(SigningRefusedError):
@@ -2465,8 +2486,8 @@ def _refusal_in(error) -> bool:
 
 def _grant_named(monkeypatch, tmp_path, to=None):
     """VOUCH_GRANT names a good grant, for ``to`` (default: another agent)."""
-    to = to or Agent(persist=False).did
-    grant = Agent(persist=False).delegate(action="pay", target="b", resource="r", to=to)
+    to = to or AgentIdentity(persist=False).did
+    grant = AgentIdentity(persist=False).delegate(action="pay", target="b", resource="r", to=to)
     path = tmp_path / "grant.json"
     path.write_text(json.dumps(grant))
     monkeypatch.setenv("VOUCH_GRANT", str(path))
@@ -2522,12 +2543,14 @@ def test_a_look_that_fails_is_a_refusal_in_every_helper(
 
 @pytest.mark.parametrize("framework", ["core", "openai", "llama-index"])
 def test_a_look_that_fails_says_the_same_under_a_parent_grant(framework, monkeypatch):
-    """With ``parent=``, the first call and the next say the same words, and
+    """With ``parent_credential=``, the first call and the next say the same words, and
     no word about ``resource=``, which has nothing to do with it. Before: the
     first one named the grant and told you to pass ``resource=``."""
     ran = []
-    grant = Agent(persist=False).delegate(action="pay", target="b", resource="r", to="did:key:z6Mk")
-    call = _through(framework, _body(framework, ran), parent=grant)
+    grant = AgentIdentity(persist=False).delegate(
+        action="pay", target="b", resource="r", to="did:key:z6Mk"
+    )
+    call = _through(framework, _body(framework, ran), parent_credential=grant)
     monkeypatch.setattr(autosign, "KeyManager", _crashing_keyring)
     autosign.reset_default_signer()
     said = [_said(_outcome(lambda: call(to="bob"))) for _ in range(2)]
@@ -3233,8 +3256,12 @@ def test_ctrl_c_at_any_moment_leaves_the_next_call_signing_at_once(tmp_path):
         for name, value in os.environ.items()
         if name not in _ENV and not name.startswith(("COV_CORE_", "COVERAGE_"))
     }
+    # The loop signs with the real defaults: VOUCH_KEY names an identity saved
+    # with its ML-DSA key, where the child looks for that key.
+    saved = generate_identity(post_quantum=True)
+    KeyManager(key_dir=str(tmp_path / "keys")).save_identity(saved)
     env.update(
-        VOUCH_KEY=generate_identity().private_key_jwk,
+        VOUCH_KEY=saved.private_key_jwk,
         TEST_ADMIN_FOLDER=str(tmp_path / "etc-vouch"),
         TEST_KEYS=str(tmp_path / "keys"),
         PYTHONPATH=os.pathsep.join(path for path in sys.path if path),
@@ -3464,7 +3491,7 @@ def test_a_reload_between_reading_the_key_and_the_did_never_signs_the_mix(monkey
     old, new = generate_identity(domain="a.example"), generate_identity(domain="b.example")
     monkeypatch.setenv("VOUCH_KEY", old.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", old.did)
-    read, reads, keys = source.load_private_key, [], []
+    read, reads, keys = source.load_keys, [], []
 
     def reload_after_the_first_read(*args, **kwargs):
         key = read(*args, **kwargs)
@@ -3480,7 +3507,7 @@ def test_a_reload_between_reading_the_key_and_the_did_never_signs_the_mix(monkey
         keys.append(autosign._public_x(self.get_public_key_jwk()))
         return sign(self, *args, **kwargs)
 
-    monkeypatch.setattr(source, "load_private_key", reload_after_the_first_read)
+    monkeypatch.setattr(source, "load_keys", reload_after_the_first_read)
     monkeypatch.setattr(Signer, "sign", recording)
     autosign.reset_default_signer()
     assert vouch.signed(_payer([]))("bob") == "paid bob"
@@ -3665,7 +3692,7 @@ def test_a_call_that_does_not_fit_is_never_signed_by_signed_tool_or_google_adk(m
     ``on_signed`` never hears of it, and no credential is left current.
     Before: the call was signed, ``on_signed`` got it, and it stayed
     current."""
-    me, seen, ran = Agent(persist=False), [], []
+    me, seen, ran = AgentIdentity(persist=False), [], []
     body = (_async_payer if asynchronous else _payer)(ran)
     if make == "openai":
         from vouch.integrations.openai import signed_tool
@@ -3705,7 +3732,7 @@ def test_signed_over_a_decorator_that_supplies_an_argument_signs_calls_by_keywor
     is refused, with what to do, and never runs; a call by keyword signs
     what the function gets. A decorator that names its own arguments is
     named as the caller passes them."""
-    me, seen = Agent(persist=False), []
+    me, seen = AgentIdentity(persist=False), []
 
     def query(session, sql):
         return f"{session} ran {sql}"
@@ -3760,10 +3787,10 @@ def test_a_decorator_that_moves_the_arguments_by_position_is_refused(granted):
     never runs, with a grant or without. By keyword, the call signs what
     the function gets, inside the grant or not at all. Put directly on the
     function, @signed signs what the body gets."""
-    boss, worker, ran, seen = Agent(persist=False), Agent(persist=False), [], []
+    boss, worker, ran, seen = AgentIdentity(persist=False), AgentIdentity(persist=False), [], []
     options = {"signer": worker.signer, "action": "transfer", "target": "bank"}
     if granted:
-        options["parent"] = vouch.delegate(
+        options["parent_credential"] = vouch.delegate(
             action="transfer",
             target="bank",
             resource="accounts/100",
@@ -3827,7 +3854,7 @@ def test_no_helper_signs_a_call_by_position_through_a_session_decorator_without_
     position, with what to do, and the body never runs, since nobody can see
     where ``*args`` puts the arguments. By keyword, it signs what the body
     gets: invoices/inv-9 and the amount 500."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     sign = _maker(make, me)
     tool = sign(
         _with_session(_invoice_charger(ran)), resource="invoices/{invoice_id}", amount="amount"
@@ -3863,7 +3890,7 @@ def test_a_method_signed_outside_a_decorator_that_takes_args_is_told_to_sign_the
     plain text runs; OpenAI's helper and Google ADK sign every call from its
     arguments. Before: it was told to call the method with each argument by
     name, which it already did, or could never do for ``self``."""
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
     sign = _maker(make, me)
 
     def read(self, path):
@@ -3938,14 +3965,14 @@ class _KeepsWhatItGave:
             return self.kept[key]
 
 
-@pytest.mark.parametrize("inner", ["Signer", "Agent"])
+@pytest.mark.parametrize("inner", ["Signer", "AgentIdentity"])
 def test_one_credential_never_runs_two_overlapping_calls(inner):
     """Two calls with the same intent overlap, and the signer hands the same
-    credential to both. The one extra use a helper above an ``Agent`` gets
+    credential to both. The one extra use a helper above an ``AgentIdentity`` gets
     is only for the very copy the inner check gave back, so one call runs
     and the other is refused as given before. A repeat after both is
     refused too."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     signer = _KeepsWhatItGave(me.signer if inner == "Signer" else me, me.signer)
     ran, refused = [], []
 
@@ -3979,11 +4006,11 @@ def test_one_credential_never_runs_two_overlapping_calls(inner):
 
 def test_an_adapter_around_an_agent_uses_its_credential_once_and_only_as_given():
     """The one extra use of a credential is for the very copy the inner
-    check (``Agent.sign``) gave back: an adapter that hands that copy on
+    check (``AgentIdentity.sign``) gave back: an adapter that hands that copy on
     signs once; one that hands on another copy of it is refused, and told
     to hand back the very object; a second use of the same copy is refused
     as given before."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     given = []
 
     class Adapter:
@@ -4010,7 +4037,7 @@ def test_an_adapter_around_an_agent_uses_its_credential_once_and_only_as_given()
     with pytest.raises(SigningRefusedError) as copy_given:
         other("b")
     assert _operator_grant.COPY_GIVEN in str(copy_given.value)
-    assert "hand back the very object Agent.sign returned" in str(copy_given.value)
+    assert "hand back the very object AgentIdentity.sign returned" in str(copy_given.value)
     again = vouch.signed(action="read", resource="r/{path}", signer=Adapter(lambda c: given[0]))(
         read
     )
@@ -4052,10 +4079,10 @@ def test_a_credential_a_helper_took_in_never_runs_a_second_call(make):
     """Two calls to one tool overlap. The second is signed as it should be,
     and its ``on_signed`` keeps the credential in an audit list. The signer
     of the first, still at work, gives back that very credential from the
-    list. Only an Agent's own check lets the helper above it use a
+    list. Only an AgentIdentity's own check lets the helper above it use a
     credential once more, so the first call is refused as given before.
     Before: both calls ran on one credential."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     signer, ran, refused = _GivesWhatTheAuditKept(me.signer), [], []
 
     def pay(invoice_id):
@@ -4089,7 +4116,7 @@ def test_signed_over_a_partial_names_the_arguments_the_caller_passes():
     """A ``functools.partial`` (also one that shows the function's own
     signature through ``functools.update_wrapper``) is signed by the
     arguments the caller passes."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
 
     def run(session, sql):
         return f"{session} ran {sql}"
@@ -4112,7 +4139,7 @@ def test_signed_over_a_decorator_that_passes_its_arguments_on_names_them_as_the_
     position they are refused: nobody can see where ``*args`` puts them. A
     decorator that shows its real arguments in ``__signature__`` signs
     either way."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
 
     def logged(f):
         @functools.wraps(f)
@@ -4188,7 +4215,7 @@ def test_one_call_signs_the_same_resource_by_position_or_by_keyword(make):
     call by keyword signs what the function gets, and the call by position
     is refused with what to do, since nobody can see where ``*args`` puts
     it. Before this branch the call by position signed the action's name."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     sign = _maker(make, me)
     outside = sign(_logged(_charge))
     refused = _outcome(lambda: outside("inv-1"))
@@ -4217,7 +4244,7 @@ def test_an_argument_that_comes_only_by_position_signs_its_value(make):
     ``*args``, the call passes it by position into ``*args``, where it
     cannot be named, so it is refused, with a grant or without: it cannot
     come by keyword either."""
-    me, boss = Agent(persist=False), Agent(persist=False)
+    me, boss = AgentIdentity(persist=False), AgentIdentity(persist=False)
     sign = _maker(make, me)
     refused = _outcome(lambda: sign(_logged(_charge_by_position))("inv-2"))
     assert "was not run" in _said(refused) and "must come by keyword" in _said(refused)
@@ -4238,8 +4265,8 @@ def test_an_argument_that_comes_only_by_position_signs_its_value(make):
             valid_seconds=600,
         )
         with pytest.raises(SigningRefusedError, match="must come by keyword"):
-            sign(_logged(_charge_by_position), parent=grant)("inv-2")
-        assert sign(_charge_by_position, parent=grant)("inv-2")["resource"] == "inv-2"
+            sign(_logged(_charge_by_position), parent_credential=grant)("inv-2")
+        assert sign(_charge_by_position, parent_credential=grant)("inv-2")["resource"] == "inv-2"
 
 
 def _retry_like(f):
@@ -4325,7 +4352,7 @@ def test_a_tool_under_an_everyday_decorator_signs_the_value_the_function_gets(
     only ``lru_cache``, which hands on exactly what it gets, signs; through
     the others the call is refused and says to pass it by name: nobody can
     see where ``*args`` puts it."""
-    me, seen = Agent(persist=False), []
+    me, seen = AgentIdentity(persist=False), []
 
     def lookup(invoice_id: str) -> str:
         """Look up an invoice."""
@@ -4349,7 +4376,7 @@ def test_under_a_grant_a_call_through_an_everyday_decorator_passes_its_arguments
     when its arguments come by name, and is refused, with what to do, when
     they come by position. ``lru_cache``, which hands on exactly what it
     gets, signs both ways."""
-    me, boss, seen = Agent(persist=False), Agent(persist=False), []
+    me, boss, seen = AgentIdentity(persist=False), AgentIdentity(persist=False), []
     grant = vouch.delegate(
         action="lookup",
         target="agent:tool-call",
@@ -4368,7 +4395,7 @@ def test_under_a_grant_a_call_through_an_everyday_decorator_passes_its_arguments
         tool = sign(
             _everyday(kind)(lookup),
             signer=me.signer,
-            parent=grant,
+            parent_credential=grant,
             resource="invoices/{invoice_id}",
         )
         assert tool(invoice_id="inv-1") == "invoice inv-1"
@@ -4385,7 +4412,7 @@ def test_a_function_whose_arguments_python_cannot_read_fails_when_signed_from_th
     """No signature at all (a callable Python cannot read): what is signed
     cannot come from its arguments, so making it sign fails at once and
     says what to do. With resource= and target= as text, it signs."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
 
     class Opaque:
         __name__ = "opaque"
@@ -4406,7 +4433,7 @@ def test_a_function_whose_arguments_python_cannot_read_fails_when_signed_from_th
 def test_a_decorator_that_names_its_arguments_signs_alike_by_position_or_keyword():
     """A decorator whose own arguments have names binds a positional call
     to them, so both ways of calling sign the same, and nothing fails."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
 
     def named(f):
         @functools.wraps(f)
@@ -4425,7 +4452,7 @@ def test_a_credential_is_injected_only_where_the_decorator_passes_it_on():
     Before: it was signed, then failed with TypeError, and its credential
     stayed current. A decorator that passes ``**kwargs`` on still hands it
     over, and a forged one passed by position is replaced."""
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
 
     def one_arg(f):
         @functools.wraps(f)
@@ -4577,7 +4604,7 @@ class _Raises(Signer):
         self.calls += 1
         raise self.error(f"token busy (request {self.calls})")
 
-    sign_hybrid = sign
+    sign_post_quantum = sign
 
 
 def _raises(error):
@@ -4672,7 +4699,7 @@ def test_the_admin_file_never_runs_a_call_refused_for_its_own_arguments(
     failed, so the admin file ran them unsigned."""
     from vouch import _person
 
-    me, ran = Agent(persist=False), []
+    me, ran = AgentIdentity(persist=False), []
 
     def tool_of(sign):
         if signs == "template":
@@ -4701,7 +4728,7 @@ def test_the_signer_refuses_what_a_call_is_refused_for_and_signs_the_rest():
     nesting the signer takes passes, one level more is refused by both."""
     from vouch.autosign import SIGNABLE_DEPTH, check_signable, intent_of
 
-    signer = Agent(persist=False).signer
+    signer = AgentIdentity(persist=False).signer
     deepest = intent_of("read", "api", "r", extra={"arguments": _nested(SIGNABLE_DEPTH - 1)})
     check_signable(deepest)
     signer.sign(dict(deepest))
@@ -4745,7 +4772,7 @@ def test_a_value_that_reads_two_ways_is_refused_and_signed_only_as_the_signer_re
 
     with pytest.raises(ValueError, match="is not plain JSON"):
         check_signable(intent_of("read", "api", "r", extra={"limit": value}))
-    me = Agent(persist=False)
+    me = AgentIdentity(persist=False)
     made = vouch.sign_intent("read", target="api", resource="r", extra={"limit": value}, signer=me)
     assert made["credentialSubject"]["intent"]["limit"] == json.loads(_corecall.json_text(value))
 
@@ -4814,10 +4841,10 @@ def test_a_signer_that_holds_no_key_runs_unsigned_only_when_the_admin_allowed_it
 
     ran = []
     assert vouch.signed(_payer(ran), signer=SimpleNamespace(signer=None))("bob") == "paid bob"
-    grant = Agent(persist=False).delegate(
-        action="pay", target="b", resource="r", to=Agent(persist=False).did
+    grant = AgentIdentity(persist=False).delegate(
+        action="pay", target="b", resource="r", to=AgentIdentity(persist=False).did
     )
-    held = vouch.signed(_payer(ran), signer=SimpleNamespace(signer=None), parent=grant)
+    held = vouch.signed(_payer(ran), signer=SimpleNamespace(signer=None), parent_credential=grant)
     _assert_refused(lambda: held("ann"), ran[1:], "the signer it was given holds no key")
 
 
@@ -4908,7 +4935,7 @@ def test_every_helper_runs_a_call_it_cannot_sign_once_the_admin_allowed_it(
 def test_a_call_under_a_grant_is_refused_whatever_the_setting(
     framework, grant, let_run, monkeypatch, tmp_path
 ):
-    """A grant always needs a signature: under ``parent=`` or ``VOUCH_GRANT``
+    """A grant always needs a signature: under ``parent_credential=`` or ``VOUCH_GRANT``
     a call that cannot be signed is refused, though the admin account let
     other calls run unsigned."""
     ran = []
@@ -4916,8 +4943,8 @@ def test_a_call_under_a_grant_is_refused_whatever_the_setting(
     if grant == "parent":
         if framework == "langgraph":
             pytest.skip("a LangGraph node is signed under no grant")
-        options["parent"] = Agent(persist=False).delegate(
-            action="pay", target="b", resource="r", to=Agent(persist=False).did
+        options["parent_credential"] = AgentIdentity(persist=False).delegate(
+            action="pay", target="b", resource="r", to=AgentIdentity(persist=False).did
         )
     else:
         _grant_named(monkeypatch, tmp_path)
@@ -5662,8 +5689,8 @@ def test_nobody_is_asked_under_a_grant(
     asked = a_person_answers(True)
     options = {}
     if grant == "parent":
-        options["parent"] = Agent(persist=False).delegate(
-            action="pay", target="b", resource="r", to=Agent(persist=False).did
+        options["parent_credential"] = AgentIdentity(persist=False).delegate(
+            action="pay", target="b", resource="r", to=AgentIdentity(persist=False).did
         )
     else:
         _grant_named(monkeypatch, tmp_path)
@@ -5778,7 +5805,7 @@ def test_an_openai_function_tool_signed_by_its_own_signer_asks_nobody(a_person_a
 
     from vouch.integrations.openai import sign_tools
 
-    asked, issuers, boss = a_person_answers(True), [], Agent(persist=False)
+    asked, issuers, boss = a_person_answers(True), [], AgentIdentity(persist=False)
 
     @vouch.signed
     async def pay(to: str) -> str:
@@ -5822,8 +5849,10 @@ def test_langchain_mcp_asks_once_and_sends_signed_on_yes(monkeypatch, a_person_a
 # Unchanged: the same result before and after this change
 # =============================================================================
 
-_MODULE_AGENT = generate_identity()
-_MODULE_SIGNER = Signer(private_key=_MODULE_AGENT.private_key_jwk, did=_MODULE_AGENT.did)
+# A spawn child imports this module again and signs with the real defaults,
+# so the module's signer holds its ML-DSA key.
+_MODULE_AGENT = generate_identity(post_quantum=True)
+_MODULE_SIGNER = Signer.from_keypair(_MODULE_AGENT)
 
 
 @vouch.signed(signer=_MODULE_SIGNER)
@@ -5868,7 +5897,7 @@ def test_sign_tools_keeps_a_signed_function_and_its_keywords(module):
     parameters = inspect.signature(sign_tools).parameters
     assert "signer" in parameters
     if module != "vouch.integrations.openai":
-        assert "parent" in parameters
+        assert "parent_credential" in parameters
 
 
 @pytest.mark.parametrize(
@@ -5998,17 +6027,17 @@ def test_nested_signed_calls_each_sign_once(keystore, signatures):
 
 
 def test_a_grant_refuses_a_call_outside_it_in_the_same_words(keystore):
-    owner, me = Agent(persist=False), Agent(persist=False)
+    owner, me = AgentIdentity(persist=False), AgentIdentity(persist=False)
     grant = owner.delegate(action="pay", target="bank", resource="accounts", to=me.did)
     ran = []
-    pay = vouch.signed(_payer(ran), signer=me.signer, parent=grant, action="refund")
+    pay = vouch.signed(_payer(ran), signer=me.signer, parent_credential=grant, action="refund")
     with pytest.raises(SigningRefusedError, match="refund was not run: it cannot be signed under"):
         pay("bob")
     assert ran == []
 
 
 def test_under_a_grant_file_the_refusal_names_it(monkeypatch, tmp_path):
-    owner, me = Agent(persist=False), Agent(persist=False)
+    owner, me = AgentIdentity(persist=False), AgentIdentity(persist=False)
     grant = owner.delegate(action="pay", target="bank", resource="accounts", to=me.did)
     path = tmp_path / "grant.json"
     path.write_text(json.dumps(grant))

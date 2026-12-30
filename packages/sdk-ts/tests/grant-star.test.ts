@@ -7,7 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Agent } from '../src';
+import { AgentIdentity } from '../src';
 
 type Case = { resource: string; expect: { error?: string; granted?: boolean } };
 
@@ -22,8 +22,8 @@ describe('delegate with a * in the resource (test-vectors/grant-star)', () => {
   });
 
   it('delegate refuses a star in a grant and grants a plain name', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
-    const helper = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
+    const helper = await AgentIdentity.create(undefined, { persist: false });
     for (const c of VECTOR.cases) {
       const made = boss.delegate({ action: 'read', target: 'files', resource: c.resource, to: helper.did });
       if (c.expect.error !== undefined) {

@@ -2,10 +2,11 @@
 //!
 //! Each heartbeat carries a `behavioralDigest` (Specification 11.3): how many
 //! calls the agent made, how many tokens it used, which resources it touched
-//! (at most 64 named, with the true count when the list was cut), and an
-//! intent drift score from 0 to 1. The agent counts as it goes. Here the
-//! counts become the digest, a list of drift samples becomes one score, and a
-//! vitals service checks a digest it received.
+//! (at most 64 named, with the true count when the list was cut), and when
+//! its last call was. Facts only: a vitals service shows them and never
+//! decides with them. The agent counts as it goes. Here the counts become the
+//! digest, and a vitals service checks a digest it received. Any member
+//! outside [`DIGEST_MEMBERS`] is refused.
 //!
 //! This follows `vouch/heartbeat/behavioral.py` (the reference).
 
@@ -18,7 +19,16 @@ use crate::rule_request::object;
 pub const DEFAULT_MAX_RESOURCES: usize = 64;
 /// The largest whole number every JSON reader holds exactly.
 pub(crate) const MAX_SAFE_INTEGER: u64 = crate::attenuation::MAX_SAFE_INTEGER as u64;
-const OPS: &str = "\"op\" must be one of: build, score, check";
+const OPS: &str = "\"op\" must be one of: build, check";
+/// Every member a digest may carry. Any other is refused.
+pub const DIGEST_MEMBERS: [&str; 6] = [
+    "apiCalls",
+    "tokensConsumed",
+    "resourcesAccessed",
+    "resourcesTruncated",
+    "resourcesTotal",
+    "lastCallAt",
+];
 
 /// The refusal every heartbeat part gives for input it cannot take.
 pub(crate) fn refuse(message: impl Into<String>) -> CoreError {
@@ -30,90 +40,6 @@ pub(crate) fn refuse(message: impl Into<String>) -> CoreError {
 // be told from `-0.0`, which the reference refuses, and no writer sends `-0`
 // for a count.
 
-/// A JSON number that is not true or false.
-fn number(value: &Value) -> Option<f64> {
-    value.as_number().and_then(serde_json::Number::as_f64)
-}
-
-/// Python's `max(0.0, min(1.0, score))`: a score held to 0 to 1.
-fn clamp(score: f64) -> f64 {
-    let lower = if score < 1.0 { score } else { 1.0 };
-    if lower > 0.0 {
-        lower
-    } else {
-        0.0
-    }
-}
-
-/// The sum of `values` as Python 3.12 and later add floats: one pass that
-/// carries the rounding error of each addition and adds it at the end
-/// (Neumaier). Older Pythons add plainly and may differ in the last digit.
-fn python_sum(values: &[f64]) -> f64 {
-    let Some((&first, rest)) = values.split_first() else {
-        return 0.0;
-    };
-    // Python starts from the integer 0, and 0 + x is x, but -0.0 becomes 0.0.
-    let mut sum = first + 0.0;
-    let mut carried = 0.0;
-    for &x in rest {
-        let t = sum + x;
-        carried += if sum.abs() >= x.abs() {
-            (sum - t) + x
-        } else {
-            (x - t) + sum
-        };
-        sum = t;
-    }
-    if carried != 0.0 && carried.is_finite() {
-        sum += carried;
-    }
-    sum
-}
-
-/// How drift samples become one score.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Scorer {
-    /// The arithmetic mean (the default).
-    Mean,
-    /// The largest sample.
-    Max,
-    /// A moving average in which a newer sample counts `alpha` (above 0, at
-    /// most 1) and the score before it counts the rest.
-    Ewma(f64),
-}
-
-/// The score of drift samples, each from 0 to 1. No samples score 0.
-pub fn score(samples: &[f64], scorer: Scorer) -> Result<f64> {
-    if let Some(bad) = samples.iter().find(|s| !(0.0..=1.0).contains(*s)) {
-        return Err(refuse(format!(
-            "drift must be in [0, 1], got {}",
-            crate::grant_chain::py_repr_float(*bad)
-        )));
-    }
-    // The reference refuses a bad alpha when the scorer is made, before any
-    // sample is seen.
-    if let Scorer::Ewma(alpha) = scorer {
-        if !(alpha > 0.0 && alpha <= 1.0) {
-            return Err(refuse(format!(
-                "alpha must be in (0, 1], got {}",
-                crate::grant_chain::py_repr_float(alpha)
-            )));
-        }
-    }
-    let Some((&first, rest)) = samples.split_first() else {
-        return Ok(0.0);
-    };
-    Ok(match scorer {
-        Scorer::Mean => python_sum(samples) / samples.len() as f64,
-        Scorer::Max => rest
-            .iter()
-            .fold(first, |best, &s| if s > best { s } else { best }),
-        Scorer::Ewma(alpha) => rest
-            .iter()
-            .fold(first, |ema, &s| alpha * s + (1.0 - alpha) * ema),
-    })
-}
-
 /// What an agent counted in one interval.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Activity {
@@ -124,9 +50,13 @@ pub struct Activity {
     /// How many different resources were touched. None is the length of
     /// `resources`.
     pub resources_total: Option<u64>,
-    /// The drift score. A score outside 0 to 1 is held to it, as the
-    /// reference does for the score of a scorer of the agent's own.
-    pub drift: f64,
+    /// When the last call was, a protocol time. None: no call was recorded.
+    pub last_call_at: Option<String>,
+}
+
+/// Whether `text` is a protocol time (`crate::time`'s one grammar).
+fn is_protocol_time(text: &str) -> bool {
+    crate::time::parse_protocol_time_ns(text).is_ok()
 }
 
 /// The `behavioralDigest` of one interval, in the reference's order. A list
@@ -159,17 +89,21 @@ pub fn build(activity: &Activity) -> Result<Map<String, Value>> {
             "resourcesTotal must be a whole number, at least the number of resources named",
         ));
     }
-    if !activity.drift.is_finite() {
-        return Err(refuse("drift must be a number"));
+    if let Some(at) = &activity.last_call_at {
+        if !is_protocol_time(at) {
+            return Err(refuse("lastCallAt must be a protocol time"));
+        }
     }
     let mut digest = Map::new();
     digest.insert("apiCalls".into(), json!(activity.api_calls));
     digest.insert("tokensConsumed".into(), json!(activity.tokens_consumed));
     digest.insert("resourcesAccessed".into(), json!(activity.resources));
-    digest.insert("intentDriftScore".into(), json!(clamp(activity.drift)));
     if total > named as u64 {
         digest.insert("resourcesTruncated".into(), json!(true));
         digest.insert("resourcesTotal".into(), json!(total));
+    }
+    if let Some(at) = &activity.last_call_at {
+        digest.insert("lastCallAt".into(), json!(at));
     }
     Ok(digest)
 }
@@ -182,6 +116,14 @@ pub fn digest_problem(digest: &Value, max_resources: usize) -> Option<String> {
     let Some(digest) = digest.as_object() else {
         return Some("digest must be a dict".into());
     };
+    let mut unknown: Vec<&String> = digest
+        .keys()
+        .filter(|k| !DIGEST_MEMBERS.contains(&k.as_str()))
+        .collect();
+    unknown.sort();
+    if let Some(name) = unknown.first() {
+        return Some(format!("digest.{name} is not a digest member"));
+    }
     for name in ["apiCalls", "tokensConsumed"] {
         let Some(value) = digest.get(name) else {
             return Some(format!("digest.{name} is required"));
@@ -228,18 +170,10 @@ pub fn digest_problem(digest: &Value, max_resources: usize) -> Option<String> {
             return Some("digest.resourcesTruncated disagrees with resourcesTotal".into());
         }
     }
-    let drift = match present("intentDriftScore") {
-        None => return Some("digest.intentDriftScore is required".into()),
-        Some(v) => v,
-    };
-    let Some(score) = number(drift) else {
-        return Some("digest.intentDriftScore must be a number".into());
-    };
-    if !(0.0..=1.0).contains(&score) {
-        return Some(format!(
-            "digest.intentDriftScore must be in [0, 1], got {}",
-            crate::grant_chain::py_repr(Some(drift))
-        ));
+    if let Some(at) = present("lastCallAt") {
+        if !at.as_str().is_some_and(is_protocol_time) {
+            return Some("digest.lastCallAt must be a protocol time".into());
+        }
     }
     None
 }
@@ -252,36 +186,6 @@ fn count_member(members: &Map<String, Value>, name: &str) -> Result<u64> {
             .filter(|n| *n <= MAX_SAFE_INTEGER)
             .ok_or_else(|| refuse(format!("{name} must be a whole number from 0 to 2^53 - 1"))),
     }
-}
-
-fn samples_member(members: &Map<String, Value>) -> Result<Vec<f64>> {
-    let list = members
-        .get("samples")
-        .and_then(Value::as_array)
-        .ok_or_else(|| refuse("samples must be a list of numbers from 0 to 1"))?;
-    list.iter()
-        .map(|s| number(s).ok_or_else(|| refuse("samples must be a list of numbers from 0 to 1")))
-        .collect()
-}
-
-fn scorer_member(members: &Map<String, Value>) -> Result<Scorer> {
-    let alpha = members.get("alpha");
-    let scorer = match members.get("scorer").and_then(Value::as_str) {
-        None if members.get("scorer").is_some_and(|s| !s.is_null()) => {
-            return Err(refuse("scorer must be mean, max or ewma"))
-        }
-        None | Some("mean") => Scorer::Mean,
-        Some("max") => Scorer::Max,
-        Some("ewma") => Scorer::Ewma(match alpha {
-            None | Some(Value::Null) => 0.3,
-            Some(v) => number(v).ok_or_else(|| refuse("alpha must be a number"))?,
-        }),
-        Some(_) => return Err(refuse("scorer must be mean, max or ewma")),
-    };
-    if alpha.is_some_and(|a| !a.is_null()) && !matches!(scorer, Scorer::Ewma(_)) {
-        return Err(refuse("alpha goes with the ewma scorer only"));
-    }
-    Ok(scorer)
 }
 
 fn activity_member(members: &Map<String, Value>) -> Result<Activity> {
@@ -301,25 +205,24 @@ fn activity_member(members: &Map<String, Value>) -> Result<Activity> {
         None | Some(Value::Null) => None,
         Some(_) => Some(count_member(members, "resourcesTotal")?),
     };
-    let drift = match members.get("drift") {
-        None | Some(Value::Null) => 0.0,
-        Some(v) => number(v).ok_or_else(|| refuse("drift must be a number"))?,
+    let last_call_at = match members.get("lastCallAt") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(at)) => Some(at.clone()),
+        Some(_) => return Err(refuse("lastCallAt must be a protocol time")),
     };
     Ok(Activity {
         api_calls: count_member(members, "apiCalls")?,
         tokens_consumed: count_member(members, "tokensConsumed")?,
         resources,
         resources_total,
-        drift,
+        last_call_at,
     })
 }
 
 /// The digest of one interval's activity. `{"op": ...}` in:
 ///
-/// * `build` `{apiCalls, tokensConsumed, resources?, resourcesTotal?, drift?}`
+/// * `build` `{apiCalls, tokensConsumed, resources?, resourcesTotal?, lastCallAt?}`
 ///   -> `{digest}` ([`build`]).
-/// * `score` `{samples, scorer?, alpha?}` -> `{score}`: `scorer` is `mean`
-///   (the default), `max` or `ewma`, whose `alpha` is 0.3 unless given.
 /// * `check` `{digest, maxResources?}` -> `{ok, problem}` ([`digest_problem`];
 ///   `maxResources` is 64 unless given).
 pub(crate) fn digest_json(request: &Value) -> Result<Value> {
@@ -339,15 +242,10 @@ pub(crate) fn digest_json(request: &Value) -> Result<Value> {
                     "tokensConsumed",
                     "resources",
                     "resourcesTotal",
-                    "drift",
+                    "lastCallAt",
                 ],
             )?;
             Ok(json!({"digest": build(&activity_member(members)?)?}))
-        }
-        "score" => {
-            let members = object(request, &["fn", "op", "samples", "scorer", "alpha"])?;
-            let scorer = scorer_member(members)?;
-            Ok(json!({"score": score(&samples_member(members)?, scorer)?}))
         }
         "check" => {
             let members = object(request, &["fn", "op", "digest", "maxResources"])?;
@@ -376,36 +274,22 @@ mod tests {
             tokens_consumed: 250,
             resources: vec!["order:1".into(), "user:7".into(), "config:flags".into()],
             resources_total: None,
-            drift: score(&[0.5, 0.25, 0.0, 0.25], Scorer::Mean).unwrap(),
+            last_call_at: Some("2026-01-01T00:00:00Z".into()),
         })
         .unwrap();
         assert_eq!(
             Value::Object(digest),
             json!({"apiCalls": 3, "tokensConsumed": 250,
                 "resourcesAccessed": ["order:1", "user:7", "config:flags"],
-                "intentDriftScore": 0.25})
+                "lastCallAt": "2026-01-01T00:00:00Z"})
         );
-    }
-
-    #[test]
-    fn the_three_scorers() {
-        let samples = [0.5, 0.25, 0.0, 0.25];
-        assert_eq!(score(&samples, Scorer::Mean).unwrap(), 0.25);
-        assert_eq!(score(&samples, Scorer::Max).unwrap(), 0.5);
-        assert_eq!(score(&samples, Scorer::Ewma(0.3)).unwrap(), 0.28325);
-        assert_eq!(score(&[], Scorer::Max).unwrap(), 0.0);
-        assert!(score(&[1.5], Scorer::Mean).is_err());
-        assert!(score(&[-0.1], Scorer::Mean).is_err());
-        assert!(score(&[0.5], Scorer::Ewma(0.0)).is_err());
-        assert!(score(&[0.5], Scorer::Ewma(1.5)).is_err());
-    }
-
-    /// Python 3.12 and later carry the rounding error: ten times 0.1 is 1.0.
-    #[test]
-    fn the_mean_adds_as_python_does() {
-        assert_eq!(python_sum(&[0.1; 10]), 1.0);
-        assert_eq!(score(&[0.1; 10], Scorer::Mean).unwrap(), 0.1);
-        assert!(python_sum(&[-0.0]).is_sign_positive());
+        let none = build(&Activity::default()).unwrap();
+        assert!(!none.contains_key("lastCallAt"));
+        assert!(build(&Activity {
+            last_call_at: Some("2026-01-01 00:00:00".into()),
+            ..Activity::default()
+        })
+        .is_err());
     }
 
     #[test]
@@ -445,26 +329,33 @@ mod tests {
         .is_err());
     }
 
+    /// Facts only: a digest that still carries a drift score is refused,
+    /// whatever its value, and so is any other member outside the list.
     #[test]
-    fn a_drift_score_is_held_to_zero_and_one() {
-        let at = |drift: f64| {
-            build(&Activity {
-                drift,
-                ..Activity::default()
-            })
-            .unwrap()["intentDriftScore"]
-                .clone()
-        };
-        assert_eq!(at(1.5), json!(1.0));
-        assert_eq!(at(-2.0), json!(0.0));
-        assert_eq!(at(0.75), json!(0.75));
+    fn the_old_drift_score_and_any_other_member_are_refused() {
+        let good = json!({"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": []});
+        for score in [json!(0.0), json!(0.5), json!(1), json!(null)] {
+            let mut d = good.clone();
+            d["intentDriftScore"] = score;
+            assert_eq!(
+                digest_problem(&d, 64).unwrap(),
+                "digest.intentDriftScore is not a digest member"
+            );
+        }
+        let mut d = good.clone();
+        d["zeta"] = json!(1);
+        d["alpha"] = json!(1);
+        assert_eq!(
+            digest_problem(&d, 64).unwrap(),
+            "digest.alpha is not a digest member"
+        );
     }
 
     #[test]
     fn the_checks_and_their_words() {
         let p = |d: Value| digest_problem(&d, 64);
         let good = json!({"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [],
-            "intentDriftScore": 0});
+            "lastCallAt": "2026-01-01T00:00:00Z"});
         assert!(p(good.clone()).is_none());
         let with = |k: &str, v: Value| {
             let mut d = good.clone();
@@ -476,6 +367,11 @@ mod tests {
             d.as_object_mut().unwrap().remove(k);
             p(d).unwrap()
         };
+        assert!(p(
+            json!({"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [],
+            "lastCallAt": null})
+        )
+        .is_none());
         assert_eq!(p(json!([])).unwrap(), "digest must be a dict");
         assert_eq!(without("apiCalls"), "digest.apiCalls is required");
         assert_eq!(
@@ -517,22 +413,17 @@ mod tests {
             p(both).unwrap(),
             "digest.resourcesTruncated disagrees with resourcesTotal"
         );
-        assert_eq!(
-            without("intentDriftScore"),
-            "digest.intentDriftScore is required"
-        );
-        assert_eq!(
-            with("intentDriftScore", json!(false)),
-            "digest.intentDriftScore must be a number"
-        );
-        assert_eq!(
-            with("intentDriftScore", json!(1.5)),
-            "digest.intentDriftScore must be in [0, 1], got 1.5"
-        );
-        assert_eq!(
-            with("intentDriftScore", json!(2)),
-            "digest.intentDriftScore must be in [0, 1], got 2"
-        );
+        for bad in [
+            json!(1),
+            json!(""),
+            json!("2026-01-01 00:00:00"),
+            json!(true),
+        ] {
+            assert_eq!(
+                with("lastCallAt", bad),
+                "digest.lastCallAt must be a protocol time"
+            );
+        }
         // A negative zero reads as a float, which is no count.
         assert_eq!(
             with("apiCalls", json!(-0.0)),
@@ -546,9 +437,10 @@ mod tests {
             with("resourcesTotal", json!(-0.0)),
             "digest.resourcesTotal must be an integer >= len(resourcesAccessed)"
         );
-        let read: Value =
-            serde_json::from_str(r#"{"apiCalls": -0, "tokensConsumed": 0, "resourcesAccessed": [], "intentDriftScore": -0.0}"#)
-                .unwrap();
+        let read: Value = serde_json::from_str(
+            r#"{"apiCalls": -0, "tokensConsumed": 0, "resourcesAccessed": []}"#,
+        )
+        .unwrap();
         assert_eq!(
             p(read).unwrap(),
             "digest.apiCalls must be a non-negative integer"
@@ -564,24 +456,21 @@ mod tests {
     fn the_rule_reads_only_its_members() {
         let r = |v: Value| digest_json(&v);
         let built = r(json!({"fn": "digest", "op": "build", "apiCalls": 2,
-            "tokensConsumed": 9, "resources": ["a"], "drift": 0.5}))
+            "tokensConsumed": 9, "resources": ["a"], "lastCallAt": "2026-01-01T00:00:00Z"}))
         .unwrap();
         assert_eq!(built["digest"]["resourcesAccessed"], json!(["a"]));
+        assert_eq!(built["digest"]["lastCallAt"], json!("2026-01-01T00:00:00Z"));
         assert!(r(json!({"fn": "digest", "op": "build", "apiCalls": 2})).is_err());
         assert!(r(json!({"fn": "digest", "op": "build", "apiCalls": 2,
             "tokensConsumed": 1, "x": 1}))
         .is_err());
-        assert_eq!(
-            r(
-                json!({"fn": "digest", "op": "score", "samples": [0.5, 0.25, 0.0, 0.25],
-                "scorer": "ewma", "alpha": 0.3})
-            )
-            .unwrap(),
-            json!({"score": 0.28325})
-        );
-        assert!(r(json!({"fn": "digest", "op": "score", "samples": [0.5], "alpha": 0.3})).is_err());
-        assert!(r(json!({"fn": "digest", "op": "score", "samples": [true]})).is_err());
-        assert!(r(json!({"fn": "digest", "op": "score", "samples": [0.5], "scorer": 1})).is_err());
+        assert!(r(json!({"fn": "digest", "op": "build", "apiCalls": 2,
+            "tokensConsumed": 1, "drift": 0.5}))
+        .is_err());
+        assert!(r(json!({"fn": "digest", "op": "build", "apiCalls": 2,
+            "tokensConsumed": 1, "lastCallAt": 5}))
+        .is_err());
+        assert!(r(json!({"fn": "digest", "op": "score", "samples": [0.5]})).is_err());
         assert_eq!(
             r(json!({"fn": "digest", "op": "check", "digest": {}})).unwrap()["ok"],
             json!(false)

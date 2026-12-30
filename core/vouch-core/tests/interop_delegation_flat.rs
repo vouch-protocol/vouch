@@ -25,6 +25,62 @@ use vouch_core::jcs;
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::multikey;
 
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_root: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_root: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
+
 fn vector() -> Value {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -76,11 +132,11 @@ fn flat_chain_verdicts_match_reference() {
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
-        let roots = strings(&case["trustedRoots"]);
+        let roots = strings(&case["trustedRoot"]);
         let cred = &case["credential"];
         let expected = case["expected"].as_str().map(String::from);
         assert_eq!(
-            verify_delegation_chain(cred, now, 30, &BTreeMap::new(), Some(&roots)),
+            classic_chain(cred, now, 30, &BTreeMap::new(), Some(&roots)),
             expected,
             "case {name}"
         );
@@ -99,7 +155,7 @@ fn flat_chain_verdicts_match_reference() {
         } else {
             None
         };
-        let no_roots = verify_delegation_chain(cred, now, 30, &BTreeMap::new(), None);
+        let no_roots = classic_chain(cred, now, 30, &BTreeMap::new(), None);
         assert_eq!(no_roots, without, "case {name} without roots");
         if name.starts_with("top_level_") {
             top_level += 1;
@@ -111,7 +167,7 @@ fn flat_chain_verdicts_match_reference() {
         let key = multikey::decode(issuer.strip_prefix("did:key:").unwrap())
             .unwrap()
             .raw_key;
-        let valid = credentials::verify_with_roots(cred, &key, now, 30, &roots)
+        let valid = classic_verify_with_roots(cred, &key, now, 30, &roots)
             .map(|r| r.is_valid())
             .unwrap_or(false);
         assert_eq!(valid, expected.is_none(), "case {name} full verify");
@@ -122,8 +178,8 @@ fn flat_chain_verdicts_match_reference() {
             Some("delegation_parent_mismatch" | "malformed_delegation")
         ) {
             let opts = delegation::ChainOptions {
-                trusted_roots: Some(&roots),
-                ..Default::default()
+                trusted_root: Some(&roots),
+                ..classic_opts()
             };
             let (r, reason) =
                 credentials::verify_with_keys(cred, &key, None, now, 30, &opts).unwrap();
@@ -131,14 +187,8 @@ fn flat_chain_verdicts_match_reference() {
             assert_eq!(reason, expected, "case {name} full verify reason");
         }
         if own.is_some() {
-            let (r, reason) = credentials::verify_explained(
-                cred,
-                &key,
-                now,
-                30,
-                &delegation::ChainOptions::default(),
-            )
-            .unwrap();
+            let (r, reason) =
+                credentials::verify_explained(cred, &key, now, 30, &classic_opts()).unwrap();
             assert!(
                 r.proof_valid && r.time_valid && !r.chain_valid,
                 "case {name}"
@@ -160,7 +210,7 @@ fn presented_chains_match_reference() {
         fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: roots,
+                trusted_root: roots,
                 revoked: &[],
                 now_iso: "2026-11-10T12:00:00Z",
                 clock_skew_seconds: 30,
@@ -170,6 +220,8 @@ fn presented_chains_match_reference() {
                 check_status: true,
                 status_lists: None,
                 max_depth: None,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         )
     };
@@ -207,7 +259,7 @@ fn presented_chains_match_reference() {
         assert_eq!(got, expected, "fleet {name}");
 
         let mut roots = BTreeMap::new();
-        for (did, mk) in case["trustedRoots"].as_object().unwrap() {
+        for (did, mk) in case["trustedRoot"].as_object().unwrap() {
             roots.insert(
                 did.clone(),
                 multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,
@@ -216,7 +268,7 @@ fn presented_chains_match_reference() {
         let result = fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: &roots,
+                trusted_root: &roots,
                 revoked: &[],
                 now_iso: "2026-11-10T12:00:00Z",
                 clock_skew_seconds: 30,
@@ -226,6 +278,8 @@ fn presented_chains_match_reference() {
                 check_status: true,
                 status_lists: None,
                 max_depth: None,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         );
         match expected {
@@ -257,7 +311,7 @@ fn presented_chains_match_reference() {
                 let refused = fleet::verify_delegated_chain(
                     creds,
                     &fleet::FleetOptions {
-                        trusted_roots: &none,
+                        trusted_root: &none,
                         revoked: &[],
                         now_iso: "2026-11-10T12:00:00Z",
                         clock_skew_seconds: 30,
@@ -267,6 +321,8 @@ fn presented_chains_match_reference() {
                         check_status: true,
                         status_lists: None,
                         max_depth: None,
+                        mldsa_keys: None,
+                        require_post_quantum: false,
                     },
                 );
                 assert!(!refused.ok, "fleet {name} without roots");
@@ -448,9 +504,9 @@ fn generated_chains_match_reference() {
             g["expectedCredentialDigest"].as_str().unwrap(),
             "{name} credential digest"
         );
-        let roots = strings(&g["trustedRoots"]);
+        let roots = strings(&g["trustedRoot"]);
         assert_eq!(
-            verify_delegation_chain(
+            classic_chain(
                 &cred,
                 g["now"].as_str().unwrap(),
                 30,
@@ -514,7 +570,7 @@ fn grant_chain_hands_on_what_the_delegatee_signs_under() {
     let leaf = issue_under(&people[3], &leaf_intent(), &cid(0), &handed);
     let roots = vec![people[0].did.clone()];
     assert_eq!(
-        verify_delegation_chain(
+        classic_chain(
             &leaf,
             "2026-11-10T12:00:00Z",
             30,
@@ -554,7 +610,7 @@ fn grant_chain_hands_on_what_the_delegatee_signs_under() {
     let mut forged = leaf.clone();
     forged["credentialSubject"]["delegationChain"] = spliced;
     assert_eq!(
-        verify_delegation_chain(
+        classic_chain(
             &forged,
             "2026-11-10T12:00:00Z",
             30,

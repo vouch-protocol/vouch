@@ -23,7 +23,7 @@ from typing import Any, Dict, List
 
 import pytest
 
-from vouch import Agent, Call, Guard, Policy
+from vouch import AgentIdentity, Call, Guard, Policy
 from vouch._help import help_for, is_table_text, verifier_help_case
 from vouch.crypto.data_integrity import build_proof
 
@@ -90,8 +90,8 @@ def test_a_window_refusal_with_no_signature_check_keeps_the_general_help():
 
 @pytest.fixture()
 def world() -> Dict[str, Any]:
-    a = Agent(persist=False)
-    b = Agent(persist=False)
+    a = AgentIdentity(persist=False)
+    b = AgentIdentity(persist=False)
     now = datetime.now(timezone.utc)
 
     def guard(shift: float = 0) -> Guard:
@@ -114,7 +114,7 @@ def world() -> Dict[str, Any]:
 CALL = Call(action="transfer", resource="accounts/7")
 
 
-def _resign(credential: Dict[str, Any], signer: Agent, method: str) -> Dict[str, Any]:
+def _resign(credential: Dict[str, Any], signer: AgentIdentity, method: str) -> Dict[str, Any]:
     out = copy.deepcopy(credential)
     del out["proof"]
     out["proof"] = build_proof(out, signer._signer._raw_priv, method)
@@ -253,7 +253,7 @@ def _answer(result: Any) -> Dict[str, Any]:
     return json.loads(text[text.index("{") :])
 
 
-async def _call(client: Any, agent: Agent, name: str) -> Dict[str, Any]:
+async def _call(client: Any, agent: AgentIdentity, name: str) -> Dict[str, Any]:
     from vouch.guard._resource import CREDENTIAL_META_KEY
 
     credential = agent.sign(action=name, target="files", resource='{"path":"a"}')
@@ -266,7 +266,7 @@ async def test_fastmcp_a_listed_tool_and_no_such_tool(caplog):
     from tests._mcp_kit import connect
     from vouch.guard.mcp import FastMCP
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     server = FastMCP("files", guard=Guard(_policy(agent.did)))
 
     @server.tool()
@@ -309,7 +309,7 @@ async def test_guard_server_a_tool_the_list_hides():
     from tests._mcp_kit import connect, lowlevel_server
     from vouch.guard.mcp import guard_server
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     schema = {"type": "object", "properties": {"path": {"type": "string"}}}
 
     async def tools():
@@ -338,7 +338,7 @@ async def test_guard_server_a_tool_the_list_hides():
     assert nothing["help"] == GENERAL and nothing["reason"] == "no matching rule"
 
 
-async def _low_server(agent: Agent, tools: Any) -> Any:
+async def _low_server(agent: AgentIdentity, tools: Any) -> Any:
     from tests._mcp_kit import lowlevel_server
     from vouch.guard.mcp import guard_server
 
@@ -359,7 +359,7 @@ async def test_the_tool_list_is_asked_once_for_refusals_in_a_row():
 
     from tests._mcp_kit import connect
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     asked: List[int] = []
 
     async def tools():
@@ -389,7 +389,7 @@ async def test_a_tool_list_that_fails_or_hangs_keeps_the_general_help(monkeypatc
     from vouch.guard import mcp as guard_mcp
 
     monkeypatch.setattr(guard_mcp, "_LIST_SECONDS", 0.2)
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     calls: List[int] = []
 
     async def tools():
@@ -507,7 +507,7 @@ def _files_server(kind: str) -> Any:
     from tests._mcp_kit import SdkFastMCP
     from vouch.guard.mcp import FastMCP, guard_server
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     guard = Guard(_policy(agent.did))
     server = FastMCP("files", guard=guard) if kind == "fastmcp" else SdkFastMCP("files")
     for name in ("read", "delete", "secret"):
@@ -521,7 +521,7 @@ def _files_server(kind: str) -> Any:
     return server, agent
 
 
-async def _direct(server: Any, agent: Agent, name: str, *context: Any) -> Dict[str, Any]:
+async def _direct(server: Any, agent: AgentIdentity, name: str, *context: Any) -> Dict[str, Any]:
     """Call ``server.call_tool(...)`` itself, as a notebook can, with the
     credential in the ``credential`` argument. The answer, or the refusal."""
     credential = agent.sign(action=name, target="files", resource='{"path":"a"}')
@@ -655,7 +655,7 @@ def _login_server(allow: List[str]) -> Any:
     from tests._mcp_kit import SdkFastMCP
     from vouch.guard.mcp import guard_server
 
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     policy = Policy.from_dict(
         {
             "version": 1,
@@ -681,7 +681,7 @@ def _login_server(allow: List[str]) -> Any:
     return server, agent
 
 
-async def _call_with_both(client: Any, agent: Agent, name: str) -> Dict[str, Any]:
+async def _call_with_both(client: Any, agent: AgentIdentity, name: str) -> Dict[str, Any]:
     """A call with the caller's credential in _meta and a ``credential`` argument too."""
     from vouch.guard._resource import CREDENTIAL_META_KEY
 

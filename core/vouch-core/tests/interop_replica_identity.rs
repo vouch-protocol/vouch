@@ -158,12 +158,57 @@ mod sdk {
             .sign_with("read", "crm", "customers/7", under())
             .unwrap();
         let mut verifier = AgentIdentity::create().unwrap();
-        verifier.trust(parent.did(), &parent.public_key()).unwrap();
-        verifier.trust(copy.did(), &copy.public_key()).unwrap();
+        verifier
+            .trust(
+                parent.did(),
+                &parent.public_key(),
+                parent.mldsa_public_key().as_deref(),
+            )
+            .unwrap();
+        verifier
+            .trust(
+                copy.did(),
+                &copy.public_key(),
+                copy.mldsa_public_key().as_deref(),
+            )
+            .unwrap();
         assert!(
             verifier.verify(&action).valid,
             "the replica's action verifies"
         );
+        // The grant carries both proofs by default.
+        let suites: Vec<&str> = grant_value["proof"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|proof| proof["cryptosuite"].as_str().unwrap())
+            .collect();
+        assert_eq!(suites, ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+        // A grant signed with the Ed25519 key alone is refused by a verifier
+        // that knows the parent's ML-DSA key.
+        let classical = ReplicaOptions {
+            post_quantum: false,
+            ..Default::default()
+        };
+        let (other_copy, classical_grant) = parent
+            .issue_replica("read", "crm", "customers", classical)
+            .unwrap();
+        let action = other_copy
+            .sign_with(
+                "read",
+                "crm",
+                "customers/7",
+                SignOptions {
+                    parent_credential: Some(&classical_grant),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let ml = other_copy.mldsa_public_key();
+        verifier
+            .trust(other_copy.did(), &other_copy.public_key(), ml.as_deref())
+            .unwrap();
+        assert!(!verifier.verify(&action).valid);
 
         // Wider than the grant: another resource, another action.
         assert!(copy

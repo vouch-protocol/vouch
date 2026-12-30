@@ -18,6 +18,7 @@ to sign the model again.
 
 from __future__ import annotations
 
+import functools
 import errno
 import hashlib
 import os
@@ -27,7 +28,7 @@ from typing import IO, Any, Dict, List, Optional, Tuple, Union
 
 from vouch import Signer, Verifier
 from vouch.signer import ParentCredential
-from vouch.verifier import MissingMLDSA44KeyError, VerifyOutcome
+from vouch.verifier import MissingMLDSAKeyError, VerifyOutcome
 
 _RESOURCE_PREFIX = "model:v2:sha256:"
 _RESOURCE_PREFIX_V1 = "model:sha256:"
@@ -37,7 +38,7 @@ _CHUNK = 1 << 20
 MAX_TREE_DEPTH = 64
 
 REASON_NO_ANCHOR = (
-    "no trust anchor: pass public_key, expected_issuer or trusted_roots "
+    "no trust anchor: pass public_key, expected_issuer or trusted_root "
     "(for example the policy's trust.roots)"
 )
 REASON_V1_FORMAT = (
@@ -45,8 +46,8 @@ REASON_V1_FORMAT = (
 )
 REASON_DIGEST = "the model no longer matches the digest the credential was bound to"
 REASON_BAD_EXPECTED_ISSUER = "expected_issuer is not a DID or a domain name"
-REASON_EMPTY_ROOTS = "trusted_roots is empty: name at least one DID or domain you trust"
-REASON_BAD_ROOTS = "trusted_roots holds something that is not a DID or a domain name"
+REASON_EMPTY_ROOTS = "trusted_root is empty: name at least one DID or domain you trust"
+REASON_BAD_ROOTS = "trusted_root holds something that is not a DID or a domain name"
 
 _O_CLOEXEC = getattr(os, "O_CLOEXEC", 0)
 _O_DIRECTORY = getattr(os, "O_DIRECTORY", 0)
@@ -381,9 +382,8 @@ def sign_model(
     *,
     name: Optional[str] = None,
     parent_credential: Optional[ParentCredential] = None,
-    hybrid: bool = False,
+    post_quantum: bool = True,
     valid_seconds: Optional[int] = None,
-    post_quantum: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Issue a Vouch Credential binding the model at ``path`` to the signer.
 
@@ -402,10 +402,7 @@ def sign_model(
             (:meth:`Signer.sign_post_quantum`): the credential carries a
             proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
             signer holds that key. With False or left out, it carries one
-            signature (Ed25519). This is the name every Vouch Protocol SDK
-            uses.
-        hybrid: The earlier name of ``post_quantum``. It means the same and
-            keeps working. Give one of the two.
+            signature (Ed25519).
         valid_seconds: Optional validity window override.
 
     Returns:
@@ -413,17 +410,13 @@ def sign_model(
 
     Raises:
         ModelDigestError: the model directory holds a symlink or special file.
-        TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
     """
-    from vouch._names import switch_of
-
-    hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
     digest = compute_model_digest(path)
     target = name or os.path.basename(os.path.normpath(path)) or "model"
     intent = {"action": "register", "target": target, "resource": f"{_RESOURCE_PREFIX}{digest}"}
-    # An Agent signs with the signer it holds.
+    # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
-    issue = signer.sign_hybrid if hybrid else signer.sign
+    issue = functools.partial(signer.sign, post_quantum=post_quantum)
     return issue(
         intent=intent,
         parent_credential=parent_credential,
@@ -436,9 +429,9 @@ def sign_model(
 # ---------------------------------------------------------------------------
 
 
-def _anchor_config_problem(expected_issuer: Any, trusted_roots: Any) -> Optional[str]:
+def _anchor_config_problem(expected_issuer: Any, trusted_root: Any) -> Optional[str]:
     """Why the trust anchors given cannot be used (an empty or malformed
-    ``expected_issuer`` or ``trusted_roots``), or None."""
+    ``expected_issuer`` or ``trusted_root``), or None."""
     from vouch.trusted_roots import TrustedRootError, normalize_root
     from vouch.verifier import _normalize_trusted_roots
 
@@ -447,11 +440,11 @@ def _anchor_config_problem(expected_issuer: Any, trusted_roots: Any) -> Optional
             normalize_root(expected_issuer)
         except TrustedRootError:
             return REASON_BAD_EXPECTED_ISSUER
-    if trusted_roots is not None:
-        if isinstance(trusted_roots, str) and not trusted_roots.strip():
+    if trusted_root is not None:
+        if isinstance(trusted_root, str) and not trusted_root.strip():
             return REASON_EMPTY_ROOTS
         try:
-            dids = _normalize_trusted_roots(trusted_roots)[1]
+            dids = _normalize_trusted_roots(trusted_root)[1]
         except (TypeError, ValueError):
             return REASON_BAD_ROOTS
         if not dids:
@@ -459,17 +452,17 @@ def _anchor_config_problem(expected_issuer: Any, trusted_roots: Any) -> Optional
     return None
 
 
-def _has_anchor(public_key: Any, expected_issuer: Optional[str], trusted_roots: Any) -> bool:
+def _has_anchor(public_key: Any, expected_issuer: Optional[str], trusted_root: Any) -> bool:
     """True when the caller named whom to trust."""
-    return public_key is not None or expected_issuer is not None or trusted_roots is not None
+    return public_key is not None or expected_issuer is not None or trusted_root is not None
 
 
 def _anchor_problem(
-    passport: Any, public_key: Any, expected_issuer: Optional[str], trusted_roots: Any
+    passport: Any, public_key: Any, expected_issuer: Optional[str], trusted_root: Any
 ) -> Optional[str]:
     """Why a verified credential is still not one the caller trusts, or None.
 
-    ``expected_issuer`` must be the credential's issuer. ``trusted_roots``
+    ``expected_issuer`` must be the credential's issuer. ``trusted_root``
     (or, when nothing was named, the saved roots) must hold the issuer or the
     root of its delegation chain. A pinned ``public_key`` is an anchor by
     itself: the signature was checked against it.
@@ -477,12 +470,12 @@ def _anchor_problem(
     from vouch.trusted_roots import normalize_root
     from vouch.verifier import _normalize_trusted_roots
 
-    issuer = passport.iss
+    issuer = passport.issuer
     if expected_issuer is not None and issuer != normalize_root(expected_issuer):
         return "the model was signed by another issuer than the one expected"
     roots: Optional[List[str]] = None
-    if trusted_roots is not None:
-        roots = _normalize_trusted_roots(trusted_roots)[1] or []
+    if trusted_root is not None:
+        roots = _normalize_trusted_roots(trusted_root)[1] or []
     elif public_key is None and expected_issuer is None:
         return REASON_NO_ANCHOR
     if roots is not None:
@@ -512,11 +505,10 @@ def verify_model(
     public_key: Optional[Any] = None,
     *,
     expected_issuer: Optional[str] = None,
-    trusted_roots: Optional[Any] = None,
+    trusted_root: Optional[Any] = None,
     allow_did_resolution: bool = True,
     check_status: bool = True,
     replay_store: Optional[Any] = False,
-    trusted_root: Optional[Any] = None,
 ) -> VerifyOutcome:
     """Verify a model credential: who signed it, and that the on-disk content
     still matches.
@@ -530,8 +522,7 @@ def verify_model(
       document);
     - ``trusted_root``: who you trust, as one DID, a list of DIDs, or a
       ``{did: key}`` map; the issuer must be one of them, or its delegation
-      chain must start at one. ``trusted_roots`` is its earlier name and
-      means the same. Give one of the two.
+      chain must start at one.
 
     When none of the three is given, the model does not verify. The artifact is checked every time it is loaded, so it is not
     remembered as a one-time presentation unless you pass a ``replay_store``.
@@ -550,17 +541,11 @@ def verify_model(
         deep, the model cannot be read (missing, unreadable, too many open
         files), the credential uses the older digest format, or ``expected_issuer`` / ``trusted_root`` is empty or
         not a DID (or domain).
-
-    Raises:
-        TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
     """
-    from vouch._names import one_of
-
-    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
-    problem = _anchor_config_problem(expected_issuer, trusted_roots)
+    problem = _anchor_config_problem(expected_issuer, trusted_root)
     if problem is not None:
         return VerifyOutcome(False, None, problem)
-    if not _has_anchor(public_key, expected_issuer, trusted_roots):
+    if not _has_anchor(public_key, expected_issuer, trusted_root):
         return VerifyOutcome(False, None, REASON_NO_ANCHOR)
     resource = _resource_of(credential)
     if resource is not None and resource.startswith(_RESOURCE_PREFIX_V1):
@@ -577,7 +562,7 @@ def verify_model(
         outcome = Verifier.verify(
             credential,
             public_key=public_key,
-            trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
             allow_did_resolution=allow_did_resolution,
             check_status=check_status,
             replay_store=replay_store,
@@ -585,14 +570,14 @@ def verify_model(
             # The signer is checked against the caller's anchor next.
             require_pinned_did_key=False,
         )
-    except MissingMLDSA44KeyError:
-        return VerifyOutcome(False, None, "the credential needs an ML-DSA-44 key to verify")
+    except MissingMLDSAKeyError:
+        return VerifyOutcome(False, None, "the credential needs an ML-DSA key to verify")
     ok, passport = outcome
     if not ok:
         return outcome
     if passport.resource != expected:
         return VerifyOutcome(False, passport, REASON_DIGEST)
-    problem = _anchor_problem(passport, public_key, expected_issuer, trusted_roots)
+    problem = _anchor_problem(passport, public_key, expected_issuer, trusted_root)
     if problem is not None:
         return VerifyOutcome(False, passport, problem)
     return VerifyOutcome(True, passport)

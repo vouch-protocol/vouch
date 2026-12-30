@@ -33,6 +33,8 @@ def new_signer() -> Signer:
 def main() -> None:
     car = new_signer()
     car_key = {car.did: car.get_public_key_multikey()}
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    car_mldsa = {car.did: car.public_key_mldsa_multikey()}
 
     # 1. Record each frame's hash at capture. The frames stay on the car.
     frames = {
@@ -54,18 +56,22 @@ def main() -> None:
         log_head=log.head(),
         log_count=log.count(),
     )
-    ok, reason = verify_perception_segment(log.entries(), seal, car_key)
+    ok, reason = verify_perception_segment(log.entries(), seal, car_key, mldsa_keys=car_mldsa)
     print("1. perception log matches the signed seal:", ok)
 
     # An investigator holding the camera frame confirms it is the one recorded.
-    ok, _ = verify_perception_attestation(seal, car_key, frame=frames["cam-front"][0])
+    ok, _ = verify_perception_attestation(
+        seal, car_key, frame=frames["cam-front"][0], mldsa_keys=car_mldsa
+    )
     print("   original camera frame:", ok)
-    ok, _ = verify_perception_attestation(seal, car_key, frame=b"edited camera frame")
+    ok, _ = verify_perception_attestation(
+        seal, car_key, frame=b"edited camera frame", mldsa_keys=car_mldsa
+    )
     print("   edited camera frame:", ok)
 
     # Someone deletes the radar record from the log.
     trimmed = log.entries()[:2]
-    ok, reason = verify_perception_segment(trimmed, seal, car_key)
+    ok, reason = verify_perception_segment(trimmed, seal, car_key, mldsa_keys=car_mldsa)
     print("   log with a record removed:", ok, "|", reason)
 
     # 2. The fused world model the planner acted on, bound to its exact inputs.
@@ -78,11 +84,13 @@ def main() -> None:
         input_frame_hashes=inputs,
         fused_output=world_model,
     )
-    ok, _ = verify_fused_attestation(fused, car_key, fused_output=world_model)
+    ok, _ = verify_fused_attestation(fused, car_key, fused_output=world_model, mldsa_keys=car_mldsa)
     print("2. fused world model verifies:", ok)
     ok, missing = verify_fusion_inputs(fused, log.entries())
     print("   every fused input is in the perception log:", ok)
-    ok, _ = verify_fused_attestation(fused, car_key, fused_output=b"occupancy grid: lane clear")
+    ok, _ = verify_fused_attestation(
+        fused, car_key, fused_output=b"occupancy grid: lane clear", mldsa_keys=car_mldsa
+    )
     print("   a different world model presented later:", ok)
     sneaky = build_fused_attestation(
         car,
@@ -130,6 +138,7 @@ def main() -> None:
         for i, (rsu, pos) in enumerate(zip(rsus, rsu_positions))
     ]
     rsu_keys = {r.did: r.get_public_key_multikey() for r in rsus}
+    rsu_mldsa = {r.did: r.public_key_mldsa_multikey() for r in rsus}
     for label, claim in (
         ("claimed (40, 0, 0)", true_position),
         ("claimed (240, 0, 0)", [240.0, 0.0, 0.0]),
@@ -141,6 +150,7 @@ def main() -> None:
             threshold=2,
             target_did=car.did,
             public_keys=rsu_keys,
+            mldsa_keys=rsu_mldsa,
         )
         print(f"4. {label}, 2 of 3 roadside units agree:", ok)
 

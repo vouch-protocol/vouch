@@ -135,30 +135,30 @@ class DIDDocument:
 
         if not isinstance(did, str):
             # Never the document's id: it lists no key for it.
-            return {"mldsa44": False, "slhdsa128": False}
+            return {"mldsa": False, "slhdsa128": False}
         try:
             # The rules read no number, so one past 64 bits goes over as 0.
             document = _corecall.wide_numbers_as_zero(self.raw)
         except ValueError:
-            return {"mldsa44": True, "slhdsa128": True}
+            return {"mldsa": True, "slhdsa128": True}
         if not _corecall.readable(document, _corecall._RULE_DEPTH):
             # A document with a value the core cannot be shown (a lone
             # surrogate in a method id, a NaN): a cleaned copy could drop a
             # post-quantum key, so both proofs are required (closed by
             # default, as the TypeScript SDK does).
-            return {"mldsa44": True, "slhdsa128": True}
+            return {"mldsa": True, "slhdsa128": True}
         try:
             return proof_rules("documentPublishes", document=document, did=did)
         except (TypeError, ValueError):
             # A document the core cannot read: require the post-quantum
             # proofs rather than drop them (closed by default).
-            return {"mldsa44": True, "slhdsa128": True}
+            return {"mldsa": True, "slhdsa128": True}
 
-    def publishes_mldsa44_assertion_key(self, did: str) -> bool:
+    def publishes_mldsa_assertion_key(self, did: str) -> bool:
         """True when the document lists, for ``did``'s assertions, a method
-        whose Multikey names the ML-DSA-44 codec. A verifier then requires the
+        whose Multikey names an ML-DSA codec (any level). A verifier then requires the
         post-quantum proof, so it cannot be dropped from a credential."""
-        return bool(self._publishes(did)["mldsa44"])
+        return bool(self._publishes(did)["mldsa"])
 
     def publishes_slhdsa128_assertion_key(self, did: str) -> bool:
         """True when the document lists, for ``did``'s assertions, a method
@@ -223,8 +223,8 @@ class DIDDocument:
                 return vm.public_key_multibase
         return None
 
-    def get_mldsa44_public_key_multibase(self, key_id: Optional[str] = None) -> Optional[str]:
-        """The `publicKeyMultibase` of the document's ML-DSA-44 Multikey
+    def get_mldsa_public_key_multibase(self, key_id: Optional[str] = None) -> Optional[str]:
+        """The `publicKeyMultibase` of the document's ML-DSA Multikey (any level)
         verification method (the post-quantum half of a dual-proof key pair),
         or None.
 
@@ -235,9 +235,7 @@ class DIDDocument:
 
         if key_id:
             try:
-                return multikey.encode_mldsa44_public(
-                    self.assertion_key(self.id, key_id, "ML-DSA-44")
-                )
+                return multikey.encode_mldsa_public(self.assertion_key(self.id, key_id, "ML-DSA"))
             except ValueError:
                 return None
         for vm in self.verification_methods:
@@ -247,16 +245,16 @@ class DIDDocument:
                 alg, _ = multikey.decode(vm.public_key_multibase)
             except ValueError:
                 continue
-            if alg == "ML-DSA-44":
+            if alg in multikey.MLDSA_ALGORITHMS:
                 return vm.public_key_multibase
         return None
 
-    def get_mldsa44_public_key(self, key_id: Optional[str] = None) -> Optional[bytes]:
-        """The raw ML-DSA-44 public key from this document, or None. With
+    def get_mldsa_public_key(self, key_id: Optional[str] = None) -> Optional[bytes]:
+        """The raw ML-DSA public key (any level) from this document, or None. With
         `key_id`, the same rules as :meth:`assertion_key` apply."""
         from vouch.crypto import multikey
 
-        mk = self.get_mldsa44_public_key_multibase(key_id)
+        mk = self.get_mldsa_public_key_multibase(key_id)
         if mk is None:
             return None
         return multikey.decode(mk)[1]

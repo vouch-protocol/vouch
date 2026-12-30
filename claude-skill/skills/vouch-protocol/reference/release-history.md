@@ -44,7 +44,7 @@ made four robotics checks stricter:
 
 - geoscoped grants need `valid_seconds`
 - wear histories need a fresh newest reading
-- `verify_custody_chain` needs the robot's custody head (or `history_only=True`)
+- `verify_ownership_chain` needs the robot's custody head (or `history_only=True`)
 - a safety summary without its ledger needs a trusted issuer
 
 Recommend pinning to the middle number:
@@ -143,8 +143,8 @@ This version covers Vouch Protocol 4.2.
   The composite proof stays refused, and the proof-set calls refuse anything
   that isn't a proof set.
 - A verifier given no key source accepts a did:key issuer only once it's named.
-  You name it with `trusted_roots=[did]` (TypeScript `trustedRoots`, Go
-  `WithTrustedRoots`), its key, or a policy that names it. `vouch verify` accepts
+  You name it with `trusted_root=[did]` (TypeScript `trustedRoot`, Go
+  `WithTrustedRoot`), its key, or a policy that names it. `vouch verify` accepts
   your own saved identities and takes `--trust` or `--key`.
 - Spend caps in every signing wrapper: `amount=` on the wrappers and
   `max_spend` on the grant.

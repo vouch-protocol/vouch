@@ -158,9 +158,12 @@ class Controller:
     signed order before the motors move.
     """
 
-    def __init__(self, arm: Arm, robot_did: str, trust: Dict[str, Any]) -> None:
+    def __init__(
+        self, arm: Arm, robot_did: str, robot_key: Dict[str, str], trust: Dict[str, Any]
+    ) -> None:
         self.arm = arm
         self.robot_did = robot_did
+        self.robot_key = robot_key  # the robot's pin, from the controller's own setup
         self.trust = trust
 
     def run(self, instruction: str, order: Optional[Dict[str, Any]]) -> str:
@@ -171,6 +174,7 @@ class Controller:
             check = check_motor_command(
                 order,  # type: ignore[arg-type]
                 robot=self.robot_did,
+                robot_key=self.robot_key,
                 trust=self.trust,
                 point=[cx, cy, cz],
                 force_n=0,
@@ -255,7 +259,9 @@ def run_gemini(robot_tools: Any, arm: Arm, model: str) -> None:
     from google import genai
     from google.genai import types
 
-    client = genai.Client()  # reads GEMINI_API_KEY itself; the key is never printed
+    # ER 2 is a preview model, so it lives on the preview API (v1beta).
+    # The client reads GEMINI_API_KEY itself; the key is never printed.
+    client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))
     b = arm.block()
     task = (
         "You control a gantry robot arm through function calls. Coordinates are meters. "
@@ -285,6 +291,14 @@ def run_gemini(robot_tools: Any, arm: Arm, model: str) -> None:
             parts.append(types.Part(function_response=response))
         contents.append(types.Content(role="user", parts=parts))
     print("\nStopped after 20 turns.")
+
+
+def pin(identity: AgentIdentity) -> Dict[str, str]:
+    """An identity's two public keys, Ed25519 and ML-DSA, by name."""
+    return {
+        "ed25519": identity.signer.get_public_key_multikey(),
+        "mldsa": identity.signer.public_key_mldsa_multikey(),
+    }
 
 
 def main(argv: Optional[List[str]] = None) -> int:
@@ -321,8 +335,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     out = args.out or tempfile.mkdtemp(prefix="vouch-er2-")
     os.makedirs(out, exist_ok=True)
     trail_path = os.path.join(out, "robot-audit.jsonl")
-    trust = {operator.did: operator.signer.get_public_key_jwk()}
-    controller = Controller(arm, robot.did, trust)
+    # The operator's keys, pinned as a policy's trust.keys has them. Grants
+    # carry two signatures, Ed25519 and ML-DSA, and both are checked.
+    trust = {operator.did: pin(operator)}
+    controller = Controller(arm, robot.did, pin(robot), trust)
     robot_tools = guard_robot_tools(
         make_tools(arm, controller),
         robot=robot,
@@ -331,7 +347,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         where=arm.gripper,
         near_humans=lambda: False,  # nobody stands in the simulated cell
         approve=approve,
-        approvers={shift_lead.did: shift_lead.signer.get_public_key_jwk()},
+        approvers={shift_lead.did: pin(shift_lead)},
         approval_timeout_seconds=120 if args.ask else 10,
         trail=trail_path,
     )

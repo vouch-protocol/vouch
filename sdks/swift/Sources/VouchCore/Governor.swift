@@ -23,23 +23,36 @@ private func governorPolicy(_ kind: String, _ members: [(String, Json?)]) throws
 }
 
 /// The policy of the governor's guard for ``InputLevels``: the owner is the
-/// root, and others speak only under the owner's grant.
-public func inputPolicy(ownerDid: String, governorDid: String, maxLifetime: String? = nil) throws -> Policy {
+/// root, and others speak only under the owner's grant. A credential needs
+/// both proofs, Ed25519 and ML-DSA. `keysJson` pins keys by DID, as
+/// `trust.keys`: `{did: {"ed25519": ..., "mldsa": ...}}`, each a Multikey. A
+/// did:key names only its Ed25519 key, so the guard finds a did:key's ML-DSA
+/// key there.
+public func inputPolicy(
+    ownerDid: String, governorDid: String, maxLifetime: String? = nil, keysJson: String? = nil
+) throws -> Policy {
     try governorPolicy(
         "inputPolicy",
-        [("owner", .string(ownerDid)), ("governor", .string(governorDid)), ("maxLifetime", Limits.string(maxLifetime))])
+        [
+            ("owner", .string(ownerDid)), ("governor", .string(governorDid)), ("maxLifetime", Limits.string(maxLifetime)),
+            ("keys", try keysJson.map { try JsonReader.read($0) }),
+        ])
 }
 
 /// The policy of a tool's guard. Each tool is `routine`, `sensitive` or
 /// `critical`; the last two need `vitals`, the DIDs of the heartbeat services.
+/// A credential needs both proofs; `keysJson` pins keys by DID as in
+/// ``inputPolicy(ownerDid:governorDid:maxLifetime:keysJson:)``.
 public func toolPolicy(
-    ownerDid: String, target: String, tools: [String: String], vitals: [String]? = nil, sealMaxAge: String? = nil
+    ownerDid: String, target: String, tools: [String: String], vitals: [String]? = nil, sealMaxAge: String? = nil,
+    keysJson: String? = nil
 ) throws -> Policy {
     try governorPolicy(
         "toolPolicy",
         [
             ("owner", .string(ownerDid)), ("target", .string(target)), ("tools", Limits.map(tools)),
             ("vitals", Limits.list(vitals)), ("sealMaxAge", Limits.string(sealMaxAge)),
+            ("keys", try keysJson.map { try JsonReader.read($0) }),
         ])
 }
 
@@ -53,7 +66,7 @@ private func signedInput(
     _ kind: String, _ signer: RecordSigner, _ members: [(String, Json?)], now: Date?
 ) throws -> String {
     let step = try governorInput(kind, members + [("did", .string(signer.did)), ("now", try Limits.time(now))])
-    return try Limits.attach(signer, step).text
+    return try Limits.attach(signer, step, withMldsa: true).text
 }
 
 /// The owner's credential for a request.
@@ -261,12 +274,12 @@ public func compileTask(
     var grants: [String: String] = [:]
     guard let unsigned = out["grants"]?.members else { throw Limits.noStep }
     for member in unsigned {
-        let grant = try Limits.attach(governor, member.value)
+        let grant = try Limits.attach(governor, member.value, withMldsa: true)
         let request = Json.object([
             Json.Member("fn", .string("grantChain")), Json.Member("parent", parent), Json.Member("grant", grant),
         ])
         let chain = try JsonReader.read(grantChainRules(requestJson: request.text))
-        if let problem = chain["error"]?.string { throw CoreError.Core(message: problem) }
+        if let problem = chain["error"]?.string { throw VouchError.Core(message: problem) }
         grants[member.name] = try Limits.need(chain["ok"]).text
     }
     return TaskPlan(
@@ -307,8 +320,8 @@ public func signGovernedCall(
         step = try Limits.rule("governor.prepareCall", request)
     }
     return GovernedCall(
-        credential: try Limits.attach(worker, step).text,
-        reasonedAction: try Limits.attach(worker, try Limits.need(step["reasonedAction"])).text)
+        credential: try Limits.attach(worker, step, withMldsa: true).text,
+        reasonedAction: try Limits.attach(worker, try Limits.need(step["reasonedAction"]), withMldsa: true).text)
 }
 
 // MARK: - The check at the tool
@@ -451,7 +464,7 @@ public typealias PublishEpoch = (_ state: String) throws -> [Int]?
 public func publishTo(
     _ tools: [AuthorityEpochs], vitals: ((String) throws -> Void)? = nil
 ) throws -> PublishEpoch {
-    guard !tools.isEmpty else { throw CoreError.Core(message: "publishTo needs at least one tool") }
+    guard !tools.isEmpty else { throw VouchError.Core(message: "publishTo needs at least one tool") }
     return { state in
         var held: [Int] = []
         var failure: Error?
@@ -532,7 +545,7 @@ public final class IssuingEpochs: @unchecked Sendable {
     @discardableResult
     public func start(_ workerDid: String) throws -> Int {
         if IssuingEpochs.locked(lock, { started.contains(Array(workerDid.utf8)) }) {
-            throw CoreError.Core(message: "this worker was already started; raise its epoch with cancel")
+            throw VouchError.Core(message: "this worker was already started; raise its epoch with cancel")
         }
         let wasUnsure = unsure(workerDid)
         if wasUnsure {
@@ -681,9 +694,9 @@ public func buildDecisionRecord(
 /// The record with the governor's proof.
 public func signDecisionRecord(_ record: String, governor: RecordSigner) throws -> String {
     let document = try JsonReader.read(record)
-    guard document["proof"] == nil else { throw CoreError.Core(message: "the record is signed already") }
+    guard document["proof"] == nil else { throw VouchError.Core(message: "the record is signed already") }
     guard document["governor"]?.string == governor.did else {
-        throw CoreError.Core(message: "the signer is not the record's governor")
+        throw VouchError.Core(message: "the signer is not the record's governor")
     }
     return try Limits.signed(governor, document, now: nil).text
 }

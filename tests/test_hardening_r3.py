@@ -7,10 +7,12 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import vouch
 from vouch import Signer, generate_identity
 from vouch.guard import Call, Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 
 def _pq():
@@ -18,35 +20,42 @@ def _pq():
     return k, Signer.from_keypair(k)
 
 
-def test_a_presented_binding_does_not_count_for_a_post_quantum_issuer():
+def test_a_binding_of_a_post_quantum_issuer_counts_with_both_proofs_alone():
     from _guard_kit import TARGET, allow_all, policy
 
     from vouch.identity import spiffe as sp
 
     k, s = _pq()
-    pin = {"ed25519": s.get_public_key_multikey(), "mldsa44": s.public_key_mldsa44_multikey()}
+    pin = {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
     pol = policy({"keys": {k.did: pin}}, [allow_all()], checks={"revocation": False})
     other = "spiffe://example.org/agent/evil"
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
     g = Guard(
-        pol, replay_store=MemoryNonceTracker(), spiffe=sp.SpiffeBindings([], accept_presented=True)
+        pol, replay_store=MemoryReplayStore(), spiffe=sp.SpiffeBindings([], accept_presented=True)
     )
-    presented = sp.issue_binding(s, other)
+    # The Ed25519 proof alone does not count, sent with the call or kept.
+    presented = sp.issue_binding(s, other, post_quantum=False)
     d = g.check(
-        json.dumps(s.sign_hybrid(intent)),
+        json.dumps(s.sign_post_quantum(intent)),
         Call("read", "r/1", peer_spiffe_id=other, spiffe_binding=presented),
     )
     assert d.allowed is False
-    # A configured binding still counts.
     mine = "spiffe://example.org/agent/a"
-    g2 = Guard(
-        pol,
-        replay_store=MemoryNonceTracker(),
-        spiffe=sp.SpiffeBindings([sp.issue_binding(s, mine)]),
+    for post_quantum, counts in ((False, False), (True, True)):
+        g2 = Guard(
+            pol,
+            replay_store=MemoryReplayStore(),
+            spiffe=sp.SpiffeBindings([sp.issue_binding(s, mine, post_quantum=post_quantum)]),
+        )
+        call = Call("read", "r/1", peer_spiffe_id=mine)
+        assert g2.check(json.dumps(s.sign_post_quantum(intent)), call).allowed is counts
+    # Both proofs, checked with the pinned ML-DSA key, count when sent too.
+    both = sp.issue_binding(s, other, post_quantum=True)
+    d = g.check(
+        json.dumps(s.sign_post_quantum(intent)),
+        Call("read", "r/1", peer_spiffe_id=other, spiffe_binding=both),
     )
-    assert g2.check(
-        json.dumps(s.sign_hybrid(intent)), Call("read", "r/1", peer_spiffe_id=mine)
-    ).allowed
+    assert d.allowed is True
 
 
 def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quantum_suite(
@@ -73,7 +82,7 @@ def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quan
                 "id": k.did + "#key-2",
                 "type": "Multikey",
                 "controller": k.did,
-                "publicKeyMultibase": s.public_key_mldsa44_multikey(),
+                "publicKeyMultibase": s.public_key_mldsa_multikey(),
             },
         ],
         "assertionMethod": [k.did + "#key-1", k.did + "#key-2"],
@@ -94,14 +103,14 @@ def test_a_presented_binding_does_not_count_when_the_policy_requires_a_post_quan
     peer = "spiffe://example.org/agent/evil"
     g = Guard(
         pol,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         spiffe=sp.SpiffeBindings(
             [], accept_presented=True, key_resolver=lambda did: s.get_public_key_multikey()
         ),
     )
     intent = {"action": "read", "target": TARGET, "resource": "r/1"}
     d = g.check(
-        json.dumps(s.sign_hybrid(intent)),
+        json.dumps(s.sign_post_quantum(intent)),
         Call("read", "r/1", peer_spiffe_id=peer, spiffe_binding=sp.issue_binding(s, peer)),
     )
     assert (d.allowed, d.reason) == (False, "untrusted issuer")
@@ -112,7 +121,7 @@ def test_history_never_marks_a_proof_set_verified_on_its_ed25519_proof(tmp_path)
 
     k, s = _pq()
     other = generate_identity()
-    grant = s.sign_hybrid(
+    grant = s.sign_post_quantum(
         {"action": "read", "target": "t", "resource": "r/1", "delegatee": other.did},
         valid_seconds=3600,
     )
@@ -133,28 +142,31 @@ def test_history_never_marks_a_proof_set_verified_on_its_ed25519_proof(tmp_path)
     assert any(reason == "proof_malformed" for _, reason in seen["stripped"]), seen["stripped"]
 
 
+@pytest.mark.post_quantum_default
 def test_a_wrapper_can_sign_with_the_post_quantum_proof_set():
+    """A wrapper signs with both proofs by default, and with post_quantum=True.
+    With post_quantum=False it signs Ed25519 alone, which a guard that pins
+    the ML-DSA key refuses."""
     from _wrapper_beats import guard
 
     from vouch.guard import call_resource
     from vouch.integrations._toolsign import CallSigner
 
     k, s = _pq()
-    pin = {"ed25519": s.get_public_key_multikey(), "mldsa44": s.public_key_mldsa44_multikey()}
+    pin = {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
     g = guard({"keys": {k.did: pin}}, "calendar")
-    classical = CallSigner("x", signer=s, target="calendar").sign("read_day", {"user": "alice"})
-    assert (
-        g.check(json.dumps(classical), Call("read_day", call_resource({"user": "alice"}))).allowed
-        is False
-    )
-    hybrid = CallSigner("x", signer=s, target="calendar", post_quantum=True).sign(
+    call = Call("read_day", call_resource({"user": "alice"}))
+    classical = CallSigner("x", signer=s, target="calendar", post_quantum=False).sign(
         "read_day", {"user": "alice"}
     )
-    assert isinstance(hybrid["proof"], list)
-    assert (
-        g.check(json.dumps(hybrid), Call("read_day", call_resource({"user": "alice"}))).allowed
-        is True
-    )
+    assert isinstance(classical["proof"], dict)
+    assert g.check(json.dumps(classical), call).allowed is False
+    for options in ({}, {"post_quantum": True}):
+        hybrid = CallSigner("x", signer=s, target="calendar", **options).sign(
+            "read_day", {"user": "alice"}
+        )
+        assert isinstance(hybrid["proof"], list)
+        assert g.check(json.dumps(hybrid), call).allowed is True
 
 
 def test_sign_intent_takes_post_quantum():

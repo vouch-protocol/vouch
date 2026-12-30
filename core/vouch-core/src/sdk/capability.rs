@@ -24,7 +24,7 @@ pub fn chain_caveats(params: &Value) -> Result<Value> {
 }
 
 /// Whether a chain of limited permissions allows an action: `{"chain",
-/// "context", "now"?, "rootIssuer"? or "trustedRoots"?, ...}` to `{"ok",
+/// "context", "now"?, "rootIssuer"? or "trustedRoot"?, ...}` to `{"ok",
 /// "reason"}`. `key_of` gives an issuer's key (a Multikey, or `None`: a
 /// did:key then uses the key it holds). `revoked` says whether a link id or a
 /// DID is revoked. A lookup that fails refuses.

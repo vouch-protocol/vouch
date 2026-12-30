@@ -38,12 +38,12 @@ public final class PacingCustody {
     }
 
     /** A signed authority to admit work for a period. */
-    public static String computeMandate(VouchAgent issuer, String operatorDid, String period, long envelope) {
+    public static String computeMandate(AgentIdentity issuer, String operatorDid, String period, long envelope) {
         return computeMandate(issuer, operatorDid, period, envelope, null);
     }
 
     /** {@link #computeMandate} with its optional members; {@code options} may be null. */
-    public static String computeMandate(VouchAgent issuer, String operatorDid, String period, long envelope, ComputeMandateOptions options) {
+    public static String computeMandate(AgentIdentity issuer, String operatorDid, String period, long envelope, ComputeMandateOptions options) {
         ComputeMandateOptions o = options == null ? new ComputeMandateOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("custody.computeMandate")
@@ -83,12 +83,12 @@ public final class PacingCustody {
     }
 
     /** A provider's signed receipt for admitted work. */
-    public static String allocationReceipt(VouchAgent signerDid, String mandate, String workloadId, String period, long magnitude) {
+    public static String allocationReceipt(AgentIdentity signerDid, String mandate, String workloadId, String period, long magnitude) {
         return allocationReceipt(signerDid, mandate, workloadId, period, magnitude, null);
     }
 
     /** {@link #allocationReceipt} with its optional members; {@code options} may be null. */
-    public static String allocationReceipt(VouchAgent signerDid, String mandate, String workloadId, String period, long magnitude, AllocationReceiptOptions options) {
+    public static String allocationReceipt(AgentIdentity signerDid, String mandate, String workloadId, String period, long magnitude, AllocationReceiptOptions options) {
         AllocationReceiptOptions o = options == null ? new AllocationReceiptOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("custody.allocationReceipt")
@@ -163,12 +163,12 @@ public final class PacingCustody {
     }
 
     /** Admit work and sign its receipt, or say why not. Keep the new tally and admitted. */
-    public static String admitWorkload(VouchAgent signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude) {
+    public static String admitWorkload(AgentIdentity signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude) {
         return admitWorkload(signerDid, mandate, mandatePublicKey, providerDid, workloadId, period, magnitude, null);
     }
 
     /** {@link #admitWorkload} with its optional members; {@code options} may be null. */
-    public static String admitWorkload(VouchAgent signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude, AdmitWorkloadOptions options) {
+    public static String admitWorkload(AgentIdentity signerDid, String mandate, String mandatePublicKey, String providerDid, String workloadId, String period, long magnitude, AdmitWorkloadOptions options) {
         AdmitWorkloadOptions o = options == null ? new AdmitWorkloadOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("custody.admit")
@@ -204,12 +204,12 @@ public final class PacingCustody {
     }
 
     /** The operator's signed account of a period. */
-    public static String declaredComputeLedger(VouchAgent operator, String period, List<String> entries) {
+    public static String declaredComputeLedger(AgentIdentity operator, String period, List<String> entries) {
         return declaredComputeLedger(operator, period, entries, null);
     }
 
     /** {@link #declaredComputeLedger} with its optional members; {@code options} may be null. */
-    public static String declaredComputeLedger(VouchAgent operator, String period, List<String> entries, DeclaredComputeLedgerOptions options) {
+    public static String declaredComputeLedger(AgentIdentity operator, String period, List<String> entries, DeclaredComputeLedgerOptions options) {
         DeclaredComputeLedgerOptions o = options == null ? new DeclaredComputeLedgerOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("custody.declaredLedger")
@@ -284,12 +284,12 @@ public final class PacingCustody {
     }
 
     /** A provider's signed total for one party. */
-    public static String providerAggregate(VouchAgent signerDid, String counterparty, String period, long totalMagnitude) {
+    public static String providerAggregate(AgentIdentity signerDid, String counterparty, String period, long totalMagnitude) {
         return providerAggregate(signerDid, counterparty, period, totalMagnitude, null);
     }
 
     /** {@link #providerAggregate} with its optional members; {@code options} may be null. */
-    public static String providerAggregate(VouchAgent signerDid, String counterparty, String period, long totalMagnitude, ProviderAggregateOptions options) {
+    public static String providerAggregate(AgentIdentity signerDid, String counterparty, String period, long totalMagnitude, ProviderAggregateOptions options) {
         ProviderAggregateOptions o = options == null ? new ProviderAggregateOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("custody.providerAggregate")

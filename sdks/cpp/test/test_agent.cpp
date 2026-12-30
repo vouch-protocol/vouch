@@ -210,7 +210,7 @@ static std::vector<std::string> text_guard_problems(const std::string& header) {
 int main() {
   // did:web mint, sign, self-verify, and read back the intent.
   {
-    vouch::Agent agent = vouch::Agent::create("agent.example");
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
     check(agent.did() == "did:web:agent.example", "did:web identity");
     std::string signed_cred = agent.sign("read", "did:web:files", "https://files/x");
     check(agent.verify(signed_cred), "self verify");
@@ -223,7 +223,7 @@ int main() {
 
   // did:key when no domain, and offline verification.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     check(agent.did().rfind("did:key:", 0) == 0, "did:key identity");
     std::string signed_cred = agent.sign("write", "t", "r");
     check(agent.verify(signed_cred), "did:key self verify");
@@ -231,26 +231,32 @@ int main() {
     check(signed_cred.find("\"verificationMethod\":\"" + agent.did() + "#" + mb + "\"") !=
               std::string::npos,
           "did:key names its key by its value");
-    check(signed_cred.find("\"proof\":{\"@context\":") != std::string::npos,
-          "the proof carries the document's @context");
+    check(signed_cred.find("\"proof\":[{\"@context\":") != std::string::npos,
+          "each proof of the set carries the document's @context");
+    check(signed_cred.find("\"cryptosuite\":\"mldsa44-jcs-2024\"") != std::string::npos,
+          "a new identity signs with ML-DSA-44 too");
   }
 
   // did:key resolution across issuers.
   {
-    vouch::Agent a = vouch::Agent::create();
-    vouch::Agent b = vouch::Agent::create();
+    vouch::AgentIdentity a = vouch::AgentIdentity::create();
+    vouch::AgentIdentity b = vouch::AgentIdentity::create();
     std::string signed_by_b = b.sign("read", "t", "https://x/y");
     // A did:key carries its key, but carrying a key is not being trusted:
     // b is refused until a names it.
     check(!a.verify(signed_by_b), "unpinned did:key refused");
+    // A did:key names only its Ed25519 key: pinned without its ML-DSA key,
+    // b's post-quantum credential has no key for its ML-DSA proof.
     a.trust(b.did(), b.public_key_b64());
+    check(!a.verify(signed_by_b), "pinned without the ML-DSA key, refused");
+    a.trust(b.did(), b.public_key_b64(), b.mldsa_public_key_b64());
     check(a.verify(signed_by_b), "pinned did:key accepted");
     check(!a.verify(signed_by_b), "the same credential is refused the second time");
   }
 
   // A credential that ends while it is being checked is refused and not kept.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     std::string signed_cred = agent.sign("read", "t", "https://x/y");
     // The mark reads a clock past the end: 300 s of life and 30 s of skew.
     std::function<double()> real = vouch::detail::mark_clock();
@@ -270,10 +276,16 @@ int main() {
 
   // Wrong key fails.
   {
-    vouch::Agent a = vouch::Agent::create("a.example");
-    vouch::Agent b = vouch::Agent::create("b.example");
+    vouch::AgentIdentity a = vouch::AgentIdentity::create("a.example");
+    vouch::AgentIdentity b = vouch::AgentIdentity::create("b.example");
     std::string signed_cred = a.sign("read", "t", "https://x/y");
-    check(!vouch::Agent::verify_with(signed_cred, b.public_key_b64()), "wrong key rejected");
+    check(!vouch::AgentIdentity::verify_with(signed_cred, b.public_key_b64(), a.mldsa_public_key_b64()),
+          "wrong key rejected");
+    check(!vouch::AgentIdentity::verify_with(signed_cred, a.public_key_b64(), b.mldsa_public_key_b64()),
+          "wrong ML-DSA key rejected");
+    check(!vouch::AgentIdentity::verify_with(signed_cred, a.public_key_b64()), "no ML-DSA key, not valid");
+    check(vouch::AgentIdentity::verify_with(signed_cred, a.public_key_b64(), a.mldsa_public_key_b64()),
+          "both keys, valid");
   }
 
   // Missing intent field throws.
@@ -291,7 +303,7 @@ int main() {
   // Grant digests: over the JCS form, so key order does not matter, and only a
   // JSON object has one.
   {
-    vouch::Agent root = vouch::Agent::create();
+    vouch::AgentIdentity root = vouch::AgentIdentity::create();
     std::string grant = root.sign("read", "t", "https://x/y");
     std::string digest = vouch::grant_digest(grant);
     check(digest.size() == 47 && digest.rfind("uEi", 0) == 0, "grant digest shape");
@@ -414,15 +426,15 @@ int main() {
   // One verify request with the issuer's key, grant keys kept apart from the
   // trusted roots.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     std::string cred = agent.sign("read", "did:web:files", "https://files/x");
     std::string out = vouch::verify_credential_request(
-        "{\"credential\":" + cred + ",\"publicKey\":\"" + agent.public_key_b64() +
-        "\",\"now\":\"" + vouch::detail::iso_now() + "\",\"clockSkewSeconds\":30}");
+        "{\"credential\":" + cred + ",\"publicKey\":\"" + agent.public_key_b64() + "\",\"mldsaPublicKey\":\"" +
+        agent.mldsa_public_key_b64() + "\",\"now\":\"" + vouch::detail::iso_now() + "\",\"clockSkewSeconds\":30}");
     check(out.find("\"valid\":true") != std::string::npos &&
               out.find("\"grantVersionIds\":{}") != std::string::npos,
           "verify_credential_request verifies with the issuer's key");
-    vouch::Agent other = vouch::Agent::create();
+    vouch::AgentIdentity other = vouch::AgentIdentity::create();
     std::string wrong = vouch::verify_credential_request(
         "{\"credential\":" + cred + ",\"publicKey\":\"" + other.public_key_b64() +
         "\",\"now\":\"" + vouch::detail::iso_now() + "\",\"clockSkewSeconds\":30}");
@@ -437,14 +449,14 @@ int main() {
     check(threw, "a malformed verify request throws");
   }
 
-  // Agent::verify decides on the core: a pinned key that is not the issuer's
+  // AgentIdentity::verify decides on the core: a pinned key that is not the issuer's
   // own, a tampered credential, a credential whose "valid":true sits only in
   // a nested value, and an expired one are all refused.
   {
-    vouch::Agent a = vouch::Agent::create();
-    vouch::Agent b = vouch::Agent::create("b.example");
-    vouch::Agent mallory = vouch::Agent::create("b.example");
-    a.trust(b.did(), b.public_key_b64());
+    vouch::AgentIdentity a = vouch::AgentIdentity::create();
+    vouch::AgentIdentity b = vouch::AgentIdentity::create("b.example");
+    vouch::AgentIdentity mallory = vouch::AgentIdentity::create("b.example");
+    a.trust(b.did(), b.public_key_b64(), b.mldsa_public_key_b64());
     std::string forged = mallory.sign("read", "t", "https://x/y");
     check(!a.verify(forged), "same DID, another key refused");
     std::string good = b.sign("read", "t", "https://x/y");
@@ -454,8 +466,21 @@ int main() {
     check(!a.verify(tampered), "tampered credential refused");
     std::string trick = b.sign("read", "t", "{\"valid\":true}");
     check(a.verify(trick), "a value holding \"valid\":true is only a value");
-    std::string expired = b.sign("read", "t", "https://x/old", -120);
-    check(!a.verify(expired), "expired credential refused");
+    // An expired credential, with both proofs: signed an hour ago for a minute.
+    const std::string ed = vouch::detail::json_call([](const char*, char** err) { return vouch_generate_ed25519(err); }, "");
+    const std::string ml = vouch::generate_mldsa();
+    const std::string old_did = vouch::detail::json_string(ed, "did_key");
+    auto issued = [&](const std::string& now) {
+      return vouch::issue_credential(
+          "{\"issuer\":\"" + old_did + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":"
+          "\"https://x/old\"},\"now\":\"" + now + "\",\"validSeconds\":60,\"ed25519Seed\":\"" +
+          vouch::detail::json_string(ed, "seed_b64") + "\",\"postQuantum\":true,\"mldsaSecretKey\":\"" +
+          vouch::detail::json_string(ml, "secret_b64") + "\",\"mldsaPublicKey\":\"" +
+          vouch::detail::json_string(ml, "public_b64") + "\"}");
+    };
+    a.trust(old_did, vouch::detail::json_string(ed, "public_b64"), vouch::detail::json_string(ml, "public_b64"));
+    check(!a.verify(issued(vouch::detail::iso_now(-3600))), "expired credential refused");
+    check(a.verify(issued(vouch::detail::iso_now())), "the same keys sign one that is not expired");
     check(!a.verify("not json"), "malformed credential refused");
     check(!a.verify("{}"), "empty object refused");
   }
@@ -463,11 +488,21 @@ int main() {
   // The JSON entry points: decision, issuer, replay identity, authority
   // state, reasoning, and the post-quantum proof set.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     std::string cred = agent.sign("read", "t", "https://x/y");
     std::string now = vouch::detail::iso_now();
-    std::string decision = vouch::verify_decision(
-        "{\"credential\":" + cred + ",\"now\":\"" + now + "\",\"clockSkewSeconds\":30}");
+    // A did:key names only the Ed25519 key: the ML-DSA key is handed over.
+    const std::string no_key =
+        vouch::verify_decision("{\"credential\":" + cred + ",\"now\":\"" + now + "\",\"clockSkewSeconds\":30}");
+    check(vouch::detail::json_member(no_key, "valid") == "false" &&
+              vouch::detail::json_member_string(no_key, "reason") == "no ML-DSA key to check the post-quantum proof with",
+          "verify_decision with no ML-DSA key refuses");
+    const std::string ml_multikey =
+        vouch::detail::json_member_string(vouch::detail::json_call(vouch_proof_rules, "{\"op\":\"multikeyEncode\",\"algorithm\":\"ML-DSA-44\","
+                                                             "\"publicKey\":\"" + agent.mldsa_public_key_b64() + "\"}"),
+                                          "multikey");
+    std::string decision = vouch::verify_decision("{\"credential\":" + cred + ",\"now\":\"" + now +
+                                                  "\",\"clockSkewSeconds\":30,\"mldsaPublicKey\":\"" + ml_multikey + "\"}");
     check(vouch::detail::json_member(decision, "valid") == "true", "verify_decision on a did:key");
     std::string plan = vouch::verify_inputs_needed(
         "{\"credential\":" + cred + ",\"now\":\"" + now + "\",\"phase\":\"documents\"}");
@@ -483,15 +518,15 @@ int main() {
     }
     check(threw, "a malformed decision request throws");
 
-    std::string ml = vouch::generate_mldsa44();
+    std::string ml = vouch::generate_mldsa();
     std::string secret = vouch::detail::json_member_string(ml, "secret_b64");
     std::string pub = vouch::detail::json_member_string(ml, "public_b64");
-    std::string sig = vouch::mldsa44_sign(secret, pub, "aGVsbG8=");
-    check(vouch::mldsa44_verify(pub, "aGVsbG8=", sig), "ML-DSA-44 sign and verify");
-    check(!vouch::mldsa44_verify(pub, "aGVsbG8h", sig), "ML-DSA-44 refuses another message");
+    std::string sig = vouch::mldsa_sign(secret, pub, "aGVsbG8=");
+    check(vouch::mldsa_verify(pub, "aGVsbG8=", sig), "ML-DSA-44 sign and verify");
+    check(!vouch::mldsa_verify(pub, "aGVsbG8h", sig), "ML-DSA-44 refuses another message");
     bool bad_b64 = false;
     try {
-      vouch::mldsa44_verify(pub, "aGVsbG9=", sig);
+      vouch::mldsa_verify(pub, "aGVsbG9=", sig);
     } catch (const vouch::VouchError& e) {
       bad_b64 = std::string(e.what()).rfind("base64", 0) == 0;
     }
@@ -502,7 +537,7 @@ int main() {
         "\"execTime\":\"2026-12-04T00:00:30Z\"}");
     check(vouch::detail::json_member(pulse, "inWindow") == "true", "reasoning_rules pulseWindow");
     // A justification is signed only for the action it names.
-    vouch::Agent payer = vouch::Agent::create();
+    vouch::AgentIdentity payer = vouch::AgentIdentity::create();
     auto sign_reasoned = [&payer](const std::string& named) {
       return vouch::reasoning_rules(
           "{\"fn\":\"signReasonedAction\",\"issuerDid\":\"" + payer.did() +
@@ -540,33 +575,25 @@ int main() {
     }
     check(dup, "a repeated key is refused");
 
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+    // verify_proof checks the one eddsa-jcs-2022 proof of a credential signed
+    // with the Ed25519 key alone.
+    vouch::SignOptions classical;
+    classical.post_quantum = false;
+    std::string one = agent.sign("read", "t", "https://x/z", classical);
+    check(vouch::verify_proof(one, agent.public_key_b64()), "verify_proof");
+    vouch::AgentIdentity other = vouch::AgentIdentity::create();
+    check(!vouch::verify_proof(one, other.public_key_b64()), "verify_proof refuses another key");
     std::string cred = agent.sign("read", "t", "https://x/y");
-    check(vouch::verify_proof(cred, agent.public_key_b64()), "verify_proof");
-    vouch::Agent other = vouch::Agent::create();
-    check(!vouch::verify_proof(cred, other.public_key_b64()), "verify_proof refuses another key");
     std::string now = vouch::detail::iso_now();
-    check(vouch::detail::json_member(vouch::verify_with_roots(cred, agent.public_key_b64(), now, 30, "[]"),
-                                     "valid") == "true",
-          "verify_with_roots");
-    check(vouch::detail::json_member(vouch::verify_with_root_keys(cred, agent.public_key_b64(), now, 30, "{}"),
-                                     "valid") == "true",
-          "verify_with_root_keys");
-    check(vouch::detail::json_member(
-              vouch::verify_with_keys(cred, agent.public_key_b64(), "", now, 30, "[]", false), "valid") == "true",
-          "verify_with_keys");
-    check(vouch::detail::json_member(
-              vouch::verify_with_keys(cred, other.public_key_b64(), "", now, 30, "[]", false), "valid") != "true",
-          "verify_with_keys refuses another key");
-
-    // The same check under the names every SDK shares (test_names.cpp has
-    // the full set).
     vouch::VerifyOptions options;
     options.public_key_b64 = agent.public_key_b64();
     options.now = now;
-    check(vouch::verify_with_keys(cred, options) ==
-              vouch::verify_with_keys(cred, agent.public_key_b64(), "", now, 30, "[]", false),
-          "verify_with_keys with options gives the same answer");
+    check(vouch::detail::json_member(vouch::verify_with_keys(cred, options), "valid") == "false",
+          "verify_with_keys with no ML-DSA key refuses a proof set");
+    options.mldsa_public_key_b64 = agent.mldsa_public_key_b64();
+    check(vouch::detail::json_member(vouch::verify_with_keys(cred, options), "valid") == "true",
+          "verify_with_keys");
     options.public_key_b64 = other.public_key_b64();
     check(vouch::detail::json_member(vouch::verify_with_keys(cred, options), "valid") != "true",
           "verify_with_keys with options refuses another key");
@@ -616,7 +643,7 @@ int main() {
       const auto start = json.find(mark) + mark.size();
       return json.substr(start, json.find('"', start) - start);
     };
-    const std::string made = vouch::slhdsa128_generate();
+    const std::string made = vouch::generate_slhdsa128();
     const std::string secret = field(made, "secretKey");
     const std::string pub = field(made, "publicKey");
     check(field(made, "publicKeyMultibase").rfind("u", 0) == 0, "SLH-DSA Multikey is base64url");
@@ -703,7 +730,7 @@ int main() {
   // Text that holds a zero character is refused with a clear error, so the
   // core never checks only the part before it.
   {
-    vouch::Agent agent = vouch::Agent::create("agent.example");
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create("agent.example");
     const std::string signed_cred = agent.sign("read", "t", "https://x/y");
     const std::string pub = agent.public_key_b64();
     const std::string tail = std::string(1, '\0') + ",\"more\":true}";
@@ -715,16 +742,17 @@ int main() {
       }
       return false;
     };
-    check(refused([&] { vouch::Agent::verify_with(signed_cred + tail, pub); }),
+    check(refused([&] { vouch::AgentIdentity::verify_with(signed_cred + tail, pub); }),
           "verify_with refuses a credential with a zero character");
-    check(refused([&] { vouch::Agent::verify_with(signed_cred, pub + tail); }),
+    check(refused([&] { vouch::AgentIdentity::verify_with(signed_cred, pub + tail); }),
           "verify_with refuses a key with a zero character");
     check(refused([&] { vouch::canonicalize("{\"a\":1}" + tail); }), "canonicalize refuses a zero character");
     check(refused([&] { vouch::robotics::config_hash("{\"a\":1}" + tail); }),
           "a robotics call refuses a zero character");
     check(refused([&] { vouch::verify_decision("{}" + tail); }), "a JSON request with a zero character is refused");
     check(!agent.verify(signed_cred + tail), "verify refuses a credential with a zero character");
-    check(vouch::Agent::verify_with(signed_cred, pub), "the same credential without it still verifies");
+    check(vouch::AgentIdentity::verify_with(signed_cred, pub, agent.mldsa_public_key_b64()),
+          "the same credential without it still verifies");
 
     check(vouch::detail::text_or_null(std::string("a\0b", 3)) == nullptr, "text_or_null gives nullptr for a zero character");
     check(vouch::detail::text_or_null("ab") != nullptr, "text_or_null gives the text without one");
@@ -780,54 +808,69 @@ int main() {
           "the guard finds text_or_null outside cstr");
   }
 
-  // AgentIdentity is the clearer name for Agent: the same class (a type
-  // alias), so code written with Agent keeps working unchanged.
+  // Loading by the three key texts gives the same identity each time.
   {
-    static_assert(std::is_same<vouch::AgentIdentity, vouch::Agent>::value,
-                  "AgentIdentity is Agent");
     char* err = nullptr;
     std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
     std::string did = vouch::detail::json_string(kp, "did_key");
     std::string seed = vouch::detail::json_string(kp, "seed_b64");
     std::string pub = vouch::detail::json_string(kp, "public_b64");
-    vouch::AgentIdentity made = vouch::AgentIdentity::load(did, seed, pub);
-    vouch::Agent old = vouch::Agent::load(did, seed, pub);
-    check(made.did() == old.did(), "AgentIdentity and Agent load the same identity");
-    check(made.public_key_b64() == old.public_key_b64(), "the same public key under both names");
-    check(made.verify(old.sign("read", "reports-api", "reports/q3")),
-          "AgentIdentity verifies what Agent signed");
-    check(old.verify(made.sign("read", "reports-api", "reports/q3")),
-          "Agent verifies what AgentIdentity signed");
-    vouch::Agent fresh = vouch::AgentIdentity::create();
-    check(fresh.did().rfind("did:key:", 0) == 0, "AgentIdentity::create gives an Agent");
-    check(vouch::Agent::verify_with(made.sign("write", "t", "r"), old.public_key_b64()),
-          "a credential from AgentIdentity checks with Agent's key");
+    vouch::AgentIdentity first = vouch::AgentIdentity::load(did, seed, pub);
+    vouch::AgentIdentity second = vouch::AgentIdentity::load(did, seed, pub);
+    check(first.did() == second.did(), "the same keys load the same identity");
+    check(first.public_key_b64() == second.public_key_b64(), "the same public key each time");
+    // Loaded from its seed alone, it holds no ML-DSA key: it signs only with
+    // post_quantum false, and the verifier opts out of the post-quantum proof.
+    vouch::SignOptions classical;
+    classical.post_quantum = false;
+    bool no_key = false;
+    try {
+      second.sign("read", "reports-api", "reports/q3");
+    } catch (const vouch::IdentityError& e) {
+      no_key = std::string(e.what()).find("holds no post-quantum key, so it cannot sign with one. To sign with the "
+                                          "Ed25519 key alone, set post_quantum = false") != std::string::npos;
+    }
+    check(no_key, "an identity with no ML-DSA key refuses to sign by default, and says what to do");
+    const std::string twin = second.sign("read", "reports-api", "reports/q3", classical);
+    check(!first.verify(twin), "the Ed25519 proof alone is refused by default");
+    check(first.verify(twin, vouch::StatusCheck::lists({}), false).valid,
+          "an identity verifies what its twin signed, with the opt-out");
+    vouch::AgentIdentity fresh = vouch::AgentIdentity::create();
+    check(fresh.did().rfind("did:key:", 0) == 0, "AgentIdentity::create with no domain gives a did:key");
+    const std::string ed25519_alone = first.sign("write", "t", "r", classical);
+    check(!vouch::AgentIdentity::verify_with(ed25519_alone, second.public_key_b64()),
+          "a credential with the Ed25519 proof alone is refused by default");
+    vouch::VerifyOptions opt_out;
+    opt_out.public_key_b64 = second.public_key_b64();
+    opt_out.require_post_quantum = false;
+    check(vouch::detail::json_member(vouch::verify_with_keys(ed25519_alone, opt_out), "valid") == "true",
+          "a credential checks with the identity's key, with the opt-out");
   }
 
-  // Two identities, one under each name, verify each other once trusted, and
-  // the usual refusals still hold.
+  // Two identities verify each other once trusted, and the usual refusals
+  // hold.
   {
-    vouch::AgentIdentity new_name = vouch::AgentIdentity::create("new.example");
-    vouch::Agent old_name = vouch::Agent::create("old.example");
-    std::string from_new = new_name.sign("read", "t", "https://x/new");
-    std::string from_old = old_name.sign("read", "t", "https://x/old");
-    check(!old_name.verify(from_new), "Agent refuses an AgentIdentity it does not trust");
-    check(!new_name.verify(from_old), "AgentIdentity refuses an Agent it does not trust");
-    old_name.trust(new_name.did(), new_name.public_key_b64());
-    new_name.trust(old_name.did(), old_name.public_key_b64());
-    check(old_name.verify(from_new), "Agent verifies a trusted AgentIdentity");
-    check(new_name.verify(from_old), "AgentIdentity verifies a trusted Agent");
-    check(!old_name.verify(from_new), "a short-lived AgentIdentity credential is accepted once");
-    check(!new_name.verify(from_old), "a short-lived Agent credential is accepted once");
-    std::string again = new_name.sign("read", "t", "https://x/a");
+    vouch::AgentIdentity one_name = vouch::AgentIdentity::create("new.example");
+    vouch::AgentIdentity other_name = vouch::AgentIdentity::create("old.example");
+    std::string from_one = one_name.sign("read", "t", "https://x/new");
+    std::string from_other = other_name.sign("read", "t", "https://x/old");
+    check(!other_name.verify(from_one), "an identity refuses one it does not trust");
+    check(!one_name.verify(from_other), "and the other way round");
+    other_name.trust(one_name.did(), one_name.public_key_b64(), one_name.mldsa_public_key_b64());
+    one_name.trust(other_name.did(), other_name.public_key_b64(), other_name.mldsa_public_key_b64());
+    check(other_name.verify(from_one), "a trusted identity is verified");
+    check(one_name.verify(from_other), "and the other way round, once trusted");
+    check(!other_name.verify(from_one), "a short-lived credential is accepted once");
+    check(!one_name.verify(from_other), "the other short-lived credential is accepted once");
+    std::string again = one_name.sign("read", "t", "https://x/a");
     std::string tampered = again;
     tampered.replace(tampered.find("https://x/a"), 11, "https://x/b");
-    check(!old_name.verify(tampered), "a changed AgentIdentity credential is refused");
+    check(!other_name.verify(tampered), "a changed credential is refused");
     vouch::AgentIdentity impostor = vouch::AgentIdentity::create("new.example");
-    check(!old_name.verify(impostor.sign("read", "t", "https://x/c")),
+    check(!other_name.verify(impostor.sign("read", "t", "https://x/c")),
           "the same DID under another key is refused");
-    check(!vouch::AgentIdentity::verify_with(again, old_name.public_key_b64()),
-          "an AgentIdentity credential fails under another key");
+    check(!vouch::AgentIdentity::verify_with(again, other_name.public_key_b64(), one_name.mldsa_public_key_b64()),
+          "a credential fails under another key");
   }
 
   if (failures == 0) {

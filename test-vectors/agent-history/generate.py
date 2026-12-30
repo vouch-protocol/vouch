@@ -21,6 +21,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path[:0] = [str(ROOT), str(ROOT / "tests")]
 
+import _classical  # noqa: E402
 from test_history import World  # noqa: E402
 
 from vouch.accountability import history as h  # noqa: E402
@@ -36,6 +37,8 @@ def edit_line(source: str, target: str, number: int, change) -> str:
 
 
 def main() -> None:
+    # The fixtures sign as tests/test_history.py does: Ed25519 alone.
+    _classical.apply_here()
     os.chdir(HERE)
     shutil.rmtree("files", ignore_errors=True)
     os.mkdir("files")

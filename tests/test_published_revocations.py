@@ -21,7 +21,7 @@ from vouch import Call, Guard, KeyPair, Policy, Signer, generate_identity
 from vouch import cli
 from vouch.keys import KeyManager
 from vouch.net.fetch import default_fetcher
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.status import _issued
 from vouch.status.list import StatusList
 
@@ -86,18 +86,19 @@ def listed(url=URL):
     return Path(_issued.place(url)[1])
 
 
-def ask(agent, grant, owner, document=None):
-    """One server, anywhere: it trusts the owner and reads the list at URL."""
+def ask(agent, grant, owner, document=None, keys=None):
+    """One server, anywhere: it trusts the owner and reads the list at URL.
+    ``keys`` are the keys it pins (the policy's trust.keys)."""
     policy = {
         "version": 1,
         "target": "files",
-        "trust": {"roots": [owner.did]},
+        "trust": {"roots": [owner.did], **({"keys": keys} if keys else {})},
         "network": {"didResolution": document is not None},
         "rules": [{"did": "*", "allow": [{"action": "read", "resource": "reports/**"}]}],
     }
     guard = Guard(
         Policy.from_dict(policy),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         status_fetch=lambda url: json.loads(listed(url).read_text()),
         did_fetch=lambda did: document,
     )
@@ -613,18 +614,37 @@ def test_on_another_computer_the_command_says_where_to_run_it(run, owner, agent,
 # -- the signature and the dates -----------------------------------------------------
 
 
+def _pin(signer):
+    """A policy pin of both keys of ``signer``."""
+    return {
+        "ed25519": signer.get_public_key_multikey(),
+        "mldsa": signer.public_key_mldsa_multikey(),
+    }
+
+
+@pytest.mark.post_quantum_default
 @pytest.mark.parametrize("domain", [None, "yourcompany.com"])
 def test_an_owner_with_a_post_quantum_key_signs_a_list_servers_can_check(run, agent, domain):
-    """The key is saved and not published, so a server would not know its proof."""
-    keys = save(generate_identity(domain, post_quantum=True))
+    """A did:web publishes its ML-DSA key in its DID document (#key-2, by
+    default). A did:key cannot, so the server pins it with the Ed25519 key.
+    Either way the grant and the list carry both proofs, and a grant with
+    the Ed25519 proof alone is refused."""
+    keys = save(generate_identity(domain))
+    pins = {agent.did: _pin(agent)}
     document = None
     if domain is not None:
         assert run("did-document", "--out", "did.json")[0] == 0
         document = json.loads(Path("did.json").read_text())
+        assert "#key-2" in json.dumps(document["assertionMethod"])
+    else:
+        pins[keys.did] = _pin(Signer.from_keypair(keys))
     grant, _ = give(run, agent)
-    assert ask(agent, grant, keys, document) == "allowed"
+    assert isinstance(grant["proof"], list)
+    assert ask(agent, grant, keys, document, pins) == "allowed"
+    classical, _ = give(run, agent, "--no-post-quantum", out="classical.json")
+    assert ask(agent, classical, keys, document, pins) != "allowed"
     assert run("revoke", "grant.json")[0] == 0
-    assert ask(agent, grant, keys, document) == "grant revoked"
+    assert ask(agent, grant, keys, document, pins) == "grant revoked"
 
 
 def test_the_file_is_signed_again_in_good_time(run, owner, agent, monkeypatch):
@@ -703,7 +723,7 @@ def test_a_new_list_on_the_website_counts_at_the_next_call(run, owner, agent, mo
         rules = [{"did": "*", "allow": [{**rule, "tier": tier}]}]
         trust = {"roots": [owner.did]}
         policy = {"version": 1, "target": "files", "trust": trust, "rules": rules}
-        return Guard(Policy.from_dict(policy), replay_store=MemoryNonceTracker())
+        return Guard(Policy.from_dict(policy), replay_store=MemoryReplayStore())
 
     def answer(guard):
         decision = guard.check(agent.sign(INTENT, parent_credential=grant), CALL)

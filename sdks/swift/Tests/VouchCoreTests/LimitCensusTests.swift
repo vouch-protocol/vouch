@@ -42,7 +42,7 @@ final class LimitCensusTests: XCTestCase {
     }
 
     func testSignedRecordsBuildAndChainACensus() throws {
-        let owner = try VouchAgent.create()
+        let owner = try AgentIdentity.create()
         let keys = [owner.did: try Multikey.encodeEd25519Public(owner.publicKey)]
         let record = try Pacing.enrollCensusDevice(
             owner, deviceDid: "did:web:gpu.example", deviceId: "serial-1", hardwareAttestation: "{\"quote\":\"q\"}")

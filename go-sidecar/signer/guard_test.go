@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,11 @@ func newParty(t *testing.T) party {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, DefaultExpirySeconds: 300})
+	_, mldsa, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsa, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +53,9 @@ func loadPolicy(t *testing.T, doc map[string]any) *policy.Policy {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p, err := policy.Parse(raw, "test", func(string) string { return "" })
+	// A policy named by a path in its own folder: a guard records next to
+	// its policy file, so never in the source tree.
+	p, err := policy.Parse(raw, filepath.Join(t.TempDir(), "test"), func(string) string { return "" })
 	if err != nil {
 		t.Fatalf("policy: %v", err)
 	}
@@ -265,7 +272,10 @@ func sessionPolicy(agent party, vitalsServices ...party) map[string]any {
 	return map[string]any{
 		"trust":     map[string]any{"issuers": []any{agent.did}},
 		"heartbeat": map[string]any{"vitals": dids, "quorum": 1},
-		"freshness": map[string]any{"tiers": map[string]any{"sensitive": map[string]any{"requireSession": true, "trustThreshold": 0.5}}},
+		"freshness": map[string]any{"tiers": map[string]any{
+			"routine":   map[string]any{"requireSession": false},
+			"sensitive": map[string]any{"requireSession": true, "trustThreshold": 0.5},
+		}},
 	}
 }
 
@@ -315,8 +325,9 @@ func TestGuardBuildRefusesAPolicyThatProtectsNothing(t *testing.T) {
 	if _, err := signer.NewGuard(signer.GuardPolicy{Issuers: []string{"did:key:z6Mkx"}}); err == nil {
 		t.Fatal("a guard with no rules was built")
 	}
+	sessionOn := true
 	if _, err := signer.NewGuard(signer.GuardPolicy{Issuers: []string{"did:key:z6Mkx"}, Rules: func(string, string, string, string) (bool, string, string, string) { return true, "", "", "" },
-		Tiers: map[string]signer.GuardTier{"sensitive": {RequireSession: true}}}); err == nil {
+		Tiers: map[string]signer.GuardTier{"sensitive": {RequireSession: &sessionOn}}}); err == nil {
 		t.Fatal("a session tier with no vitals services was built")
 	}
 	p := loadPolicy(t, map[string]any{"trust": map[string]any{"issuers": []any{"did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"}}, "signing": map[string]any{"allowAnyAction": true}})
@@ -493,7 +504,7 @@ func TestGuardPinnedKey(t *testing.T) {
 		t.Fatal(err)
 	}
 	const did = "did:web:agent.example.com"
-	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +518,7 @@ func TestGuardPinnedKey(t *testing.T) {
 		t.Fatalf("pinned key: %+v", d)
 	}
 	other := newParty(t)
-	impostor, err := signer.New(signer.Config{DID: did, Ed25519Seed: make([]byte, 32)})
+	impostor, err := signer.New(signer.Config{DID: did, Ed25519Seed: make([]byte, 32), MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,12 +538,12 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 		t.Fatal(err)
 	}
 	const did = "did:web:pq-agent.example.com"
-	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	web, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
 	edKey, _ := web.PublicKeyMultikey()
-	mlKey, err := web.PublicKeyMLDSA44Multikey()
+	mlKey, err := web.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -541,13 +552,13 @@ func TestGuardPostQuantumPinsAndRequiredSuites(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dual, err := web.SignHybrid(signer.SignOptions{Intent: map[string]any{"action": "read", "target": guardTarget, "resource": "b"}})
+	dual, err := web.SignPostQuantum(signer.SignOptions{Intent: map[string]any{"action": "read", "target": guardTarget, "resource": "b"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	pinned := newGuard(t, map[string]any{
-		"trust":   map[string]any{"keys": map[string]any{did: map[string]any{"ed25519": edKey, "mldsa44": mlKey}}},
+		"trust":   map[string]any{"keys": map[string]any{did: map[string]any{"ed25519": edKey, "mldsa": mlKey}}},
 		"network": map[string]any{"didResolution": false},
 	}, time.Now())
 	if d := pinned.Check(classical, call("read", "a")); d.Allowed || d.Reason != signer.GuardReasonDidNotVerify {

@@ -121,8 +121,8 @@ func TestFleetLeafIsSingleUse(t *testing.T) {
 	grant, action := signedChain(t, root, device, deviceDID)
 	store := NewMemoryReplayStore(10)
 	opts := VerifyDelegatedChainOptions{
-		TrustedRoots: map[string][]byte{rootDID: root.PublicKeyEd25519()},
-		ReplayStore:  store,
+		TrustedRoot: map[string][]byte{rootDID: root.PublicKeyEd25519()},
+		ReplayStore: store,
 	}
 	if r := VerifyDelegatedChain([]map[string]any{grant, action}, opts); !r.OK {
 		t.Fatalf("first: %s", r.Reason)

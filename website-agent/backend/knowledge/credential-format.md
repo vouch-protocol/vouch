@@ -124,7 +124,7 @@ You can add more intent fields beyond these three (for example `reasoning`, `ide
   - A proof without it (signed before 4.3.0) keeps verifying.
   - A proof `@context` that the credential's `@context` doesn't start with, value by value in the same order, is refused.
 - `type`: always `DataIntegrityProof`
-- `cryptosuite`: `eddsa-jcs-2022` (default) or `mldsa44-jcs-2024` (post-quantum)
+- `cryptosuite`: `eddsa-jcs-2022`, plus `mldsa44-jcs-2024` (post-quantum, on by default; `mldsa65-jcs-2024` is an option)
 - `verificationMethod`: the DID Document `verificationMethod` ID (DID + `#fragment`). It names which key signed.
   - The DID before `#` must be the issuer's DID.
   - For a did:web issuer, the DID document's `id` must be that DID, the method's `controller` must be that DID, and the method must be listed under `assertionMethod`.
@@ -137,7 +137,7 @@ You can add more intent fields beyond these three (for example `reasoning`, `ide
   - For `eddsa-jcs-2022`: `z` prefix + base58btc of the Ed25519 signature (64 bytes)
   - For `mldsa44-jcs-2024`: `u` prefix + base64url-nopad of the ML-DSA-44 signature (2,420 bytes)
 
-Under the post-quantum profile, `proof` is an ARRAY holding both of those proofs, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`, over the same document. That's a Data Integrity proof set. Each proof verifies on its own, and both must verify for the credential to be accepted. See `post-quantum.md`.
+By default `proof` is an ARRAY holding both of those proofs, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`, over the same document. That's a Data Integrity proof set. Each proof verifies on its own, and both must verify for the credential to be accepted. See `post-quantum.md`.
 
 ## Signing algorithm (eddsa-jcs-2022)
 
@@ -154,7 +154,7 @@ Verifiers also accept the earlier signing input (one SHA-256 over the credential
 
 Write a whole number past 64 bits, such as an amount in wei, as text: `"100000000000000000001"`. A signed document holds whole numbers from -9223372036854775808 to 18446744073709551615. Signing and verifying refuse any other whole number, in every language, because JSON keeps only a rounded copy of it. A tool call whose arguments hold one is refused the same way.
 
-Under the post-quantum profile, the same document is signed a second time with ML-DSA-44, under its own proof configuration. That proof joins the `eddsa-jcs-2022` proof in the `proof` array. Its `proofValue` is `u` plus the base64url-nopad signature.
+By default the same document is signed a second time with ML-DSA-44, under its own proof configuration. That proof joins the `eddsa-jcs-2022` proof in the `proof` array. Its `proofValue` is `u` plus the base64url-nopad signature.
 
 ## LivePass type
 
@@ -232,13 +232,13 @@ For the post-quantum profile, add a second `verificationMethod` with the ML-DSA-
         {
             "id": "did:web:agent.example.com#key-2",
             "type": "Multikey",
-            "publicKeyMultibase": "z4sd..."  // ML-DSA-44
+            "publicKeyMultibase": "u..."  // ML-DSA-44
         }
     ]
 }
 ```
 
-Multikey values are base58btc (`z`) for both keys. The `u` prefix belongs to the ML-DSA-44 `proofValue`, which a different specification governs.
+The Ed25519 Multikey is base58btc (`z`). The ML-DSA Multikey is base64url (`u`), as the W3C draft writes it, and a `z` one is refused.
 
 For `did:web`, serve this at `https://agent.example.com/.well-known/did.json`.
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
@@ -52,12 +52,18 @@ def build_release(
     task_id: str,
     to_actor: str,
     released_at: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed custody release: the actor handing over `task_id` states that
     it releases custody to `to_actor`. The receiver embeds it in its handoff
     (see :func:`build_handoff`), so the handoff carries both signatures.
+
+    ``post_quantum`` (True by default) signs the release with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(releaser_signer, post_quantum)
     if not task_id or not to_actor:
         raise RoboticsError("task_id and to_actor are required")
     issued = (released_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -68,7 +74,8 @@ def build_release(
         "releasedAt": _iso(issued),
     }
     return _core.call(
-        "build_release", {"releaserSeed": _core.seed_of(releaser_signer), "params": params}
+        "build_release",
+        {"releaserSeed": _core.seed_of(releaser_signer), "params": {**params, **how}},
     )
 
 
@@ -84,6 +91,7 @@ def build_handoff(
     release: Optional[Dict[str, Any]] = None,
     prev_handoff_id: Optional[str] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed custody handoff: the receiving actor `to_actor` accepts custody
@@ -97,7 +105,12 @@ def build_handoff(
     a chain verifier requires it. `prev_handoff_id` is the ``id`` of the
     previous handoff in the chain. `credential_id` sets this handoff's ``id``
     (a fresh urn:uuid by default).
+
+    ``post_quantum`` (True by default) signs the handoff with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(receiver_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not task_id or not from_actor or not to_actor:
         raise RoboticsError("task_id, from_actor, and to_actor are required")
@@ -115,7 +128,8 @@ def build_handoff(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_handoff", {"receiverSeed": _core.seed_of(receiver_signer), "params": params}
+        "build_handoff",
+        {"receiverSeed": _core.seed_of(receiver_signer), "params": {**params, **how}},
     )
 
 
@@ -129,6 +143,8 @@ def verify_handoff(
     now: Now = None,
     from_actor: Optional[str] = None,
     to_actor: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a custody handoff.
@@ -138,6 +154,12 @@ def verify_handoff(
     validity window at ``now``. With ``require_release`` (or a
     ``releaser_public_key``), the embedded release must be signed by the
     fromActor and name the same task and receiver.
+
+    The handoff, and its release when one is checked, must carry two proofs,
+    Ed25519 and ML-DSA, by default: ``mldsa_keys`` (``{DID: ML-DSA public
+    key}``) gives each signer's ML-DSA key. ``require_post_quantum=False``
+    accepts the Ed25519 proof alone, unless that signer's ML-DSA key is in
+    ``mldsa_keys``.
 
     Args:
         credential: The handoff credential.
@@ -177,6 +199,8 @@ def verify_handoff(
         },
         now,
         issuer_did=to_actor,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     if not isinstance(subject, dict):
         return False, None
@@ -191,6 +215,8 @@ def verify_handoff_chain(
     origin_actor: Optional[str] = None,
     require_release: bool = True,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """
     Verify an ordered list of handoff credentials forms a valid custody chain.
@@ -209,9 +235,15 @@ def verify_handoff_chain(
     then each toActor), so did:key actors verify under their own keys even
     when ``public_keys`` has no entry for them.
 
+    Every handoff and its release must carry two proofs, Ed25519 and ML-DSA,
+    by default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives each
+    signer's ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519
+    proof alone, unless that signer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, current_holder).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(task_id, str) or not task_id or not isinstance(handoffs, list):
         return False, None
     if not isinstance(origin_actor, str) or not origin_actor:
@@ -233,7 +265,8 @@ def verify_handoff_chain(
                 "taskId": task_id,
                 "originActor": origin_actor,
                 "requireRelease": require_release,
-            }
+            },
+            **rule,
         },
         now,
     )

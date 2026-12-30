@@ -56,6 +56,7 @@ const RULES: &[(&str, Rule)] = &[
     ("entry", entry_json),
     ("start", start_json),
     ("record", record_json),
+    ("ready", ready_json),
 ];
 
 /// [`rules_json`] for a request given as JSON text, as the bindings send it.
@@ -63,7 +64,7 @@ pub fn rules_json_text(request: String) -> Result<Value> {
     rules_json(&crate::rule_request::read_json_text(&request)?)
 }
 
-/// `{"fn": "place" | "entry" | "start" | "record", ...}`.
+/// `{"fn": "place" | "entry" | "start" | "record" | "ready", ...}`.
 pub fn rules_json(request: &Value) -> Result<Value> {
     rule_from(RULES, request)?(request)
 }
@@ -306,6 +307,9 @@ fn entry(members: &Map<String, Value>) -> Result<Value> {
         Some(Value::Bool(allowed)) => *allowed,
         _ => return refuse("decision.allowed must be true or false"),
     };
+    if crate::decision::has_old_issuer(decision.get("passport")) {
+        return refuse(crate::decision::RENAMED_ISSUER);
+    }
     let passport = decision.get("passport").and_then(Value::as_object);
 
     let mut entry = Map::new();
@@ -313,7 +317,7 @@ fn entry(members: &Map<String, Value>) -> Result<Value> {
     entry.insert("action".into(), json!(action));
     // The agent: the signer of a credential that verified, or the DID a
     // refused one claims.
-    let actor = some_text(passport.and_then(|p| p.get("iss")))
+    let actor = some_text(passport.and_then(|p| p.get("issuer")))
         .or_else(|| some_text(decision.get("issuer")).filter(|did| did.starts_with("did:")));
     if let Some(actor) = actor {
         entry.insert("actor".into(), json!(clean(actor)));
@@ -605,10 +609,36 @@ mod writing {
         };
         Ok(answer)
     }
+
+    /// `{"path"}` to `{"ready"}`: whether an entry could be written to the
+    /// trail now: the file opens for appending (it is made, empty, when it is
+    /// not there yet). A guard asks this before it takes a slot of a job card
+    /// or uses an owner's yes, when the policy requires an entry: a call that
+    /// would be refused for want of one then takes nothing.
+    pub(super) fn ready_json(request: &Value) -> Result<Value> {
+        let members = object(request, &["fn", "path"])?;
+        let path = some_text(members.get("path"))
+            .ok_or_else(|| refused("path is required"))?
+            .to_string();
+        let ready = (|| -> std::result::Result<(), String> {
+            make(Path::new(&path))?;
+            let mut options = std::fs::OpenOptions::new();
+            options.append(true);
+            crate::trail_file::no_follow(&mut options);
+            options.open(&path).map(drop).map_err(|e| why(&e))
+        })()
+        .is_ok();
+        Ok(json!({"ready": ready}))
+    }
 }
 
 #[cfg(feature = "trail-file")]
-use writing::{record_json, start_json};
+use writing::{ready_json, record_json, start_json};
+
+#[cfg(not(feature = "trail-file"))]
+fn ready_json(_: &Value) -> Result<Value> {
+    refuse("this build writes no trail file")
+}
 
 #[cfg(not(feature = "trail-file"))]
 fn start_json(_: &Value) -> Result<Value> {
@@ -706,7 +736,7 @@ mod tests {
         let call = json!({"action": "pay", "resource": "{\"card\":\"4111\"}", "logResource": null,
                           "arguments": {"card": "4111"}});
         let decision = json!({"allowed": true, "issuer": "did:key:z6Mk", "ruleId": "r1",
-                              "passport": {"iss": "did:key:z6Mk", "credentialId": "urn:uuid:1"},
+                              "passport": {"issuer": "did:key:z6Mk", "credentialId": "urn:uuid:1"},
                               "note": "secret", "detail": "secret"});
         let got = rules_json(&json!({"fn": "entry", "now": "2026-12-27T00:00:00Z",
                                      "policyId": "sha256:00", "call": call, "decision": decision}))
@@ -742,5 +772,24 @@ mod cannot_record_tests {
     fn the_reason_is_its_words_alone() {
         let said = super::cannot_record("a.jsonl", "json error: permission denied");
         assert!(said.contains("in a.jsonl (permission denied)."), "{said}");
+    }
+}
+
+#[cfg(all(test, feature = "trail-file"))]
+mod ready_tests {
+    use serde_json::json;
+
+    #[test]
+    fn ready_says_whether_an_entry_could_be_written_now() {
+        let mut random = [0u8; 8];
+        crate::random::fill(&mut random).unwrap();
+        let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
+        let folder = std::env::temp_dir().join(format!("vouch-ready-{hex}"));
+        let path = folder.join("trail.jsonl");
+        let ask = |p: &str| super::rules_json(&json!({"fn": "ready", "path": p})).unwrap();
+        assert_eq!(ask(path.to_str().unwrap())["ready"], true);
+        assert_eq!(ask("/proc/no/such/place/trail.jsonl")["ready"], false);
+        assert!(super::rules_json(&json!({"fn": "ready"})).is_err());
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

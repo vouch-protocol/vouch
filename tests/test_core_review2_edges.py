@@ -19,7 +19,7 @@ from vouch.did.web import DIDDocument
 from vouch.heartbeat import intent
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
     generate_did_key_identity,
@@ -41,9 +41,12 @@ def _identity(domain):
 
 @pytest.fixture(scope="module")
 def reasoned():
-    agent_kp, agent = _identity("agent.example.com")
-    escrow_kp, escrow_signer = _identity("escrow.example.com")
-    escrow = reasoning.LocalEscrow(escrow_signer)
+    # Both proofs on the action and on its receipt. A module fixture, so the
+    # post-quantum choice is written out.
+    agent_kp = generate_identity(domain="agent.example.com", post_quantum=True)
+    escrow_kp = generate_identity(domain="escrow.example.com", post_quantum=True)
+    agent, escrow_signer = Signer.from_keypair(agent_kp), Signer.from_keypair(escrow_kp)
+    escrow = reasoning.LocalEscrow(escrow_signer, post_quantum=True)
     action = {
         "action": "transfer_funds",
         "target": "account:9911",
@@ -73,8 +76,17 @@ def reasoned():
         escrow_receipt=receipt,
         valid_from=_NOW,
         sealed_at=_PULSE + timedelta(seconds=10),
+        post_quantum=True,
     )
-    return credential, agent_kp.public_key_jwk, escrow_kp.public_key_jwk
+    escrow_keys = {
+        "escrow_public_key": escrow_kp.public_key_jwk,
+        "escrow_mldsa_public_key": escrow_signer.public_key_mldsa_multikey(),
+    }
+    agent_keys = {
+        "public_key": agent_kp.public_key_jwk,
+        "mldsa_public_key": agent.public_key_mldsa_multikey(),
+    }
+    return credential, {**agent_keys, **escrow_keys}, escrow_keys
 
 
 def _swap(credential, path, key, value):
@@ -101,35 +113,28 @@ _SWAPS = {
     "intent surrogate key": (_INTENT, "\ud800amount", 1000000),
     "top surrogate key": ([], "\ud800", {"anything": 1}),
     "justification surrogate key": (_JUSTIFICATION, "\ud800", 1),
-    "proof surrogate key": (["proof"], "\ud800", 1),
+    "proof surrogate key": (["proof", 0], "\ud800", 1),
+    "ml-dsa proof surrogate key": (["proof", 1], "\ud800", 1),
     "receipt surrogate key": (_RECEIPT, "\ud800", 1),
     "receipt subject surrogate key": (_RECEIPT + ["credentialSubject"], "\ud800", "x"),
 }
 
 
 def test_a_reasoned_action_with_signed_nulls_verifies_as_signed(reasoned):
-    credential, agent_key, escrow_key = reasoned
-    assert (
-        reasoning.check_reasoned_action(
-            credential, agent_key, escrow_public_key=escrow_key, now=_NOW
-        )
-        is None
-    )
+    credential, keys, _ = reasoned
+    assert reasoning.check_reasoned_action(credential, now=_NOW, **keys) is None
 
 
 @pytest.mark.parametrize("name", sorted(_SWAPS))
 def test_a_value_with_no_json_form_never_passes_for_a_signed_null(reasoned, name):
-    credential, agent_key, escrow_key = reasoned
+    credential, keys, _ = reasoned
     changed = _swap(credential, *_SWAPS[name])
-    assert (
-        reasoning.check_reasoned_action(changed, agent_key, escrow_public_key=escrow_key, now=_NOW)
-        == "invalid_proof"
-    )
+    assert reasoning.check_reasoned_action(changed, now=_NOW, **keys) == "invalid_proof"
 
 
 @pytest.mark.parametrize("name", ["receipt surrogate key", "receipt subject surrogate key"])
 def test_a_receipt_with_no_json_form_never_passes_the_recheck(reasoned, name):
-    credential, _, escrow_key = reasoned
+    credential, _, escrow_keys = reasoned
     changed = _swap(credential, *_SWAPS[name])
     for consumed in (None, set()):
         assert (
@@ -137,9 +142,9 @@ def test_a_receipt_with_no_json_form_never_passes_the_recheck(reasoned, name):
                 changed,
                 intent.TIER_HIGH,
                 "2026-08-02T10:00:00Z",
-                escrow_public_key=escrow_key,
                 now=_NOW,
                 consumed_receipts=consumed,
+                **escrow_keys,
             )
             == "escrow_receipt_invalid"
         )
@@ -158,7 +163,9 @@ def chain():
     recognition = build_recognized_issuer(
         root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
     )
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
     return root, recognition, identity
 
 
@@ -328,7 +335,7 @@ def test_different_lone_surrogates_never_name_the_same_did(in_document, asked):
     # A document the core can read lists no key for the other DID; one it
     # cannot read (a lone surrogate in its id) requires the proofs.
     readable = in_document == "\ufffd"
-    assert document.publishes_mldsa44_assertion_key(_DID + asked) is not readable
+    assert document.publishes_mldsa_assertion_key(_DID + asked) is not readable
 
 
 def test_a_lone_surrogate_did_still_matches_itself():
@@ -460,7 +467,7 @@ def _proxied(credential, mutate):
     ids=["as-signed", "surrogate-key", "subject-surrogate-key", "nan-member"],
 )
 def test_a_subject_that_is_not_a_dict_carries_no_seal(reasoned, mutate):
-    credential, _, escrow_key = reasoned
+    credential, _, escrow_keys = reasoned
     changed = _proxied(credential, mutate)
     for consumed in (None, set()):
         assert (
@@ -468,9 +475,9 @@ def test_a_subject_that_is_not_a_dict_carries_no_seal(reasoned, mutate):
                 changed,
                 intent.TIER_HIGH,
                 "2026-08-02T10:00:00Z",
-                escrow_public_key=escrow_key,
                 now=_NOW,
                 consumed_receipts=consumed,
+                **escrow_keys,
             )
             == f"intent_seal_missing:tier={intent.TIER_HIGH}"
         )
@@ -513,13 +520,13 @@ def test_an_unreadable_document_requires_the_post_quantum_proofs(change):
                 "id": did + "#key-2",
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(b"\x07" * 1312),
+                "publicKeyMultibase": multikey.encode_mldsa_public(b"\x07" * 1312),
             }
         ],
         "assertionMethod": [did + "#key-2"],
     }
-    assert DIDDocument.from_json(document).publishes_mldsa44_assertion_key(did) is True
+    assert DIDDocument.from_json(document).publishes_mldsa_assertion_key(did) is True
     change(document)
     parsed = DIDDocument.from_json(document)
-    assert parsed.publishes_mldsa44_assertion_key(did) is True
+    assert parsed.publishes_mldsa_assertion_key(did) is True
     assert parsed.publishes_slhdsa128_assertion_key(did) is True

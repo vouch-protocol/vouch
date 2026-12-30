@@ -48,7 +48,7 @@ public static partial class Pacing
     }
 
     /// <summary>Run the delay and sign the advancement record.</summary>
-    public static string AdvancementCredential(VouchAgent operatorIdentity, string stepId, double increment,
+    public static string AdvancementCredential(AgentIdentity operatorIdentity, string stepId, double increment,
         double referencePoint, double measurement, string logRoot, string registrationDigest,
         string? parameters = null, long? checkpointInterval = null, string? deploymentClass = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)

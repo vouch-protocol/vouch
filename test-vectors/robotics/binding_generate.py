@@ -21,17 +21,22 @@ import base64
 import copy
 import json
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch import Signer
-from vouch.crypto import data_integrity
-from vouch.profiles.robotics import blackbox, bundle, custody, lifecycle, localization
-from vouch.profiles.robotics import perception_consensus as pc
-from vouch.profiles.robotics import physical_quorum, quorum_trust
-from vouch.profiles.robotics._verify import (
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
+
+import _classical  # noqa: E402
+
+from vouch import Signer  # noqa: E402
+from vouch.crypto import data_integrity  # noqa: E402
+from vouch.profiles.robotics import blackbox, bundle, custody, lifecycle, localization  # noqa: E402
+from vouch.profiles.robotics import perception_consensus as pc  # noqa: E402
+from vouch.profiles.robotics import physical_quorum, quorum_trust  # noqa: E402
+from vouch.profiles.robotics._verify import (  # noqa: E402
     WINDOW_FROM_REQUIRED,
     WINDOW_IF_PRESENT,
     WINDOW_REQUIRED,
@@ -111,6 +116,9 @@ def _entry_hash(body):
 
 
 def main():
+    # The cases are about binding a proof to its issuer, with the Ed25519 proof
+    # alone, as every language runs them.
+    _classical.apply_here()
     web = Party(1, "did:web:issuer.example.com")
     other = Party(2, "did:web:other.example.com")
     dk = Party(3)  # did:key
@@ -771,7 +779,7 @@ def main():
     originator = Party(16, "did:web:origin.example.com")
 
     def transfer(party, prev, epoch, custodian_name=None):
-        cred = bundle.build_custody_transfer(
+        cred = bundle.build_bundle_custody_transfer(
             party.signer, bundle_id="bundle-1", previous_custodian=prev, epoch=epoch
         )
         if custodian_name:
@@ -781,7 +789,7 @@ def main():
 
     def bundle_case(name, transfers, keys, trusted=None):
         py_keys = {d: next(p.jwk for p in (a, b, c, sybil) if p.x == x) for d, x in keys.items()}
-        expect = bundle.custody_chain_ok(
+        expect = bundle.bundle_custody_chain_ok(
             transfers,
             bundle_id="bundle-1",
             originator=originator.did,
@@ -978,7 +986,7 @@ def main():
 
     def dk_transfer(p, prev, epoch):
         return resign(
-            bundle.build_custody_transfer(
+            bundle.build_bundle_custody_transfer(
                 p.signer, bundle_id="bundle-1", previous_custodian=prev, epoch=epoch
             ),
             p,
@@ -1227,7 +1235,7 @@ def main():
     def ownership_case(name, transfers, keys, origin, head=None, history_only=True):
         parties = (a, b, c, sybil, owner_b, robot_owner_party)
         py_keys = {d: next(p.jwk for p in parties if p.x == x) for d, x in keys.items()}
-        ok, owner = lifecycle.verify_custody_chain(
+        ok, owner = lifecycle.verify_ownership_chain(
             transfers,
             py_keys,
             robot_did=robot,
@@ -1269,7 +1277,7 @@ def main():
     keys_or = keymap(a, owner_b, c, robot_owner_party)
 
     def custody_head(owner, head_id, at, party=None):
-        return lifecycle.build_custody_head(
+        return lifecycle.build_ownership_head(
             (party or robot_owner_party).signer,
             robot_did=robot,
             owner=owner,

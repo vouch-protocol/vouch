@@ -48,7 +48,7 @@ fn trust_domain_ok(domain: &str) -> bool {
 }
 
 /// The trust domain of a SPIFFE ID that names a workload, or None.
-fn workload_domain(id: &str) -> Option<&str> {
+pub(crate) fn workload_domain(id: &str) -> Option<&str> {
     if id.len() > MAX_ID_BYTES {
         return None;
     }
@@ -94,8 +94,16 @@ fn fields(binding: &Value) -> Option<Fields<'_>> {
     }
     let time = |name: &str| parse_protocol_time_ns(binding.get(name)?.as_str()?).ok();
     let (from, until) = (time("validFrom")?, time("validUntil")?);
-    let proof = binding.get("proof")?;
-    (proof.is_object() && proof_bound_to_issuer(proof, did)).then_some(Fields {
+    // One Ed25519 proof, or a set of it and an ML-DSA proof, by the issuer.
+    let bound = match binding.get("proof")? {
+        proof @ Value::Object(_) => proof_bound_to_issuer(proof, did),
+        Value::Array(set) => {
+            crate::hybrid::set_members(set).is_some()
+                && set.iter().all(|p| proof_bound_to_issuer(p, did))
+        }
+        _ => false,
+    };
+    bound.then_some(Fields {
         did,
         spiffe_id,
         from,
@@ -103,18 +111,62 @@ fn fields(binding: &Value) -> Option<Fields<'_>> {
     })
 }
 
-/// Whether `binding` is signed by `did`. `issuer_key` is the key the call of
-/// that agent was checked with. A did:key carries its own, and no other may
-/// speak for it.
-fn signed(binding: &Value, did: &str, issuer_key: Option<&[u8]>) -> bool {
-    let own = did_key_ed25519(did);
-    let key: Vec<u8> = match (did.starts_with("did:key:"), own, issuer_key) {
-        (true, Some(own), Some(given)) if own[..] == *given => given.to_vec(),
-        (true, Some(own), None) => own,
-        (false, _, Some(given)) => given.to_vec(),
-        _ => return false,
+/// The Ed25519 key `did` signs with: `issuer_key`, the key the call of that
+/// agent was checked with. A did:key carries its own, and no other may speak
+/// for it.
+fn ed25519_key(did: &str, issuer_key: Option<&[u8]>) -> Option<Vec<u8>> {
+    match (
+        did.starts_with("did:key:"),
+        did_key_ed25519(did),
+        issuer_key,
+    ) {
+        (true, Some(own), Some(given)) if own[..] == *given => Some(given.to_vec()),
+        (true, Some(own), None) => Some(own),
+        (false, _, Some(given)) => Some(given.to_vec()),
+        _ => None,
+    }
+}
+
+/// Whether the Ed25519 proof of `binding` is by `did`'s key, alone or in a
+/// set. The ML-DSA proof of a set is checked at the call, with the key that
+/// call was checked with ([`signed`]).
+fn ed25519_signed(binding: &Value, did: &str, issuer_key: Option<&[u8]>) -> bool {
+    let Some(key) = ed25519_key(did, issuer_key) else {
+        return false;
     };
-    crate::data_integrity::verify_proof(binding, &key) == Ok(true)
+    match binding.get("proof") {
+        Some(Value::Array(_)) => {
+            crate::hybrid::verify_set_known_keys(binding, &key, None, None) == Ok(true)
+        }
+        _ => crate::data_integrity::verify_proof(binding, &key) == Ok(true),
+    }
+}
+
+/// Whether `binding` is signed by `did` at a call. With `mldsa_key`, the
+/// ML-DSA key the agent's call was checked with, it takes both proofs, the
+/// ML-DSA one under that key. Without it, it takes the Ed25519 proof, alone
+/// or in a set, only when post-quantum is not asked of this agent: the rule
+/// its call was checked under.
+fn signed(
+    binding: &Value,
+    did: &str,
+    issuer_key: Option<&[u8]>,
+    post_quantum: bool,
+    mldsa_key: Option<&[u8]>,
+) -> bool {
+    let Some(key) = ed25519_key(did, issuer_key) else {
+        return false;
+    };
+    match mldsa_key {
+        Some(_) => {
+            let rule = crate::hybrid::RecordRule {
+                require_post_quantum: true,
+                mldsa_public: mldsa_key,
+            };
+            crate::hybrid::verify_record(binding, &key, rule) == Ok(true)
+        }
+        None => !post_quantum && ed25519_signed(binding, did, Some(&key)),
+    }
 }
 
 impl<'a> Workspace<'a> {
@@ -192,7 +244,7 @@ impl<'a> Workspace<'a> {
                 f.did == did
                     && self.lifetime_ok(f)
                     && self.domain_accepted(f.spiffe_id)
-                    && (!did.starts_with("did:key:") || signed(b, did, None))
+                    && (!did.starts_with("did:key:") || ed25519_signed(b, did, None))
             })
             .collect()
     }
@@ -207,7 +259,7 @@ impl<'a> Workspace<'a> {
                 Some(f) => {
                     !self.lifetime_ok(&f)
                         || !self.domain_accepted(f.spiffe_id)
-                        || (f.did.starts_with("did:key:") && !signed(b, f.did, None))
+                        || (f.did.starts_with("did:key:") && !ed25519_signed(b, f.did, None))
                 }
             })
             .map(|(i, _)| format!("SPIFFE binding number {} does not verify", i + 1))
@@ -216,8 +268,11 @@ impl<'a> Workspace<'a> {
 
     /// The last moment (nanoseconds) at which `peer` is still bound to `did`,
     /// or why it is not. `issuer_key` is the Multikey the call was checked
-    /// with. `post_quantum`: the agent signs with a post-quantum key too, so
-    /// only a binding kept by this server counts.
+    /// with, and `mldsa_key` the ML-DSA key (raw) it was checked with too.
+    /// `post_quantum`: post-quantum is asked of this agent, so a binding
+    /// counts only with both proofs, the ML-DSA one under `mldsa_key`. So
+    /// does a binding of an agent whose ML-DSA key is known.
+    #[allow(clippy::too_many_arguments)]
     pub fn check(
         &self,
         did: &str,
@@ -225,6 +280,7 @@ impl<'a> Workspace<'a> {
         presented: Option<&Value>,
         post_quantum: bool,
         issuer_key: Option<&str>,
+        mldsa_key: Option<&[u8]>,
         now_ns: i128,
     ) -> core::result::Result<i128, &'static str> {
         let peer = peer.filter(|p| !p.is_empty()).ok_or(DETAIL_NO_PEER)?;
@@ -242,7 +298,7 @@ impl<'a> Workspace<'a> {
         let kept = self.kept(did);
         let mut bound = false;
         for (binding, f) in kept.iter().filter(|(_, f)| now_is_in(f)) {
-            if !signed(binding, did, key) {
+            if !signed(binding, did, key, post_quantum, mldsa_key) {
                 continue;
             }
             if f.spiffe_id == peer {
@@ -252,16 +308,13 @@ impl<'a> Workspace<'a> {
         }
         let mut stale = !kept.is_empty() && !bound;
         if let (Some(presented), true) = (presented, self.accept_presented) {
-            let good = (!post_quantum)
-                .then(|| fields(presented))
-                .flatten()
-                .filter(|f| {
-                    f.did == did
-                        && signed(presented, did, key)
-                        && self.lifetime_ok(f)
-                        && now_is_in(f)
-                        && self.domain_accepted(f.spiffe_id)
-                });
+            let good = fields(presented).filter(|f| {
+                f.did == did
+                    && signed(presented, did, key, post_quantum, mldsa_key)
+                    && self.lifetime_ok(f)
+                    && now_is_in(f)
+                    && self.domain_accepted(f.spiffe_id)
+            });
             match good {
                 Some(f) if f.spiffe_id == peer => return Ok(f.until + skew),
                 Some(_) => bound = true,

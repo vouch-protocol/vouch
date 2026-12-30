@@ -278,7 +278,7 @@ func TestSidecarClient(t *testing.T) {
 	ctx := context.Background()
 	token := "t0k3n"
 	client := signer.NewSidecarClient(signer.SidecarClientOptions{URL: server.URL, Token: &token})
-	made, err := client.Sign(ctx, map[string]any{"action": "a"}, signer.SidecarSignOptions{ValidSeconds: 5, PostQuantum: true})
+	made, err := client.Sign(ctx, map[string]any{"action": "a"}, signer.SidecarSignOptions{ValidSeconds: 5, PostQuantum: signer.Bool(true)})
 	if err != nil || auth != "Bearer t0k3n" || path != "/sign/hybrid" || body != `{"intent":{"action":"a"},"validSeconds":5}` {
 		t.Fatal(made, err, auth, path, body)
 	}

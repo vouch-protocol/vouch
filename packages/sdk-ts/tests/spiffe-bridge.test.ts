@@ -19,7 +19,7 @@ import * as path from 'path';
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PeerSpiffe,
@@ -50,6 +50,8 @@ import {
   DETAIL_TRUST_DOMAIN,
 } from '../src/spiffe';
 import { DETAIL_NO_WORKSPACE_CHECK } from '../src/guard/engine';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const PEER = 'spiffe://example.org/ns/prod/sa/agent';
 const OTHER = 'spiffe://example.org/ns/prod/sa/intruder';
@@ -66,7 +68,7 @@ function privateKeyFromSeed(seed: Buffer): crypto.KeyObject {
 }
 
 async function agent() {
-  const a = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+  const a = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
   const privateKey = crypto.createPrivateKey({ key: JSON.parse(a.privateKeyJwk()), format: 'jwk' });
   return { a, did: a.did, signer: { did: a.did, verificationMethod: `${a.did}#key-1`, privateKey } };
 }
@@ -201,6 +203,93 @@ describe('the binding', () => {
 });
 
 // ---------------------------------------------------------------------------
+// Two proofs
+// ---------------------------------------------------------------------------
+
+describe('a binding with two proofs', () => {
+  const did = 'did:web:agent.example';
+  const call = { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER };
+
+  /** An agent that signs its calls with both keys, its DID document and a guard for it. */
+  async function site() {
+    const keys = await generateIdentity('agent.example');
+    const mldsa = generateMLDSAKeyPair();
+    const signer = new Signer({ mldsaKey: mldsa, privateKey: keys.privateKeyJwk, did });
+    const privateKey = crypto.createPrivateKey({ key: JSON.parse(keys.privateKeyJwk), format: 'jwk' });
+    const publicKey = crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk), format: 'jwk' });
+    const bindingSigner = { did, verificationMethod: `${did}#key-1`, privateKey, mldsaSecretKey: mldsa.secretKey };
+    const methods = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSAMultikey()].map((publicKeyMultibase, i) => ({
+      id: `${did}#key-${i + 1}`, type: 'Multikey', controller: did, publicKeyMultibase,
+    }));
+    const document = { id: did, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
+    const policy = policyFromObject(
+      {
+        version: 1,
+        target: TARGET,
+        trust: { issuers: [did] },
+        checks: { revocation: false },
+        rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
+      },
+      { env: {} },
+    );
+    const ask = async (bindings: unknown[], spiffeBinding?: unknown) =>
+      new Guard(policy, {
+        replayStore: new MemoryReplayStore(),
+        didFetch: async () => JSON.parse(JSON.stringify(document)),
+        spiffe: new SpiffeBindings(bindings, { acceptPresented: true }),
+        log: false,
+      }).check(await signer.signPostQuantum(intent()), { ...call, spiffeBinding });
+    return { bindingSigner, publicKey, mldsa, ask };
+  }
+
+  test('issueBinding signs both by default, and verifyBinding wants both', async () => {
+    const { bindingSigner, publicKey, mldsa } = await site();
+    await withRealDefaults(async () => {
+      const binding = issueBinding(bindingSigner, PEER) as any;
+      expect(binding.proof.map((p: any) => p.cryptosuite)).toEqual(['eddsa-jcs-2022', 'mldsa44-jcs-2024']);
+      expect(binding.proof.map((p: any) => p.verificationMethod)).toEqual([`${did}#key-1`, `${did}#key-2`]);
+      const check = (b: unknown, more = {}) => verifyBinding(b, { publicKey, mldsaPublicKey: mldsa.publicKey, ...more });
+      expect(check(binding)).toMatchObject({ valid: true });
+      const cut = { ...binding, proof: binding.proof[0] };
+      const refused = { valid: false, reason: 'binding_signature_invalid' };
+      expect(check(cut)).toMatchObject(refused);
+      expect(check(binding, { mldsaPublicKey: generateMLDSAKeyPair().publicKey })).toMatchObject(refused);
+      expect(check(binding, { mldsaPublicKey: undefined })).toMatchObject(refused);
+      expect(check(binding, { mldsaPublicKey: undefined, requirePostQuantum: false })).toMatchObject({ valid: true });
+      expect(() => check(binding, { mldsaPublicKey: 'uAAAA' })).toThrow(TypeError);
+      expect(() => issueBinding({ ...bindingSigner, mldsaSecretKey: undefined }, PEER)).toThrow('postQuantum: false');
+      const held = { did, verificationMethod: `${did}#key-1`, sign: () => new Uint8Array(64) };
+      expect(() => issueBinding(held, PEER)).toThrow('postQuantum: false');
+    });
+  });
+
+  test('both proofs count at a guard, loaded or sent with the call; less does not', async () => {
+    const { bindingSigner, ask } = await site();
+    const good = issueBinding(bindingSigner, PEER, { postQuantum: true }) as any;
+    const cut = { ...good, proof: good.proof[0] };
+    const otherKey = issueBinding({ ...bindingSigner, mldsaSecretKey: generateMLDSAKeyPair().secretKey }, PEER, { postQuantum: true });
+    expect(await ask([good])).toMatchObject({ allowed: true });
+    expect(await ask([], good)).toMatchObject({ allowed: true });
+    for (const bad of [cut, otherKey]) {
+      expect(await ask([bad])).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+      expect(await ask([], bad)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
+    }
+  });
+
+  test('bindings check the ML-DSA key of each call again', async () => {
+    const { bindingSigner, mldsa } = await site();
+    const held = new SpiffeBindings([issueBinding(bindingSigner, PEER, { postQuantum: true })], {
+      keyResolver: () => crypto.createPublicKey(bindingSigner.privateKey),
+    });
+    const asked = (issuerMldsaKey?: Uint8Array) => held.refusal(did, PEER, { postQuantum: true, issuerMldsaKey });
+    expect(asked(mldsa.publicKey)).toBeUndefined();
+    expect(asked(generateMLDSAKeyPair().publicKey)).toBe(DETAIL_BINDING_INVALID);
+    expect(asked(mldsa.publicKey)).toBeUndefined();
+    expect(asked()).toBe(DETAIL_BINDING_INVALID);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // The guard option
 // ---------------------------------------------------------------------------
 
@@ -256,14 +345,14 @@ describe('the guard option', () => {
     // requirePostQuantum off: requireSuites alone asks for the post-quantum proof.
     const did = 'did:web:agent.example';
     const keys = await generateIdentity('agent.example');
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+    const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did });
     const ed25519 = await signer.getPublicKeyMultikey();
     const document = {
       '@context': ['https://www.w3.org/ns/did/v1', 'https://w3id.org/security/multikey/v1'],
       id: did,
       verificationMethod: [
         { id: `${did}#key-1`, type: 'Multikey', controller: did, publicKeyMultibase: ed25519 },
-        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: signer.publicKeyMLDSA44Multikey() },
+        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: signer.publicKeyMLDSAMultikey() },
       ],
       assertionMethod: [`${did}#key-1`, `${did}#key-2`],
     };
@@ -294,7 +383,7 @@ describe('the guard option', () => {
       }),
       log: false,
     });
-    const d = await g.check(await signer.signHybrid({ intent: intent() }), call);
+    const d = await g.check(await signer.signPostQuantum({ intent: intent() }), call);
     expect(d.allowed).toBe(false);
     expect(d.reason).toBe('untrusted issuer');
   });
@@ -648,7 +737,7 @@ describe('files in place of values', () => {
 
   test('an agent at a domain is bound with the key its calls are checked with', async () => {
     const site = async () => {
-      const a = await Agent.create('agent.example', { persist: false, allowKeyExport: true });
+      const a = await AgentIdentity.create('agent.example', { persist: false, allowKeyExport: true });
       const privateKey = crypto.createPrivateKey({ key: JSON.parse(a.privateKeyJwk()), format: 'jwk' });
       const multikey = await a.signer.getPublicKeyMultikey();
       return { a, multikey, signer: { did: a.did, verificationMethod: `${a.did}#key-1`, privateKey } };
@@ -704,13 +793,13 @@ describe('files in place of values', () => {
     }
   });
 
-  test('a binding sent by an agent that signs post-quantum does not count', async () => {
+  test('a binding with the Ed25519 proof alone does not count for an agent that signs post-quantum', async () => {
     // Nothing is pinned and the policy asks for nothing: the key is in the agent's DID document.
     const did = 'did:web:agent.example';
     const keys = await generateIdentity('agent.example');
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
-    const [ed25519, mldsa44] = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSA44Multikey()];
-    const methods = [ed25519, mldsa44].map((publicKeyMultibase, i) => ({
+    const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did });
+    const [ed25519, mldsa] = [await signer.getPublicKeyMultikey(), signer.publicKeyMLDSAMultikey()];
+    const methods = [ed25519, mldsa].map((publicKeyMultibase, i) => ({
       id: `${did}#key-${i + 1}`, type: 'Multikey', controller: did, publicKeyMultibase,
     }));
     const document = { id: did, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
@@ -732,10 +821,10 @@ describe('files in place of values', () => {
         didFetch: async () => JSON.parse(JSON.stringify(document)),
         spiffe: new SpiffeBindings(bindings, { acceptPresented: true }),
         log: false,
-      }).check(await signer.signHybrid(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
+      }).check(await signer.signPostQuantum(intent()), { action: 'read', resource: 'reports/q3', peerSpiffeId: PEER, spiffeBinding });
     expect(await ask([], binding)).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
-    // One the server's owner loaded does.
-    expect(await ask([binding])).toMatchObject({ allowed: true });
+    // Neither does one the server's owner loaded.
+    expect(await ask([binding])).toMatchObject({ allowed: false, detail: DETAIL_BINDING_INVALID });
   });
 
   test('a changed file asks for no key until the agent calls, and a new key may arrive a little later', () => {
@@ -849,7 +938,7 @@ describe('files in place of values', () => {
       down = false;
       // Your own resolver is asked in place of the call's key.
       expect(() => new SpiffeBindings([bind(thief, PEER)], { keyResolver })).toThrow('binding_signature_invalid');
-      const issuerKey = (await Agent.create(undefined, { persist: false })).did.slice('did:key:'.length);
+      const issuerKey = (await AgentIdentity.create(undefined, { persist: false })).did.slice('did:key:'.length);
       expect(new SpiffeBindings([binding], { keyResolver }).refusal(did, PEER, { issuerKey })).toBeUndefined();
       said.length = 0;
       const waits = new SpiffeBindings([forged]);
@@ -1078,8 +1167,12 @@ describe.skipIf(!openssl)('hostile chains', () => {
     result = timed(reader, [leaf, ...Array.from({ length: 8 }, (_, i) => raw(`I${i + 1}.pem`))]);
     expect(result.reason).toBe('svid_untrusted');
     expect(result.ms).toBeLessThan(500);
-    // A chain longer than any real one is refused outright.
+    // Forty copies: still one search, and quick.
     result = timed(reader, [leaf, ...Array.from({ length: 40 }, () => I.slice())]);
+    expect(result.reason).toBe('svid_untrusted');
+    expect(result.ms).toBeLessThan(500);
+    // More than 64 certificates, the limit in every SDK, is refused outright.
+    result = timed(reader, [leaf, ...Array.from({ length: 64 }, () => I.slice())]);
     expect(result.reason).toBe('svid_malformed');
     expect(result.ms).toBeLessThan(500);
   });
@@ -1143,7 +1236,6 @@ describe.skipIf(!openssl)('hostile chains', () => {
       'the permitted list twice': { tag: 0x30, kids: [{ tag: 0xa0, kids: [tree(uri('example.org'))] }, { tag: 0xa0, kids: [tree(uri('example.org'))] }] },
       'a minimum above zero': permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([1]) })),
       'a maximum': permitted(tree(uri('example.org'), { tag: 0x81, value: Buffer.from([0]) })),
-      'an unknown kind of name': permitted(tree({ tag: 0x89, value: Buffer.from('example.org') })),
     };
     for (const [name, body] of Object.entries(cases)) {
       let reason = 'accepted';
@@ -1154,9 +1246,12 @@ describe.skipIf(!openssl)('hostile chains', () => {
       }
       expect(reason, name).toBe('svid_malformed');
     }
-    // A minimum of zero is allowed.
+    // A critical constraint on a kind of name nobody knows refuses the chain, as in every SDK.
+    const unknown = permitted(tree({ tag: 0x89, value: Buffer.from('example.org') }));
+    expect(() => reader.fromChain([leaf, withNameConstraints(inter, unknown)])).toThrowError(/svid_untrusted/);
+    // A minimum of zero written out is not DER, which leaves a default value out.
     const zero = permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([0]) }));
-    expect(() => reader.fromChain([leaf, withNameConstraints(inter, zero)])).toThrowError(/svid_untrusted/); // the signature no longer matches
+    expect(() => reader.fromChain([leaf, withNameConstraints(inter, zero)])).toThrowError(/svid_malformed/);
   });
 
   test('a BOOLEAN must be exactly one byte long', () => {
@@ -1191,4 +1286,28 @@ describe.skipIf(!openssl)('hostile chains', () => {
       expect(reason([leaf, badInter]), `CA flag of ${value.length} bytes`).toBe('svid_malformed');
     }
   });
+});
+
+describe('the shared certificate vectors', () => {
+  const der = (text: string) => new Uint8Array(Buffer.from(text.replace(/-----[^-]+-----|\s/g, ''), 'base64'));
+
+  const play = (file: string) => {
+    const vector = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', file), 'utf8'));
+    for (const one of vector.cases) {
+      // A reader of its own: it remembers the intermediates it has seen.
+      const reader = new PeerSpiffe({ bundles: vector.bundles });
+      let got: Record<string, unknown>;
+      try {
+        got = { spiffeId: reader.fromChain(one.chain.map(der), new Date(vector.now)) };
+      } catch (error) {
+        const refusal = error as SpiffeError;
+        got = { spiffeId: null, reason: refusal.reason, ...(refusal.detail === undefined ? {} : { detail: refusal.detail }) };
+      }
+      const want = one.spiffeId ? { spiffeId: one.spiffeId } : { spiffeId: null, reason: one.reason, ...(one.detail ? { detail: one.detail } : {}) };
+      expect(got, one.name).toEqual(want);
+    }
+  };
+
+  test('the peer certificate vectors', () => play('peer-certificates.json'));
+  test('the workload certificate vectors', () => play('svid-certificates.json'));
 });

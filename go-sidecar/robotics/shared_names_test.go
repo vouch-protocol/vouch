@@ -1,10 +1,8 @@
 package robotics
 
-// The robotics names every Vouch Protocol SDK shares. Each shared name either
-// calls an earlier name, or is a check that is stricter than the earlier one
-// (it always checks a signature). The tests run both names on the shared
-// vectors, with at least one case that passes and one that fails, and attack
-// the two checks that are new.
+// The robotics names every Vouch Protocol SDK shares, run on the shared
+// vectors with at least one case that passes and one that fails, and attacks
+// on the checks that always check a signature.
 
 import (
 	"crypto/ed25519"
@@ -76,7 +74,7 @@ func snSame(t *testing.T, label string, a, b any) {
 }
 
 // ---------------------------------------------------------------------------
-// One function, two names
+// The shared vectors
 // ---------------------------------------------------------------------------
 
 func TestSharedNameOwnershipChainVectors(t *testing.T) {
@@ -90,16 +88,12 @@ func TestSharedNameOwnershipChainVectors(t *testing.T) {
 			RobotDID: c["robotDid"].(string), OriginOwner: origin, CustodyHead: head, HistoryOnly: historyOnly, Now: now,
 		}
 		keys := bindingKeyMap(t, c["keys"])
-		okNew, resNew := VerifyOwnershipChain(bindingList(c["transfers"]), keys, opts)
-		okOld, resOld := VerifyCustodyChain(bindingList(c["transfers"]), keys, opts)
-		if okNew != okOld || resNew != resOld {
-			t.Errorf("%v: the two names differ", c["name"])
-		}
-		got := map[string]any{"ok": okNew, "currentOwner": nilIfEmpty(resNew.CurrentOwner), "lastOwner": nilIfEmpty(resNew.LastOwner)}
+		ok, res := VerifyOwnershipChain(bindingList(c["transfers"]), keys, opts)
+		got := map[string]any{"ok": ok, "currentOwner": nilIfEmpty(res.CurrentOwner), "lastOwner": nilIfEmpty(res.LastOwner)}
 		for k, want := range c["expect"].(map[string]any) {
 			snSame(t, c["name"].(string)+" "+k, got[k], want)
 		}
-		seen[okNew] = true
+		seen[ok] = true
 	}
 	if !seen[true] || !seen[false] {
 		t.Fatal("the ownership cases need a pass and a refusal")
@@ -118,9 +112,6 @@ func TestSharedNameBundleCustodyVectors(t *testing.T) {
 		ev := Evidence{Credentials: bindingList(c["transfers"]), Keys: KeyMap(keys), TrustedIssuers: set, Now: now}
 		bundle, origin := c["bundleId"].(string), c["originator"].(string)
 		got := BundleCustodyChainOk(ev, bundle, origin)
-		if got != CustodyChainOk(ev, bundle, origin) {
-			t.Errorf("%v: the two names differ", c["name"])
-		}
 		snSame(t, c["name"].(string), map[string]any{"ok": got}, c["expect"])
 		seen[got] = true
 	}
@@ -133,16 +124,16 @@ func TestSharedNamePostQuantumVector(t *testing.T) {
 	v := loadVector(t)
 	pub := ed25519FromJWK(t, v["robot_public_key_jwk"].(map[string]any))
 	cred := v["pq_robot_identity_credential"].(map[string]any)
-	ml := v["robot_mldsa44_public_multikey"].(string)
-	if !IsPostQuantum(cred) || !IsPq(cred) {
+	ml := v["robot_mldsa_public_multikey"].(string)
+	if !IsPostQuantum(cred) {
 		t.Fatal("the vector's credential carries two signatures")
 	}
-	if !VerifyRobotPostQuantum(cred, pub, ml) || !VerifyPq(cred, pub, ml) {
-		t.Fatal("the vector's credential verifies under both names")
+	if !VerifyRobotPostQuantum(cred, pub, ml) {
+		t.Fatal("the vector's credential verifies")
 	}
 	bad := jsonRoundTrip(t, cred)
 	bad["credentialSubject"].(map[string]any)["make"] = "Other"
-	if VerifyRobotPostQuantum(bad, pub, ml) || VerifyPq(bad, pub, ml) {
+	if VerifyRobotPostQuantum(bad, pub, ml) {
 		t.Fatal("a changed credential verified")
 	}
 	plain := jsonRoundTrip(t, cred)
@@ -163,7 +154,7 @@ func TestSharedNameSignRobotPostQuantum(t *testing.T) {
 			"credentialSubject": map[string]any{"id": s.DID(), "make": "Acme"},
 		}
 	}
-	ml, err := s.PublicKeyMLDSA44Multikey()
+	ml, err := s.PublicKeyMLDSAMultikey()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +169,7 @@ func TestSharedNameSignRobotPostQuantum(t *testing.T) {
 		if len(proofs) != 2 || !IsPostQuantum(signed) {
 			t.Fatalf("%s: want two signatures, got %v", name, signed["proof"])
 		}
-		if !VerifyRobotPostQuantum(signed, s.PublicKeyEd25519(), ml) || !VerifyPq(signed, s.PublicKeyEd25519(), ml) {
+		if !VerifyRobotPostQuantum(signed, s.PublicKeyEd25519(), ml) {
 			t.Fatalf("%s: the credential does not verify", name)
 		}
 		other := newRobot(t, "did:web:robot.example.com")
@@ -200,10 +191,10 @@ func TestSharedNameBundleCustodyTransfer(t *testing.T) {
 	if got == nil || got["id"] != "bundle-1" {
 		t.Fatalf("the transfer did not verify: %v", got)
 	}
-	snSame(t, "verify", got, VerifyCustodyTransfer(tr, keys, now))
+	snSame(t, "verify", got, VerifyBundleCustodyTransfer(tr, keys, now))
 	bad := jsonRoundTrip(t, tr)
 	bad["credentialSubject"].(map[string]any)["epoch"] = 4
-	if VerifyBundleCustodyTransfer(bad, keys, now) != nil || VerifyCustodyTransfer(bad, keys, now) != nil {
+	if VerifyBundleCustodyTransfer(bad, keys, now) != nil || VerifyBundleCustodyTransfer(bad, keys, now) != nil {
 		t.Fatal("a changed transfer verified")
 	}
 	stranger := newRobot(t, "did:web:relay.example.com")
@@ -282,7 +273,7 @@ func TestSharedNamePerceptionAppend(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// PinnedKeys beside TrustedRoots in the robot identity chain
+// PinnedKeys in the robot identity chain
 // ---------------------------------------------------------------------------
 
 type snChain struct {
@@ -292,6 +283,7 @@ type snChain struct {
 
 func snChainScenario(t *testing.T) snChain {
 	t.Helper()
+	realDefaults(t)
 	root := didKeySigner(t, 0x61)
 	maker := newRobot(t, "did:web:maker.example.com")
 	robot := didKeySigner(t, 0x62)
@@ -327,21 +319,19 @@ func snChainScenario(t *testing.T) snChain {
 	return snChain{root, maker, robot, recognized, hw, authority}
 }
 
-func (s snChain) verify(pinned, trusted map[string]ed25519.PublicKey) RobotIdentityChainResult {
+func (s snChain) verify(pinned map[string]ed25519.PublicKey) RobotIdentityChainResult {
 	return VerifyRobotIdentityChain(s.authority, s.recognized, s.hw, VerifyRobotIdentityChainOptions{
-		TrustedRoot: s.root.DID(), RobotPublicKey: s.robot.PublicKeyEd25519(), PinnedKeys: pinned, TrustedRoots: trusted,
+		TrustedRoot: s.root.DID(), RobotPublicKey: s.robot.PublicKeyEd25519(), PinnedKeys: pinned,
+		MLDSAKeys: mldsaPins(s.root, s.maker, s.robot),
 	})
 }
 
 func TestSharedNamePinnedKeysVerifyADidWebMaker(t *testing.T) {
 	s := snChainScenario(t)
 	keys := map[string]ed25519.PublicKey{s.maker.DID(): s.maker.PublicKeyEd25519()}
-	byNew, byOld := s.verify(keys, nil), s.verify(nil, keys)
-	if !reflect.DeepEqual(byNew, byOld) {
-		t.Fatalf("the two names differ: %+v %+v", byNew, byOld)
-	}
-	if !byNew.Ok || !byNew.HardwareRooted || byNew.IssuerDID != s.maker.DID() {
-		t.Fatalf("the chain did not verify: %+v", byNew)
+	got := s.verify(keys)
+	if !got.Ok || !got.HardwareRooted || got.IssuerDID != s.maker.DID() {
+		t.Fatalf("the chain did not verify: %+v", got)
 	}
 }
 
@@ -350,27 +340,10 @@ func TestSharedNameWithoutTheMakersKeyTheChainIsRefused(t *testing.T) {
 	stranger := newRobot(t, "did:web:maker.example.com")
 	wrong := map[string]ed25519.PublicKey{s.maker.DID(): stranger.PublicKeyEd25519()}
 	for label, r := range map[string]RobotIdentityChainResult{
-		"none": s.verify(nil, nil), "pinned": s.verify(wrong, nil), "trusted": s.verify(nil, wrong),
+		"none": s.verify(nil), "wrong key": s.verify(wrong),
 	} {
 		if r.Ok {
 			t.Errorf("%s: the chain verified without the maker's key", label)
-		}
-	}
-}
-
-func TestSharedNamePinnedKeysAndTrustedRootsTogetherAreRefused(t *testing.T) {
-	s := snChainScenario(t)
-	keys := map[string]ed25519.PublicKey{s.maker.DID(): s.maker.PublicKeyEd25519()}
-	for _, r := range []RobotIdentityChainResult{
-		s.verify(keys, keys),
-		s.verify(map[string]ed25519.PublicKey{}, map[string]ed25519.PublicKey{}),
-		// Refused before anything is read.
-		VerifyRobotIdentityChain(nil, nil, nil, VerifyRobotIdentityChainOptions{
-			PinnedKeys: keys, TrustedRoots: keys,
-		}),
-	} {
-		if r.Ok || r.Reason != ReasonPinnedKeysTwice {
-			t.Fatalf("want the both-names refusal, got %+v", r)
 		}
 	}
 }
@@ -632,7 +605,6 @@ func TestSharedNameStatusVectorsWithKeys(t *testing.T) {
 		keys := KeyMap(bindingKeyMap(t, c["keys"]))
 		cred, list := parityMap(c["credential"]), parityMap(c["statusList"])
 		got := snStatusAnswer(CheckRobotCredentialStatus(cred, list, "", keys, now))
-		snSame(t, c["name"].(string), got, snStatusAnswer(CheckCredentialStatusSigned(cred, list, "", keys, now)))
 		snSame(t, c["name"].(string), got, c["expect"])
 		b, _ := json.Marshal(got)
 		seen[string(b)] = true
@@ -668,9 +640,9 @@ func TestSharedNameStatusEditedListIsNeverRead(t *testing.T) {
 		t.Fatal("no case without keys")
 	}
 	cred, list := parityMap(edited["credential"]), parityMap(edited["statusList"])
-	// The earlier name reads the bit when it is given no keys.
+	// CheckCredentialStatus reads the bit with no keys.
 	if res, err := CheckCredentialStatus(cred, list, ""); err != nil || !res {
-		t.Fatalf("the earlier name read %v %v", res, err)
+		t.Fatalf("CheckCredentialStatus read %v %v", res, err)
 	}
 	for label, keys := range map[string]Keys{"none": {}, "empty map": KeyMap(map[string]ed25519.PublicKey{}), "pinned only": PinnedDID(IssuerID(list["issuer"]))} {
 		_, err := CheckRobotCredentialStatus(cred, list, "", keys, snNow)

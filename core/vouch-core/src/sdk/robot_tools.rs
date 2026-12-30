@@ -11,6 +11,11 @@
 //! hardware: the model gets the refusal in plain words, so it can plan
 //! another step. Every decision goes into a hash-chained audit trail.
 //!
+//! Every grant, signed call, approval and hand-over carries two proofs,
+//! Ed25519 and ML-DSA, and both must hold, so each trusted key is a pin with
+//! both public keys. `post_quantum: false` is the opt-out, and it is logged.
+//! An emergency stop counts with its Ed25519 proof alone.
+//!
 //! Vouch Protocol is the permission and record layer. It is not collision
 //! avoidance and not a safety-rated controller: keep the robot's own
 //! emergency stop, limits and safety controller in place.
@@ -20,7 +25,7 @@
 //! use vouch_core::sdk::{AgentIdentity, RobotTool, RobotTools, RobotToolsOptions};
 //!
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
-//! # let (robot, grant, operator_did, operator_key) = (AgentIdentity::create()?, json!({}), "", "");
+//! # let (robot, grant, operator_did, operator_key, operator_mldsa) = (AgentIdentity::create()?, json!({}), "", "", "");
 //! let move_arm = RobotTool::new(
 //!     json!({"name": "move_arm",
 //!            "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
@@ -31,7 +36,8 @@
 //!     vec![move_arm],
 //!     &robot,
 //!     grant,
-//!     json!({operator_did: operator_key}),
+//!     // The operator's pin: both public keys, as a policy's trust.keys has it.
+//!     json!({operator_did: {"ed25519": operator_key, "mldsa": operator_mldsa}}),
 //!     RobotToolsOptions::default(),
 //! )?;
 //! let response = tools.call("move_arm", &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}), None);
@@ -121,7 +127,7 @@ type Read<T> = Arc<dyn Fn() -> std::result::Result<T, BoxError> + Send + Sync>;
 
 /// What a guard can also be given. Every function the guard calls may fail:
 /// a failure counts against the call.
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct RobotToolsOptions {
     /// The robot's position `[x, y, z]` in meters, for a tool with no point.
     pub where_: Option<Read<Value>>,
@@ -143,7 +149,9 @@ pub struct RobotToolsOptions {
                 + Sync,
         >,
     >,
-    /// `{did: key}` of the people who may approve.
+    /// `{did: pin}` of the people who may approve. A pin names both keys,
+    /// `{"ed25519": key, "mldsa": Multikey}`, as a policy's `trust.keys`
+    /// has it.
     pub approvers: Option<Value>,
     /// How many of them must approve (default 1).
     pub threshold: Option<i64>,
@@ -152,7 +160,8 @@ pub struct RobotToolsOptions {
     pub approval_timeout_seconds: Option<f64>,
     /// The emergency stops seen so far.
     pub stops: Option<Read<Value>>,
-    /// `{did: key}` of who may stop this robot.
+    /// `{did: pin}` of who may stop this robot. A stop counts with its
+    /// Ed25519 proof alone.
     pub stop_authorities: Option<Value>,
     /// The fleet names this robot answers to.
     pub fleet: Option<Vec<String>>,
@@ -162,7 +171,7 @@ pub struct RobotToolsOptions {
         Option<Arc<dyn Fn(&str) -> std::result::Result<Value, BoxError> + Send + Sync>>,
     /// The robot's latest signed heartbeat.
     pub heartbeat: Option<Read<Option<Value>>>,
-    /// `{did: key}` of robots that may message this one.
+    /// `{did: pin}` of robots that may message this one.
     pub peers: Option<Value>,
     /// Where messages already read are kept (in memory by default).
     pub peer_replay_store: Option<Arc<dyn ReplayStore>>,
@@ -181,6 +190,52 @@ pub struct RobotToolsOptions {
     /// would wait forever); keep it short, and hand slow work to a thread.
     #[allow(clippy::type_complexity)]
     pub on_record: Option<Arc<dyn Fn(&str) -> std::result::Result<(), BoxError> + Send + Sync>>,
+    /// Both proofs, Ed25519 and ML-DSA (true by default): the robot signs
+    /// with its ML-DSA key too, and every signer needs its ML-DSA proof.
+    /// False is the opt-out, and it is logged: the robot signs with its
+    /// Ed25519 key alone, and a signer pinned by its Ed25519 key alone is
+    /// accepted. A pinned ML-DSA key still needs its proof.
+    pub post_quantum: bool,
+    /// The robot's ML-DSA key pair, for a robot identity that holds none
+    /// (one made with [`AgentIdentity::load`]). An identity made with
+    /// [`AgentIdentity::create`] or [`AgentIdentity::load_saved`] holds its
+    /// own, and then this stays None.
+    pub mldsa_key: Option<Arc<crate::pq::MlDsaKeyPair>>,
+}
+
+impl Default for RobotToolsOptions {
+    fn default() -> Self {
+        RobotToolsOptions {
+            where_: None,
+            near_humans: None,
+            zone: None,
+            resolve: None,
+            approve: None,
+            approvers: None,
+            threshold: None,
+            approval_timeout_seconds: None,
+            stops: None,
+            stop_authorities: None,
+            fleet: None,
+            status_lists: None,
+            heartbeat: None,
+            peers: None,
+            peer_replay_store: None,
+            repeat_window_seconds: None,
+            clock: None,
+            utc_offset_minutes: None,
+            on_record: None,
+            post_quantum: true,
+            mldsa_key: None,
+        }
+    }
+}
+
+/// Log the opt-out sentence the core gives, when it gives one.
+fn log_warning(answer: &Value) {
+    if let Some(words) = answer["warning"].as_str() {
+        eprintln!("{words}");
+    }
 }
 
 /// Whether a work area grant's limits have shift windows (times of day the
@@ -226,6 +281,9 @@ struct State {
 pub struct RobotTools {
     robot_did: String,
     seed_b64: Zeroizing<String>,
+    /// The robot's ML-DSA key pair, `(secret, public)` in standard base64,
+    /// left out with the opt-out.
+    mldsa_b64: Option<(Zeroizing<String>, String)>,
     grant: Value,
     trust: Value,
     tools: BTreeMap<String, (Value, ToolFn)>,
@@ -258,9 +316,11 @@ fn error_of(e: &BoxError) -> String {
 
 impl RobotTools {
     /// Guard `tools` for the robot `robot` (its identity signs each call
-    /// under the grant), with the robot's `grant` (a `RobotToolGrant`) and
-    /// `trust`, `{did: key}` of the operators whose grants the robot
-    /// accepts. An error says what to fix.
+    /// under the grant, with its Ed25519 and ML-DSA keys), with the robot's
+    /// `grant` (a `RobotToolGrant`) and `trust`, `{did: pin}` of the
+    /// operators whose grants the robot accepts. A pin names both keys,
+    /// `{"ed25519": key, "mldsa": Multikey}`, as a policy's `trust.keys`
+    /// has it. An error says what to fix.
     pub fn new(
         tools: Vec<RobotTool>,
         robot: &AgentIdentity,
@@ -281,9 +341,29 @@ impl RobotTools {
         }
         let seed = Zeroizing::new(robot.seed()?);
         let seed_b64 = Zeroizing::new(STANDARD.encode(seed.as_slice()));
+        let given = options.mldsa_key.as_ref().map(|pair| {
+            (
+                Zeroizing::new(STANDARD.encode(pair.secret_key().as_slice())),
+                STANDARD.encode(pair.public_key()),
+            )
+        });
+        let held = robot
+            .mldsa_key_texts()
+            .map(|(secret, public)| (Zeroizing::new(secret), public));
+        if given.is_some() && held.is_some() {
+            return Err(crate::rule_request::refused(
+                "the robot's identity holds its own ML-DSA key, so leave mldsa_key out",
+            ));
+        }
+        let mldsa_b64 = given.or(held).filter(|_| options.post_quantum);
+        let mut robot_json = json!({"did": robot.did()});
+        if let Some((_, public)) = &mldsa_b64 {
+            robot_json["mldsaPublicKey"] = public.clone().into();
+        }
         let mut request = json!({
             "fn": "start",
-            "robot": {"did": robot.did()},
+            "robot": robot_json,
+            "postQuantum": options.post_quantum,
             "grant": grant,
             "trust": trust,
             "tools": tools.iter().map(|t| t.spec.clone()).collect::<Vec<_>>(),
@@ -311,6 +391,7 @@ impl RobotTools {
             }
         }
         let started = rules(request)?;
+        log_warning(&started);
         let mut by_name = BTreeMap::new();
         for (spec, tool) in started["tools"].as_array().into_iter().flatten().zip(tools) {
             let name = spec["name"].as_str().unwrap_or_default().to_string();
@@ -329,6 +410,7 @@ impl RobotTools {
         Ok(RobotTools {
             robot_did: robot.did().to_string(),
             seed_b64,
+            mldsa_b64,
             declarations,
             resource: started["resource"].clone(),
             grant,
@@ -438,6 +520,7 @@ impl RobotTools {
             "robot": {"did": self.robot_did},
             "grant": self.grant,
             "trust": self.trust,
+            "postQuantum": self.options.post_quantum,
             "nowMs": self.now_ms(),
             // Shift windows need it: the guard is not made without it
             // (RobotTools::new), and the core refuses the check too.
@@ -451,10 +534,16 @@ impl RobotTools {
     /// wiped and taken out again, so `req` can be used for a second call.
     fn signed_rules(&self, req: &mut Value) -> Result<Value> {
         req["robot"]["seed"] = (*self.seed_b64).clone().into();
+        if let Some((secret, public)) = &self.mldsa_b64 {
+            req["robot"]["mldsaSecretKey"] = (**secret).clone().into();
+            req["robot"]["mldsaPublicKey"] = public.clone().into();
+        }
         let text = crate::jcs::exact_json_text(req);
         if let Some(robot) = req["robot"].as_object_mut() {
-            if let Some(Value::String(mut seed)) = robot.remove("seed") {
-                seed.zeroize();
+            for k in ["seed", "mldsaSecretKey", "mldsaPublicKey"] {
+                if let Some(Value::String(mut secret)) = robot.remove(k) {
+                    secret.zeroize();
+                }
             }
         }
         crate::robot_tools::rules_json_text(text)
@@ -960,21 +1049,34 @@ fn peer_store() -> &'static Arc<dyn ReplayStore> {
 /// A signed message from robot `sender` to the robot whose DID is `to`,
 /// read with [`RobotTools::read_peer_message`].
 pub fn robot_peer_message(sender: &AgentIdentity, to: &str, text: &str) -> Result<Value> {
-    let seed = Zeroizing::new(STANDARD.encode(Zeroizing::new(sender.seed()?).as_slice()));
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
     rules(json!({
         "fn": "peerMessage",
-        "sender": {"did": sender.did(), "seed": &*seed},
+        "sender": signer_json(sender, true)?,
         "to": to,
         "text": text,
         "nowMs": now,
     }))
 }
 
+/// A signer as the core rules take it: its DID, its seed and, unless
+/// `post_quantum` is false, its ML-DSA key pair. Every string is wiped
+/// when the request is run.
+fn signer_json(signer: &AgentIdentity, post_quantum: bool) -> Result<Value> {
+    let seed = Zeroizing::new(signer.seed()?);
+    let mut out = json!({"did": signer.did(), "seed": STANDARD.encode(seed.as_slice())});
+    if let Some((secret, public)) = signer.mldsa_key_texts().filter(|_| post_quantum) {
+        let secret = Zeroizing::new(secret);
+        out["mldsaSecretKey"] = (*secret).clone().into();
+        out["mldsaPublicKey"] = public.into();
+    }
+    Ok(out)
+}
+
 /// What [`issue_robot_grant`] is given beside the operator.
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct RobotGrantOptions {
     /// The robot's DID (any DID, did:web included).
     pub robot: String,
@@ -994,6 +1096,26 @@ pub struct RobotGrantOptions {
     pub resource: Option<String>,
     /// The work area's grant id (default a fresh `urn:uuid:`).
     pub grant_id: Option<String>,
+    /// Both proofs, Ed25519 and ML-DSA (true by default). False signs both
+    /// grants with the Ed25519 key alone, which a robot accepts only when
+    /// its guard runs with `post_quantum` false too.
+    pub post_quantum: bool,
+}
+
+impl Default for RobotGrantOptions {
+    fn default() -> Self {
+        RobotGrantOptions {
+            robot: String::new(),
+            tools: Vec::new(),
+            area: Value::Null,
+            valid_seconds: 0,
+            limits: None,
+            rate: None,
+            resource: None,
+            grant_id: None,
+            post_quantum: true,
+        }
+    }
 }
 
 /// A robot's grant for its tools (a `RobotToolGrant`), signed by
@@ -1001,13 +1123,13 @@ pub struct RobotGrantOptions {
 /// area grant with its area and physical limits. Give it to
 /// [`RobotTools::new`]; the robot trusts the operator's key.
 pub fn issue_robot_grant(operator: &AgentIdentity, options: &RobotGrantOptions) -> Result<Value> {
-    let seed = Zeroizing::new(STANDARD.encode(Zeroizing::new(operator.seed()?).as_slice()));
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64);
     rules(json!({
         "fn": "issueGrant",
-        "operator": {"did": operator.did(), "seed": &*seed},
+        "operator": signer_json(operator, options.post_quantum)?,
+        "postQuantum": options.post_quantum,
         "robot": options.robot,
         "tools": options.tools,
         "area": options.area,
@@ -1021,7 +1143,7 @@ pub fn issue_robot_grant(operator: &AgentIdentity, options: &RobotGrantOptions) 
 }
 
 /// What [`check_motor_command`] is given beside the order.
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct MotorCommand {
     /// Where the command moves to, `[x, y, z]` in meters.
     pub point: Vec<f64>,
@@ -1035,21 +1157,48 @@ pub struct MotorCommand {
     pub zone: Option<String>,
     /// The emergency stops seen so far, with who may stop the robot.
     pub stops: Option<Value>,
-    /// `{did: key}` of who may stop the robot.
+    /// `{did: pin}` of who may stop the robot. A stop counts with its
+    /// Ed25519 proof alone.
     pub stop_authorities: Option<Value>,
     /// The fleet names the robot answers to.
     pub fleet: Option<Vec<String>>,
-    /// The robot's public key (32 bytes), for a robot whose DID is not a
-    /// did:key (a did:web robot, for example). Without it such a command is
-    /// refused with `robot_key_needed`. Take it from the controller's own
-    /// configuration, never from the order or a message: it is what ties the
-    /// order to the robot. It only checks the robot's own signature: it
-    /// never lets the robot start a grant.
-    pub robot_key: Option<Vec<u8>>,
+    /// The robot's pin, `{"ed25519": key, "mldsa": Multikey}`: the order
+    /// carries two proofs, and the pin's ML-DSA key checks the second. A
+    /// did:key robot carries its Ed25519 key in its DID, and its pin still
+    /// names its ML-DSA key. Any other robot (did:web, for example) is
+    /// refused with `robot_key_needed` without it. Take it from the
+    /// controller's own configuration, never from the order or a message:
+    /// it is what ties the order to the robot. It only checks the robot's
+    /// own signature: it never lets the robot start a grant.
+    pub robot_key: Option<Value>,
     /// The time to check at (default: now).
     pub now: Option<SystemTime>,
     /// The local time's offset from UTC in minutes.
     pub utc_offset_minutes: Option<i64>,
+    /// Both proofs (true by default). False is the opt-out, for a robot
+    /// whose guard runs with it, and it is logged: an order or grant signed
+    /// with the Ed25519 key alone is accepted when its signer's pin names
+    /// no ML-DSA key.
+    pub post_quantum: bool,
+}
+
+impl Default for MotorCommand {
+    fn default() -> Self {
+        MotorCommand {
+            point: Vec::new(),
+            force_n: None,
+            speed_mps: None,
+            near_humans: None,
+            zone: None,
+            stops: None,
+            stop_authorities: None,
+            fleet: None,
+            robot_key: None,
+            now: None,
+            utc_offset_minutes: None,
+            post_quantum: true,
+        }
+    }
 }
 
 /// What [`check_motor_command`] found: send the command only when `ok`.
@@ -1065,7 +1214,8 @@ pub struct MotorCheck {
 
 /// Check one motor command on the robot's side against a signed order from
 /// a hand-off tool ([`RobotCall::order`]): no trusted stop, the order signed
-/// by `robot` under a grant from someone in `trust` and holding now, no
+/// by `robot` under a grant from someone in `trust` (`{did: pin}`) and
+/// holding now, both proofs checked, no
 /// revocation (`status_lists` fetches a list by URL), the point inside the
 /// signed work area and the force, speed, people-near flag and zone inside
 /// the signed limits.
@@ -1098,9 +1248,10 @@ pub fn check_motor_command(
         "nowMs": ms,
         "utcOffsetMinutes": command.utc_offset_minutes,
         "statusFetch": status_lists.is_some(),
+        "postQuantum": command.post_quantum,
     });
     if let Some(key) = &command.robot_key {
-        req["robotKey"] = STANDARD.encode(key).into();
+        req["robotKey"] = key.clone();
     }
     if let Some(stops) = &command.stops {
         req["stops"] = stops.clone();
@@ -1122,6 +1273,7 @@ pub fn check_motor_command(
             }
             continue;
         }
+        log_warning(&answer);
         return Ok(MotorCheck {
             ok: answer["ok"] == true,
             reasons: answer["reasons"]

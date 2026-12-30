@@ -30,7 +30,7 @@ class World:
     def __init__(self):
         self.governor, self.worker = _signer(), _signer().did
         key = {self.governor.did: self.governor.get_public_key_multikey()}
-        self.tools = [gv.WorkerEpochs(key), gv.WorkerEpochs(key)]
+        self.tools = [gv.AuthorityEpochs(key), gv.AuthorityEpochs(key)]
         self.sent = []
 
     def publish(self, state):
@@ -620,7 +620,7 @@ def test_a_second_governor_key_on_one_worker_is_logged(world, caplog):
     worker, so a second key moves the first one's worker. The log says so."""
     second = _signer()
     keys = {g.did: g.get_public_key_multikey() for g in (world.governor, second)}
-    world.tools = [gv.WorkerEpochs(keys), gv.WorkerEpochs(keys)]
+    world.tools = [gv.AuthorityEpochs(keys), gv.AuthorityEpochs(keys)]
     store = MemoryLimitStore()
     first = world.issuing(store=store)
     first.start(world.worker)

@@ -32,7 +32,7 @@ func TestKeyFileWithAnSLHDSAKey(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if !bytes.Equal(id.slhdsa128, slh) || !bytes.Equal(id.seed, seed) || (id.mldsa44 != nil) != ml {
+		if !bytes.Equal(id.slhdsa128, slh) || !bytes.Equal(id.seed, seed) || (id.mldsa != nil) != ml {
 			t.Fatalf("%s: the key file was not read back whole", name)
 		}
 	}
@@ -46,7 +46,7 @@ func TestKeyFileWithAnSLHDSAKey(t *testing.T) {
 	if err != nil || source != pqSaved {
 		t.Fatalf("newSigner: %v (%s)", err, source)
 	}
-	cred, err := s.SignHybrid(signer.SignOptions{Intent: map[string]any{
+	cred, err := s.SignPostQuantum(signer.SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x.example/a",
 	}})
 	if err != nil {

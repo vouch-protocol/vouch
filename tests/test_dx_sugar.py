@@ -1,7 +1,7 @@
 """
 Tests for the additive developer-experience sugar:
 
-  1. vouch.Agent              - one object holding identity + signer
+  1. vouch.AgentIdentity              - one object holding identity + signer
   2. vouch.sign / vouch.verify - top-level one-liners
   3. Signer.sign(action=, target=, resource=) named-arg intent
   4. vouch.verify default DID resolution, including did:key (offline)
@@ -19,7 +19,7 @@ import json
 import pytest
 
 import vouch
-from vouch import Agent, Signer, Verifier, generate_identity, sign, verify
+from vouch import AgentIdentity, Signer, Verifier, generate_identity, sign, verify
 from vouch.credential import Credential
 from vouch.verifier import REASON_UNPINNED_DID_KEY
 
@@ -36,7 +36,7 @@ def test_from_keypair_matches_manual_construction(keypair):
     cred = s1.sign(intent=INTENT)
     ok, passport = Verifier.verify(cred, public_key=keypair.public_key_jwk)
     assert ok
-    assert passport.iss == keypair.did
+    assert passport.issuer == keypair.did
 
 
 def test_from_keypair_requires_did():
@@ -56,9 +56,9 @@ def test_generate_identity_without_a_domain_is_a_did_key():
     # It signs at once, and anyone who names the DID verifies it offline.
     credential = Signer.from_keypair(kp).sign(intent=INTENT)
     ok, passport = vouch.verify(
-        credential, trusted_roots=[kp.did], allow_did_resolution=False, replay_store=False
+        credential, trusted_root=[kp.did], allow_did_resolution=False, replay_store=False
     )
-    assert ok and passport.iss == kp.did
+    assert ok and passport.issuer == kp.did
 
 
 # ---------------------------------------------------------------------------
@@ -133,7 +133,7 @@ def test_verify_accepts_json_string(keypair):
 
 
 def test_agent_mint_sign_self_verify():
-    agent = Agent("agent.example", persist=False)
+    agent = AgentIdentity("agent.example", persist=False)
     assert agent.did == "did:web:agent.example"
     signed = agent.sign(action="read", target="did:web:files", resource="https://files/x")
     ok, who = agent.verify(signed)  # knows its own key, no network
@@ -143,19 +143,19 @@ def test_agent_mint_sign_self_verify():
 
 
 def test_agent_did_key_when_no_domain():
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     assert agent.did.startswith("did:key:")
     signed = agent.sign(action="write", target="t", resource="r")
     # A named did:key resolves offline through the default verify path.
-    ok, who = verify(signed, trusted_roots=[agent.did])
+    ok, who = verify(signed, trusted_root=[agent.did])
     assert ok
     assert who.issuer == agent.did
 
 
 def test_agent_load_roundtrip():
-    agent = Agent("agent.example", persist=False, allow_key_export=True)
+    agent = AgentIdentity("agent.example", persist=False, allow_key_export=True)
     signed = agent.sign(intent=INTENT)
-    reloaded = Agent.load(agent.private_key_jwk, agent.did)
+    reloaded = AgentIdentity.load(agent.private_key_jwk, agent.did)
     assert reloaded.did == agent.did
     assert reloaded.public_key_jwk == agent.public_key_jwk
     ok, _ = reloaded.verify(signed)
@@ -163,15 +163,15 @@ def test_agent_load_roundtrip():
 
 
 def test_agent_from_keypair(keypair):
-    agent = Agent.from_keypair(keypair)
+    agent = AgentIdentity.from_keypair(keypair)
     signed = agent.sign(intent=INTENT)
     ok, _ = Verifier.verify(signed, public_key=keypair.public_key_jwk)
     assert ok
 
 
 def test_agent_verify_other_issuer_offline_key():
-    a = Agent("a.example", persist=False)
-    b = Agent("b.example", persist=False)
+    a = AgentIdentity("a.example", persist=False)
+    b = AgentIdentity("b.example", persist=False)
     signed_by_b = b.sign(intent=INTENT)
     # a does not know b's key and b is did:web (no network here); an explicit
     # key still verifies offline.
@@ -181,8 +181,8 @@ def test_agent_verify_other_issuer_offline_key():
 
 
 def test_agent_delegate_and_chain():
-    principal = Agent("principal.example", persist=False)
-    worker = Agent("worker.example", persist=False)
+    principal = AgentIdentity("principal.example", persist=False)
+    worker = AgentIdentity("worker.example", persist=False)
     # A grant names its delegatee; only that agent can chain under it.
     grant = principal.delegate(
         action="charge", target="api.bank", resource="https://api.bank/invoices", to=worker.did
@@ -204,25 +204,25 @@ def test_agent_delegate_and_chain():
 
 
 def test_did_key_resolves_without_network():
-    agent = Agent(persist=False)  # did:key
+    agent = AgentIdentity(persist=False)  # did:key
     signed = agent.sign(intent=INTENT)
     # Not named, a did:key is refused: anyone can make one.
     assert verify(signed).reason == REASON_UNPINNED_DID_KEY
-    ok, who = verify(signed, trusted_roots=[agent.did])  # named -> resolved from did:key
+    ok, who = verify(signed, trusted_root=[agent.did])  # named -> resolved from did:key
     assert ok
     assert who.issuer == agent.did
 
 
 def test_did_key_resolution_allowed_even_offline_flag():
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     signed = agent.sign(intent=INTENT)
     # did:key needs no network, so it works with resolution disabled too.
-    ok, _ = verify(signed, trusted_roots=[agent.did], allow_did_resolution=False)
+    ok, _ = verify(signed, trusted_root=[agent.did], allow_did_resolution=False)
     assert ok
 
 
 def test_did_key_tampered_credential_fails():
-    agent = Agent(persist=False)
+    agent = AgentIdentity(persist=False)
     signed = agent.sign(intent=INTENT)
     signed["credentialSubject"]["intent"]["resource"] = "https://files/evil"
     ok, _ = verify(signed)
@@ -241,7 +241,7 @@ def test_passport_accessors(keypair):
     assert p.action == "read"
     assert p.target == "did:web:files"
     assert p.resource == "https://files/x"
-    assert p.issuer == p.iss == keypair.did
+    assert p.issuer == p.issuer == keypair.did
     assert p.is_expired is False
 
 
@@ -301,12 +301,12 @@ def test_credential_wrapper_rejects_bad_input():
 @pytest.fixture
 def did_key_agent():
     """A did:key agent whose credentials verify offline (no network)."""
-    return Agent(persist=False)
+    return AgentIdentity(persist=False)
 
 
 def _guard_for(*dids, any_issuer=False, action="*"):
     from vouch.guard import Guard
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.policy import Policy
 
     trust = {"allowAnyIssuer": True} if any_issuer else {"issuers": list(dids)}
@@ -321,7 +321,7 @@ def _guard_for(*dids, any_issuer=False, action="*"):
             },
             env={},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 
@@ -355,7 +355,7 @@ def test_require_rejects_unsigned(did_key_agent):
 def test_require_rejects_untrusted_issuer(did_key_agent):
     from vouch.guard import require
 
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
 
     @require(_guard_for(did_key_agent.did), action="read", resource=_resource)
     def write_file(path):
@@ -423,7 +423,7 @@ def test_new_symbols_exported():
 
     assert Credential.__module__ == "vouch.credential"
     for name in (
-        "Agent",
+        "AgentIdentity",
         "sign",
         "verify",
         "Guard",
@@ -449,8 +449,8 @@ def test_new_symbols_exported():
     ids=["action", "target", "resource"],
 )
 def test_agent_cannot_sign_wider_than_its_grant(intent):
-    principal = Agent("principal.example", persist=False)
-    worker = Agent(persist=False)
+    principal = AgentIdentity("principal.example", persist=False)
+    worker = AgentIdentity(persist=False)
     grant = principal.delegate(
         action="charge", target="api.bank", resource="https://api.bank/invoices", to=worker.did
     )
@@ -461,8 +461,8 @@ def test_agent_cannot_sign_wider_than_its_grant(intent):
 def test_agent_chain_verifies_and_widened_chain_does_not():
     from vouch.verifier import verify_delegation_chain
 
-    principal = Agent("principal.example", persist=False)
-    worker = Agent(persist=False)
+    principal = AgentIdentity("principal.example", persist=False)
+    worker = AgentIdentity(persist=False)
     grant = principal.delegate(
         action="charge", target="api.bank", resource="https://api.bank/invoices", to=worker.did
     )
@@ -473,13 +473,13 @@ def test_agent_chain_verifies_and_widened_chain_does_not():
         resource="https://api.bank/invoices/42",
         parent_credential=grant,
     )
-    assert verify_delegation_chain(good, trusted_roots=roots) is None
+    assert verify_delegation_chain(good, trusted_root=roots) is None
     # The key resolves, but the root is not one the verifier trusts.
     assert (
         verify_delegation_chain(
             good,
             key_resolver=lambda did: roots.get(did),
-            trusted_roots=["did:web:someone.else"],
+            trusted_root=["did:web:someone.else"],
         )
         == "untrusted_principal"
     )
@@ -492,4 +492,4 @@ def test_agent_chain_verifies_and_widened_chain_does_not():
         resource="https://api.bank/invoices/42",
         delegation_chain=links,
     )
-    assert verify_delegation_chain(widened, trusted_roots=roots) == "scope_exceeds_parent:action"
+    assert verify_delegation_chain(widened, trusted_root=roots) == "scope_exceeds_parent:action"

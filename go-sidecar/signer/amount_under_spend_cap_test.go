@@ -225,7 +225,7 @@ func TestAFleetLeafWithNoAmountUnderACapIsRefused(t *testing.T) {
 	roots := map[string][]byte{w.root.did: w.root.pub}
 	leaf := w.raw(t, payIntent(nil))
 	chain := append(append([]map[string]any{}, w.grants...), leaf)
-	if r := signer.VerifyDelegatedChain(chain, signer.VerifyDelegatedChainOptions{TrustedRoots: roots}); r.OK {
+	if r := signer.VerifyDelegatedChain(chain, signer.VerifyDelegatedChainOptions{TrustedRoot: roots}); r.OK {
 		t.Fatal("a fleet leaf with no amount under a cap verified")
 	}
 	honest, err := w.b.sign.Sign(signer.SignOptions{Intent: payIntent(map[string]any{"amount": 50}), ParentChain: w.grants})
@@ -233,7 +233,7 @@ func TestAFleetLeafWithNoAmountUnderACapIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	chain = append(append([]map[string]any{}, w.grants...), honest)
-	if r := signer.VerifyDelegatedChain(chain, signer.VerifyDelegatedChainOptions{TrustedRoots: roots}); !r.OK {
+	if r := signer.VerifyDelegatedChain(chain, signer.VerifyDelegatedChainOptions{TrustedRoot: roots}); !r.OK {
 		t.Fatalf("an honest fleet leaf: %s", r.Reason)
 	}
 }

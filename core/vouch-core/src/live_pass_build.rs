@@ -65,6 +65,17 @@ pub struct LivePassParts<'a> {
     pub authority: Option<&'a LivePassAuthority>,
     /// The heartbeat session it renews.
     pub session_id: Option<&'a str>,
+    /// For a job pass: the session key and the card it is for.
+    pub job: Option<JobPassParts<'a>>,
+}
+
+/// What makes a live pass a job pass: the member's session key (an Ed25519
+/// Multikey) and the digest of the card it works under. A job pass has one
+/// issuer, the card's vitals, and lasts at most [`crate::job::JOB_PASS_SECONDS`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct JobPassParts<'a> {
+    pub session_key: &'a str,
+    pub card_digest: &'a str,
 }
 
 /// A time in whole seconds, as the live pass writes it. None before the year 1
@@ -167,6 +178,22 @@ pub fn build_live_pass(parts: &LivePassParts) -> Result<Map<String, Value>> {
     }
     if let Some(session) = parts.session_id {
         subject.insert("sessionId".into(), session.into());
+    }
+    if let Some(job) = parts.job {
+        if parts.valid_seconds > crate::job::JOB_PASS_SECONDS as u64 {
+            return Err(refuse("a job pass lasts at most 30 seconds"));
+        }
+        if parts.vitals_dids.len() != 1 {
+            return Err(refuse("a job pass has one issuer: the card's vitals"));
+        }
+        if crate::session_proof::session_key_bytes(job.session_key).is_none() {
+            return Err(refuse("the session key must be an Ed25519 Multikey"));
+        }
+        if job.card_digest.is_empty() {
+            return Err(refuse("the card digest must be a non-empty string"));
+        }
+        subject.insert("sessionKey".into(), job.session_key.into());
+        subject.insert("job".into(), job.card_digest.into());
     }
     let (Some(valid_from), Some(valid_until)) = (written(issued), written(expires)) else {
         return Err(refuse(
@@ -349,7 +376,41 @@ mod tests {
             live_pass_id: Some("urn:uuid:00000000-0000-4000-8000-000000000001"),
             authority: None,
             session_id: Some("urn:uuid:s"),
+            job: None,
         }
+    }
+
+    #[test]
+    fn a_job_pass_names_the_session_key_and_the_card() {
+        let v = ["did:web:vitals.example.com".to_string()];
+        let scope = ["agent_actions".to_string()];
+        let key = crate::session_proof::session_key_of(&[3u8; 32]).unwrap();
+        let mut p = parts(&v, &scope);
+        p.valid_seconds = 30;
+        p.job = Some(JobPassParts {
+            session_key: &key,
+            card_digest: "uCARD",
+        });
+        let pass = build_live_pass(&p).unwrap();
+        assert_eq!(pass["credentialSubject"]["sessionKey"], json!(key));
+        assert_eq!(pass["credentialSubject"]["job"], json!("uCARD"));
+        // Longer than 30 seconds, two issuers, or a key that is not one: refused.
+        p.valid_seconds = 31;
+        assert!(build_live_pass(&p).is_err());
+        p.valid_seconds = 30;
+        let two = [
+            "did:web:a.example".to_string(),
+            "did:web:b.example".to_string(),
+        ];
+        let mut q = parts(&two, &scope);
+        q.valid_seconds = 30;
+        q.job = p.job;
+        assert!(build_live_pass(&q).is_err());
+        p.job = Some(JobPassParts {
+            session_key: "zNotAKey",
+            card_digest: "uCARD",
+        });
+        assert!(build_live_pass(&p).is_err());
     }
 
     #[test]

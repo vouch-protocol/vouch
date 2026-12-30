@@ -60,6 +60,9 @@ struct CallOptions {
   // The grant, or grant chain, to sign under, as JSON. Empty takes the one
   // VOUCH_GRANT names.
   std::string parent_credential;
+  // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
+  // Ed25519 key alone, as an identity whose key is held elsewhere must.
+  bool post_quantum = true;
 };
 
 // What sign_tools signs each call for. Empty means left out.
@@ -71,6 +74,9 @@ struct SignToolsOptions {
   std::string amount;    // the argument that holds what a call spends
   std::string parent_credential;
   int64_t valid_seconds = 0;
+  // Each call carries both proofs, Ed25519 and ML-DSA. false signs with the
+  // Ed25519 key alone, as an identity whose key is held elsewhere must.
+  bool post_quantum = true;
   // Called with each credential and tool name before the function runs.
   std::function<void(const std::string&, const std::string&)> on_signed;
 };
@@ -84,7 +90,7 @@ namespace detail {
 
 struct CallAccess {
   // One rule of the core, its refusal given back rather than thrown.
-  static Json core(const Json& request) { return Agent::ask_core(vouch_identity_rules, request); }
+  static Json core(const Json& request) { return AgentIdentity::ask_core(vouch_identity_rules, request); }
 
   struct Grant {
     Json parent;  // null when there is none
@@ -92,7 +98,7 @@ struct CallAccess {
     bool named = false;
   };
 
-  static Grant grant_under(const Agent& agent, const std::string& given) {
+  static Grant grant_under(const AgentIdentity& agent, const std::string& given) {
     Grant out;
     if (!given.empty()) {
       try {
@@ -107,14 +113,15 @@ struct CallAccess {
     Json request = Json::object();
     request.set("fn", Json::text("grant"));
     request.set("did", Json::text(agent.did_));
-    out.parent = Agent::store(request).at("parentCredential");
+    out.parent = AgentIdentity::store(request).at("parentCredential");
     if (!out.parent.is_null()) out.under = " under the grant VOUCH_GRANT names";
     return out;
   }
 
   // Sign the core's "sign" object. The grant VOUCH_GRANT names is read where
   // every credential is made, so only a grant the caller named goes in.
-  static std::string sign(const Agent& agent, const Json& sign, const std::string& parent) {
+  static std::string sign(const AgentIdentity& agent, const Json& sign, const std::string& parent,
+                          bool post_quantum) {
     Json what = Json::object();
     for (const char* name : {"action", "target", "resource", "amount"}) {
       if (const Json* value = sign.find(name)) {
@@ -124,7 +131,7 @@ struct CallAccess {
     const Json* valid = sign.find("validSeconds");
     const int64_t seconds =
         valid != nullptr && !valid->is_null() ? static_cast<int64_t>(valid->as_number()) : 0;
-    return agent.made(std::move(what), seconds, Amount(), parent, false);
+    return agent.made(std::move(what), seconds, Amount(), parent, post_quantum);
   }
 
   // The arguments must be one JSON object.
@@ -148,10 +155,8 @@ struct CallAccess {
         throw CallNotSent(tool + " was not sent: the tool list cannot be read");
       }
       std::string next;
-      for (const char* name : {"nextCursor", "next_cursor"}) {
-        const Json* found = page.find(name);
-        if (next.empty() && found != nullptr && found->is_text()) next = found->as_text();
-      }
+      const Json* found = page.find("nextCursor");
+      if (found != nullptr && found->is_text()) next = found->as_text();
       Json request = Json::object();
       request.set("fn", Json::text("readListing"));
       optional(request, "seen", session.seen);
@@ -178,7 +183,7 @@ struct CallAccess {
     }
   }
 
-  static std::string run(const Agent& agent, McpSession& session, const std::string& tool,
+  static std::string run(const AgentIdentity& agent, McpSession& session, const std::string& tool,
                          const std::string& arguments, const CallOptions& options) {
     if (tool.empty()) {
       throw std::invalid_argument("call() takes the tool's name as text, such as \"read_customer\"");
@@ -233,7 +238,8 @@ struct CallAccess {
       const std::string start = round == 1 ? tool + " was not sent" : rounds.at("notSent").as_text();
       std::string credential;
       try {
-        credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string());
+        credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string(),
+                          options.post_quantum);
       } catch (const VouchError& e) {
         throw CallNotSent(start + ": it cannot be signed" + grant.under + " (" + e.what() + ")");
       }
@@ -259,7 +265,7 @@ struct CallAccess {
     }
   }
 
-  static std::string run_tool(const Agent& agent, const std::string& name, const ToolFunction& function,
+  static std::string run_tool(const AgentIdentity& agent, const std::string& name, const ToolFunction& function,
                               const SignToolsOptions& options, const std::string& arguments) {
     const std::string cannot = name + " was not run: ";
     Json given;
@@ -289,7 +295,8 @@ struct CallAccess {
     if (const Json* why = answer.find("refusal")) throw SigningRefused(why->as_text());
     std::string credential;
     try {
-      credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string());
+      credential = sign(agent, answer.at("sign"), grant.named ? options.parent_credential : std::string(),
+                        options.post_quantum);
     } catch (const VouchError& e) {
       throw SigningRefused(cannot + "it cannot be signed" + grant.under + " (" + e.what() + ")");
     }
@@ -300,19 +307,19 @@ struct CallAccess {
 
 }  // namespace detail
 
-inline std::string Agent::call(McpSession& session, const std::string& tool,
+inline std::string AgentIdentity::call(McpSession& session, const std::string& tool,
                                const std::string& arguments) const {
   return detail::CallAccess::run(*this, session, tool, arguments, CallOptions());
 }
 
-inline std::string Agent::call(McpSession& session, const std::string& tool, const std::string& arguments,
+inline std::string AgentIdentity::call(McpSession& session, const std::string& tool, const std::string& arguments,
                                const CallOptions& options) const {
   return detail::CallAccess::run(*this, session, tool, arguments, options);
 }
 
 // Wrap each function so that every call is signed by `agent` before it runs. A
 // call that cannot be signed does not run.
-inline std::map<std::string, SignedTool> sign_tools(const Agent& agent,
+inline std::map<std::string, SignedTool> sign_tools(const AgentIdentity& agent,
                                                     const std::map<std::string, ToolFunction>& tools,
                                                     const SignToolsOptions& options = SignToolsOptions()) {
   std::map<std::string, SignedTool> out;

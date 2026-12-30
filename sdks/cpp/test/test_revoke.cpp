@@ -15,6 +15,7 @@
 #include <thread>
 #include <vector>
 
+#include "pinned_keys.hpp"
 #include "vouch_guard.hpp"
 
 namespace fs = std::filesystem;
@@ -160,8 +161,10 @@ static void test_vector(const Json& vector) {
 
 // -- a guard ---------------------------------------------------------------------------
 
-static std::string policy_for(const std::string& did, const std::string& checks = "") {
-  return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"" + did + "\"]},\n" + checks +
+static std::string policy_for(const vouch::AgentIdentity& agent, const std::string& checks = "") {
+  const std::string did = agent.did();
+  return "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"keys\": " + pinned_keys({&agent}) +
+         ", \"issuers\": [\"" + did + "\"]},\n" + checks +
          "  \"rules\": [{\"did\": \"" + did +
          "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n";
 }
@@ -169,7 +172,7 @@ static std::string policy_for(const std::string& did, const std::string& checks 
 static void test_guard_flow() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Folder folder;
-  const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+  const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
   const vouch::Guard gate(vouch::Policy::load(policy));
   const vouch::Call call("read", "customers/7");
   const auto signed_call = [&] { return agent.sign("read", "crm", "customers/7"); };
@@ -275,7 +278,7 @@ static void test_adversarial() {
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   {
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     const vouch::Guard gate(vouch::Policy::load(policy));
     check(contains(refused([&] { gate.revoke("did:key:zNotAKey"); }), "is not a whole did:key"), "a malformed DID");
     check(contains(refused([&] { gate.revoke(""); }), "not a DID or a domain name"), "an empty value");
@@ -290,7 +293,7 @@ static void test_adversarial() {
   {
     // A list that is a link leading nowhere.
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     fs::create_symlink(folder.path + "/gone.json", folder.path + "/vouch-revoked.json");
     check(contains(refused([&] { vouch::revoke(agent.did(), policy); }), "leads nowhere"), "a dangling link");
   }
@@ -298,7 +301,7 @@ static void test_adversarial() {
     // A policy with no list yet gets checks.revokedList.
     const Folder folder;
     const std::string policy =
-        folder.write("vouch-policy.json", policy_for(agent.did(), "  \"checks\": {\"chain\": \"optional\"},\n"));
+        folder.write("vouch-policy.json", policy_for(agent, "  \"checks\": {\"chain\": \"optional\"},\n"));
     const vouch::RevokeResult done = vouch::revoke(agent.did(), policy);
     const std::string text = read_file(policy).value_or("");
     check(done.changed && contains(text, "\"revokedList\": \"vouch-revoked.json\"") && contains(text, "\"chain\": \"optional\""),
@@ -308,7 +311,7 @@ static void test_adversarial() {
   {
     // Two writers at once lose no entry.
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     folder.write("vouch-revoked.json", "{\n  \"version\": 1,\n  \"revoked\": []\n}\n");
     const vouch::Guard gate(vouch::Policy::load(policy));
     std::vector<std::thread> writers;
@@ -331,7 +334,7 @@ static void test_adversarial() {
   }
   {
     const Folder folder;
-    const std::string policy = folder.write("vouch-policy.json", policy_for(agent.did()));
+    const std::string policy = folder.write("vouch-policy.json", policy_for(agent));
     const std::string list = "{\n  \"version\": 1,\n  \"revoked\": [\n    {\"did\": \"" + agent.did() +
                              "\", \"at\": \"2026-12-20T08:00:00Z\"}\n  ]\n}\n";
     folder.write("vouch-revoked.json", list);

@@ -11,7 +11,7 @@ import pytest
 from vouch import Signer
 from vouch.keys import generate_identity
 from vouch.guard import Guard
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.policy import Policy
 from vouch.guard.openai import check_tool_call
 from vouch.integrations.openai import sign_tools, sign_tool_call, signed_tool
@@ -28,7 +28,7 @@ def _guard(keys):
         },
         env={},
     )
-    return Guard(policy, replay_store=MemoryNonceTracker())
+    return Guard(policy, replay_store=MemoryReplayStore())
 
 
 def _identity():

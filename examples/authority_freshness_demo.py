@@ -37,6 +37,15 @@ INTENT = {
 }
 
 
+def pin(signer):
+    """Both public keys of a signer, as a policy pins them: the Ed25519 key, and
+    the ML-DSA key that checks its post-quantum proofs."""
+    return {
+        "ed25519": signer.get_public_key_multikey(),
+        "mldsa": signer.public_key_mldsa_multikey(),
+    }
+
+
 def check_call(credential, live_pass, vitals, tier, threshold, last_seen_epoch, agent_key):
     """The bank's guard: the agent and the vitals service's key are pinned, a
     live pass must come with the call, and the authority state is checked for
@@ -46,7 +55,7 @@ def check_call(credential, live_pass, vitals, tier, threshold, last_seen_epoch, 
         {
             "version": 1,
             "target": INTENT["target"],
-            "trust": {"keys": {agent: agent_key, vitals.did: vitals.get_public_key_multikey()}},
+            "trust": {"keys": {agent: agent_key, vitals.did: pin(vitals)}},
             "checks": {"revocation": False},
             "freshness": {"tiers": {tier: {"requireSession": True, "trustThreshold": threshold}}},
             "heartbeat": {"vitals": [vitals.did]},
@@ -63,7 +72,8 @@ def check_call(credential, live_pass, vitals, tier, threshold, last_seen_epoch, 
 def main() -> None:
     treasury = generate_identity(domain="treasury.example.com")
     agent = generate_identity(domain="agent.example.com")
-    signer = Signer(private_key=agent.private_key_jwk, did=agent.did)
+    # from_keypair gives each signer both keys: Ed25519 and ML-DSA (post-quantum).
+    signer = Signer.from_keypair(agent)
     credential = signer.sign(intent=INTENT, valid_seconds=300)
 
     # The agent holds a live pass minted under authority epoch 5. It stays
@@ -71,7 +81,7 @@ def main() -> None:
     # The live pass is signed by the vitals service that issued it; the verifier
     # checks that proof before it trusts the decayed trust value.
     vitals_id = generate_identity(domain="vitals.example.com")
-    vitals = Signer(private_key=vitals_id.private_key_jwk, did=vitals_id.did)
+    vitals = Signer.from_keypair(vitals_id)
     live_pass = sign_live_pass(
         build_live_pass(
             subject_did=agent.did,
@@ -95,14 +105,14 @@ def main() -> None:
         CONSEQUENCE_SENSITIVE,
         0.9,
         5,
-        signer.get_public_key_multikey(),
+        pin(signer),
     )
     print(f"\nbefore the fraud signal, transfer accepted? {'yes' if v.allowed else 'no'}")
     print(f"  decayed trust {compute_trust_at(live_pass):.4f} · {v.note or 'authority fresh'}")
 
     # A fraud signal fires. The treasury publishes a suspended state, which
     # bumps the counter to 6, and signs it with its own key.
-    treasury_signer = Signer(private_key=treasury.private_key_jwk, did=treasury.did)
+    treasury_signer = Signer.from_keypair(treasury)
     suspended = sign_authority_state(treasury_signer, 6, status=STATUS_SUSPENDED)
     ok, passport = verify_authority_state(suspended, treasury.public_key_jwk)
     print(
@@ -117,7 +127,7 @@ def main() -> None:
         CONSEQUENCE_SENSITIVE,
         0.9,
         passport.authority_epoch,
-        signer.get_public_key_multikey(),
+        pin(signer),
     )
     print(f"\nafter the fraud signal, transfer accepted? {'yes' if v.allowed else 'no'}")
     print(f"  decayed trust {compute_trust_at(live_pass):.4f} still passes")
@@ -131,7 +141,7 @@ def main() -> None:
         CONSEQUENCE_ROUTINE,
         0.5,
         passport.authority_epoch,
-        signer.get_public_key_multikey(),
+        pin(signer),
     )
     print(f"\na routine read still accepted? {'yes' if v.allowed else 'no'} (time-decay only)")
 

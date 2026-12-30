@@ -34,6 +34,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 
 import { GENESIS_PREV_HASH } from './blackbox';
 import { RoboticsError } from './identity';
@@ -156,7 +157,7 @@ export function verifyPerceptionLog(
   }
 }
 
-export interface BuildPerceptionAttestationOptions {
+export interface BuildPerceptionAttestationOptions extends PostQuantumSigning {
   robotDid: string;
   sensorId: string;
   modality: string;
@@ -194,7 +195,8 @@ export async function buildPerceptionAttestation(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -206,12 +208,13 @@ export async function buildPerceptionAttestation(
 export function verifyPerceptionAttestation(
   credential: Record<string, unknown>,
   keys: Keys,
-  opts: { frame?: Uint8Array; now?: Date | string } = {}
+  opts: { frame?: Uint8Array; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(credential, keys);
   if (!k) return { ok: false };
   if (opts.frame !== undefined && !(opts.frame instanceof Uint8Array)) return { ok: false };
   const subject = rverify('verify_perception_attestation', {
+    ...pqRule(opts),
     credential,
     publicKey: k.publicKey,
     issuerDid: k.issuerDid,
@@ -229,12 +232,13 @@ export function verifyPerceptionSegment(
   entries: Array<Record<string, unknown>>,
   attestation: Record<string, unknown>,
   keys: Keys,
-  opts: { genesisPrevHash?: string; now?: Date | string } = {}
+  opts: { genesisPrevHash?: string; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; reason?: string } {
   const k = keyArgs(attestation, keys);
   if (!k) return { ok: false, reason: 'attestation does not verify' };
   try {
     const r = rcall<{ ok: boolean; reason: string | null }>('verify_perception_segment', {
+      ...pqRule(opts),
       params: defined({ entries, attestation, genesisPrevHash: opts.genesisPrevHash }),
       publicKey: k.publicKey,
       issuerDid: k.issuerDid,

@@ -20,11 +20,17 @@ import { verifyConformanceAttestation } from '../src/robotics/conformance';
 import { verifyDelegationLease } from '../src/robotics/lease';
 import { verifyHandoffChain } from '../src/robotics/custody';
 import * as dtn from '../src/robotics/dtn';
-import { verifyCustodyChain, verifyDecommission, verifyKeyRotation } from '../src/robotics/lifecycle';
+import { verifyOwnershipChain, verifyDecommission, verifyKeyRotation } from '../src/robotics/lifecycle';
 import { verifyActionAuthorization } from '../src/robotics/physical_quorum';
 import { type Keys, type Window, verifyRoboticsCredential } from '../src/robotics/verify';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
 
 type Obj = Record<string, any>;
+
+// This harness runs with the package's real post-quantum defaults. The vector
+// carries Ed25519-signed credentials, so every check here opts out itself.
+useRealPostQuantumDefaults();
+const OPT_OUT = { requirePostQuantum: false } as const;
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../test-vectors/robotics/binding_vector.json'), 'utf-8')
@@ -47,6 +53,7 @@ function run(c: Obj): Obj {
       const r = verifyRoboticsCredential(c.credential, keys, c.expectedType ?? null, {
         window: c.window as Window,
         now,
+        ...OPT_OUT,
         issuerDid: c.issuerDid ?? null,
         trustedIssuers: trusted,
       });
@@ -61,7 +68,7 @@ function run(c: Obj): Obj {
           c.threshold,
           new Set(c.members),
           [c.window[0], c.window[1]],
-          { dedupeByKey: !!c.dedupeByKey, trustedIssuers: members, now }
+          { dedupeByKey: !!c.dedupeByKey, trustedIssuers: members, now, ...OPT_OUT }
         ),
       };
     }
@@ -74,6 +81,7 @@ function run(c: Obj): Obj {
           currentEpoch: c.currentEpoch,
           threshold: c.threshold,
           now,
+          ...OPT_OUT,
         }),
       };
     }
@@ -89,17 +97,19 @@ function run(c: Obj): Obj {
           supersededCredential: c.supersededCredential,
           reissuedCredential: c.reissuedCredential,
           now,
+          ...OPT_OUT,
         }),
       };
     case 'perception_cross_check': {
       return dtn.crossCheckPerception(c.claims, keyMap(c.keys), c.tolerance, c.threshold, {
         trustedIssuers: members,
         now,
+        ...OPT_OUT,
       });
     }
     case 'location': {
       const keys = keyMap(c.keys);
-      const opts = { targetDid: c.targetDid ?? undefined, trustedIssuers: members, now };
+      const opts = { targetDid: c.targetDid ?? undefined, trustedIssuers: members, now, ...OPT_OUT };
       return {
         confirmed: dtn.locationConfirmed(c.observations, keys, c.claimedPosition, c.toleranceM, c.threshold, opts),
         count: dtn.countConsistent(c.observations, keys, c.claimedPosition, c.toleranceM, opts),
@@ -107,7 +117,7 @@ function run(c: Obj): Obj {
     }
     case 'bundle_custody': {
       return {
-        ok: dtn.custodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, { trustedIssuers: members, now }),
+        ok: dtn.bundleCustodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, { trustedIssuers: members, now, ...OPT_OUT }),
       };
     }
     case 'physical_quorum': {
@@ -118,6 +128,7 @@ function run(c: Obj): Obj {
         threshold: c.threshold,
         approverSet: c.approverSet ?? undefined,
         now,
+        ...OPT_OUT,
       });
       return { authorized, approvers };
     }
@@ -127,16 +138,18 @@ function run(c: Obj): Obj {
         originActor: c.originActor ?? undefined,
         requireRelease: c.requireRelease,
         now,
+        ...OPT_OUT,
       });
       return { ok: r.ok, currentHolder: r.ok ? r.currentHolder ?? null : null };
     }
     case 'ownership_chain': {
-      const r = verifyCustodyChain(c.transfers, keyMap(c.keys), {
+      const r = verifyOwnershipChain(c.transfers, keyMap(c.keys), {
         robotDid: c.robotDid,
         originOwner: c.originOwner ?? undefined,
         custodyHead: c.custodyHead ?? undefined,
         historyOnly: c.historyOnly ?? undefined,
         now,
+        ...OPT_OUT,
       });
       return {
         ok: r.ok,
@@ -145,26 +158,26 @@ function run(c: Obj): Obj {
       };
     }
     case 'key_rotation':
-      return { ok: verifyKeyRotation(c.credential, raw(c.trustedKey), { robotDid: c.robotDid ?? undefined, now }).ok };
+      return { ok: verifyKeyRotation(c.credential, raw(c.trustedKey), { robotDid: c.robotDid ?? undefined, now, ...OPT_OUT }).ok };
     case 'blackbox_head':
-      return { ok: verifyBlackboxHead(c.head, keyMap(c.keys), c.entries, { now }).ok };
+      return { ok: verifyBlackboxHead(c.head, keyMap(c.keys), c.entries, { now, ...OPT_OUT }).ok };
     case 'authority': {
       // Authority credentials signed by a freshly minted did:key, with no key source.
       const t = trusted ? new Set(trusted) : undefined;
       const cred = c.credential;
       switch (c.fn) {
         case 'killswitch':
-          return { ok: verifyKillswitchCredential(cred, null, { trustedAuthorities: t, now }).ok };
+          return { ok: verifyKillswitchCredential(cred, null, { trustedAuthorities: t, now, ...OPT_OUT }).ok };
         case 'decommission':
-          return { ok: verifyDecommission(cred, null, { trustedAuthorities: t, robotDid: c.robotDid, now }).ok };
+          return { ok: verifyDecommission(cred, null, { trustedAuthorities: t, robotDid: c.robotDid, now, ...OPT_OUT }).ok };
         case 'access_grant':
-          return { ok: verifyAccessGrant(cred, null, { trustedOperators: t, now }).ok };
+          return { ok: verifyAccessGrant(cred, null, { trustedOperators: t, now, ...OPT_OUT }).ok };
         case 'lease':
-          return { ok: verifyDelegationLease(cred, null, { expectedRobot: c.robotDid, trustedIssuers: t, now }).ok };
+          return { ok: verifyDelegationLease(cred, null, { expectedRobot: c.robotDid, trustedIssuers: t, now, ...OPT_OUT }).ok };
         case 'physical_scope':
-          return { ok: verifyPhysicalScopeCredential(cred, null, { subjectDid: c.robotDid, now }).ok };
+          return { ok: verifyPhysicalScopeCredential(cred, null, { subjectDid: c.robotDid, now, ...OPT_OUT }).ok };
         case 'conformance_attestation':
-          return { ok: verifyConformanceAttestation(cred, null, { robotDid: c.robotDid, trustedIssuers: t, now }).ok };
+          return { ok: verifyConformanceAttestation(cred, null, { robotDid: c.robotDid, trustedIssuers: t, now, ...OPT_OUT }).ok };
       }
       throw new Error(`unknown authority fn ${c.fn}`);
     }

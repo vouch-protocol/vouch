@@ -37,8 +37,8 @@ That one command writes:
 
 It also prints the command that starts the sidecar with the policy.
 
-Add `--post-quantum` to sign with both proofs. Then did.json also lists the
-post-quantum key (`#key-2`), and the policy it writes sets `signing.hybrid`.
+It signs with both proofs: did.json also lists the post-quantum key
+(`#key-2`). Add `--no-post-quantum` only for an Ed25519-only setup.
 
 When you're ready to write code against the SDK, carry on below.
 
@@ -86,7 +86,6 @@ now. Only the computer's admin account can let such calls run unsigned (see `vou
   identity failed (...)". The next look comes two seconds later.
 - `current_credential()` is `None` after a call that couldn't be signed.
 
-(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 
 ```python
 from vouch import sign_tools, verify, current_credential
@@ -127,13 +126,13 @@ Agent SDK have their own `sign_tools` under `vouch.integrations`. See
 ## Python: sign a single credential by hand
 
 Use this when you want to see each step: make an identity, sign one intent,
-verify it. An `Agent` holds the identity and signs with it, so one object does
+verify it. An `AgentIdentity` holds the identity and signs with it, so one object does
 both.
 
 ```python
-from vouch import Agent
+from vouch import AgentIdentity
 
-agent = Agent(persist=False)  # a new did:key identity, kept in memory only
+agent = AgentIdentity(persist=False)  # a new did:key identity, kept in memory only
 
 # sign takes the intent directly (action, target, resource required).
 signed = agent.sign(
@@ -161,7 +160,7 @@ about ten minutes, and runs as a Colab notebook beside it. The short version:
 1. `pip install "vouch-protocol[mcp]"`. `[mcp]` is an extra that also installs
    the MCP software a server needs. Without it the server stops with
    `No module named 'mcp'`.
-2. Make the owner's identity with `Agent(store=EncryptedFileKeyStore())`
+2. Make the owner's identity with `AgentIdentity(store=EncryptedFileKeyStore())`
    (`from vouch.keys.store import EncryptedFileKeyStore`), so it is saved.
 3. Write the rules with one command:
    `vouch policy init --root <owner DID> --target customers --action read_customer --resource customers`.
@@ -210,10 +209,10 @@ const signed = await signer.sign({
     },
 });
 
-// verify returns { isValid, passport, error }. Pass the issuer's key, or leave
+// verify returns { valid, passport, reason }. Pass the issuer's key, or leave
 // it out to find it from a did:key, did:web or did:webvh issuer.
 const result = await Verifier.verify(signed, keys.publicKeyJwk);
-console.assert(result.isValid);
+console.assert(result.valid);
 ```
 
 ## Go (sidecar)
@@ -305,8 +304,8 @@ write the DID document for it:
 vouch did-document --out did.json
 ```
 
-(`--post-quantum` also lists the post-quantum key. Use it only when you sign with
-both proofs, for example when the sidecar's policy sets `signing.hybrid`.)
+(It lists the post-quantum key too. Add `--no-post-quantum` only when you sign
+with Ed25519 alone.)
 
 Publish the file at `https://your-domain.example.com/.well-known/did.json`. Your
 domain's HTTPS server (Vercel, Netlify, GitHub Pages, Cloudflare Workers) serves

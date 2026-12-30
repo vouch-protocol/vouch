@@ -130,7 +130,7 @@ fn a_required_post_quantum_proof_must_hold_too() {
 
     // requireSuites asks for ML-DSA-44 and its key is not at hand: nothing is said.
     let mut unknown = req.clone();
-    unknown.as_object_mut().unwrap().remove("mldsa44Keys");
+    unknown.as_object_mut().unwrap().remove("mldsaKeys");
     unknown["requireSuites"] = json!(["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
     let decided = decide_json(&unknown).unwrap();
     assert_eq!(decided["reason"], REASON_EXPIRED);

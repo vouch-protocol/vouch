@@ -46,7 +46,7 @@ public sealed class GuardRevokeTests : IDisposable
     }
 
     private string PolicyText(string checks = "")
-        => "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"issuers\": [\"" + _agent.Did + "\"]},\n" + checks
+        => "{\n  \"version\": 1,\n  \"target\": \"crm\",\n  \"trust\": {\"keys\": " + PinnedKeys.Text(_agent) + ", \"issuers\": [\"" + _agent.Did + "\"]},\n" + checks
             + "  \"rules\": [{\"did\": \"" + _agent.Did + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"}]}]\n}\n";
 
     private static Guard GuardOf(string policy) => new(Policy.Load(policy), new GuardOptions { ReplayStore = new MemoryReplayStore(), Log = _ => { } });
@@ -234,7 +234,7 @@ public sealed class GuardRevokeTests : IDisposable
     [Fact]
     public void APolicyInMemoryHasNoList()
     {
-        var gate = new Guard(new Rules(target: "crm", issuers: _agent.Did).Allow("read", resource: "customers/**"));
+        var gate = new Guard(new Rules(target: "crm", issuers: _agent.Did, sections: PinnedKeys.Sections(_agent)).Allow("read", resource: "customers/**"));
         Assert.Equal(InMemory, Assert.Throws<PolicyException>(() => gate.Revoke(_agent.Did)).Message);
         Assert.Equal(InMemory, Assert.Throws<PolicyException>(() => gate.Unrevoke(_agent.Did)).Message);
         Assert.Equal(InMemory, Assert.Throws<PolicyException>(() => gate.Revoked()).Message);

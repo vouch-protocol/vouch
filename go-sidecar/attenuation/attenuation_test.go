@@ -89,7 +89,7 @@ func TestGoMatchesDelegationVectors(t *testing.T) {
 			if verdict["code"] != c.Expect["code"] {
 				t.Errorf("%s: code mismatch: got %v want %v", c.Name, verdict, c.Expect)
 			}
-			for _, field := range []string{"dimension", "limit", "linkIndex"} {
+			for _, field := range []string{"dimension", "limit", "linkIndex", "reason"} {
 				if want, ok := c.Expect[field]; ok {
 					if verdict[field] != want {
 						t.Errorf("%s: %s mismatch: got %v want %v", c.Name, field, verdict[field], want)

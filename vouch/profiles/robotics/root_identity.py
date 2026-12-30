@@ -29,7 +29,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Mapping, Optional, Union
 
 from vouch.identity import root_of_trust
 from vouch.verifier import _coerce_ed25519_public_key
@@ -64,7 +64,7 @@ class RobotIdentityChainResult:
     hardware_rooted: bool = False
 
 
-def build_robot_identity(
+def build_robot_identity_credential(
     issuer_signer: Any,
     *,
     robot_did: str,
@@ -76,6 +76,7 @@ def build_robot_identity(
     credential_status: Optional[Dict[str, Any]] = None,
     credential_id: Optional[str] = None,
     hardware_root_key_multibase: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Issue an authority robot identity: a recognized manufacturer binds `robot_did`,
@@ -89,6 +90,11 @@ def build_robot_identity(
     (TPM or SE attestation key) as the manufacturer recorded it at production. Bind
     it so a verifier can tell the robot's hardware attestation comes from genuine
     hardware; without it, the chain verifies but is never marked hardware-rooted.
+
+    The credential carries two proofs by default, Ed25519 and ML-DSA, made with
+    the manufacturer's keys (``issuer_signer`` holds both). ``post_quantum=False``
+    signs with the Ed25519 key alone. The robot's own hardware credential is a
+    separate thing and stays Ed25519: its key lives in the secure element.
     """
     credential = root_of_trust._build(
         "robotIdentity",
@@ -102,18 +108,9 @@ def build_robot_identity(
         attributes=attributes,
         hardwareRootKeyMultibase=hardware_root_key_multibase,
     )
-    return root_of_trust._sign(issuer_signer, credential, created=created)
-
-
-#: :func:`build_robot_identity` by its shared name
-#: (``buildRobotIdentityCredential``), like ``build_agent_identity_credential``.
-#: A maker signs it about a robot. It is a different call from
-#: :func:`vouch.profiles.robotics.identity.mint_robot_identity`, where the robot
-#: signs for itself. The same function under a second name.
-build_robot_identity_credential = build_robot_identity
-
-#: The refusal when the keys you hold are given under both names.
-PINNED_KEYS_TWICE = "give this once, as pinned_keys or trusted_roots, not both"
+    return root_of_trust._sign(
+        issuer_signer, credential, created=created, post_quantum=post_quantum
+    )
 
 
 def verify_robot_identity_chain(
@@ -125,10 +122,11 @@ def verify_robot_identity_chain(
     robot_public_key: Any,
     root_credential: Optional[Dict[str, Any]] = None,
     allow_did_resolution: bool = False,
-    trusted_roots: Optional[Dict[str, str]] = None,
     clock_skew_seconds: int = 30,
     is_revoked: Optional[Callable[[Dict[str, Any]], bool]] = None,
     pinned_keys: Optional[Dict[str, str]] = None,
+    require_post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
 ) -> RobotIdentityChainResult:
     """
     Verify a robot's identity against a single pinned Vouch root, confirming both
@@ -149,25 +147,23 @@ def verify_robot_identity_chain(
 
     `pinned_keys` gives keys you already hold: a map from a DID to its key, so
     nothing is fetched for that DID. Use it for an issuer whose DID is not a
-    did:key. `trusted_roots` is its earlier name and keeps working. Give the
-    map under one of the two names, never both. It is a different thing from
-    `trusted_root`, the one root you trust, so those two go together.
+    did:key. It is a different thing from
+    `trusted_root`, the one root you trust, so the two go together.
+
+    `require_post_quantum` (the default) needs the ML-DSA proof on the
+    recognition and the manufacturer's identity, checked with the key
+    `mldsa_keys` pins for each issuer (raw bytes or a "u" Multikey, by DID).
+    False takes links signed with the Ed25519 key alone, unless the issuer's
+    ML-DSA key is pinned. The robot's hardware credential is Ed25519.
 
     Returns a :class:`RobotIdentityChainResult` with a reason code on any failure,
     matching the anchor-once, reason-code style of the underlying root_of_trust.
-
-    Raises:
-        TypeError: `pinned_keys` and `trusted_roots` are both given.
     """
     import base64
 
     from vouch import timefmt
     from vouch.crypto.ed25519_check import raw_public_key
 
-    # Checked first, before any credential is read.
-    if pinned_keys is not None and trusted_roots is not None:
-        raise TypeError(PINNED_KEYS_TWICE)
-    keys = trusted_roots if pinned_keys is None else pinned_keys
     # A caller error, not a verdict: a skew outside 0..120 is refused outright.
     timefmt.check_clock_skew(clock_skew_seconds)
     resolved = (
@@ -185,9 +181,10 @@ def verify_robot_identity_chain(
             "trustedRoot": root_of_trust.root_of_trust_pin(trusted_root),
             "root": root_credential,
             "clockSkewSeconds": clock_skew_seconds,
+            **root_of_trust.post_quantum_members(require_post_quantum, mldsa_keys),
         },
         credentials={"recognized": recognized_issuer_credential, "identity": authority_identity},
-        trusted_roots=keys,
+        pinned_keys=pinned_keys,
         allow_did_resolution=allow_did_resolution,
         is_revoked=is_revoked,
     )
@@ -205,8 +202,6 @@ def verify_robot_identity_chain(
 __all__ = [
     "ACTION_ISSUE_ROBOT_IDENTITY",
     "RobotIdentityChainResult",
-    "build_robot_identity",
     "build_robot_identity_credential",
     "verify_robot_identity_chain",
-    "PINNED_KEYS_TWICE",
 ]

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use serde_json::json;
+use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
 use vouch_core::sdk::{
     grant_chain, AgentIdentity, BoxError, Call, Decision, DelegateOptions, Guard, GuardOptions,
     MemoryReplayStore, Policy, ReplayStore, RuleOptions, Rules, SignOptions, ToolOptions,
@@ -21,9 +22,39 @@ fn options() -> GuardOptions {
     GuardOptions::new().replay_store(MemoryReplayStore::new())
 }
 
+/// No rules yet, for `target`, with these roots. A did:key names only its
+/// Ed25519 key, so each root's ML-DSA key is pinned beside it. Then the
+/// guard checks the post-quantum proof each credential carries by default.
+fn trusting(target: &str, roots: &[&AgentIdentity]) -> Rules {
+    pinning(target, roots, &[])
+}
+
+/// [`trusting`], with the keys of these others pinned too: the agents a
+/// grant names sign with their own ML-DSA keys, and a did:key does not
+/// name those either.
+fn pinning(target: &str, roots: &[&AgentIdentity], others: &[&AgentIdentity]) -> Rules {
+    let keys: serde_json::Map<String, serde_json::Value> = roots
+        .iter()
+        .chain(others)
+        .map(|root| {
+            let ml = root.mldsa_public_key().unwrap();
+            let pinned = json!({
+                "ed25519": encode_ed25519_public(&root.public_key()).unwrap(),
+                "mldsa": encode_mldsa_public(&ml).unwrap(),
+            });
+            (root.did().to_string(), pinned)
+        })
+        .collect();
+    let text = json!({"version": 1, "target": target, "trust": {"keys": keys}});
+    let dids: Vec<&str> = roots.iter().map(|root| root.did()).collect();
+    Rules::from_json(&text.to_string())
+        .unwrap()
+        .trusted_root(dids)
+}
+
 /// Whoever `boss` trusts may read customers.
 fn rules(boss: &AgentIdentity) -> Rules {
-    let rules = Rules::new("crm").trusted_root(boss.did());
+    let rules = trusting("crm", &[boss]);
     rules.allow("read_customer", "customers/**").unwrap()
 }
 
@@ -80,7 +111,7 @@ fn a_yes_says_who_and_by_which_rule() {
         id: Some("readers"),
         ..Default::default()
     };
-    let rules = Rules::new("crm").trusted_root(boss.did());
+    let rules = trusting("crm", &[&boss]);
     let gate = gate(
         rules
             .allow_with("read_customer", "customers/**", options)
@@ -90,7 +121,7 @@ fn a_yes_says_who_and_by_which_rule() {
     assert!(decision.allowed, "{decision:?}");
     assert_eq!(decision.issuer.as_deref(), Some(boss.did()));
     assert_eq!(decision.rule_id.as_deref(), Some("readers"));
-    assert_eq!(decision.passport.unwrap()["iss"], boss.did());
+    assert_eq!(decision.passport.unwrap()["issuer"], boss.did());
     assert!(decision.reason.is_none() && decision.help.is_none());
 }
 
@@ -179,9 +210,74 @@ fn a_credential_that_was_changed_or_forged_is_refused() {
 }
 
 #[test]
+fn the_post_quantum_proof_is_checked_by_default() {
+    let boss = agent();
+    let gate = gate(rules(&boss));
+    let credential = sign(&boss, 7);
+    let mut parsed: serde_json::Value = serde_json::from_str(&credential).unwrap();
+    let suites: Vec<&str> = parsed["proof"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|proof| proof["cryptosuite"].as_str().unwrap())
+        .collect();
+    assert_eq!(suites, ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
+    // The ML-DSA proof stripped off.
+    parsed["proof"] = parsed["proof"][0].clone();
+    assert_refused(
+        gate.check(&parsed.to_string(), &read(7)),
+        "credential did not verify",
+    );
+    // Signed with the Ed25519 key alone.
+    let classical = SignOptions {
+        post_quantum: false,
+        ..Default::default()
+    };
+    let alone = boss
+        .sign_with("read_customer", "crm", "customers/7", classical)
+        .unwrap();
+    assert_refused(gate.check(&alone, &read(7)), "credential did not verify");
+    // A root named without its ML-DSA key: its proof cannot be checked.
+    let unpinned = Rules::new("crm").trusted_root(boss.did());
+    let unpinned = Guard::with_options(
+        unpinned.allow("read_customer", "customers/**").unwrap(),
+        options(),
+    )
+    .unwrap();
+    assert_refused(
+        unpinned.check(&credential, &read(7)),
+        "credential did not verify",
+    );
+    assert!(gate.check(&credential, &read(7)).allowed);
+
+    // The opt-out takes an Ed25519-only credential, but never from a root
+    // whose ML-DSA key is pinned.
+    let opt_out = |pinned: bool| {
+        let text = if pinned {
+            rules(&boss).to_json()
+        } else {
+            let rules = Rules::new("crm").trusted_root(boss.did());
+            rules
+                .allow("read_customer", "customers/**")
+                .unwrap()
+                .to_json()
+        };
+        let mut document: serde_json::Value = serde_json::from_str(&text).unwrap();
+        document["credential"] = json!({"requirePostQuantum": false});
+        Guard::with_options(Rules::from_json(&document.to_string()).unwrap(), options()).unwrap()
+    };
+    assert_refused(
+        opt_out(true).check(&alone, &read(7)),
+        "credential did not verify",
+    );
+    assert!(opt_out(false).check(&alone, &read(7)).allowed);
+}
+
+#[test]
 fn a_helper_may_do_what_it_was_given_and_no_more() {
     let (boss, manager, helper) = (agent(), agent(), agent());
-    let gate = gate(rules(&boss));
+    let rules = pinning("crm", &[&boss], &[&manager, &helper]);
+    let gate = gate(rules.allow("read_customer", "customers/**").unwrap());
     let grant = boss
         .delegate(manager.did(), "read_customer", "crm", "customers")
         .unwrap();
@@ -191,8 +287,10 @@ fn a_helper_may_do_what_it_was_given_and_no_more() {
         credential.map(|credential| gate.check(&credential, &read(id)))
     };
     assert!(call(&manager, &grant, 7).unwrap().allowed);
-    // Without the grant, the manager is a stranger.
-    assert_refused(gate.check(&sign(&manager, 7), &read(7)), "untrusted issuer");
+    // A pinned key is no trust: without the grant, the manager needs a chain.
+    let alone = gate.check(&sign(&manager, 7), &read(7));
+    assert_eq!(alone.code.as_deref(), Some("delegation_chain_required"));
+    assert_refused(alone, "credential did not verify");
 
     let part = manager
         .delegate_with(
@@ -224,7 +322,7 @@ fn except_holds_for_everyone() {
         except: &["customers/7"],
         ..Default::default()
     };
-    let rules = Rules::new("crm").trusted_root(boss.did());
+    let rules = trusting("crm", &[&boss]);
     let gate = gate(
         rules
             .allow_with("read_customer", "customers/**", options)
@@ -244,7 +342,7 @@ fn a_resource_not_in_a_strict_form_says_so_in_the_note_only() {
         except: &["customers/7"],
         ..Default::default()
     };
-    let rules = Rules::new("crm").trusted_root(boss.did());
+    let rules = trusting("crm", &[&boss]);
     let gate = gate(
         rules
             .allow_with("read_customer", "customers/**", options)
@@ -269,7 +367,7 @@ fn a_resource_not_in_a_strict_form_says_so_in_the_note_only() {
 #[test]
 fn what_a_call_spends_is_what_was_signed() {
     let boss = agent();
-    let rules = Rules::new("bank").trusted_root(boss.did());
+    let rules = trusting("bank", &[&boss]);
     let gate = gate(rules.allow("pay", "accounts/**").unwrap());
     let check = |stated: Option<f64>, spent: f64| {
         let options = SignOptions {
@@ -427,14 +525,19 @@ fn a_credential_that_has_ended_is_refused() {
 fn a_slow_fetch_never_gives_a_second_yes() {
     let shop = AgentIdentity::create_for_domain("shop.example.com").unwrap();
     let method = format!("{}#key-1", shop.did());
-    let key = vouch_core::multikey::encode_ed25519_public(&shop.public_key()).unwrap();
+    let key = encode_ed25519_public(&shop.public_key()).unwrap();
+    // The document publishes both keys, so the guard pins nothing.
+    let ml_method = format!("{}#key-2", shop.did());
+    let ml = encode_mldsa_public(&shop.mldsa_public_key().unwrap()).unwrap();
     let document = json!({
         "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
         "id": shop.did(),
         "verificationMethod": [{
             "id": method, "type": "Multikey", "controller": shop.did(), "publicKeyMultibase": key,
+        }, {
+            "id": ml_method, "type": "Multikey", "controller": shop.did(), "publicKeyMultibase": ml,
         }],
-        "assertionMethod": [method],
+        "assertionMethod": [method, ml_method],
     });
     // How far the server's clock is ahead, and how long the next fetch takes.
     let (ahead, slow) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
@@ -446,7 +549,9 @@ fn a_slow_fetch_never_gives_a_second_yes() {
         moves.fetch_add(takes.load(Ordering::SeqCst), Ordering::SeqCst);
         Ok(document.to_string())
     });
-    let gate = Guard::with_options(rules(&shop), options).unwrap();
+    let rules = Rules::new("crm").trusted_root(shop.did());
+    let rules = rules.allow("read_customer", "customers/**").unwrap();
+    let gate = Guard::with_options(rules, options).unwrap();
     let credential = sign(&shop, 7);
     assert!(gate.check(&credential, &read(7)).allowed);
     assert_refused(gate.check(&credential, &read(7)), "credential already used");
@@ -620,7 +725,7 @@ const LINKED: &str = "current/../shared/vouch-policy.json";
 #[test]
 fn a_revoked_agent_stays_out_when_the_policy_path_goes_through_a_link() {
     let (boss, other) = (agent(), agent());
-    let rules = Rules::new("crm").trusted_root([boss.did(), other.did()]);
+    let rules = trusting("crm", &[&boss, &other]);
     let rules = rules.allow("read_customer", "customers/**").unwrap();
     let list = json!({"version": 1, "revoked": [{"did": boss.did()}]});
     let folder = linked_folder("linked", &rules.to_json(), &list.to_string());

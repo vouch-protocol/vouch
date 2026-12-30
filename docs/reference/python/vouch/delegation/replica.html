@@ -74,9 +74,12 @@ grant. The replica signs its credentials under it (<code>parent_credential=</cod
 so every credential it signs carries the one link parent -> replica.</li>
 <li>Every verifier refuses a chain that goes on past a replica grant
 (<code>replica_chain_too_long</code>): the delegation-chain binding rule
-(<code><a href="grants.html#chain_binding_problem">vouch.delegation.grants.chain_binding_problem</a></code>, the same in the Rust core, the
-TypeScript SDK and the Go sidecar) checks it, and a signer refuses to sign
-a grant under a replica grant. A replica cannot hand its authority on.</li>
+(<code><a href="grants.html#chain_binding_problem">vouch.delegation.grants.chain_binding_problem</a></code>, the Rust core's in every
+SDK) checks it, and a signer refuses to sign a grant under a replica grant.
+Without a job card, a replica cannot hand its authority on. Under a job
+card, a replica may sign ordinary helper grants (no wider than itself,
+counted against the card's limits and stopped by its stop like any helper),
+but never another replica grant, and nor may any helper below it.</li>
 <li>Equivocation proofs apply along the chain: a proof against the replica or
 the parent refuses the call. On a proof against a replica, the parent
 revokes that replica's grant (give it a <code>credential_status</code> entry when
@@ -119,7 +122,7 @@ copy is caught the same way as any other key copy, by its sessions.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">issue_replica_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">replica</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">issue_replica_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replica</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -127,24 +130,41 @@ copy is caught the same way as any other key copy, by its sessions.</p>
     
             <div class="docstring"><p>Make a replica identity of <code>parent</code> and the grant it acts under.</p>
 
+<p>Under a grant the parent holds (<code>parent_credential=</code>, or the one
+<code>VOUCH_GRANT</code> names), the replica grant is signed under it, so a
+replica of an agent with a job card works under that card: its calls
+count against the same lines as the parent's.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>parent:</strong>  the parent agent: a Signer, or an Agent (it signs as its
 Signer does).</li>
 <li><strong>action, target, resource:</strong>  what the replica may do (no more than the
-parent may).</li>
-<li><strong>replica:</strong>  the replica's Signer; a fresh did:key identity when None.</li>
+parent may). Under a grant, each one left out is the grant's own.</li>
+<li><strong>replica:</strong>  the replica's AgentIdentity; a new did:key identity, kept in
+memory, when None.</li>
 <li><strong>valid_seconds:</strong>  how long the grant lasts.</li>
 <li><strong>credential_status:</strong>  a status list entry, so the parent can revoke the
 grant later.</li>
+<li><strong>parent_credential:</strong>  the grant or grant chain the parent holds.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>(replica Signer, signed replica grant).</p>
+  <p>(replica AgentIdentity, replica grant). The replica works under its
+  grant from then on: <code>replica.sign(...)</code>, <code>replica.sign_call(...)</code>
+  and, under a job card, <code>replica.helper(...)</code> need no
+  <code>parent_credential</code>. Under a grant, the grant is the whole chain,
+  root first; else it is the one signed grant.</p>
 </blockquote>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>TypeError:</strong>  <code>replica</code> is not an AgentIdentity.</li>
+</ul>
 </div>
 
 
@@ -159,10 +179,14 @@ grant later.</li>
     </div>
     <a class="headerlink" href="#replica_chain_problem"></a>
     
-            <div class="docstring"><p><code>replica_chain_too_long</code> when a credential's delegation chain goes on
-past a replica grant, else None. Reads a verified passport's chain, or,
-without one, the links <code>credential</code> carries (so a verifier that refused
-the credential can still name why).</p>
+            <div class="docstring"><p><code>replica_chain_too_long</code> when a credential's delegation chain breaks
+the replica rule, else None: without a job card, a replica grant
+anywhere but last; under a job card, a replica grant with another replica
+grant below it (a replica may hand on ordinary helper grants there, never
+the right to make copies). The rule is the core's (<code>replicaRuleBroken</code>).
+Reads a verified passport's chain, or, without one, the links
+<code>credential</code> carries (so a verifier that refused the credential can
+still name why).</p>
 </div>
 
 

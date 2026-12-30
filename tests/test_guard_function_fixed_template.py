@@ -18,7 +18,7 @@ from _guard_kit import identity, policy
 from vouch.exceptions import Refused
 from vouch.guard import Guard, require
 from vouch.guard.openai import check_tool_call
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 TARGET = "files"
 NAMES_NONE = "names none of the tool's arguments"
@@ -28,7 +28,7 @@ def make_guard(did):
     rules = [{"did": did, "allow": [{"action": "*", "resource": "**"}]}]
     return Guard(
         policy({"issuers": [did]}, rules, target=TARGET, checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
 
 

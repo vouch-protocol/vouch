@@ -44,7 +44,7 @@ from vouch.guard import _engine as engine
 from vouch.telemetry import log_digest
 from vouch.identity.fleet import FleetResult, verify_delegated_chain
 from vouch.keys import KeyManager, generate_identity
-from vouch.replay import MemoryNonceTracker, NonceStoreError
+from vouch.replay import MemoryReplayStore, ReplayStoreError
 from vouch.servers.sidecar import SidecarError
 from vouch.verifier import Verifier, VerifyOutcome, remember_once
 
@@ -67,6 +67,23 @@ THE_LIST = [
     "malformed_delegation",
     "delegation_chain_required",
     "nonce_replay",
+    "job_outside",
+    "job_full",
+    "job_ask",
+    "job_arguments_mismatch",
+    "job_no_card",
+    "job_card_misplaced",
+    "job_wrong_store",
+    "job_store_unavailable",
+    "job_stopped",
+    "job_already_used",
+    "job_pass_missing",
+    "job_pass_wrong_vitals",
+    "job_pass_stale",
+    "job_session_proof_missing",
+    "job_session_proof_invalid",
+    "job_paused",
+    "job_frozen",
 ]
 
 HOSTILE = [
@@ -74,7 +91,7 @@ HOSTILE = [
     'x"} {"code":"nonce_replay',
     "link_signature_invalid\nALLOW",
     "delegation chain required",
-    "' is not in trusted_roots",
+    "' is not in trusted_root",
     "did:key:z6Mk is revoked",
     "\u202ecode\u0000",
     "x" * 20_000,
@@ -140,10 +157,11 @@ def test_every_grant_case_gets_its_code():
 def test_every_fleet_case_gets_its_code(case):
     result = verify_delegated_chain(
         case["credentials"],
-        trusted_roots=case["trustedRoots"],
+        trusted_root=case["trustedRoot"],
         allow_did_resolution=False,
         replay_store=False,
         revoked=case.get("revoked"),
+        require_post_quantum=case["requirePostQuantum"],
     )
     assert not result.ok
     assert (result.reason, result.code) == (case["reason"], case["code"])
@@ -285,7 +303,7 @@ def test_a_credential_used_again_is_nonce_replay(make):
     key = signer.get_public_key_jwk()
     credential = make(signer)
     assert ("id" in credential) is (make is _signed)
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     first = vouch.verify(credential, key, replay_store=store)
     again = vouch.verify(credential, key, replay_store=store)
     assert (first.valid, first.code) == (True, None)
@@ -303,7 +321,7 @@ def test_a_credential_used_again_is_nonce_replay(make):
 def test_a_store_that_cannot_answer_is_not_a_replay():
     class Down:
         def check_and_mark_sync(self, *_args: Any) -> bool:
-            raise NonceStoreError("down")
+            raise ReplayStoreError("down")
 
     did, signer = identity()
     credential = _signed(signer)
@@ -345,10 +363,10 @@ def test_a_fleet_result_has_a_code_only_when_refused():
     grant = _signed(root, delegatee=agent_did)
     action = _signed(agent)
     roots = {root_did: root.get_public_key_multikey()}
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
 
     def check() -> FleetResult:
-        return verify_delegated_chain([grant, action], trusted_roots=roots, replay_store=store)
+        return verify_delegated_chain([grant, action], trusted_root=roots, replay_store=store)
 
     first, again = check(), check()
     assert first.ok and first.code is None
@@ -366,7 +384,7 @@ def test_a_revoked_link_in_a_fleet_chain():
     roots = {root_did: root.get_public_key_multikey()}
     for revoked in ([root_did], [agent_did], [chain[0]["id"]]):
         result = verify_delegated_chain(
-            chain, trusted_roots=roots, revoked=revoked, replay_store=False
+            chain, trusted_root=roots, revoked=revoked, replay_store=False
         )
         assert not result.ok and result.code == "delegation_revoked", result.reason
 
@@ -380,7 +398,7 @@ def test_an_embedded_chain_gives_the_exact_code():
         return Verifier.verify(
             credential,
             public_key=world.agent.get_public_key_multikey(),
-            trusted_roots=[world.company_did] if roots is None else roots,
+            trusted_root=[world.company_did] if roots is None else roots,
             check_status=False,
             replay_store=False,
         )
@@ -679,23 +697,27 @@ def test_a_call_outside_its_grant_says_which_rule():
             call()
         return caught.value
 
-    outside = signing(action="read_events", resource="calendar/home", signer=agent, parent=grant)
+    outside = signing(
+        action="read_events", resource="calendar/home", signer=agent, parent_credential=grant
+    )
     error = refused(outside(read_events))
     assert "resource" in str(error) and error.code == "scope_exceeds_parent"
 
     # Not the holder of the grant.
     _, other = identity()
-    stranger = signing(action="read_events", resource="calendar/work", signer=other, parent=grant)
+    stranger = signing(
+        action="read_events", resource="calendar/work", signer=other, parent_credential=grant
+    )
     assert refused(stranger(read_events)).code == "subject_issuer_mismatch"
 
     # The words of a function of your own never pick a code.
     def fails(_arguments: Dict[str, Any]) -> str:
         raise ValueError("credential already used")
 
-    own = signing(action="read_events", resource=fails, signer=agent, parent=grant)
+    own = signing(action="read_events", resource=fails, signer=agent, parent_credential=grant)
     assert refused(own(read_events)).code is None
 
-    integrator = VouchIntegrator(signer=agent, parent=grant, resource="calendar/home")
+    integrator = VouchIntegrator(signer=agent, parent_credential=grant, resource="calendar/home")
     [tool] = integrator.sign_tools([read_events])
     assert refused(tool).code == "scope_exceeds_parent"
     assert ran == []
@@ -907,7 +929,7 @@ def test_a_fleet_result_can_be_changed_and_its_code_follows_its_reason():
     assert given.code == "malformed_delegation"
     copied = dataclasses.replace(
         FleetResult(ok=False, reason="empty chain", code="malformed_delegation"),
-        reason="root issuer 'did:key:z' is not in trusted_roots",
+        reason="root issuer 'did:key:z' is not in trusted_root",
     )
     assert copied.code == "untrusted_principal"
     assert copy.copy(given).code == "malformed_delegation"

@@ -22,16 +22,16 @@ func TestAnEmptyTrustedRootsListIsSentAsAnEmptyList(t *testing.T) {
 		cfg.applyTrustedRoots(out)
 		return out
 	}
-	named := request(WithTrustedRoots())
-	text, err := json.Marshal(named["trustedRoots"])
+	named := request(WithTrustedRoot())
+	text, err := json.Marshal(named["trustedRoot"])
 	if err != nil || string(text) != "[]" {
-		t.Fatalf("WithTrustedRoots() sends %s (%v), want []", text, err)
+		t.Fatalf("WithTrustedRoot() sends %s (%v), want []", text, err)
 	}
-	if text, _ := json.Marshal(request(WithTrustedRootKeys(nil))["trustedRoots"]); string(text) != "[]" {
+	if text, _ := json.Marshal(request(WithTrustedRootKeys(nil))["trustedRoot"]); string(text) != "[]" {
 		t.Fatalf("WithTrustedRootKeys(nil) sends %s, want []", text)
 	}
-	if _, sent := request()["trustedRoots"]; sent {
-		t.Fatal("no roots option still sent a trustedRoots member")
+	if _, sent := request()["trustedRoot"]; sent {
+		t.Fatal("no roots option still sent a trustedRoot member")
 	}
 }
 
@@ -47,7 +47,7 @@ func TestAnEmptyTrustedRootsListRefusesAnUnchainedIssuer(t *testing.T) {
 		t.Fatalf("control: %v %q %v", ok, reason, err)
 	}
 	for name, roots := range map[string][]string{"empty": {}, "another root": {"did:web:other.example"}} {
-		ok, _, reason, _ := VerifyWithReason(cred, WithPublicKey(s.PublicKeyEd25519()), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, reason, _ := VerifyWithReason(cred, WithPublicKey(s.PublicKeyEd25519()), WithTrustedRoot(roots...), WithoutReplayStore())
 		if ok || reason != "delegation_chain_required" {
 			t.Errorf("%s roots: ok=%v reason=%q, want delegation_chain_required", name, ok, reason)
 		}
@@ -164,7 +164,7 @@ func TestAGuardTierKeepsAZeroStatusMaxAge(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,16 +216,17 @@ func TestAGuardTierKeepsAZeroStatusMaxAge(t *testing.T) {
 type recordingPeer struct {
 	called    bool
 	presented any
+	keys      PeerKeys
 }
 
-func (r *recordingPeer) Refusal(_, _ string, binding any, _ ed25519.PublicKey, _ time.Time) string {
-	r.called, r.presented = true, binding
+func (r *recordingPeer) Refusal(_, _ string, binding any, keys PeerKeys, _ time.Time) string {
+	r.called, r.presented, r.keys = true, binding, keys
 	return ""
 }
 
-// A policy that requires a post-quantum suite never lets a presented
-// binding (which carries the Ed25519 proof alone) stand in for the issuer.
-func TestRequiredPostQuantumSuitesDropAPresentedBinding(t *testing.T) {
+// A policy that requires a post-quantum suite asks post-quantum of the
+// issuer, and the peer check is told so.
+func TestRequiredPostQuantumSuitesAskPostQuantumOfTheBinding(t *testing.T) {
 	for _, tc := range []struct {
 		suites   []string
 		required bool
@@ -256,7 +257,7 @@ func TestRequiredPostQuantumSuitesDropAPresentedBinding(t *testing.T) {
 	}
 	binding := map[string]any{"type": "VouchSpiffeBinding"}
 	d := g.Check(cred, GuardCall{Action: intent["action"].(string), Resource: intent["resource"].(string), SpiffeBinding: binding})
-	if !d.Allowed || !peer.called || peer.presented == nil {
+	if !d.Allowed || !peer.called || peer.presented == nil || peer.keys.PostQuantum || peer.keys.MLDSA != nil || peer.keys.Ed25519 == nil {
 		t.Fatalf("classical policy: %+v (peer called %v, binding %v)", d, peer.called, peer.presented)
 	}
 }
@@ -273,7 +274,7 @@ func TestATierIntentSealMaxAgeIsEnforced(t *testing.T) {
 	exec := time.Now().UTC().Truncate(time.Second)
 	intent := testIntent()
 	call := GuardCall{Action: intent["action"].(string), Resource: intent["resource"].(string)}
-	agent, err := New(Config{DID: testAgentDID, Ed25519Seed: priv.Seed(), DefaultExpirySeconds: 300})
+	agent, err := New(Config{DID: testAgentDID, Ed25519Seed: priv.Seed(), DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,7 +409,7 @@ func TestATierIntentSealMaxAgeIsEnforced(t *testing.T) {
 // slowPeer moves a clock while it checks the caller's workload.
 type slowPeer struct{ late func() }
 
-func (p slowPeer) Refusal(string, string, any, ed25519.PublicKey, time.Time) string {
+func (p slowPeer) Refusal(string, string, any, PeerKeys, time.Time) string {
 	p.late()
 	return ""
 }

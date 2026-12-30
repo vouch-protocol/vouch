@@ -42,39 +42,39 @@ class VouchRoboticsBindingTest {
                 return m("quarantined", Json.parse(VouchRobotics.isQuarantined(Json.write(m(
                     "credentials", c.get("credentials"), "publicKeys", c.get("keys"), "targetDid", c.get("targetDid"),
                     "threshold", c.get("threshold"), "members", c.get("members"), "window", c.get("window"),
-                    "dedupeByKey", c.get("dedupeByKey"), "trustedIssuers", trusted, "now", now)))));
+                    "dedupeByKey", c.get("dedupeByKey"), "trustedIssuers", trusted, "now", now)), Classical.RULE)));
             case "perception_cross_check":
                 return (Map<String, Object>) Json.parse(VouchRobotics.crossCheckPerception(Json.write(m(
                     "claims", c.get("claims"), "publicKeys", c.get("keys"), "tolerance", c.get("tolerance"),
-                    "threshold", c.get("threshold"), "trustedIssuers", trusted, "now", now))));
+                    "threshold", c.get("threshold"), "trustedIssuers", trusted, "now", now)), Classical.RULE));
             case "location": {
                 String prm = Json.write(m("observations", c.get("observations"), "publicKeys", c.get("keys"),
                     "claimedPosition", c.get("claimedPosition"), "toleranceM", c.get("toleranceM"),
                     "threshold", c.get("threshold"), "targetDid", c.get("targetDid"), "trustedIssuers", trusted, "now", now));
-                return m("confirmed", Json.parse(VouchRobotics.locationConfirmed(prm)),
+                return m("confirmed", Json.parse(VouchRobotics.locationConfirmed(prm, Classical.RULE)),
                     "count", Json.parse(VouchRobotics.countConsistent(Json.write(m(
                         "observations", c.get("observations"), "publicKeys", c.get("keys"),
                         "claimedPosition", c.get("claimedPosition"), "toleranceM", c.get("toleranceM"),
-                        "targetDid", c.get("targetDid"), "trustedIssuers", trusted, "now", now)))));
+                        "targetDid", c.get("targetDid"), "trustedIssuers", trusted, "now", now)), Classical.RULE)));
             }
             case "bundle_custody":
-                return m("ok", Json.parse(VouchRobotics.custodyChainOk(Json.write(m(
+                return m("ok", Json.parse(VouchRobotics.bundleCustodyChainOk(Json.write(m(
                     "transfers", c.get("transfers"), "publicKeys", c.get("keys"), "bundleId", c.get("bundleId"),
-                    "originator", c.get("originator"), "trustedIssuers", trusted, "now", now)))));
+                    "originator", c.get("originator"), "trustedIssuers", trusted, "now", now)), Classical.RULE)));
             case "physical_quorum":
                 return (Map<String, Object>) Json.parse(VouchRobotics.verifyActionAuthorization(Json.write(m(
                     "approvals", c.get("approvals"), "actionId", c.get("actionId"), "robotDid", c.get("robotDid"),
                     "approverKeys", c.get("keys"), "threshold", c.get("threshold"),
-                    "approverSet", c.get("approverSet"), "now", now))));
+                    "approverSet", c.get("approverSet"), "now", now)), Classical.RULE));
             case "handoff_chain":
                 return (Map<String, Object>) Json.parse(VouchRobotics.verifyHandoffChain(Json.write(m(
                     "handoffs", c.get("handoffs"), "publicKeys", c.get("keys"), "taskId", c.get("taskId"),
-                    "originActor", c.get("originActor"), "requireRelease", c.get("requireRelease"), "now", now))));
+                    "originActor", c.get("originActor"), "requireRelease", c.get("requireRelease"), "now", now)), Classical.RULE));
             case "ownership_chain":
-                return (Map<String, Object>) Json.parse(VouchRobotics.verifyCustodyChain(Json.write(m(
+                return (Map<String, Object>) Json.parse(VouchRobotics.verifyOwnershipChain(Json.write(m(
                     "transfers", c.get("transfers"), "publicKeys", c.get("keys"), "robotDid", c.get("robotDid"),
                     "originOwner", c.get("originOwner"), "custodyHead", c.get("custodyHead"),
-                    "historyOnly", c.get("historyOnly"), "now", now))));
+                    "historyOnly", c.get("historyOnly"), "now", now)), Classical.RULE));
             case "authority":
                 return authority(c, now, trusted);
             case "blackbox_head": {
@@ -83,7 +83,7 @@ class VouchRoboticsBindingTest {
                 String pub = java.util.Base64.getEncoder().encodeToString(
                     java.util.Base64.getUrlDecoder().decode((String) key.getValue()));
                 Map<String, Object> r = (Map<String, Object>) Json.parse(VouchRobotics.verifyBlackboxHead(
-                    Json.write(m("head", c.get("head"), "entries", c.get("entries"))), pub, key.getKey(), now));
+                    Json.write(m("head", c.get("head"), "entries", c.get("entries"))), pub, key.getKey(), now, Classical.RULE));
                 return m("ok", r.get("ok"));
             }
             default:
@@ -100,22 +100,22 @@ class VouchRoboticsBindingTest {
         String out;
         switch ((String) c.get("fn")) {
             case "killswitch":
-                out = VouchRobotics.verifyKillswitch(cred, "", t, null, now);
+                out = VouchRobotics.verifyKillswitchCredential(cred, "", t, null, now, Classical.RULE);
                 break;
             case "decommission":
-                out = VouchRobotics.verifyDecommission(cred, "", t, null, now);
+                out = VouchRobotics.verifyDecommission(cred, "", t, null, now, Classical.RULE);
                 break;
             case "access_grant":
                 out = VouchRobotics.verifyAccessGrant(Json.write(m("grant", c.get("credential"),
-                    "trustedOperators", trusted, "now", now)), "");
+                    "trustedOperators", trusted, "now", now)), "", Classical.RULE);
                 break;
             case "lease":
                 if (trusted != null) return null; // the wrapper call takes no trusted list
-                out = VouchRobotics.verifyLease(cred, "", now, null, null, robot);
+                out = VouchRobotics.verifyDelegationLease(cred, "", now, null, null, robot, Classical.RULE);
                 break;
             case "conformance_attestation":
                 if (trusted != null) return null;
-                out = VouchRobotics.verifyConformanceAttestation(cred, "", null);
+                out = VouchRobotics.verifyConformanceAttestation(cred, "", null, Classical.RULE);
                 break;
             default:
                 return null; // physical_scope has no single-call wrapper here

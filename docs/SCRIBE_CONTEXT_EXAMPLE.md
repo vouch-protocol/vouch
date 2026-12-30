@@ -98,7 +98,7 @@ We have published 15 PADs to protect our IP.
 ### `vouch.signer.Signer`
 *  `__init__(private_key: str, did: str)`: Initialize with Ed25519 JWK.
 *  `sign(intent: dict) -> dict`: **(v1.0, preferred)** Returns a Verifiable Credential with a Data Integrity proof (`eddsa-jcs-2022`). Intent must include `action`, `target`, `resource`.
-*  `sign_hybrid(intent: dict) -> dict`: **(v1.0, optional PQ)** Returns a credential whose `proof` is an array of two Data Integrity proofs, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`, over the same document.
+*  `sign_post_quantum(intent: dict) -> dict`: **(v1.0, optional PQ)** Returns a credential whose `proof` is an array of two Data Integrity proofs, one `eddsa-jcs-2022` and one `mldsa44-jcs-2024`, over the same document.
 
 ### `vouch.profiles.media.c2pa.MediaSigner`
 *  `sign_image(source_path, output_path)`: Embeds C2PA manifest.

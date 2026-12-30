@@ -20,7 +20,7 @@ func holds(_ want: Json, _ got: Json) -> Bool {
 /// Signs as `did` with the key of `agent`.
 private struct NamedSigner: RecordSigner {
     let did: String
-    let agent: VouchAgent
+    let agent: AgentIdentity
     var publicKey: Data { agent.publicKey }
     func signBytes(_ input: Data) throws -> Data { try agent.signBytes(input) }
 }
@@ -29,9 +29,9 @@ final class LimitReputationTests: XCTestCase {
     /// Two issuers whose names differ only in how a letter is written are two
     /// issuers, each with its own key.
     func testLedgerKeepsIssuersLetterForLetter() throws {
-        let agent = try VouchAgent.create()
-        let composed = NamedSigner(did: "did:web:caf\u{e9}.example", agent: try VouchAgent.create())
-        let decomposed = NamedSigner(did: "did:web:cafe\u{301}.example", agent: try VouchAgent.create())
+        let agent = try AgentIdentity.create()
+        let composed = NamedSigner(did: "did:web:caf\u{e9}.example", agent: try AgentIdentity.create())
+        let decomposed = NamedSigner(did: "did:web:cafe\u{301}.example", agent: try AgentIdentity.create())
         var keys: [[UInt8]: String] = [:]
         for signer in [composed, decomposed] {
             keys[Array(signer.did.utf8)] = try Multikey.encodeEd25519Public(signer.publicKey)
@@ -63,7 +63,7 @@ final class LimitReputationTests: XCTestCase {
             } else {
                 do {
                     got = try JsonReader.read(limitsRules(requestJson: request.text))
-                } catch CoreError.Core(let message) {
+                } catch VouchError.Core(let message) {
                     got = .object([Json.Member("error", .string(message))])
                 }
             }
@@ -102,9 +102,9 @@ final class LimitReputationTests: XCTestCase {
     }
 
     func testReceiptsLedgerDisputesAndProofs() throws {
-        let party = try VouchAgent.create()
-        let agent = try VouchAgent.create()
-        let arbiter = try VouchAgent.create()
+        let party = try AgentIdentity.create()
+        let agent = try AgentIdentity.create()
+        let arbiter = try AgentIdentity.create()
         let partyKey = try Multikey.encodeEd25519Public(party.publicKey)
         let arbiterKey = try Multikey.encodeEd25519Public(arbiter.publicKey)
         let agentKey = try Multikey.encodeEd25519Public(agent.publicKey)
@@ -169,15 +169,15 @@ final class LimitReputationTests: XCTestCase {
     }
 
     func testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived() throws {
-        let bank = try VouchAgent.create()
-        let shop = try VouchAgent.create()
-        let arbiter = try VouchAgent.create()
+        let bank = try AgentIdentity.create()
+        let shop = try AgentIdentity.create()
+        let arbiter = try AgentIdentity.create()
         let agent = "did:web:agent.example"
         let keys = [
             bank.did: try Multikey.encodeEd25519Public(bank.publicKey),
             shop.did: try Multikey.encodeEd25519Public(shop.publicKey),
         ]
-        let receipt = { (by: VouchAgent, interaction: String) in
+        let receipt = { (by: AgentIdentity, interaction: String) in
             try buildStateReceipt(by, agent: agent, interactionId: interaction, action: "pay", result: "failure")
         }
         let original = try receipt(bank, "i-1")

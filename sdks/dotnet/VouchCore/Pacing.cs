@@ -95,7 +95,7 @@ public static partial class Pacing
         return answer.ContainsKey(member) ? answer[member] : throw LimitRules.NoStep();
     }
 
-    internal static string Signed(VouchAgent signer, JsonNode? credential, DateTimeOffset now)
+    internal static string Signed(AgentIdentity signer, JsonNode? credential, DateTimeOffset now)
         => LimitRules.Json(LimitRules.WithProof(signer, LimitRules.Obj(credential), now))!;
 
     /// <summary>An unsigned pace epoch record.</summary>
@@ -116,7 +116,7 @@ public static partial class Pacing
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a pace epoch.</summary>
-    public static string EndorseEpoch(VouchAgent holder, string record, DateTimeOffset? validFrom = null)
+    public static string EndorseEpoch(AgentIdentity holder, string record, DateTimeOffset? validFrom = null)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         return Signed(holder, Answer(new JsonObject
@@ -444,7 +444,7 @@ public static class LoadAuth
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a load authorization.</summary>
-    public static string EndorseAuthorization(VouchAgent holder, string record)
+    public static string EndorseAuthorization(AgentIdentity holder, string record)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(holder, Pacing.Answer(new JsonObject
@@ -457,7 +457,7 @@ public static class LoadAuth
     }
 
     /// <summary>A runtime's signed word on its own class and configuration (a JSON object).</summary>
-    public static string RuntimeAttestation(VouchAgent runtime, string runtimeClass, string configuration)
+    public static string RuntimeAttestation(AgentIdentity runtime, string runtimeClass, string configuration)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(runtime, Pacing.Answer(new JsonObject
@@ -557,7 +557,7 @@ public static partial class Pacing
 {
     /// <summary>The operator's signed record that a device joins its census.
     /// The hardware attestation (a JSON object) is carried as given. The device class is "accelerator" when left out.</summary>
-    public static string EnrollCensusDevice(VouchAgent operatorIdentity, string deviceDid, string deviceId,
+    public static string EnrollCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string deviceId,
         string hardwareAttestation, string? deviceClass = null, DateTimeOffset? validFrom = null)
         => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
             ("fn", "pacing.census.enrollDevice"), ("deviceDid", deviceDid), ("deviceId", deviceId),
@@ -566,13 +566,13 @@ public static partial class Pacing
 
     /// <summary>The operator's signed record of why a device does no work in a period.
     /// A census commitment digest ties it to that census.</summary>
-    public static string DecommissionCensusDevice(VouchAgent operatorIdentity, string deviceDid, string period,
+    public static string DecommissionCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string period,
         string reason, string? censusCommitment = null, DateTimeOffset? validFrom = null)
         => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
             ("fn", "pacing.census.decommissionDevice"), ("deviceDid", deviceDid), ("period", period),
             ("reason", reason), ("censusCommitment", censusCommitment)));
 
-    private static string CensusRecord(VouchAgent operatorIdentity, DateTimeOffset? validFrom, JsonObject request)
+    private static string CensusRecord(AgentIdentity operatorIdentity, DateTimeOffset? validFrom, JsonObject request)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         request["operator"] = operatorIdentity.Did;

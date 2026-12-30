@@ -526,7 +526,7 @@ mod tests {
             .map(|w| w.as_str().unwrap())
             .collect();
         assert_eq!(REFUSAL_CODES, &words[..]);
-        assert_eq!(words.len(), 12);
+        assert_eq!(words.len(), 29);
         let rows = c["grantCodes"].as_array().unwrap();
         assert!(rows.len() > d::GRANT_CODES.len());
         for row in rows {

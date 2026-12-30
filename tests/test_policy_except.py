@@ -33,7 +33,7 @@ from vouch.policy.rules import (
     load_rules,
     strict_problem,
 )
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.servers._signing_rules import rules_problem, signing_refusal
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -61,7 +61,7 @@ def guard_for(trust, rules):
         },
         env={},
     )
-    return Guard(policy, replay_store=MemoryNonceTracker())
+    return Guard(policy, replay_store=MemoryReplayStore())
 
 
 def call(signer, resource, **extra):

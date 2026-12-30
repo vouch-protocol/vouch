@@ -204,8 +204,17 @@ def _type_list(credential: Dict[str, Any]) -> list:
 def verify_escrow_receipt(
     receipt: Dict[str, Any],
     escrow_public_key: Any,
+    *,
+    escrow_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[Dict[str, Any]]]:
     """Verify an escrow receipt's proof and structure. Returns (ok, subject).
+
+    A receipt carries two proofs: Ed25519 (eddsa-jcs-2022) under
+    ``escrow_public_key`` and ML-DSA under ``escrow_mldsa_public_key`` (raw
+    bytes or a "u" Multikey). A receipt with the Ed25519 proof alone is
+    refused, unless ``require_post_quantum=False`` and no ML-DSA key is given:
+    a known ML-DSA key always needs its proof.
 
     The proof must use ``proofPurpose: assertionMethod`` with a key of the
     receipt issuer's DID and verify under ``escrow_public_key``. The subject
@@ -219,16 +228,43 @@ def verify_escrow_receipt(
 
     if not isinstance(receipt, dict) or too_deep(receipt):
         return False, None
-    answer = reasoning_rules(
-        {
-            "fn": "verifyEscrowReceipt",
-            "receipt": receipt,
-            "escrowPublicKey": _raw_key_b64(escrow_public_key),
-        }
+    request: Dict[str, Any] = {
+        "fn": "verifyEscrowReceipt",
+        "receipt": receipt,
+        "escrowPublicKey": _raw_key_b64(escrow_public_key),
+    }
+    request.update(
+        post_quantum_rule(require_post_quantum, escrowMldsaPublicKey=escrow_mldsa_public_key)
     )
+    answer = reasoning_rules(request)
     if answer is None or not answer["valid"]:
         return False, None
     return True, receipt.get("credentialSubject")
+
+
+def post_quantum_rule(require_post_quantum: bool, **keys: Any) -> Dict[str, Any]:
+    """The post-quantum members of a reasoning rule request:
+    ``requirePostQuantum`` and each ML-DSA key given (raw bytes or a "u"
+    Multikey), as a "u" Multikey under its request name.
+
+    Raises:
+      ValueError: ``require_post_quantum`` is not True or False, or a key is
+        not an ML-DSA public key.
+    """
+    from vouch.crypto import multikey
+    from vouch.verifier import _coerce_mldsa_public_key
+
+    if require_post_quantum is not True and require_post_quantum is not False:
+        raise ValueError("require_post_quantum is True or False")
+    members: Dict[str, Any] = {"requirePostQuantum": require_post_quantum}
+    for name, key in keys.items():
+        if key is None:
+            continue
+        raw = _coerce_mldsa_public_key(key)
+        if raw is None:
+            raise ValueError(f"{name} is not an ML-DSA public key (raw bytes or a 'u' Multikey)")
+        members[name] = multikey.encode_mldsa_public(raw)
+    return members
 
 
 def _raw_key_b64(public_key: Any) -> str:
@@ -393,6 +429,8 @@ def verify_intent_freshness(
     requirement: Optional[FreshnessRequirement] = None,
     *,
     escrow_public_key: Any = None,
+    escrow_mldsa_public_key: Any = None,
+    require_post_quantum: bool = True,
     now: Optional[datetime] = None,
     clock_skew_seconds: Union[int, float] = 30,
     consumed_receipts: Optional[set] = None,
@@ -437,6 +475,11 @@ def verify_intent_freshness(
     7. :func:`check_seal_freshness` with ``depositedAt`` as the seal time
        (``intent_seal_stale`` / ``intent_seal_expired``).
 
+    The receipt needs both of its proofs, Ed25519 under ``escrow_public_key``
+    and ML-DSA under ``escrow_mldsa_public_key``, as
+    :func:`verify_escrow_receipt` says; ``require_post_quantum=False`` takes
+    a receipt with the Ed25519 proof alone while no ML-DSA key is given.
+
     Times are compared at full (nanosecond) precision. This checks the escrow
     receipt's signature but not the agent's own proof;
     run :func:`vouch.profiles.reasoning.check_reasoned_action` for that.
@@ -472,6 +515,9 @@ def verify_intent_freshness(
     }
     if escrow_public_key is not None:
         request["escrowPublicKey"] = _raw_key_b64(escrow_public_key)
+    request.update(
+        post_quantum_rule(require_post_quantum, escrowMldsaPublicKey=escrow_mldsa_public_key)
+    )
     answer = reasoning_rules(request)
     if answer is None:
         return REASON_ESCROW_INVALID

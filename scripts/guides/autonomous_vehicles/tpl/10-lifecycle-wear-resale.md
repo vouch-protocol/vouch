@@ -36,7 +36,7 @@ Each of those moments changes what should be trusted: how hard the car may drive
 
 {{code:10_lifecycle_wear_resale.py|car = new_signer()|# 2. Ownership}}
 
-**2. Pass ownership along.** `verify_custody_chain` starts from the original owner you name and checks that each transfer is signed by the owner at that point. Then it checks the car's own custody head: it must name the last sale and its buyer, be fresh, and carry the verifier's challenge. Only then does it name a current owner. To audit past sales alone, pass `history_only=True`; the result then names no current owner.
+**2. Pass ownership along.** `verify_ownership_chain` starts from the original owner you name and checks that each transfer is signed by the owner at that point. Then it checks the car's own custody head: it must name the last sale and its buyer, be fresh, and carry the verifier's challenge. Only then does it name a current owner. To audit past sales alone, pass `history_only=True`; the result then names no current owner.
 
 {{code:10_lifecycle_wear_resale.py|# 2. Ownership|# 3. Key rotation}}
 
@@ -48,7 +48,7 @@ Each of those moments changes what should be trusted: how hard the car may drive
 
 {{code:10_lifecycle_wear_resale.py|# 4. Scrappage|# 5. A 15-year}}
 
-**5. Make long-lived records last.** `sign_pq` adds an ML-DSA-44 proof next to the Ed25519 proof. `verify_pq` requires both. `verify_robot_credential` accepts a classical credential or the proof set, so a fleet can move over gradually, and `migrate_to_pq` re-signs credentials already in the field.
+**5. Make long-lived records last.** `sign_robot_post_quantum` adds an ML-DSA-44 proof next to the Ed25519 proof. `verify_robot_post_quantum` requires both. `verify_robot_credential` accepts a classical credential or the proof set, so a fleet can move over gradually, and `migrate_to_post_quantum` re-signs credentials already in the field.
 
 {{code:10_lifecycle_wear_resale.py|# 5. A 15-year|if __name__}}
 

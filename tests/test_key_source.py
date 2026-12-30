@@ -206,7 +206,7 @@ def test_autosign_logs_and_answers_never_repeat_the_value(secret, monkeypatch, t
             )
 
             @autosign.signed(
-                action="charge", target="api.bank", resource="invoices/1", parent=grant
+                action="charge", target="api.bank", resource="invoices/1", parent_credential=grant
             )
             def charge():
                 return "ran"

@@ -109,7 +109,7 @@ class RevokeResult:
 
 
 #: What gives, for a grant, lookups of keys by DID, by suite (``ed25519``,
-#: ``mldsa44``, ``slhdsa128``; a lookup may be None).
+#: ``mldsa``, ``slhdsa128``; a lookup may be None).
 SavedKeys = Callable[[Dict[str, Any]], Mapping[str, Any]]
 
 
@@ -534,15 +534,33 @@ def signed_problem(
         moment = parse_protocol_time(grant.get("validFrom"))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return "it has no start date"
+    from vouch.job._rules import job_of
+
     pins = {} if policy is None else policy.trust.keys
+    # The grant is checked as the policy's guard checks it: a policy that
+    # takes a classical proof alone takes it here too. With no policy, the
+    # verifier's default holds.
+    options: Dict[str, Any] = {}
+    if policy is not None:
+        options["require_post_quantum"] = policy.credential.require_post_quantum
     saved = {} if saved_keys is None else saved_keys(grant)
+    # A job card names its owner's ML-DSA key under the Ed25519 proof, and
+    # that key checks the card's second proof when nothing else gives one,
+    # as at every guard.
+    subject = grant.get("credentialSubject") or {}
+    root = not subject.get("parentGrantDigest") and not subject.get("delegationChain")
+    named = (job_of(grant) or {}).get("mldsaPublicKey") if root else None
+    owner = issuer_name(grant)
 
     def finder(suite: str) -> Callable[[str], Any]:
         def find(did: str) -> Any:
             if did in pins:
                 return getattr(pins[did], suite)
             found = saved.get(suite)
-            return None if found is None else found(did)
+            key = None if found is None else found(did)
+            if key is None and suite == "mldsa" and did == owner:
+                return named
+            return key
 
         return find
 
@@ -552,11 +570,12 @@ def signed_problem(
         check_status=False,
         allow_did_resolution=True,
         key_resolver=finder("ed25519"),
-        mldsa44_key_resolver=finder("mldsa44"),
+        mldsa_key_resolver=finder("mldsa"),
         slhdsa128_key_resolver=finder("slhdsa128"),
         require_pinned_did_key=False,
         replay_store=False,
         now=moment,
+        **options,
     )
     return None if outcome.valid else str(outcome.reason)
 

@@ -15,82 +15,92 @@ import com.sun.jna.ptr.PointerByReference;
  * {@link Vouch}, binary values (keys, seeds) are base64 strings and credentials,
  * scopes, actions, and reports are JSON strings; the JVM operates on exactly the
  * same bytes as every other Vouch Protocol SDK.
+ *
+ * <p>Robot credentials carry two proofs by default: the Ed25519 proof and an
+ * ML-DSA-44 proof beside it. A builder's {@code paramsJson} gives the signer's
+ * {@code mldsaSecretKey} and {@code mldsaPublicKey} (standard base64), or
+ * {@code "postQuantum": false} to sign with the Ed25519 key alone; with neither
+ * it refuses. Every check that reads a signature has a form with a last
+ * {@code postQuantumJson} argument: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+ * "requirePostQuantum": bool}}. {@code null} (and the form without it) keeps the
+ * default rule, which requires the ML-DSA proof: pin the issuer's ML-DSA key in
+ * {@code mldsaKeys}, or set {@code requirePostQuantum} false to accept the
+ * Ed25519 proof alone.
  */
 public final class VouchRobotics {
 
     /** Direct mapping of the robotics C ABI. Functions return a heap C string (freed here). */
     interface Lib extends Library {
         Pointer vouch_robotics_mint_identity(String robotSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_identity(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
+        Pointer vouch_robotics_verify_identity(String credentialJson, String publicB64, String issuerDid, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_scope(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_check_action(String scopeCredentialJson, String actionJson, String publicB64, String issuerDid, String robotDid, PointerByReference err);
-        Pointer vouch_robotics_verify_passport(String uri, String publicB64, String nowIso, String issuerDid, PointerByReference err);
+        Pointer vouch_robotics_check_action(String scopeCredentialJson, String actionJson, String publicB64, String issuerDid, String robotDid, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_passport(String uri, String publicB64, String nowIso, String issuerDid, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_check_conformance(String credentialsJson, String profileId, PointerByReference err);
         Pointer vouch_robotics_build_conformance_attestation(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_conformance_attestation(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
+        Pointer vouch_robotics_verify_conformance_attestation(String credentialJson, String publicB64, String issuerDid, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_sign_pq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String createdIso, PointerByReference err);
-        Pointer vouch_robotics_verify_robot_credential(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64, String issuerDid, String nowIso, PointerByReference err);
-        Pointer vouch_robotics_authorize_access(String paramsJson, String operatorPublicB64, String robotPublicB64, PointerByReference err);
-        Pointer vouch_robotics_verify_fused_attestation(String credentialJson, String publicB64, String fusedOutputMb, String issuerDid, PointerByReference err);
-        Pointer vouch_robotics_verify_wear_attestation(String credentialJson, String publicB64, String issuerDid, PointerByReference err);
+        Pointer vouch_robotics_verify_robot_credential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, String issuerDid, String nowIso, int requirePostQuantum, PointerByReference err);
+        Pointer vouch_robotics_authorize_access(String paramsJson, String operatorPublicB64, String robotPublicB64, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_fused_attestation(String credentialJson, String publicB64, String fusedOutputMb, String issuerDid, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_wear_attestation(String credentialJson, String publicB64, String issuerDid, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_attenuate_for_wear(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_consent_evidence(String paramsJson, String robotPublicB64, PointerByReference err);
-        Pointer vouch_robotics_verify_continuity_chain(String paramsJson, String agentPublicB64, PointerByReference err);
-        Pointer vouch_robotics_verify_handoff_chain(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_consent_evidence(String paramsJson, String robotPublicB64, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_continuity_chain(String paramsJson, String agentPublicB64, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_handoff_chain(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_blackbox_head(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_blackbox_head(String paramsJson, String publicB64, String issuerDid, String nowIso, PointerByReference err);
-        Pointer vouch_robotics_verify_perception_segment(String paramsJson, String publicB64, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_blackbox_head(String paramsJson, String publicB64, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_perception_segment(String paramsJson, String publicB64, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_release(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_lease_chain(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_lease_chain(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_odd_credential(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_odd_credential(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_odd_credential(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_check_in_domain(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_odd_conformance(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_odd_conformance(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_odd_conformance(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_human_handover(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_human_handover(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_human_handover(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_handover_ack(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_handover_ack(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_handover_ack(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_validity_root(String seedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_validity_witness(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_validity_witness(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_evaluate_snapshot_freshness(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_check_credential_status_signed(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_passport_summary(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_validity_witness(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_evaluate_snapshot_freshness(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_check_credential_status_signed(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_passport_summary(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_swarm_membership(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_swarm_membership(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_swarm_membership(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_collective_action(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_collective_action(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_collective_action(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_control_handoff(String seedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_control_handoff(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_control_chain(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_control_handoff(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_control_chain(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_controller_at(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_check_control_continuity(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_safety_evidence(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_safety_evidence(String credentialJson, String robotPublicB64, String entriesJson, String issuerDid, PointerByReference err);
+        Pointer vouch_robotics_verify_safety_evidence(String credentialJson, String robotPublicB64, String entriesJson, String issuerDid, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_config_hash(String configJson, PointerByReference err);
         Pointer vouch_robotics_build_provenance(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_provenance(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_provenance(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_attenuates(String parentJson, String childJson, PointerByReference err);
         Pointer vouch_robotics_build_hello(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_build_accept(String signerSeedB64, String helloJson, String helloPublicKeyB64, String policyJson, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_accept(String acceptJson, String acceptPublicKeyB64, String helloJson, String expectedNonce, String policyJson, String responderDid, String nowIso, PointerByReference err);
-        Pointer vouch_robotics_build_confirm(String signerSeedB64, String fromDid, String sessionJson, String created, PointerByReference err);
-        Pointer vouch_robotics_verify_confirm(String confirmJson, String confirmPublicKeyB64, String acceptJson, String initiatorDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_build_accept(String signerSeedB64, String helloJson, String helloPublicKeyB64, String policyJson, String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_accept(String acceptJson, String acceptPublicKeyB64, String helloJson, String expectedNonce, String policyJson, String responderDid, String nowIso, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_build_confirm(String signerSeedB64, String fromDid, String sessionJson, String created, String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_confirm(String confirmJson, String confirmPublicKeyB64, String acceptJson, String initiatorDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_genesis_prev_hash(PointerByReference err);
         Pointer vouch_robotics_blackbox_append(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash, PointerByReference err);
         Pointer vouch_robotics_blackbox_open(String entryJson, String keyB64, PointerByReference err);
         Pointer vouch_robotics_verify_chain(String entriesJson, String genesisPrevHash, PointerByReference err);
         Pointer vouch_robotics_build_killswitch(String authoritySeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_killswitch(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_killswitch(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_passport(String signerSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_encode_passport(String passportJson, PointerByReference err);
         Pointer vouch_robotics_decode_passport(String uri, PointerByReference err);
-        Pointer vouch_robotics_verify_passport_uri(String uri, String publicKeyB64, String nowIso, String issuerDid, PointerByReference err);
         Pointer vouch_robotics_motion_digest(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_validate_motion_digest(String digestJson, PointerByReference err);
         Pointer vouch_robotics_build_heartbeat(String robotSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_heartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_heartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_is_live(String credentialJson, String nowIso, long intervalSeconds, boolean hasIntervalSeconds, long graceIntervals, PointerByReference err);
         Pointer vouch_robotics_build_status_entry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId, PointerByReference err);
         Pointer vouch_robotics_attach_status(String credentialJson, String signerSeedB64, String paramsJson, PointerByReference err);
@@ -99,40 +109,40 @@ public final class VouchRobotics {
         Pointer vouch_robotics_verify_safety_log(String entriesJson, String genesisPrevHash, PointerByReference err);
         Pointer vouch_robotics_summarize_safety(String entriesJson, String head, PointerByReference err);
         Pointer vouch_robotics_build_safety_record(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_safety_record(String credentialJson, String publicKeyB64, String entriesJson, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_safety_record(String credentialJson, String publicKeyB64, String entriesJson, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_hash_frame(String frameB64, PointerByReference err);
         Pointer vouch_robotics_perception_record(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_perception_log(String entriesJson, String genesisPrevHash, PointerByReference err);
         Pointer vouch_robotics_build_perception(String robotSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_perception(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_perception(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_lease(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_lease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot, PointerByReference err);
-        Pointer vouch_robotics_lease_permits(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_lease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_lease_permits(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_action_approval(String approverSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_action_authorization(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_action_authorization(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_ownership_transfer(String currentOwnerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_ownership_transfer(String credentialJson, String publicKeyB64, String issuerDid, String robotDid, String nowIso, PointerByReference err);
-        Pointer vouch_robotics_verify_custody_chain(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_ownership_transfer(String credentialJson, String publicKeyB64, String issuerDid, String robotDid, String nowIso, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_custody_chain(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_key_rotation(String oldKeySeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_key_rotation(String credentialJson, String oldPublicKeyB64, String robotDid, String nowIso, PointerByReference err);
-        Pointer vouch_robotics_verify_key_history(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_key_rotation(String credentialJson, String oldPublicKeyB64, String robotDid, String nowIso, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_key_history(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_decommission(String signerSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_decommission(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_decommission(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_report_digest(String reportJson, PointerByReference err);
         Pointer vouch_robotics_is_pq(String credentialJson, PointerByReference err);
-        Pointer vouch_robotics_verify_pq(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64, PointerByReference err);
+        Pointer vouch_robotics_verify_pq(String credentialJson, String ed25519PublicB64, String mldsaPublicB64, PointerByReference err);
         Pointer vouch_robotics_migrate_to_pq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created, PointerByReference err);
         Pointer vouch_robotics_build_embodiment(String agentSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_embodiment(String credentialJson, String agentPublicKeyB64, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_embodiment(String credentialJson, String agentPublicKeyB64, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_check_no_fork(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_call(String name, String requestJson, PointerByReference err);
         Pointer vouch_robotics_call_limited(String name, String requestJson, long maxInputBytes, long maxItems, PointerByReference err);
         Pointer vouch_robotics_build_handoff(String receiverSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_handoff(String credentialJson, String receiverPublicKeyB64, String issuerDid, String nowIso, PointerByReference err);
+        Pointer vouch_robotics_verify_handoff(String credentialJson, String receiverPublicKeyB64, String issuerDid, String nowIso, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_holder_at(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_locate_condition_change(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_access_grant(String operatorSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_access_grant(String credentialJson, String operatorPublicKeyB64, PointerByReference err);
+        Pointer vouch_robotics_verify_access_grant(String credentialJson, String operatorPublicKeyB64, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_access_request(String robotSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_attenuates_grant(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_fusion_inputs_digest(String paramsJson, PointerByReference err);
@@ -140,12 +150,12 @@ public final class VouchRobotics {
         Pointer vouch_robotics_build_fused_attestation(String robotSeedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_fusion_inputs(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_wear_attestation(String robotSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_wear_chain(String paramsJson, String publicKeyB64, PointerByReference err);
+        Pointer vouch_robotics_verify_wear_chain(String paramsJson, String publicKeyB64, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_hash_capture(String captureB64, PointerByReference err);
         Pointer vouch_robotics_build_consent_token(String bystanderSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_consent_token(String paramsJson, String bystanderPublicKeyB64, PointerByReference err);
+        Pointer vouch_robotics_verify_consent_token(String paramsJson, String bystanderPublicKeyB64, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_consent_evidence(String robotSeedB64, String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_passport_json(String passportJson, String publicKeyB64, String nowIso, String issuerDid, PointerByReference err);
+        Pointer vouch_robotics_verify_passport_json(String passportJson, String publicKeyB64, String nowIso, String issuerDid, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_build_revocation_accumulator_root(String seedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_conditional_revocation(String seedB64, String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_revocation_renewal(String seedB64, String paramsJson, PointerByReference err);
@@ -170,23 +180,23 @@ public final class VouchRobotics {
         Pointer vouch_robotics_sparse_merkle_root(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_build_non_revocation_proof(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_non_revocation_proof(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_conditional_revocation(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_conditional_revocation_active(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_non_revocation(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_bundle_trust(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_custody_transfer(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_custody_chain_ok(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_time_quality_attestation(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_conditional_revocation(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_conditional_revocation_active(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_non_revocation(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_bundle_trust(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_custody_transfer(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_custody_chain_ok(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_time_quality_attestation(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_time_quality_permits(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_schedule_problem(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_autonomy_schedule(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_autonomy_schedule(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_select_envelope(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_autonomy_permits(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_integrity_attestation_hash(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_integrity_risk_attestation(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_integrity_chain(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_integrity_risk_attestation(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_integrity_chain(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_integrity_authority_level(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_freshness_token(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_freshness_token(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_epoch_gap_budget(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_epoch_acceptable(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_nonce_acceptable(String paramsJson, PointerByReference err);
@@ -194,32 +204,32 @@ public final class VouchRobotics {
         Pointer vouch_robotics_decay_permits(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_region_contains(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_region_attenuates(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_geoscoped_grant(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_geoscoped_grant(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_geoscope_permits(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_range_observation(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_count_consistent(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_location_confirmed(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_range_observation(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_count_consistent(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_location_confirmed(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_kinematically_reachable(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_within_beam(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_beam_presence(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_beam_presence(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_propagate_two_body(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_reachable_two_body(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_perception_claim(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_cross_check_perception(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_interaction_attestation(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_node_standing(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_perception_claim(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_cross_check_perception(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_interaction_attestation(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_node_standing(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_expected_range_m(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_radial_velocity_mps(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_expected_doppler_hz(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_check_presence(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_presence_attestation(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_presence_attestation(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_provenance_attestation_id(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_provenance_chain(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_distress_attestation(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_is_quarantined(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_trust_state_update(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_accept_trust_state_update(String paramsJson, PointerByReference err);
-        Pointer vouch_robotics_verify_key_continuity(String paramsJson, PointerByReference err);
+        Pointer vouch_robotics_verify_provenance_chain(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_distress_attestation(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_is_quarantined(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_trust_state_update(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_accept_trust_state_update(String paramsJson, String postQuantumJson, PointerByReference err);
+        Pointer vouch_robotics_verify_key_continuity(String paramsJson, String postQuantumJson, PointerByReference err);
         Pointer vouch_robotics_preserves_or_narrows(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_robot_identity_chain(String paramsJson, PointerByReference err);
         Pointer vouch_robotics_verify_chain_against_head(String paramsJson, PointerByReference err);
@@ -246,8 +256,8 @@ public final class VouchRobotics {
 
     private static boolean asBool(String s) { return "true".equals(s); }
 
-    /** Mint a RobotIdentityCredential (make/model/serial + hardware root); returns the signed credential JSON. */
-    public static String mintIdentity(String robotSeedB64, String paramsJson) {
+    /** Mint a RobotIdentityCredential (make/model/serial + hardware root); returns the signed credential JSON. The robot signs its own identity credential. */
+    public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_mint_identity(robotSeedB64, paramsJson, err), err);
     }
@@ -257,13 +267,18 @@ public final class VouchRobotics {
      * for {@code issuerDid} ({@code null} only for a did:key robot). Returns the
      * credentialSubject JSON or {@code "null"}.
      */
-    public static String verifyIdentity(String credentialJson, String publicB64, String issuerDid) {
+    public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid) {
+        return verifyRobotIdentity(credentialJson, publicB64, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_identity(credentialJson, publicB64, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_identity(credentialJson, publicB64, issuerDid, postQuantumJson, err), err);
     }
 
     /** Build a signed PhysicalCapabilityScope credential. Returns the credential JSON. */
-    public static String buildScope(String signerSeedB64, String paramsJson) {
+    public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_scope(signerSeedB64, paramsJson, err), err);
     }
@@ -272,12 +287,17 @@ public final class VouchRobotics {
      * Check a physical action against a SIGNED physical capability scope credential,
      * verified first (bound to its issuer: {@code publicB64} trusted for {@code
      * issuerDid}; for {@code robotDid} when not {@code null}). Returns JSON {ok, reasons}.
-     * Its shared name is {@link #checkSignedPhysicalAction}.
      */
-    public static String checkAction(String scopeCredentialJson, String actionJson, String publicB64,
+    public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64,
             String issuerDid, String robotDid) {
+        return checkSignedPhysicalAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64,
+            String issuerDid, String robotDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_check_action(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, err), err);
+        return take(LIB.vouch_robotics_check_action(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid, postQuantumJson, err), err);
     }
 
     /**
@@ -285,8 +305,13 @@ public final class VouchRobotics {
      * trusted for {@code issuerDid} ({@code null} only for a did:key issuer).
      */
     public static String verifyPassport(String uri, String publicB64, String nowIso, String issuerDid) {
+        return verifyPassport(uri, publicB64, nowIso, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPassport(String uri, String publicB64, String nowIso, String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_passport(uri, publicB64, nowIso, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_passport(uri, publicB64, nowIso, issuerDid, postQuantumJson, err), err);
     }
 
     /** Check a set of robot credentials (a JSON array) against a named regulatory profile. Returns the report JSON. */
@@ -303,40 +328,56 @@ public final class VouchRobotics {
 
     /** Verify a conformance attestation and its bound report digest. Returns the credentialSubject JSON. */
     public static String verifyConformanceAttestation(String credentialJson, String publicB64, String issuerDid) {
+        return verifyConformanceAttestation(credentialJson, publicB64, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyConformanceAttestation(String credentialJson, String publicB64, String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_conformance_attestation(credentialJson, publicB64, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_conformance_attestation(credentialJson, publicB64, issuerDid, postQuantumJson, err), err);
     }
 
     /** Attach a hybrid post-quantum proof (Ed25519 + ML-DSA-44) to a robot credential. Returns the re-signed credential JSON. */
-    public static String signPq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
+    public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
             String mldsaPublicB64, String createdIso) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_sign_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso, err), err);
     }
 
     /**
-     * Verify a robot credential carrying a classical Ed25519 proof. Convenience
-     * overload for credentials without a post-quantum proof.
+     * Verify a robot credential with its Ed25519 key only. Since 5.0 the
+     * post-quantum proof is required, so this refuses every credential: pass the
+     * ML-DSA key, or {@code requirePostQuantum} false, with the longer overloads.
      */
     public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String issuerDid) {
         return verifyRobotCredential(credentialJson, ed25519PublicB64, null, issuerDid);
     }
 
     /**
-     * Verify a robot credential whether it carries a classical or a hybrid proof,
-     * auto-detected from the proof. Pass the ML-DSA-44 public key (base64) for a
-     * hybrid credential, or {@code null} for a classical one.
+     * Verify a robot credential carrying a hybrid proof set, with the issuer's
+     * ML-DSA public key (base64). A classical credential is refused unless
+     * {@code requirePostQuantum} is false (the longest overload).
      */
-    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64,
+    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
             String issuerDid) {
-        return verifyRobotCredential(credentialJson, ed25519PublicB64, mldsa44PublicB64, issuerDid, null);
+        return verifyRobotCredential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, null);
     }
 
     /** As {@link #verifyRobotCredential(String, String, String, String)}, checked at {@code nowIso} (RFC 3339 UTC), or the host clock when null. */
-    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64,
+    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
             String issuerDid, String nowIso) {
+        return verifyRobotCredential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, nowIso, true);
+    }
+
+    /**
+     * As {@link #verifyRobotCredential(String, String, String, String, String)}. A classical
+     * (Ed25519-only) credential is refused unless {@code requirePostQuantum} is false and no
+     * ML-DSA key is given.
+     */
+    public static boolean verifyRobotCredential(String credentialJson, String ed25519PublicB64, String mldsaPublicB64,
+            String issuerDid, String nowIso, boolean requirePostQuantum) {
         PointerByReference err = new PointerByReference();
-        return asBool(take(LIB.vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsa44PublicB64, issuerDid, nowIso, err), err));
+        return asBool(take(LIB.vouch_robotics_verify_robot_credential(credentialJson, ed25519PublicB64, mldsaPublicB64, issuerDid, nowIso, requirePostQuantum ? 1 : 0, err), err));
     }
 
     /**
@@ -346,14 +387,22 @@ public final class VouchRobotics {
      * reasons}}.
      */
     public static String authorizeAccess(String paramsJson, String operatorPublicB64, String robotPublicB64) {
+        return authorizeAccess(paramsJson, operatorPublicB64, robotPublicB64, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String authorizeAccess(String paramsJson, String operatorPublicB64, String robotPublicB64, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_authorize_access(paramsJson, operatorPublicB64, robotPublicB64, err), err);
+        return take(LIB.vouch_robotics_authorize_access(paramsJson, operatorPublicB64, robotPublicB64, postQuantumJson, err), err);
     }
 
     /**
-     * Verify a fused-sensor provenance attestation carrying the classical proof.
-     * Convenience overload for a credential verified without reproducing the fused
-     * output hash.
+     * Verify a fused-sensor provenance attestation without reproducing the fused
+     * output hash, under the default rule: both proofs, Ed25519 and ML-DSA. To
+     * pass a post-quantum rule here, call
+     * {@code verifyFusedAttestation(credentialJson, publicB64, null, issuerDid, postQuantumJson)}:
+     * a four-argument rule form would have the same signature as the form that
+     * takes the fused output.
      */
     public static String verifyFusedAttestation(String credentialJson, String publicB64, String issuerDid) {
         return verifyFusedAttestation(credentialJson, publicB64, null, issuerDid);
@@ -366,8 +415,14 @@ public final class VouchRobotics {
      */
     public static String verifyFusedAttestation(String credentialJson, String publicB64, String fusedOutputMb,
             String issuerDid) {
+        return verifyFusedAttestation(credentialJson, publicB64, fusedOutputMb, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyFusedAttestation(String credentialJson, String publicB64, String fusedOutputMb,
+            String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_fused_attestation(credentialJson, publicB64, fusedOutputMb, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_fused_attestation(credentialJson, publicB64, fusedOutputMb, issuerDid, postQuantumJson, err), err);
     }
 
     /**
@@ -375,8 +430,13 @@ public final class VouchRobotics {
      * robot DID it is trusted for. Returns the credentialSubject JSON or {@code "null"}.
      */
     public static String verifyWearAttestation(String credentialJson, String publicB64, String issuerDid) {
+        return verifyWearAttestation(credentialJson, publicB64, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyWearAttestation(String credentialJson, String publicB64, String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_wear_attestation(credentialJson, publicB64, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_wear_attestation(credentialJson, publicB64, issuerDid, postQuantumJson, err), err);
     }
 
     /**
@@ -394,8 +454,13 @@ public final class VouchRobotics {
      * (base64). Returns the credentialSubject JSON or {@code "null"}.
      */
     public static String verifyConsentEvidence(String paramsJson, String robotPublicB64) {
+        return verifyConsentEvidence(paramsJson, robotPublicB64, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyConsentEvidence(String paramsJson, String robotPublicB64, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_consent_evidence(paramsJson, robotPublicB64, err), err);
+        return take(LIB.vouch_robotics_verify_consent_evidence(paramsJson, robotPublicB64, postQuantumJson, err), err);
     }
 
     /**
@@ -404,8 +469,13 @@ public final class VouchRobotics {
      * result JSON {@code {ok, currentBody}}.
      */
     public static String verifyContinuityChain(String paramsJson, String agentPublicB64) {
+        return verifyContinuityChain(paramsJson, agentPublicB64, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyContinuityChain(String paramsJson, String agentPublicB64, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_continuity_chain(paramsJson, agentPublicB64, err), err);
+        return take(LIB.vouch_robotics_verify_continuity_chain(paramsJson, agentPublicB64, postQuantumJson, err), err);
     }
 
     /**
@@ -415,8 +485,13 @@ public final class VouchRobotics {
      * JSON {@code {ok, currentHolder}}.
      */
     public static String verifyHandoffChain(String paramsJson) {
+        return verifyHandoffChain(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyHandoffChain(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_handoff_chain(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_handoff_chain(paramsJson, postQuantumJson, err), err);
     }
 
     // Parity: ODD, handover, validity witness, snapshot freshness, signed status.
@@ -434,8 +509,13 @@ public final class VouchRobotics {
 
     /** As {@link #verifyBlackboxHead(String, String, String)}, checked at {@code nowIso} (RFC 3339 UTC), or the host clock when null. */
     public static String verifyBlackboxHead(String paramsJson, String publicB64, String issuerDid, String nowIso) {
+        return verifyBlackboxHead(paramsJson, publicB64, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyBlackboxHead(String paramsJson, String publicB64, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_blackbox_head(paramsJson, publicB64, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_blackbox_head(paramsJson, publicB64, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Verify a perception log segment against its signed attestation. params: &#123;entries, attestation, genesisPrevHash?&#125;. Returns &#123;ok, reason&#125;. */
@@ -445,8 +525,13 @@ public final class VouchRobotics {
 
     /** As {@link #verifyPerceptionSegment(String, String, String)}, checked at {@code nowIso} (RFC 3339 UTC), or the host clock when null. */
     public static String verifyPerceptionSegment(String paramsJson, String publicB64, String issuerDid, String nowIso) {
+        return verifyPerceptionSegment(paramsJson, publicB64, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPerceptionSegment(String paramsJson, String publicB64, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_perception_segment(paramsJson, publicB64, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_perception_segment(paramsJson, publicB64, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Sign a custody release. params: &#123;releaserDid, taskId, toActor, releasedAt&#125;. */
@@ -457,8 +542,13 @@ public final class VouchRobotics {
 
     /** Verify a lease chain root to leaf. params: &#123;leases, publicKeys, expectedRobot, rootIssuers, now?&#125;. Returns &#123;ok, leaf&#125;. */
     public static String verifyLeaseChain(String paramsJson) {
+        return verifyLeaseChain(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyLeaseChain(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_lease_chain(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_lease_chain(paramsJson, postQuantumJson, err), err);
     }
 
     /** Sign an OperatingDomainCredential. params: &#123;operatorDid, robotDid, domain, validFrom, validUntil?&#125;. */
@@ -469,8 +559,13 @@ public final class VouchRobotics {
 
     /** Verify an OperatingDomainCredential. params: &#123;credential, publicKeys, robotDid?, trustedOperators?, now?&#125;. Returns &#123;ok, domain&#125;. */
     public static String verifyOddCredential(String paramsJson) {
+        return verifyOddCredential(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyOddCredential(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_odd_credential(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_odd_credential(paramsJson, postQuantumJson, err), err);
     }
 
     /** Check observed operating parameters against a domain. params: &#123;domain, observed&#125;. Returns &#123;ok, reasons&#125;. */
@@ -487,8 +582,13 @@ public final class VouchRobotics {
 
     /** Verify an ODDConformanceAttestation against the certified domain. params: &#123;credential, publicKeys, domain, now?&#125;. Returns &#123;ok, subject&#125;. */
     public static String verifyOddConformance(String paramsJson) {
+        return verifyOddConformance(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyOddConformance(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_odd_conformance(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_odd_conformance(paramsJson, postQuantumJson, err), err);
     }
 
     /** Sign a HumanHandoverCredential. params: &#123;robotDid, recipient, objectId, forceN, speedMps, scope?, validFrom, validUntil?&#125;. */
@@ -499,8 +599,13 @@ public final class VouchRobotics {
 
     /** Verify a HumanHandoverCredential. params: &#123;credential, publicKeys, scope?, now?&#125;. Returns &#123;ok, subject&#125;. */
     public static String verifyHumanHandover(String paramsJson) {
+        return verifyHumanHandover(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyHumanHandover(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_human_handover(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_human_handover(paramsJson, postQuantumJson, err), err);
     }
 
     /** Sign a HandoverAcknowledgement. params: &#123;recipientDid, handover, validFrom&#125;. */
@@ -511,8 +616,13 @@ public final class VouchRobotics {
 
     /** Verify a HandoverAcknowledgement. params: &#123;credential, publicKeys, handover, now?&#125;. Returns &#123;ok, subject&#125;. */
     public static String verifyHandoverAck(String paramsJson) {
+        return verifyHandoverAck(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyHandoverAck(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_handover_ack(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_handover_ack(paramsJson, postQuantumJson, err), err);
     }
 
     /** Sign a PAD-120 valid-set root. params: &#123;authorityDid, validIds, epoch, created&#125;. */
@@ -529,14 +639,24 @@ public final class VouchRobotics {
 
     /** Verify a validity witness. params: &#123;witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?, maxEpochGap?, seenEpoch?, now?&#125;. Returns &#123;ok, epoch&#125;. */
     public static String verifyValidityWitness(String paramsJson) {
+        return verifyValidityWitness(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyValidityWitness(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_validity_witness(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_validity_witness(paramsJson, postQuantumJson, err), err);
     }
 
     /** The verified bounded-staleness gate. params: &#123;tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?, budgetSeconds?, clockSkewSeconds?&#125;. Returns the verdict. */
     public static String evaluateSnapshotFreshness(String paramsJson) {
+        return evaluateSnapshotFreshness(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String evaluateSnapshotFreshness(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_evaluate_snapshot_freshness(paramsJson, err), err);
+        return take(LIB.vouch_robotics_evaluate_snapshot_freshness(paramsJson, postQuantumJson, err), err);
     }
 
     /**
@@ -544,15 +664,20 @@ public final class VouchRobotics {
      * Returns &#123;result&#125;; a wrong list, issuer or signature is an error. The list's signature is checked only when
      * publicKeys is given; {@link #checkRobotCredentialStatus(String, String, String)} always checks it.
      */
-    public static String checkCredentialStatusSigned(String paramsJson) {
+    static String checkCredentialStatusSigned(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_check_credential_status_signed(paramsJson, err), err);
+        return take(LIB.vouch_robotics_check_credential_status_signed(paramsJson, postQuantumJson, err), err);
     }
 
     /** Verify a passport and return its summary with the verified issuer. params: &#123;passport (object or URI), publicKeys, trustedIssuers?, now?&#125;. Returns &#123;ok, summary&#125;. */
     public static String verifyPassportSummary(String paramsJson) {
+        return verifyPassportSummary(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPassportSummary(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_passport_summary(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_passport_summary(paramsJson, postQuantumJson, err), err);
     }
 
     // Swarm and teleoperation.
@@ -565,8 +690,13 @@ public final class VouchRobotics {
 
     /** Verify a SwarmMembershipCredential. params: &#123;credential, publicKeys, swarmId?, coordinatorDid?, now?&#125;. Returns &#123;ok, subject&#125;. */
     public static String verifySwarmMembership(String paramsJson) {
+        return verifySwarmMembership(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifySwarmMembership(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_swarm_membership(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_swarm_membership(paramsJson, postQuantumJson, err), err);
     }
 
     /** Sign a CollectiveActionAttestation. params: &#123;coordinatorDid, swarmId, action, participants, validFrom, validUntil?&#125;. */
@@ -577,8 +707,13 @@ public final class VouchRobotics {
 
     /** Verify a CollectiveActionAttestation. params: &#123;credential, publicKeys, memberships?, now?&#125;. Returns &#123;ok, unverified&#125;. */
     public static String verifyCollectiveAction(String paramsJson) {
+        return verifyCollectiveAction(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyCollectiveAction(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_collective_action(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_collective_action(paramsJson, postQuantumJson, err), err);
     }
 
     /** Sign a ControlHandoffCredential. params: &#123;robotDid, fromController, toController, mode, validFrom, validUntil?, prevHandoffId?, credentialId&#125;. */
@@ -589,14 +724,24 @@ public final class VouchRobotics {
 
     /** Verify a ControlHandoffCredential. params: &#123;credential, publicKeys, robotDid?, now?&#125;. Returns &#123;ok, subject&#125;. */
     public static String verifyControlHandoff(String paramsJson) {
+        return verifyControlHandoff(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyControlHandoff(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_control_handoff(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_control_handoff(paramsJson, postQuantumJson, err), err);
     }
 
     /** Verify a control handoff chain. params: &#123;handoffs, publicKeys, robotDid, originController?, now?&#125;. Returns &#123;ok, currentController&#125;. */
     public static String verifyControlChain(String paramsJson) {
+        return verifyControlChain(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyControlChain(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_control_chain(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_control_chain(paramsJson, postQuantumJson, err), err);
     }
 
     /** The controller in charge at a time. params: &#123;handoffs, at&#125;. Returns &#123;controller&#125;. */
@@ -619,8 +764,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_safety_evidence} over the C ABI. Pass null for issuerDid when absent. */
     public static String verifySafetyEvidence(String credentialJson, String robotPublicB64, String entriesJson, String issuerDid) {
+        return verifySafetyEvidence(credentialJson, robotPublicB64, entriesJson, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifySafetyEvidence(String credentialJson, String robotPublicB64, String entriesJson, String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_safety_evidence(credentialJson, robotPublicB64, entriesJson, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_safety_evidence(credentialJson, robotPublicB64, entriesJson, issuerDid, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_config_hash} over the C ABI. */
@@ -630,15 +780,20 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_provenance} over the C ABI. */
-    public static String buildProvenance(String signerSeedB64, String paramsJson) {
+    public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_provenance(signerSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_provenance} over the C ABI. Pass null for configJson, issuerDid, nowIso when absent. */
-    public static String verifyProvenance(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
+    public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
+        return verifyProvenanceAttestation(attestationJson, publicKeyB64, configJson, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_provenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_provenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_attenuates} over the C ABI. */
@@ -655,26 +810,46 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_build_accept} over the C ABI. */
     public static String buildAccept(String signerSeedB64, String helloJson, String helloPublicKeyB64, String policyJson, String paramsJson) {
+        return buildAccept(signerSeedB64, helloJson, helloPublicKeyB64, policyJson, paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String buildAccept(String signerSeedB64, String helloJson, String helloPublicKeyB64, String policyJson, String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_build_accept(signerSeedB64, helloJson, helloPublicKeyB64, policyJson, paramsJson, err), err);
+        return take(LIB.vouch_robotics_build_accept(signerSeedB64, helloJson, helloPublicKeyB64, policyJson, paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_accept} over the C ABI. Pass null for expectedNonce, policyJson, responderDid, nowIso when absent. */
     public static String verifyAccept(String acceptJson, String acceptPublicKeyB64, String helloJson, String expectedNonce, String policyJson, String responderDid, String nowIso) {
-        PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_accept(acceptJson, acceptPublicKeyB64, helloJson, expectedNonce, policyJson, responderDid, nowIso, err), err);
+        return verifyAccept(acceptJson, acceptPublicKeyB64, helloJson, expectedNonce, policyJson, responderDid, nowIso, null);
     }
 
-    /** Core {@code robotics_build_confirm} over the C ABI. */
-    public static String buildConfirm(String signerSeedB64, String fromDid, String sessionJson, String created) {
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyAccept(String acceptJson, String acceptPublicKeyB64, String helloJson, String expectedNonce, String policyJson, String responderDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_build_confirm(signerSeedB64, fromDid, sessionJson, created, err), err);
+        return take(LIB.vouch_robotics_verify_accept(acceptJson, acceptPublicKeyB64, helloJson, expectedNonce, policyJson, responderDid, nowIso, postQuantumJson, err), err);
+    }
+
+    /**
+     * Core {@code robotics_build_confirm} over the C ABI. {@code paramsJson} carries only the
+     * signer's post-quantum keys: {@code mldsaSecretKey} and {@code mldsaPublicKey} (standard
+     * base64), or {@code "postQuantum": false} for the Ed25519 proof alone.
+     */
+    public static String buildConfirm(String signerSeedB64, String fromDid, String sessionJson, String created,
+            String paramsJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_robotics_build_confirm(signerSeedB64, fromDid, sessionJson, created, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_confirm} over the C ABI. Pass null for initiatorDid, nowIso when absent. */
     public static String verifyConfirm(String confirmJson, String confirmPublicKeyB64, String acceptJson, String initiatorDid, String nowIso) {
+        return verifyConfirm(confirmJson, confirmPublicKeyB64, acceptJson, initiatorDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyConfirm(String confirmJson, String confirmPublicKeyB64, String acceptJson, String initiatorDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_confirm(confirmJson, confirmPublicKeyB64, acceptJson, initiatorDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_confirm(confirmJson, confirmPublicKeyB64, acceptJson, initiatorDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_genesis_prev_hash} over the C ABI. */
@@ -684,33 +859,38 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_blackbox_append} over the C ABI. */
-    public static String blackboxAppend(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
+    public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_blackbox_append(keyB64, seq, event, payloadJson, timestamp, prevHash, err), err);
     }
 
     /** Core {@code robotics_blackbox_open} over the C ABI. */
-    public static String blackboxOpen(String entryJson, String keyB64) {
+    public static String blackboxOpenEntry(String entryJson, String keyB64) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_blackbox_open(entryJson, keyB64, err), err);
     }
 
-    /** Core {@code robotics_verify_chain} over the C ABI. Pass null for genesisPrevHash when absent. */
-    public static String verifyChain(String entriesJson, String genesisPrevHash) {
+    /** Core {@code robotics_verify_chain} over the C ABI. Pass null for genesisPrevHash when absent. Checks the black-box log's hash chain. */
+    public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_verify_chain(entriesJson, genesisPrevHash, err), err);
     }
 
     /** Core {@code robotics_build_killswitch} over the C ABI. */
-    public static String buildKillswitch(String authoritySeedB64, String paramsJson) {
+    public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_killswitch(authoritySeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_killswitch} over the C ABI. Pass null for trustedAuthoritiesJson, issuerDid, nowIso when absent. */
-    public static String verifyKillswitch(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
+    public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
+        return verifyKillswitchCredential(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_killswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_killswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_passport} over the C ABI. */
@@ -731,12 +911,6 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_decode_passport(uri, err), err);
     }
 
-    /** Core {@code robotics_verify_passport_uri} over the C ABI. Pass null for issuerDid when absent. */
-    public static String verifyPassportUri(String uri, String publicKeyB64, String nowIso, String issuerDid) {
-        PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_passport_uri(uri, publicKeyB64, nowIso, issuerDid, err), err);
-    }
-
     /** Core {@code robotics_motion_digest} over the C ABI. */
     public static String motionDigest(String paramsJson) {
         PointerByReference err = new PointerByReference();
@@ -750,15 +924,20 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_heartbeat} over the C ABI. */
-    public static String buildHeartbeat(String robotSeedB64, String paramsJson) {
+    public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_heartbeat(robotSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_heartbeat} over the C ABI. Pass null for issuerDid, nowIso when absent. */
-    public static String verifyHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
+    public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
+        return verifyRobotHeartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_heartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /**
@@ -771,13 +950,13 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_status_entry} over the C ABI. Pass null for entryId when absent. */
-    public static String buildStatusEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
+    public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_status_entry(statusListCredential, statusListIndex, statusPurpose, entryId, err), err);
     }
 
-    /** Core {@code robotics_attach_status} over the C ABI. */
-    public static String attachStatus(String credentialJson, String signerSeedB64, String paramsJson) {
+    /** Core {@code robotics_attach_status} over the C ABI. The credential comes first, then the seed. */
+    public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_attach_status(credentialJson, signerSeedB64, paramsJson, err), err);
     }
@@ -792,7 +971,7 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_safety_append} over the C ABI. */
-    public static String safetyAppend(String paramsJson) {
+    public static String safetyAppendEntry(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_safety_append(paramsJson, err), err);
     }
@@ -804,7 +983,7 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_summarize_safety} over the C ABI. Pass null for head when absent. */
-    public static String summarizeSafety(String entriesJson, String head) {
+    public static String summarizeEntries(String entriesJson, String head) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_summarize_safety(entriesJson, head, err), err);
     }
@@ -817,8 +996,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_safety_record} over the C ABI. Pass null for entriesJson, issuerDid, nowIso when absent. */
     public static String verifySafetyRecord(String credentialJson, String publicKeyB64, String entriesJson, String issuerDid, String nowIso) {
+        return verifySafetyRecord(credentialJson, publicKeyB64, entriesJson, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifySafetyRecord(String credentialJson, String publicKeyB64, String entriesJson, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_safety_record(credentialJson, publicKeyB64, entriesJson, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_safety_record(credentialJson, publicKeyB64, entriesJson, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_hash_frame} over the C ABI. */
@@ -828,7 +1012,7 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_perception_record} over the C ABI. */
-    public static String perceptionRecord(String paramsJson) {
+    public static String perceptionRecordEntry(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_perception_record(paramsJson, err), err);
     }
@@ -840,33 +1024,48 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_build_perception} over the C ABI. */
-    public static String buildPerception(String robotSeedB64, String paramsJson) {
+    public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_perception(robotSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_perception} over the C ABI. Pass null for frameMb, issuerDid, nowIso when absent. */
-    public static String verifyPerception(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
+    public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
+        return verifyPerceptionAttestation(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_perception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_perception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_lease} over the C ABI. */
-    public static String buildLease(String signerSeedB64, String paramsJson) {
+    public static String buildDelegationLease(String signerSeedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_lease(signerSeedB64, paramsJson, err), err);
     }
 
     /** Core {@code robotics_verify_lease} over the C ABI. Pass null for nowIso, parentScopeJson, issuerDid when absent. */
-    public static String verifyLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
+    public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
+        return verifyDelegationLease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_lease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot, err), err);
+        return take(LIB.vouch_robotics_verify_lease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_lease_permits} over the C ABI. */
     public static String leasePermits(String paramsJson) {
+        return leasePermits(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String leasePermits(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_lease_permits(paramsJson, err), err);
+        return take(LIB.vouch_robotics_lease_permits(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_action_approval} over the C ABI. */
@@ -877,8 +1076,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_action_authorization} over the C ABI. */
     public static String verifyActionAuthorization(String paramsJson) {
+        return verifyActionAuthorization(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyActionAuthorization(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_action_authorization(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_action_authorization(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_ownership_transfer} over the C ABI. */
@@ -889,14 +1093,24 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_ownership_transfer} over the C ABI. Pass null for issuerDid, robotDid, nowIso when absent. */
     public static String verifyOwnershipTransfer(String credentialJson, String publicKeyB64, String issuerDid, String robotDid, String nowIso) {
-        PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_ownership_transfer(credentialJson, publicKeyB64, issuerDid, robotDid, nowIso, err), err);
+        return verifyOwnershipTransfer(credentialJson, publicKeyB64, issuerDid, robotDid, nowIso, null);
     }
 
-    /** Core {@code robotics_verify_custody_chain} over the C ABI. */
-    public static String verifyCustodyChain(String paramsJson) {
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyOwnershipTransfer(String credentialJson, String publicKeyB64, String issuerDid, String robotDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_custody_chain(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_ownership_transfer(credentialJson, publicKeyB64, issuerDid, robotDid, nowIso, postQuantumJson, err), err);
+    }
+
+    /** Core {@code robotics_verify_custody_chain} over the C ABI. Who owns the robot, sale by sale. */
+    public static String verifyOwnershipChain(String paramsJson) {
+        return verifyOwnershipChain(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyOwnershipChain(String paramsJson, String postQuantumJson) {
+        PointerByReference err = new PointerByReference();
+        return take(LIB.vouch_robotics_verify_custody_chain(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_key_rotation} over the C ABI. */
@@ -907,14 +1121,24 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_key_rotation} over the C ABI. Pass null for robotDid, nowIso when absent. */
     public static String verifyKeyRotation(String credentialJson, String oldPublicKeyB64, String robotDid, String nowIso) {
+        return verifyKeyRotation(credentialJson, oldPublicKeyB64, robotDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyKeyRotation(String credentialJson, String oldPublicKeyB64, String robotDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_key_rotation(credentialJson, oldPublicKeyB64, robotDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_key_rotation(credentialJson, oldPublicKeyB64, robotDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_key_history} over the C ABI. */
     public static String verifyKeyHistory(String paramsJson) {
+        return verifyKeyHistory(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyKeyHistory(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_key_history(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_key_history(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_decommission} over the C ABI. */
@@ -925,8 +1149,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_decommission} over the C ABI. Pass null for trustedAuthoritiesJson, issuerDid, nowIso when absent. */
     public static String verifyDecommission(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
+        return verifyDecommission(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyDecommission(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_decommission(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_decommission(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_report_digest} over the C ABI. */
@@ -936,19 +1165,19 @@ public final class VouchRobotics {
     }
 
     /** Core {@code robotics_is_pq} over the C ABI. */
-    public static String isPq(String credentialJson) {
+    public static String isPostQuantum(String credentialJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_is_pq(credentialJson, err), err);
     }
 
     /** Core {@code robotics_verify_pq} over the C ABI. */
-    public static String verifyPq(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
+    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsaPublicB64) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsa44PublicB64, err), err);
+        return take(LIB.vouch_robotics_verify_pq(credentialJson, ed25519PublicB64, mldsaPublicB64, err), err);
     }
 
     /** Core {@code robotics_migrate_to_pq} over the C ABI. */
-    public static String migrateToPq(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created) {
+    public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64, String mldsaPublicB64, String created) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_migrate_to_pq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created, err), err);
     }
@@ -961,14 +1190,34 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_embodiment} over the C ABI. Pass null for issuerDid, nowIso when absent. */
     public static String verifyEmbodiment(String credentialJson, String agentPublicKeyB64, String issuerDid, String nowIso) {
+        return verifyEmbodiment(credentialJson, agentPublicKeyB64, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyEmbodiment(String credentialJson, String agentPublicKeyB64, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_embodiment(credentialJson, agentPublicKeyB64, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_embodiment(credentialJson, agentPublicKeyB64, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_check_no_fork} over the C ABI. */
     public static String checkNoFork(String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_check_no_fork(paramsJson, err), err);
+    }
+
+    /**
+     * The reference a robot record gives to another signed record (docs/robotics.md,
+     * "Referring to a signed record"): one proof gives its proofValue, and the Ed25519 and
+     * ML-DSA proof set gives {@code "u"} + base64url SHA-256 of the JCS
+     * {@code {cryptosuite: proofValue}} over both proofs. Any other record gives {@code null}.
+     *
+     * @param recordJson the signed record
+     * @throws IllegalArgumentException when {@code recordJson} is not one JSON value
+     */
+    public static String proofReference(String recordJson) {
+        JsonReader.parse(recordJson);
+        Object reply = JsonReader.parse(call("proof_reference", "{\"params\":{\"record\":" + recordJson + "}}"));
+        return reply instanceof String ? (String) reply : null;
     }
 
     /**
@@ -998,8 +1247,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_handoff} over the C ABI. Pass null for issuerDid, nowIso when absent. */
     public static String verifyHandoff(String credentialJson, String receiverPublicKeyB64, String issuerDid, String nowIso) {
+        return verifyHandoff(credentialJson, receiverPublicKeyB64, issuerDid, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyHandoff(String credentialJson, String receiverPublicKeyB64, String issuerDid, String nowIso, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_handoff(credentialJson, receiverPublicKeyB64, issuerDid, nowIso, err), err);
+        return take(LIB.vouch_robotics_verify_handoff(credentialJson, receiverPublicKeyB64, issuerDid, nowIso, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_holder_at} over the C ABI. */
@@ -1022,8 +1276,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_access_grant} over the C ABI. */
     public static String verifyAccessGrant(String credentialJson, String operatorPublicKeyB64) {
+        return verifyAccessGrant(credentialJson, operatorPublicKeyB64, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyAccessGrant(String credentialJson, String operatorPublicKeyB64, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_access_grant(credentialJson, operatorPublicKeyB64, err), err);
+        return take(LIB.vouch_robotics_verify_access_grant(credentialJson, operatorPublicKeyB64, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_access_request} over the C ABI. */
@@ -1070,8 +1329,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_wear_chain} over the C ABI. */
     public static String verifyWearChain(String paramsJson, String publicKeyB64) {
+        return verifyWearChain(paramsJson, publicKeyB64, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyWearChain(String paramsJson, String publicKeyB64, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_wear_chain(paramsJson, publicKeyB64, err), err);
+        return take(LIB.vouch_robotics_verify_wear_chain(paramsJson, publicKeyB64, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_hash_capture} over the C ABI. */
@@ -1088,8 +1352,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_consent_token} over the C ABI. */
     public static String verifyConsentToken(String paramsJson, String bystanderPublicKeyB64) {
+        return verifyConsentToken(paramsJson, bystanderPublicKeyB64, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyConsentToken(String paramsJson, String bystanderPublicKeyB64, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_consent_token(paramsJson, bystanderPublicKeyB64, err), err);
+        return take(LIB.vouch_robotics_verify_consent_token(paramsJson, bystanderPublicKeyB64, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_consent_evidence} over the C ABI. */
@@ -1100,8 +1369,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_passport_json} over the C ABI. Pass null for issuerDid when absent. */
     public static String verifyPassportJson(String passportJson, String publicKeyB64, String nowIso, String issuerDid) {
+        return verifyPassportJson(passportJson, publicKeyB64, nowIso, issuerDid, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPassportJson(String passportJson, String publicKeyB64, String nowIso, String issuerDid, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_passport_json(passportJson, publicKeyB64, nowIso, issuerDid, err), err);
+        return take(LIB.vouch_robotics_verify_passport_json(passportJson, publicKeyB64, nowIso, issuerDid, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_build_revocation_accumulator_root} over the C ABI. */
@@ -1128,8 +1402,8 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_bind_credential_to_bundle(seedB64, paramsJson, err), err);
     }
 
-    /** Core {@code robotics_build_custody_transfer} over the C ABI. */
-    public static String buildCustodyTransfer(String seedB64, String paramsJson) {
+    /** Core {@code robotics_build_custody_transfer} over the C ABI. A relay takes a data bundle in its care. */
+    public static String buildBundleCustodyTransfer(String seedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_custody_transfer(seedB64, paramsJson, err), err);
     }
@@ -1224,8 +1498,8 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_build_continuity_approval(seedB64, paramsJson, err), err);
     }
 
-    /** Core {@code robotics_build_robot_identity} over the C ABI. */
-    public static String buildRobotIdentity(String seedB64, String paramsJson) {
+    /** Core {@code robotics_build_robot_identity} over the C ABI. A maker signs a credential about a robot, with two signatures by default: give the maker's mldsaSecretKey and mldsaPublicKey, or postQuantum false for the Ed25519 key alone. */
+    public static String buildRobotIdentityCredential(String seedB64, String paramsJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_robotics_build_robot_identity(seedB64, paramsJson, err), err);
     }
@@ -1250,44 +1524,79 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_conditional_revocation} over the C ABI. */
     public static String verifyConditionalRevocation(String paramsJson) {
+        return verifyConditionalRevocation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyConditionalRevocation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_conditional_revocation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_conditional_revocation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_conditional_revocation_active} over the C ABI. */
     public static String conditionalRevocationActive(String paramsJson) {
+        return conditionalRevocationActive(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String conditionalRevocationActive(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_conditional_revocation_active(paramsJson, err), err);
+        return take(LIB.vouch_robotics_conditional_revocation_active(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_non_revocation} over the C ABI. */
     public static String verifyNonRevocation(String paramsJson) {
+        return verifyNonRevocation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyNonRevocation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_non_revocation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_non_revocation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_bundle_trust} over the C ABI. */
     public static String verifyBundleTrust(String paramsJson) {
+        return verifyBundleTrust(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyBundleTrust(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_bundle_trust(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_bundle_trust(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_custody_transfer} over the C ABI. */
-    public static String verifyCustodyTransfer(String paramsJson) {
+    public static String verifyBundleCustodyTransfer(String paramsJson) {
+        return verifyBundleCustodyTransfer(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyBundleCustodyTransfer(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_custody_transfer(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_custody_transfer(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_custody_chain_ok} over the C ABI. */
-    public static String custodyChainOk(String paramsJson) {
+    public static String bundleCustodyChainOk(String paramsJson) {
+        return bundleCustodyChainOk(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String bundleCustodyChainOk(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_custody_chain_ok(paramsJson, err), err);
+        return take(LIB.vouch_robotics_custody_chain_ok(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_time_quality_attestation} over the C ABI. */
     public static String verifyTimeQualityAttestation(String paramsJson) {
+        return verifyTimeQualityAttestation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyTimeQualityAttestation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_time_quality_attestation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_time_quality_attestation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_time_quality_permits} over the C ABI. */
@@ -1304,8 +1613,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_autonomy_schedule} over the C ABI. */
     public static String verifyAutonomySchedule(String paramsJson) {
+        return verifyAutonomySchedule(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyAutonomySchedule(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_autonomy_schedule(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_autonomy_schedule(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_select_envelope} over the C ABI. */
@@ -1328,14 +1642,24 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_integrity_risk_attestation} over the C ABI. */
     public static String verifyIntegrityRiskAttestation(String paramsJson) {
+        return verifyIntegrityRiskAttestation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyIntegrityRiskAttestation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_integrity_risk_attestation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_integrity_risk_attestation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_integrity_chain} over the C ABI. */
     public static String verifyIntegrityChain(String paramsJson) {
+        return verifyIntegrityChain(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyIntegrityChain(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_integrity_chain(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_integrity_chain(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_integrity_authority_level} over the C ABI. */
@@ -1346,8 +1670,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_freshness_token} over the C ABI. */
     public static String verifyFreshnessToken(String paramsJson) {
+        return verifyFreshnessToken(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyFreshnessToken(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_freshness_token(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_freshness_token(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_epoch_gap_budget} over the C ABI. */
@@ -1394,8 +1723,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_geoscoped_grant} over the C ABI. */
     public static String verifyGeoscopedGrant(String paramsJson) {
+        return verifyGeoscopedGrant(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyGeoscopedGrant(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_geoscoped_grant(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_geoscoped_grant(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_geoscope_permits} over the C ABI. */
@@ -1406,20 +1740,35 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_range_observation} over the C ABI. */
     public static String verifyRangeObservation(String paramsJson) {
+        return verifyRangeObservation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyRangeObservation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_range_observation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_range_observation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_count_consistent} over the C ABI. */
     public static String countConsistent(String paramsJson) {
+        return countConsistent(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String countConsistent(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_count_consistent(paramsJson, err), err);
+        return take(LIB.vouch_robotics_count_consistent(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_location_confirmed} over the C ABI. */
     public static String locationConfirmed(String paramsJson) {
+        return locationConfirmed(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String locationConfirmed(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_location_confirmed(paramsJson, err), err);
+        return take(LIB.vouch_robotics_location_confirmed(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_kinematically_reachable} over the C ABI. */
@@ -1436,8 +1785,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_beam_presence} over the C ABI. */
     public static String verifyBeamPresence(String paramsJson) {
+        return verifyBeamPresence(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyBeamPresence(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_beam_presence(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_beam_presence(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_propagate_two_body} over the C ABI. */
@@ -1454,26 +1808,46 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_perception_claim} over the C ABI. */
     public static String verifyPerceptionClaim(String paramsJson) {
+        return verifyPerceptionClaim(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPerceptionClaim(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_perception_claim(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_perception_claim(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_cross_check_perception} over the C ABI. */
     public static String crossCheckPerception(String paramsJson) {
+        return crossCheckPerception(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String crossCheckPerception(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_cross_check_perception(paramsJson, err), err);
+        return take(LIB.vouch_robotics_cross_check_perception(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_interaction_attestation} over the C ABI. */
     public static String verifyInteractionAttestation(String paramsJson) {
+        return verifyInteractionAttestation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyInteractionAttestation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_interaction_attestation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_interaction_attestation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_node_standing} over the C ABI. */
     public static String nodeStanding(String paramsJson) {
+        return nodeStanding(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String nodeStanding(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_node_standing(paramsJson, err), err);
+        return take(LIB.vouch_robotics_node_standing(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_expected_range_m} over the C ABI. */
@@ -1502,8 +1876,13 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_presence_attestation} over the C ABI. */
     public static String verifyPresenceAttestation(String paramsJson) {
+        return verifyPresenceAttestation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyPresenceAttestation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_presence_attestation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_presence_attestation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_provenance_attestation_id} over the C ABI. */
@@ -1514,38 +1893,68 @@ public final class VouchRobotics {
 
     /** Core {@code robotics_verify_provenance_chain} over the C ABI. */
     public static String verifyProvenanceChain(String paramsJson) {
+        return verifyProvenanceChain(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyProvenanceChain(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_provenance_chain(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_provenance_chain(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_distress_attestation} over the C ABI. */
     public static String verifyDistressAttestation(String paramsJson) {
+        return verifyDistressAttestation(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyDistressAttestation(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_distress_attestation(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_distress_attestation(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_is_quarantined} over the C ABI. */
     public static String isQuarantined(String paramsJson) {
+        return isQuarantined(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String isQuarantined(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_is_quarantined(paramsJson, err), err);
+        return take(LIB.vouch_robotics_is_quarantined(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_trust_state_update} over the C ABI. */
     public static String verifyTrustStateUpdate(String paramsJson) {
+        return verifyTrustStateUpdate(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyTrustStateUpdate(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_trust_state_update(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_trust_state_update(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_accept_trust_state_update} over the C ABI. */
     public static String acceptTrustStateUpdate(String paramsJson) {
+        return acceptTrustStateUpdate(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String acceptTrustStateUpdate(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_accept_trust_state_update(paramsJson, err), err);
+        return take(LIB.vouch_robotics_accept_trust_state_update(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_verify_key_continuity} over the C ABI. */
     public static String verifyKeyContinuity(String paramsJson) {
+        return verifyKeyContinuity(paramsJson, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} ({@code null} keeps the default rule). */
+    public static String verifyKeyContinuity(String paramsJson, String postQuantumJson) {
         PointerByReference err = new PointerByReference();
-        return take(LIB.vouch_robotics_verify_key_continuity(paramsJson, err), err);
+        return take(LIB.vouch_robotics_verify_key_continuity(paramsJson, postQuantumJson, err), err);
     }
 
     /** Core {@code robotics_preserves_or_narrows} over the C ABI. */
@@ -1572,9 +1981,6 @@ public final class VouchRobotics {
         return take(LIB.vouch_robotics_validate_safety_summary(paramsJson, err), err);
     }
 
-    // Shared names. Python, TypeScript and Go use these longer names. Each one
-    // calls the method named in its comment, so both names give the same answer.
-
     // A JSON object from the caller, read by the core's own JSON reader before it
     // goes into a request: exactly one object, no key named twice, no zero byte.
     // So one part can never close the request early and add members of its own.
@@ -1593,82 +1999,6 @@ public final class VouchRobotics {
         return text;
     }
 
-    /** {@link #mintIdentity}: the robot signs its own identity credential. */
-    public static String mintRobotIdentity(String robotSeedB64, String paramsJson) {
-        return mintIdentity(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyIdentity}. */
-    public static String verifyRobotIdentity(String credentialJson, String publicB64, String issuerDid) {
-        return verifyIdentity(credentialJson, publicB64, issuerDid);
-    }
-
-    /** {@link #buildRobotIdentity}: a maker signs a credential about a robot. */
-    public static String buildRobotIdentityCredential(String seedB64, String paramsJson) {
-        return buildRobotIdentity(seedB64, paramsJson);
-    }
-
-    /** {@link #buildHeartbeat}. */
-    public static String buildRobotHeartbeat(String robotSeedB64, String paramsJson) {
-        return buildHeartbeat(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyHeartbeat}. */
-    public static String verifyRobotHeartbeat(String credentialJson, String robotPublicKeyB64, String issuerDid, String nowIso) {
-        return verifyHeartbeat(credentialJson, robotPublicKeyB64, issuerDid, nowIso);
-    }
-
-    /** {@link #buildKillswitch}. */
-    public static String buildKillswitchCredential(String authoritySeedB64, String paramsJson) {
-        return buildKillswitch(authoritySeedB64, paramsJson);
-    }
-
-    /** {@link #verifyKillswitch}. */
-    public static String verifyKillswitchCredential(String credentialJson, String publicKeyB64, String trustedAuthoritiesJson, String issuerDid, String nowIso) {
-        return verifyKillswitch(credentialJson, publicKeyB64, trustedAuthoritiesJson, issuerDid, nowIso);
-    }
-
-    /** {@link #buildLease}. */
-    public static String buildDelegationLease(String signerSeedB64, String paramsJson) {
-        return buildLease(signerSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyLease}. */
-    public static String verifyDelegationLease(String credentialJson, String publicKeyB64, String nowIso, String parentScopeJson, String issuerDid, String expectedRobot) {
-        return verifyLease(credentialJson, publicKeyB64, nowIso, parentScopeJson, issuerDid, expectedRobot);
-    }
-
-    /** {@link #buildPerception}. */
-    public static String buildPerceptionAttestation(String robotSeedB64, String paramsJson) {
-        return buildPerception(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyPerception}. */
-    public static String verifyPerceptionAttestation(String credentialJson, String publicKeyB64, String frameMb, String issuerDid, String nowIso) {
-        return verifyPerception(credentialJson, publicKeyB64, frameMb, issuerDid, nowIso);
-    }
-
-    /** {@link #buildProvenance}. */
-    public static String buildProvenanceAttestation(String signerSeedB64, String paramsJson) {
-        return buildProvenance(signerSeedB64, paramsJson);
-    }
-
-    /** {@link #verifyProvenance}. */
-    public static String verifyProvenanceAttestation(String attestationJson, String publicKeyB64, String configJson, String issuerDid, String nowIso) {
-        return verifyProvenance(attestationJson, publicKeyB64, configJson, issuerDid, nowIso);
-    }
-
-    /** {@link #buildScope}. */
-    public static String buildPhysicalScopeCredential(String signerSeedB64, String paramsJson) {
-        return buildScope(signerSeedB64, paramsJson);
-    }
-
-    /** {@link #checkAction}: the scope credential's signature is checked first. */
-    public static String checkSignedPhysicalAction(String scopeCredentialJson, String actionJson, String publicB64,
-            String issuerDid, String robotDid) {
-        return checkAction(scopeCredentialJson, actionJson, publicB64, issuerDid, robotDid);
-    }
-
     /**
      * Check a physical action against a physical scope object you verified yourself. This checks NO
      * signature: at a trust boundary use {@link #checkSignedPhysicalAction}, which verifies the scope
@@ -1680,16 +2010,6 @@ public final class VouchRobotics {
     public static String checkPhysicalAction(String scopeJson, String actionJson) {
         return call("check_physical_action_scope",
             "{\"scope\":" + objectPart(scopeJson, "scopeJson") + ",\"action\":" + objectPart(actionJson, "actionJson") + "}");
-    }
-
-    /** {@link #attachStatus}. The credential comes first, then the seed. */
-    public static String attachCredentialStatus(String credentialJson, String signerSeedB64, String paramsJson) {
-        return attachStatus(credentialJson, signerSeedB64, paramsJson);
-    }
-
-    /** {@link #buildStatusEntry}. */
-    public static String buildStatusListEntry(String statusListCredential, long statusListIndex, String statusPurpose, String entryId) {
-        return buildStatusEntry(statusListCredential, statusListIndex, statusPurpose, entryId);
     }
 
     /** As {@link #checkRobotCredentialStatus(String, String, String, String, String)} for revocation, at the host clock. */
@@ -1708,6 +2028,12 @@ public final class VouchRobotics {
      */
     public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson,
             String statusPurpose, String nowIso) {
+        return checkRobotCredentialStatus(credentialJson, statusListCredentialJson, publicKeysJson, statusPurpose, nowIso, null);
+    }
+
+    /** As above, with the post-quantum rule {@code postQuantumJson} for the list's proofs ({@code null} keeps the default rule). */
+    public static boolean checkRobotCredentialStatus(String credentialJson, String statusListCredentialJson, String publicKeysJson,
+            String statusPurpose, String nowIso, String postQuantumJson) {
         if (statusPurpose == null || statusPurpose.isEmpty()) throw new Vouch.VouchException("statusPurpose must not be empty");
         String params = "{\"credential\":" + objectPart(credentialJson, "credentialJson")
             + ",\"statusList\":" + objectPart(statusListCredentialJson, "statusListCredentialJson")
@@ -1715,45 +2041,10 @@ public final class VouchRobotics {
             + ",\"statusPurpose\":" + VouchCredentials.str(statusPurpose)
             + (nowIso == null || nowIso.isEmpty() ? "" : ",\"now\":" + VouchCredentials.str(nowIso))
             + "}";
-        String answer = checkCredentialStatusSigned(params);
+        String answer = checkCredentialStatusSigned(params, postQuantumJson);
         if ("{\"result\":true}".equals(answer)) return true;
         if ("{\"result\":false}".equals(answer)) return false;
         throw new Vouch.VouchException("the core gave an answer that is not a status result");
-    }
-
-    /** {@link #verifyChain}: the black-box log's hash chain. */
-    public static String verifyBlackboxChain(String entriesJson, String genesisPrevHash) {
-        return verifyChain(entriesJson, genesisPrevHash);
-    }
-
-    /** {@link #summarizeSafety}. */
-    public static String summarizeEntries(String entriesJson, String head) {
-        return summarizeSafety(entriesJson, head);
-    }
-
-    /** {@link #blackboxAppend}. */
-    public static String blackboxAppendEntry(String keyB64, long seq, String event, String payloadJson, String timestamp, String prevHash) {
-        return blackboxAppend(keyB64, seq, event, payloadJson, timestamp, prevHash);
-    }
-
-    /** {@link #blackboxOpen}. */
-    public static String blackboxOpenEntry(String entryJson, String keyB64) {
-        return blackboxOpen(entryJson, keyB64);
-    }
-
-    /** {@link #safetyAppend}. */
-    public static String safetyAppendEntry(String paramsJson) {
-        return safetyAppend(paramsJson);
-    }
-
-    /** {@link #perceptionRecord}. */
-    public static String perceptionRecordEntry(String paramsJson) {
-        return perceptionRecord(paramsJson);
-    }
-
-    /** {@link #verifyCustodyChain}: who owns the robot, sale by sale. */
-    public static String verifyOwnershipChain(String paramsJson) {
-        return verifyCustodyChain(paramsJson);
     }
 
     /**
@@ -1762,7 +2053,7 @@ public final class VouchRobotics {
      * answer cannot be replayed. params: {robotDid, owner, headTransferId?, challenge?, attestedAt?};
      * attestedAt is the host clock when left out. Returns the signed credential JSON.
      */
-    public static String buildCustodyHead(String robotSeedB64, String paramsJson) {
+    public static String buildOwnershipHead(String robotSeedB64, String paramsJson) {
         String params = objectPart(paramsJson, "paramsJson");
         // A base64 seed needs no escaping; anything else is refused before it is
         // copied into the request.
@@ -1772,45 +2063,4 @@ public final class VouchRobotics {
         return call("build_custody_head", "{\"robotSeed\":\"" + robotSeedB64 + "\",\"params\":" + params + "}");
     }
 
-    /** {@link #buildCustodyHead}. */
-    public static String buildOwnershipHead(String robotSeedB64, String paramsJson) {
-        return buildCustodyHead(robotSeedB64, paramsJson);
-    }
-
-    /** {@link #buildCustodyTransfer}: a relay takes a data bundle in its care. */
-    public static String buildBundleCustodyTransfer(String seedB64, String paramsJson) {
-        return buildCustodyTransfer(seedB64, paramsJson);
-    }
-
-    /** {@link #verifyCustodyTransfer}. */
-    public static String verifyBundleCustodyTransfer(String paramsJson) {
-        return verifyCustodyTransfer(paramsJson);
-    }
-
-    /** {@link #custodyChainOk}. */
-    public static String bundleCustodyChainOk(String paramsJson) {
-        return custodyChainOk(paramsJson);
-    }
-
-    /** {@link #signPq}: adds an Ed25519 and an ML-DSA-44 proof to a finished robot credential. */
-    public static String signRobotPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
-            String mldsaPublicB64, String createdIso) {
-        return signPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, createdIso);
-    }
-
-    /** {@link #verifyPq}. */
-    public static String verifyRobotPostQuantum(String credentialJson, String ed25519PublicB64, String mldsa44PublicB64) {
-        return verifyPq(credentialJson, ed25519PublicB64, mldsa44PublicB64);
-    }
-
-    /** {@link #isPq}. */
-    public static String isPostQuantum(String credentialJson) {
-        return isPq(credentialJson);
-    }
-
-    /** {@link #migrateToPq}. */
-    public static String migrateToPostQuantum(String credentialJson, String ed25519SeedB64, String mldsaSecretB64,
-            String mldsaPublicB64, String created) {
-        return migrateToPq(credentialJson, ed25519SeedB64, mldsaSecretB64, mldsaPublicB64, created);
-    }
 }

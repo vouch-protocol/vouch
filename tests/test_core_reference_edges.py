@@ -17,7 +17,7 @@ from vouch.did.web import DIDDocument
 from vouch.heartbeat import intent
 from vouch.identity.root_of_trust import (
     ACTION_ISSUE_AGENT_IDENTITY,
-    build_agent_identity,
+    build_agent_identity_credential,
     build_recognized_issuer,
     build_root_of_trust,
     generate_did_key_identity,
@@ -37,7 +37,9 @@ def chain():
     recognition = build_recognized_issuer(
         root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
     )
-    identity = build_agent_identity(issuer, subject_did=agent.did, attributes={"owner": "Acme"})
+    identity = build_agent_identity_credential(
+        issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+    )
     return {"root": root, "recognition": recognition, "identity": identity}
 
 
@@ -195,7 +197,7 @@ def test_document_key_checks_run_in_the_reference_order():
         doc.assertion_key("did:web:other.example", 5, "Ed25519")
     with pytest.raises(ValueError, match="not a key of this DID"):
         doc.assertion_key(did, 5, "Ed25519")
-    assert doc.publishes_mldsa44_assertion_key(5) is False
+    assert doc.publishes_mldsa_assertion_key(5) is False
 
 
 # --- proofs over deep documents, suites of odd credentials ------------------------

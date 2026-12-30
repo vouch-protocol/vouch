@@ -18,6 +18,7 @@ import (
 
 func loadDTNVector(t *testing.T) map[string]any {
 	t.Helper()
+	classicalFor(t)
 	path := filepath.Join("..", "..", "test-vectors", "robotics", "dtn_vector.json")
 	raw, err := os.ReadFile(path)
 	if err != nil {

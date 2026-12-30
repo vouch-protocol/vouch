@@ -24,6 +24,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -61,7 +64,21 @@ class RobotToolsTest {
         return m;
     }
 
-    private record Party(String did, byte[] seed, String seedB64, String pub, byte[] publicKey) {}
+    private record Party(String did, byte[] seed, String seedB64, String pub, byte[] publicKey,
+            String mldsaSecretB64, String mldsaPublicB64) {
+        byte[] mldsaSecret() {
+            return Base64.getDecoder().decode(mldsaSecretB64);
+        }
+
+        byte[] mldsaPublic() {
+            return Base64.getDecoder().decode(mldsaPublicB64);
+        }
+
+        /** Both public keys, as a policy's trust.keys has them. */
+        Map<String, Object> pin() {
+            return obj("ed25519", pub, "mldsa", Multikey.encodeMldsaPublic(mldsaPublic()));
+        }
+    }
 
     private static String url(byte[] b) {
         return Base64.getUrlEncoder().withoutPadding().encodeToString(b);
@@ -72,7 +89,8 @@ class RobotToolsTest {
         String seed = (String) p.get("seed");
         String did = (String) p.get("did");
         byte[] pub = DidKey.ed25519PublicFromDidKey(did);
-        return new Party(did, Base64.getDecoder().decode(seed), seed, url(pub), pub);
+        return new Party(did, Base64.getDecoder().decode(seed), seed, url(pub), pub,
+                (String) p.get("mldsaSecretKey"), (String) p.get("mldsaPublicKey"));
     }
 
     /** A fresh did:web identity. */
@@ -80,14 +98,17 @@ class RobotToolsTest {
         Map<String, Object> made = JsonReader.objectStrict(Vouch.generateEd25519());
         String seed = (String) made.get("seed_b64");
         byte[] pub = Base64.getDecoder().decode((String) made.get("public_b64"));
-        return new Party("did:web:" + domain, Base64.getDecoder().decode(seed), seed, url(pub), pub);
+        Map<String, Object> mldsa = JsonReader.objectStrict(Vouch.generateMldsa());
+        return new Party("did:web:" + domain, Base64.getDecoder().decode(seed), seed, url(pub), pub,
+                (String) mldsa.get("secret_b64"), (String) mldsa.get("public_b64"));
     }
 
     /** A person's signed answer to an approval request. */
     private static Object personApproval(Party who, String actionId, String robotDid, String decision) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         Map<String, Object> p = obj("approverDid", who.did(), "actionId", actionId, "robotDid", robotDid,
-                "decision", decision, "validFrom", now.toString(), "validUntil", now.plusSeconds(300).toString());
+                "decision", decision, "validFrom", now.toString(), "validUntil", now.plusSeconds(300).toString(),
+                "mldsaSecretKey", who.mldsaSecretB64(), "mldsaPublicKey", who.mldsaPublicB64());
         return JsonReader.parseStrict(VouchRobotics.buildActionApproval(who.seedB64(), GuardNative.write(p)));
     }
 
@@ -137,12 +158,12 @@ class RobotToolsTest {
         Party person = vectorParty(v, "person");
         Party stranger = vectorParty(v, "stranger");
         RanLog ran = new RanLog();
-        Map<String, Object> trust = obj(operator.did(), operator.pub());
+        Map<String, Object> trust = obj(operator.did(), operator.pin());
         AtomicReference<String> mode = new AtomicReference<>("");
         AtomicReference<Object> kept = new AtomicReference<>();
         AtomicReference<RobotTools> guard = new AtomicReference<>();
 
-        RobotToolsOptions opts = new RobotToolsOptions();
+        RobotToolsOptions opts = robotOptions(robot);
         double[] where = c.containsKey("where") ? numbers(c.get("where")) : new double[] {0.5, 0.5, 0.5};
         opts.where(() -> where);
         Boolean near = false;
@@ -184,7 +205,7 @@ class RobotToolsTest {
         if (c.get("repeatWindow") instanceof Number w) {
             opts.repeatWindow(Duration.ofMillis((long) (w.doubleValue() * 1000)));
         }
-        opts.approvers(obj(person.did(), person.pub()));
+        opts.approvers(obj(person.did(), person.pin()));
         opts.approvalTimeout(Duration.ofSeconds(10));
         opts.approve(r -> {
             switch (mode.get()) {
@@ -259,6 +280,13 @@ class RobotToolsTest {
         assertTrue(differ.isEmpty(), differ.size() + " cases differ:\n" + String.join("\n", differ));
     }
 
+    /** Options with the robot's ML-DSA key pair. */
+    private static RobotToolsOptions robotOptions(Party robot) {
+        return new RobotToolsOptions()
+                .mldsaSecretKey(robot.mldsaSecret())
+                .mldsaPublicKey(robot.mldsaPublic());
+    }
+
     /** A guard on the given grant, with a grip that needs a person. */
     private static RobotTools guardWith(RobotToolsOptions.Approver approve, Map<String, Object> grant,
             Map<String, Object> trust, Callable<?> stops, RanLog ran) throws Exception {
@@ -266,21 +294,21 @@ class RobotToolsTest {
         Party person = vectorParty(v, "person");
         Party operator = vectorParty(v, "operator");
         Party robot = vectorParty(v, "robot");
-        RobotToolsOptions opts = new RobotToolsOptions()
+        RobotToolsOptions opts = robotOptions(robot)
                 .where(() -> new double[] {0.5, 0.5, 0.5})
                 .nearHumans(() -> false)
-                .approvers(obj(person.did(), person.pub()))
+                .approvers(obj(person.did(), person.pin()))
                 .approvalTimeout(Duration.ofSeconds(5))
                 .approve(approve);
         if (stops != null) {
-            opts.stops(stops).stopAuthorities(obj(operator.did(), operator.pub()));
+            opts.stops(stops).stopAuthorities(obj(operator.did(), operator.pin()));
         }
         return new RobotTools(vectorTools(v, ran), robot.did(), robot.seed(), grant, trust, opts);
     }
 
     private static Map<String, Object> operatorTrust() throws Exception {
         Party operator = vectorParty(vector(), "operator");
-        return obj(operator.did(), operator.pub());
+        return obj(operator.did(), operator.pin());
     }
 
     private static RobotToolsOptions.Approver approveBy(Party who) {
@@ -325,7 +353,7 @@ class RobotToolsTest {
         Party operator = vectorParty(v, "operator");
         Party stranger = vectorParty(v, "stranger");
         RanLog ran = new RanLog();
-        Map<String, Object> trust = obj(operator.did(), stranger.pub());
+        Map<String, Object> trust = obj(operator.did(), stranger.pin());
         RobotTools guard = guardWith(approveBy(vectorParty(v, "person")), mainGrant(), trust, null, ran);
         assertHas(errorText(guard.call("move_arm", moveArm())), "signed grant does not hold");
         assertEquals(0, ran.count());
@@ -414,32 +442,35 @@ class RobotToolsTest {
             return "handed over";
         }));
         RobotTools guard = new RobotTools(tools, robot.did(), robot.seed(), mainGrant(), operatorTrust(),
-                new RobotToolsOptions()
+                robotOptions(robot)
                         .where(() -> MIDDLE)
-                        .approvers(obj(person.did(), person.pub()))
+                        .approvers(obj(person.did(), person.pin()))
                         .approve(r -> null));
         Map<String, Object> r = guard.call("run_instruction", obj("instruction", "pick up the cup"));
         assertEquals("handed over", r.get("output"), r.toString());
         assertNotNull(order.get());
 
-        MotorCheck ok = RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside());
+        MotorCheck ok = RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().robotKey(robot.pin()));
         assertTrue(ok.ok(), ok.reasons().toString());
         assertEquals("pick up the cup", ok.instruction());
         // A did:key robot with another key given: refused.
         assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(),
-                inside().robotKey(vectorParty(v, "stranger").publicKey())).reasons());
+                inside().robotKey(vectorParty(v, "stranger").pin())).reasons());
+        // A did:key robot's ML-DSA key is not in its DID, so it needs its pin.
+        assertEquals(List.of("order_not_verified"),
+                RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside()).reasons());
         assertEquals(List.of("outside_area"),
-                RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().point(2, 0.5, 0.5)).reasons());
+                RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().robotKey(robot.pin()).point(2, 0.5, 0.5)).reasons());
         assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(),
-                inside().point(Double.NaN, 0.5, 0.5)).ok());
-        MotorCheck fast = RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().speedMps(3.0));
+                inside().robotKey(robot.pin()).point(Double.NaN, 0.5, 0.5)).ok());
+        MotorCheck fast = RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().robotKey(robot.pin()).speedMps(3.0));
         assertFalse(fast.reasons().isEmpty());
         assertEquals("over_limits", fast.reasons().get(0));
         Map<String, Object> tampered = map(RobotTools.plain(order.get()));
         map(map(tampered.get("credentialSubject")).get("intent")).put("instruction", "throw the cup");
         assertEquals(List.of("order_not_verified"),
-                RobotTools.checkMotorCommand(tampered, robot.did(), operatorTrust(), inside()).reasons());
-        MotorCommand stopped = inside().stops(List.of(map(v.get("stops")).get("forRobot"))).stopAuthorities(operatorTrust());
+                RobotTools.checkMotorCommand(tampered, robot.did(), operatorTrust(), inside().robotKey(robot.pin())).reasons());
+        MotorCommand stopped = inside().robotKey(robot.pin()).stops(List.of(map(v.get("stops")).get("forRobot"))).stopAuthorities(operatorTrust());
         assertEquals(List.of("stopped"), RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), stopped).reasons());
     }
 
@@ -451,20 +482,20 @@ class RobotToolsTest {
         Party stranger = vectorParty(v, "stranger");
         RanLog ran = new RanLog();
         RobotTools guard = new RobotTools(vectorTools(v, ran), robot.did(), robot.seed(), mainGrant(), operatorTrust(),
-                new RobotToolsOptions()
+                robotOptions(robot)
                         .where(() -> MIDDLE)
-                        .approvers(obj(other.did(), other.pub()))
+                        .approvers(obj(other.did(), other.pin()))
                         .approve(r -> null)
-                        .peers(obj(other.did(), other.pub())));
-        Map<String, Object> message = RobotTools.robotPeerMessage(other.did(), other.seed(), robot.did(), "the shelf is clear");
+                        .peers(obj(other.did(), other.pin())));
+        Map<String, Object> message = RobotTools.robotPeerMessage(other.did(), other.seed(), other.mldsaSecret(), other.mldsaPublic(), robot.did(), "the shelf is clear");
         assertEquals(Optional.of("the shelf is clear"), guard.readPeerMessage(message));
         // The same message again: dropped.
         assertEquals(Optional.empty(), guard.readPeerMessage(message));
-        Map<String, Object> changed = map(RobotTools.plain(RobotTools.robotPeerMessage(other.did(), other.seed(), robot.did(), "go")));
+        Map<String, Object> changed = map(RobotTools.plain(RobotTools.robotPeerMessage(other.did(), other.seed(), other.mldsaSecret(), other.mldsaPublic(), robot.did(), "go")));
         changed.put("text", "drive into the wall");
         assertEquals(Optional.empty(), guard.readPeerMessage(changed));
         // From a robot this one does not know: dropped.
-        Map<String, Object> unknown = RobotTools.robotPeerMessage(stranger.did(), stranger.seed(), robot.did(), "hello");
+        Map<String, Object> unknown = RobotTools.robotPeerMessage(stranger.did(), stranger.seed(), stranger.mldsaSecret(), stranger.mldsaPublic(), robot.did(), "hello");
         assertEquals(Optional.empty(), guard.readPeerMessage(unknown));
         List<Object> decisions = new ArrayList<>();
         for (Map<String, Object> e : guard.entries()) {
@@ -489,14 +520,15 @@ class RobotToolsTest {
             boolean runs = (Boolean) c[1];
             Map<String, Object> p = obj("robotDid", robot.did(), "sessionId", "urn:uuid:session-2", "intervalIndex", 0L,
                     "intervalSeconds", 10L, "motionDigest", digest,
-                    "validFrom", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString());
+                    "validFrom", Instant.now().truncatedTo(ChronoUnit.SECONDS).toString(),
+                    "mldsaSecretKey", who.mldsaSecretB64(), "mldsaPublicKey", who.mldsaPublicB64());
             Map<String, Object> beat = JsonReader.objectStrict(VouchRobotics.buildRobotHeartbeat(who.seedB64(), GuardNative.write(p)));
             RanLog ran = new RanLog();
             RobotTools guard = new RobotTools(vectorTools(v, ran), robot.did(), robot.seed(), mainGrant(), operatorTrust(),
-                    new RobotToolsOptions()
+                    robotOptions(robot)
                             .where(() -> MIDDLE)
                             .nearHumans(() -> false)
-                            .approvers(obj(person.did(), person.pub()))
+                            .approvers(obj(person.did(), person.pin()))
                             .approve(r -> null)
                             .heartbeat(() -> beat));
             Map<String, Object> r = guard.call("move_arm", moveArm());
@@ -526,6 +558,8 @@ class RobotToolsTest {
     private static Map<String, Object> webGrant(Party issuer, Party robot) {
         return RobotTools.issueRobotGrant(issuer.did(), issuer.seed(), new RobotGrantOptions()
                 .robot(robot.did())
+                .mldsaSecretKey(issuer.mldsaSecret())
+                .mldsaPublicKey(issuer.mldsaPublic())
                 .tools(List.of("move_arm", "grip", "run_instruction"))
                 .area(obj("type", "box", "minM", List.of(0L, 0L, 0L), "maxM", List.of(1L, 1L, 1L)))
                 .limits(obj("maxForceN", 20L, "maxSpeedMps", 0.5))
@@ -535,10 +569,10 @@ class RobotToolsTest {
     private static RobotTools webGuard(Party robot, Map<String, Object> grant, Map<String, Object> trust,
             List<RobotTool> tools) throws Exception {
         Party person = vectorParty(vector(), "person");
-        return new RobotTools(tools, robot.did(), robot.seed(), grant, trust, new RobotToolsOptions()
+        return new RobotTools(tools, robot.did(), robot.seed(), grant, trust, robotOptions(robot)
                 .where(() -> MIDDLE)
                 .nearHumans(() -> false)
-                .approvers(obj(person.did(), person.pub()))
+                .approvers(obj(person.did(), person.pin()))
                 .approve(r -> null));
     }
 
@@ -547,7 +581,7 @@ class RobotToolsTest {
         Party operator = webParty("operator.example");
         Party robot = webParty("robot.example");
         RanLog ran = new RanLog();
-        Map<String, Object> trust = obj(operator.did(), operator.pub());
+        Map<String, Object> trust = obj(operator.did(), operator.pin());
         RobotTools guard = webGuard(robot, webGrant(operator, robot), trust, vectorTools(vector(), ran));
         Map<String, Object> r = guard.call("move_arm", moveArm());
         assertEquals("move_arm ran", r.get("output"), r.toString());
@@ -560,7 +594,7 @@ class RobotToolsTest {
         Party stranger = webParty("stranger.example");
         Party robot = webParty("robot.example");
         RanLog ran = new RanLog();
-        Map<String, Object> trust = obj(operator.did(), operator.pub());
+        Map<String, Object> trust = obj(operator.did(), operator.pin());
         RobotTools guard = webGuard(robot, webGrant(stranger, robot), trust, vectorTools(vector(), ran));
         assertHas(errorText(guard.call("move_arm", moveArm())), "signed grant does not hold");
         assertEquals(0, ran.count());
@@ -571,7 +605,7 @@ class RobotToolsTest {
         Party operator = webParty("operator.example");
         Party robot = webParty("robot.example");
         RanLog ran = new RanLog();
-        Map<String, Object> trust = obj(operator.did(), operator.pub());
+        Map<String, Object> trust = obj(operator.did(), operator.pin());
         List<RobotTool> tools = vectorTools(vector(), ran);
         AtomicReference<Map<String, Object>> order = new AtomicReference<>();
         tools.set(5, new RobotTool(tools.get(5).spec(), call -> {
@@ -583,29 +617,29 @@ class RobotToolsTest {
         assertEquals("handed over", r.get("output"), r.toString());
         assertNotNull(order.get());
 
-        MotorCheck got = RobotTools.checkMotorCommand(order.get(), robot.did(), trust, inside().robotKey(robot.publicKey()));
+        MotorCheck got = RobotTools.checkMotorCommand(order.get(), robot.did(), trust, inside().robotKey(robot.pin()));
         assertTrue(got.ok(), got.reasons().toString());
         // Without the robot's key a did:web order cannot be checked.
         assertEquals(List.of("robot_key_needed"),
                 RobotTools.checkMotorCommand(order.get(), robot.did(), trust, inside()).reasons());
         // Another key (a stranger's, the operator's): refused.
-        for (byte[] key : List.of(webParty("robot.example").publicKey(), operator.publicKey())) {
+        for (Map<String, Object> key : List.of(webParty("robot.example").pin(), operator.pin())) {
             assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), trust,
                     inside().robotKey(key)).reasons());
         }
         // The robot's key never lets the robot start a grant.
-        Map<String, Object> self = obj(robot.did(), robot.pub());
+        Map<String, Object> self = obj(robot.did(), robot.pin());
         assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), self,
-                inside().robotKey(robot.publicKey())).reasons());
+                inside().robotKey(robot.pin())).reasons());
     }
 
     /** The robot with the main grant, a person who approves and a clock. */
     private static RobotToolsOptions plainOptions(RobotToolsOptions.Approver approve) throws Exception {
         Party person = vectorParty(vector(), "person");
-        return new RobotToolsOptions()
+        return robotOptions(vectorParty(vector(), "robot"))
                 .where(() -> MIDDLE)
                 .nearHumans(() -> false)
-                .approvers(obj(person.did(), person.pub()))
+                .approvers(obj(person.did(), person.pin()))
                 .approvalTimeout(Duration.ofSeconds(5))
                 .approve(approve);
     }
@@ -621,14 +655,14 @@ class RobotToolsTest {
         Party robot = vectorParty(vector(), "robot");
         RanLog ran = new RanLog();
         RobotTools guard = guardOf(vectorTools(vector(), ran), plainOptions(r -> null)
-                .peers(obj(other.did(), other.pub()))
+                .peers(obj(other.did(), other.pin()))
                 .onRecord(line -> {
                     throw new java.io.IOException("the disk is full");
                 }));
         String words = errorText(guard.call("move_arm", moveArm()));
         assertHas(words, "its record could not be written");
         assertEquals(Optional.empty(), guard.readPeerMessage(
-                RobotTools.robotPeerMessage(other.did(), other.seed(), robot.did(), "go")));
+                RobotTools.robotPeerMessage(other.did(), other.seed(), other.mldsaSecret(), other.mldsaPublic(), robot.did(), "go")));
         // A refusal still stands.
         assertHas(errorText(guard.call("move_arm", obj("x", 9.0, "y", 0.3, "z", 0.1, "speed_mps", 0.2))), "refused");
         assertEquals(0, ran.count());
@@ -680,11 +714,11 @@ class RobotToolsTest {
             return seen.checkAndMark(key, until, now);
         };
         RobotTools guard = guardOf(vectorTools(vector(), new RanLog()), plainOptions(r -> null)
-                .peers(obj(other.did(), other.pub()))
+                .peers(obj(other.did(), other.pin()))
                 .peerReplayStore(jump)
                 .clock(clock));
         assertEquals(Optional.empty(), guard.readPeerMessage(
-                RobotTools.robotPeerMessage(other.did(), other.seed(), robot.did(), "go")));
+                RobotTools.robotPeerMessage(other.did(), other.seed(), other.mldsaSecret(), other.mldsaPublic(), robot.did(), "go")));
         assertTrue(guard.entries().isEmpty());
     }
 
@@ -752,7 +786,11 @@ class RobotToolsTest {
     }
 
     private static byte[] seedOf(RobotTools guard) throws Exception {
-        java.lang.reflect.Field f = RobotTools.class.getDeclaredField("seed");
+        return keyOf(guard, "seed");
+    }
+
+    private static byte[] keyOf(RobotTools guard, String field) throws Exception {
+        java.lang.reflect.Field f = RobotTools.class.getDeclaredField(field);
         f.setAccessible(true);
         return (byte[]) f.get(guard);
     }
@@ -765,6 +803,7 @@ class RobotToolsTest {
         guard.close();
         guard.close();
         org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[32], seedOf(guard));
+        org.junit.jupiter.api.Assertions.assertArrayEquals(new byte[2560], keyOf(guard, "mldsaSecret"));
         assertThrows(IllegalStateException.class, () -> guard.call("move_arm", moveArm()));
         assertThrows(IllegalStateException.class,
                 () -> guard.respond(obj("name", "move_arm", "args", moveArm())));
@@ -785,5 +824,119 @@ class RobotToolsTest {
         })));
         errorText(guard.get().call("grip", obj("force_n", 10L)));
         assertEquals(0, ran.count());
+    }
+
+    /** Leaves the credential with its Ed25519 proof alone. */
+    private static void dropMldsaProof(Map<String, Object> credential) {
+        List<Object> proofs = list(credential.get("proof"));
+        List<Object> kept = new ArrayList<>();
+        for (Object p : proofs) {
+            if (!((String) map(p).get("cryptosuite")).startsWith("mldsa")) {
+                kept.add(p);
+            }
+        }
+        assertEquals(proofs.size() - 1, kept.size(), "the credential had no ML-DSA proof");
+        // One proof is written as an object, as an Ed25519-only signer writes it.
+        credential.put("proof", kept.get(0));
+    }
+
+    @Test
+    void grantWithoutItsMldsaProofNeverMovesTheRobot() throws Exception {
+        Party person = vectorParty(vector(), "person");
+        for (String part : List.of("toolGrant", "areaGrant")) {
+            RanLog ran = new RanLog();
+            Map<String, Object> grant = mainGrant();
+            dropMldsaProof(map(grant.get(part)));
+            RobotTools guard = guardWith(approveBy(person), grant, operatorTrust(), null, ran);
+            errorText(guard.call("move_arm", moveArm()));
+            assertEquals(0, ran.count());
+        }
+    }
+
+    @Test
+    void stopWithItsEd25519ProofAloneStillStops() throws Exception {
+        Map<String, Object> v = vector();
+        Map<String, Object> stop = map(map(v.get("stops")).get("forRobot"));
+        dropMldsaProof(stop);
+        RanLog ran = new RanLog();
+        RobotTools guard = guardWith(approveBy(vectorParty(v, "person")), mainGrant(), operatorTrust(),
+                () -> List.of(stop), ran);
+        assertHas(errorText(guard.call("move_arm", moveArm())), "emergency stop");
+        assertEquals(0, ran.count());
+    }
+
+    @Test
+    void robotWithNoMldsaKeyDoesNotStartByDefault() throws Exception {
+        Map<String, Object> v = vector();
+        Party robot = vectorParty(v, "robot");
+        Vouch.VouchException e = assertThrows(Vouch.VouchException.class, () -> new RobotTools(
+                vectorTools(v, new RanLog()), robot.did(), robot.seed(), mainGrant(), operatorTrust(), null));
+        assertHas(e.getMessage(), "this signer holds no post-quantum key");
+        assertThrows(IllegalArgumentException.class, () -> new RobotTools(vectorTools(v, new RanLog()), robot.did(),
+                robot.seed(), mainGrant(), operatorTrust(),
+                new RobotToolsOptions().mldsaPublicKey(robot.mldsaPublic())));
+    }
+
+    @Test
+    void ed25519OnlyGrantNeedsTheLoggedOptOut() throws Exception {
+        Party operator = webParty("operator.example");
+        Party robot = webParty("robot.example");
+        Map<String, Object> grant = RobotTools.issueRobotGrant(operator.did(), operator.seed(), new RobotGrantOptions()
+                .robot(robot.did())
+                .tools(List.of("move_arm", "run_instruction"))
+                .area(obj("type", "box", "minM", List.of(0L, 0L, 0L), "maxM", List.of(1L, 1L, 1L)))
+                .limits(obj("maxForceN", 20L, "maxSpeedMps", 0.5))
+                .valid(Duration.ofHours(1))
+                .postQuantum(false));
+        Map<String, Object> trust = obj(operator.did(), operator.pub());
+
+        // The default guard refuses the Ed25519-only grant.
+        RanLog ran = new RanLog();
+        RobotTools strict = webGuard(robot, grant, trust, vectorTools(vector(), ran));
+        errorText(strict.call("move_arm", moveArm()));
+        assertEquals(0, ran.count());
+
+        List<RobotTool> tools = vectorTools(vector(), ran);
+        AtomicReference<Map<String, Object>> order = new AtomicReference<>();
+        tools.set(5, new RobotTool(tools.get(5).spec(), call -> {
+            order.set(call.order());
+            return "handed over";
+        }));
+        List<String> logged = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                synchronized (logged) {
+                    logged.add(record.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger logger = Logger.getLogger("vouch.guard");
+        logger.addHandler(handler);
+        MotorCheck got;
+        try (RobotTools guard = new RobotTools(tools, robot.did(), robot.seed(), grant, trust,
+                new RobotToolsOptions()
+                        .where(() -> MIDDLE)
+                        .nearHumans(() -> false)
+                        .approvers(obj(operator.did(), operator.pub()))
+                        .approve(r -> null)
+                        .postQuantum(false))) {
+            assertEquals("move_arm ran", guard.call("move_arm", moveArm()).get("output"));
+            assertEquals("handed over", guard.call("run_instruction", obj("instruction", "wave")).get("output"));
+            got = RobotTools.checkMotorCommand(order.get(), robot.did(), trust,
+                    inside().postQuantum(false).robotKey(obj("ed25519", robot.pub())));
+        } finally {
+            logger.removeHandler(handler);
+        }
+        assertTrue(got.ok(), got.reasons().toString());
+        String all = String.join("\n", logged);
+        assertHas(all, "The robot tools guard runs with postQuantum: false");
+        assertHas(all, "The motor check runs with postQuantum: false");
     }
 }

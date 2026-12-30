@@ -114,7 +114,7 @@ function Marking() {
       },
     };
     const vm = `${kp.did_key}#${kp.multikey}`;
-    const signed = JSON.parse(core.sign(JSON.stringify(unsigned), kp.seed_b64, vm, created)) as Record<string, unknown>;
+    const signed = JSON.parse(core.attachProof(JSON.stringify(unsigned), kp.seed_b64, vm, created)) as Record<string, unknown>;
     const proof = signed.proof as { proofValue?: string } | undefined;
     setDisclosure({
       credential: signed,

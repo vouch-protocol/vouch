@@ -14,7 +14,7 @@ import java.util.UUID;
  * Cross-device identity by per-device keys and delegation (the OSS path).
  *
  * The private key never travels. Each device mints its OWN key locally (see
- * {@link VouchAgent#create}), and the user's root identity delegates scoped,
+ * {@link AgentIdentity#create}), and the user's root identity delegates scoped,
  * time-bound, revocable authority to that device's DID via
  * {@link #enrollDevice}. A device signs its own actions with its own key,
  * chained under the root grant, and {@link #verifyDelegatedChain} checks the
@@ -36,20 +36,31 @@ public final class VouchFleet {
      * returned grant authorizes deviceDid to act within the given scope; the
      * device, holding its own key, signs its actions with this grant as the
      * parent of its own credential, chaining back to the root. The root never
-     * sees or holds the device's key.
+     * sees or holds the device's key. The grant carries the Ed25519 proof and
+     * the post-quantum proof.
      */
-    public static String enrollDevice(VouchAgent root, String deviceDid, String action, String target, String resource) {
+    public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource) {
         return enrollDevice(root, deviceDid, action, target, resource, DEFAULT_VALID_SECONDS);
     }
 
-    public static String enrollDevice(VouchAgent root, String deviceDid, String action, String target, String resource, int validSeconds) {
+    public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource, int validSeconds) {
+        return enrollDevice(root, deviceDid, action, target, resource, validSeconds, true);
+    }
+
+    /**
+     * {@link #enrollDevice(AgentIdentity, String, String, String, String, int)},
+     * with {@code postQuantum} false to sign the grant with the Ed25519 key
+     * alone, as a root with no ML-DSA key must.
+     */
+    public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource,
+            int validSeconds, boolean postQuantum) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        String validFrom = VouchAgent.iso(now);
-        String validUntil = VouchAgent.iso(now.plusSeconds(validSeconds));
+        String validFrom = AgentIdentity.iso(now);
+        String validUntil = AgentIdentity.iso(now.plusSeconds(validSeconds));
         String credentialId = "urn:uuid:" + UUID.randomUUID();
         String unsigned = VouchCredentials.build(
                 root.did(), action, target, resource, deviceDid, validFrom, validUntil, credentialId);
-        return Vouch.sign(unsigned, root.seedB64(), VouchAgent.signerMethod(root.did()), validFrom);
+        return root.signBuilt(JsonReader.parse(unsigned), validFrom, postQuantum, "pass postQuantum false");
     }
 
     /** Reports whether an identifier (a device DID or a credential id) has been revoked. */
@@ -108,7 +119,10 @@ public final class VouchFleet {
      * maps an accepted root issuer DID to its base64 public key; the first
      * credential's issuer MUST appear there, and its keys resolve later issuers
      * before a did:key is decoded. An empty map trusts nobody. Each credential
-     * is checked with one signature (Ed25519). revoked is asked about every
+     * needs its Ed25519 proof and its ML-DSA proof: a did:key names only its
+     * Ed25519 key, so pin each ML-DSA key with the overload that takes
+     * mldsaKeys. requirePostQuantum false there accepts the Ed25519 proof alone
+     * from an issuer whose ML-DSA key is not pinned. revoked is asked about every
      * issuer, credential id and delegatee in the chain. Replay protection is
      * the caller's: mark the returned leaf in your replay store.
      */
@@ -146,6 +160,30 @@ public final class VouchFleet {
             String requireResource,
             boolean checkStatus,
             String statusListsJson) {
+        return verifyDelegatedChain(credentials, trustedRoot, revoked, clockSkewSeconds, requireAction, requireTarget,
+                requireResource, checkStatus, statusListsJson, null, true);
+    }
+
+    /**
+     * {@link #verifyDelegatedChain(List, Map, RevocationCheck, long, String, String, String, boolean, String)}
+     * with the post-quantum check spelled out. mldsaKeys maps a DID to its
+     * ML-DSA public key (base64), as {@link AgentIdentity#mldsaPublicKeyB64()}
+     * gives it. requirePostQuantum false accepts the Ed25519 proof alone from
+     * an issuer whose ML-DSA key is not pinned; a proof set is still checked in
+     * full.
+     */
+    public static ChainResult verifyDelegatedChain(
+            List<String> credentials,
+            Map<String, String> trustedRoot,
+            RevocationCheck revoked,
+            long clockSkewSeconds,
+            String requireAction,
+            String requireTarget,
+            String requireResource,
+            boolean checkStatus,
+            String statusListsJson,
+            Map<String, String> mldsaKeys,
+            boolean requirePostQuantum) {
         if (credentials == null) {
             credentials = new ArrayList<>();
         }
@@ -160,7 +198,7 @@ public final class VouchFleet {
             }
         }
         StringBuilder options = new StringBuilder("{\"nowIso\":")
-                .append(VouchCredentials.str(VouchAgent.iso(Instant.now())))
+                .append(VouchCredentials.str(AgentIdentity.iso(Instant.now())))
                 .append(",\"clockSkewSeconds\":").append(clockSkewSeconds)
                 .append(",\"checkStatus\":").append(checkStatus)
                 .append(",\"revoked\":[");
@@ -178,6 +216,14 @@ public final class VouchFleet {
         }
         if (statusListsJson != null) {
             options.append(",\"statusLists\":").append(statusListsJson);
+        }
+        options.append(",\"requirePostQuantum\":").append(requirePostQuantum);
+        if (mldsaKeys != null && !mldsaKeys.isEmpty()) {
+            Map<String, Object> pins = new java.util.LinkedHashMap<>();
+            for (Map.Entry<String, String> pin : mldsaKeys.entrySet()) {
+                pins.put(pin.getKey(), Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(pin.getValue())));
+            }
+            options.append(",\"mldsaKeys\":").append(GuardNative.write(pins));
         }
         options.append('}');
 

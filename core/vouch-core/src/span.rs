@@ -100,12 +100,19 @@ const GUARD_DETAILS: &[&str] = &[
     "validity window reaches outside the delegating grant's",
     "validity window is longer than this server accepts",
     "a grant in the chain lasts longer than this server accepts",
+    crate::live_pass::DETAIL_PASS_MISSING,
+    crate::live_pass::DETAIL_PASS_EXPIRED,
+    crate::live_pass::DETAIL_PASS_NOT_YET,
+    crate::live_pass::DETAIL_PASS_OTHER,
+    crate::live_pass::DETAIL_PASS_FAILED,
     "replay store unavailable",
     "a delegation grant is not a call credential",
     "arguments cannot be canonicalized",
     DETAIL_TEMPLATE,
     "the resource holds '*', which a rule reads as a pattern for many names: a resource \
      function gives one name",
+    crate::guard::DETAIL_REPLICA,
+    crate::job::DETAIL_SIGNED_CALL,
     "intent.resource does not match these arguments",
     "the policy has no target, the name callers sign for",
     "the tool has a `credential` argument of its own, and the guard reads the caller's \
@@ -176,6 +183,10 @@ fn guard_span(request: &Value) -> Result<Value> {
     let allowed = verdict(decision, "allowed")?;
     let call = members.get("call").unwrap_or(&Value::Null);
 
+    if crate::decision::has_old_issuer(decision.get("passport")) {
+        return refuse(crate::decision::RENAMED_ISSUER);
+    }
+
     let mut span = Span::new("guard");
     let mut action = plain(call.get("action"), ACTION_STAND_IN);
     if !allowed && action.is_some() {
@@ -203,6 +214,9 @@ fn guard_span(request: &Value) -> Result<Value> {
 fn verify_span(request: &Value) -> Result<Value> {
     let members = object(request, &["fn", "kind", "decision", "credential"])?;
     let decision = members.get("decision").unwrap_or(&Value::Null);
+    if crate::decision::has_old_issuer(decision.get("passport")) {
+        return refuse(crate::decision::RENAMED_ISSUER);
+    }
     let mut span = Span::new("verify");
     if !verdict(decision, "valid")? {
         span.decided(Some((reason_of(decision), None)));
@@ -310,7 +324,7 @@ impl Span {
     /// Who signed a credential that was accepted, and its id.
     fn passport(&mut self, passport: Option<&Value>) {
         let member = |name: &str| passport.and_then(|p| p.get(name));
-        self.set(DID, label(member("iss"), DID_STAND_IN));
+        self.set(DID, label(member("issuer"), DID_STAND_IN));
         self.set(
             CREDENTIAL_ID,
             plain(member("credentialId"), CREDENTIAL_STAND_IN),

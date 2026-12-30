@@ -32,11 +32,6 @@ public struct Rules: PolicySource {
         try self.init(target: target, roots: trustedRoot, issuers: issuers, sections: sections)
     }
 
-    /// The same as `trustedRoot`, for code that writes the name with an "s".
-    public init(target: String? = nil, trustedRoots: [String], issuers: [String]? = nil, sections: String? = nil) throws {
-        try self.init(target: target, roots: trustedRoots, issuers: issuers, sections: sections)
-    }
-
     /// Rules without a trusted root. Only the issuers named here, or in
     /// `sections`, may call.
     public init(target: String? = nil, issuers: [String]? = nil, sections: String? = nil) throws {
@@ -111,6 +106,32 @@ public struct Rules: PolicySource {
             throw PolicyError("\(Rules.source): the core gave no usable answer")
         }
         return Rules(document: longer, core: core)
+    }
+
+    /// New rules that pin the keys of `did`: its Ed25519 key and its ML-DSA
+    /// key, as Multikeys ("z..." and "u..."). A did:key names only its Ed25519
+    /// key, so the guard needs the ML-DSA key pinned here to check a
+    /// post-quantum proof.
+    ///
+    /// - Throws: ``PolicyError`` when the keys of this DID are pinned already.
+    public func trustKey(_ did: String, ed25519: String, mldsa: String? = nil) throws -> Rules {
+        let trust = document["trust"] ?? .object([])
+        guard trust.members != nil else { throw PolicyError("\(Rules.source): /trust: must be an object") }
+        let keys = trust["keys"] ?? .object([])
+        guard keys.members != nil else { throw PolicyError("\(Rules.source): /trust/keys: must be an object") }
+        guard keys[did] == nil else { throw PolicyError("the keys of \(did) are pinned twice: pin them once") }
+        var pin = [Json.Member("ed25519", .string(ed25519))]
+        if let mldsa = mldsa { pin.append(Json.Member("mldsa", .string(mldsa))) }
+        let next = Rules(document: document.with("trust", trust.with("keys", keys.with(did, .object(pin)))), core: core)
+        _ = try next.policy()
+        return next
+    }
+
+    /// The same for an identity you hold: its DID, its Ed25519 key, and its
+    /// ML-DSA key when it has one.
+    public func trustKey(_ identity: AgentIdentity) throws -> Rules {
+        let mldsa = try identity.mldsaPublicKey.map { try Multikey.encodeMldsaPublic($0) }
+        return try trustKey(identity.did, ed25519: try Multikey.encodeEd25519Public(identity.publicKey), mldsa: mldsa)
     }
 
     /// These rules as a policy, read as the policy file is.

@@ -154,7 +154,6 @@ did:key identities, with nothing hosted.
 3. `verify_delegated_chain` then refuses every chain issued by, or delegated
    to, a revoked device.
 
-(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 from vouch import AgentIdentity
@@ -169,6 +168,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 registry.enroll(phone.did, grant)
+# A did:key names the Ed25519 key alone: pin each post-quantum (ML-DSA) key.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
 
 def phone_charges(invoice):
     action = phone.sign(
@@ -179,6 +180,7 @@ def phone_charges(invoice):
         [grant, action],
         trusted_root={root.did: root.public_key_jwk},
         revoked=registry.is_revoked,
+        mldsa_key_resolver=mldsa_keys.get,
     )
 
 print(phone_charges(41).ok)   # True
@@ -187,7 +189,7 @@ result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 **One credential.** It works like this:
 
@@ -217,15 +219,19 @@ credential = issuer.sign(
 hosted = {}   # stands in for the web server that serves the list
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
 # A did:key is trusted only when you name it: list the issuer.
+# A did:key names only the Ed25519 key, so hand over the ML-DSA one too.
+mldsa = {issuer.did: issuer.public_key_mldsa()}
 ok, _ = vouch.verify(
-    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False
+    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False,
+    mldsa_key_resolver=mldsa.get,
 )
 print(ok)   # True
 
 status_list.revoke(index)
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
 outcome = vouch.verify(
-    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False
+    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False,
+    mldsa_key_resolver=mldsa.get,
 )
 print(outcome[0], outcome.reason)   # False revoked
 ```
@@ -322,7 +328,7 @@ except FileNotFoundError:
     status_list = StatusList(status_list_id="https://issuer.example/status/1")
 
 issuer_keys = generate_identity("issuer.example")
-signer = Signer(private_key=issuer_keys.private_key_jwk, did=issuer_keys.did)
+signer = Signer.from_keypair(issuer_keys)
 ```
 
 #### Issue a credential with a status entry
@@ -359,12 +365,11 @@ published = signer.sign_status_list(status_list)
 - `valid_seconds` (30 days by default),
 - `valid_from`,
 - `credential_id` (the list's URL by default), and
-- `post_quantum=True` for an issuer that publishes a post-quantum key (the list
-  then gets one proof for each post-quantum key the signer holds, or the ones
-  `suites=` names).
+- `post_quantum`, on by default (the list gets one proof for each post-quantum
+  key the signer holds, or the ones `suites=` names). Pass `post_quantum=False`
+  for an Ed25519-only issuer.
 
-Leave `post_quantum` out for a did:key, and for a did:web whose document lists
-the Ed25519 key only. The list and the grants of one issuer always use the same
+The list and the grants of one issuer always use the same
 form of proof.
 
 `vouch.verify` and `check_credential_status` accept the result.

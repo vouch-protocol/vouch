@@ -144,7 +144,7 @@ inline std::string accountability_pointer(const std::string& params_json) {
   return detail::rule_call(vouch_accountability_rules, "accountabilityPointer", params_json);
 }
 
-// {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.
+// {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked.
 inline std::string build_history(const std::string& params_json) {
   return detail::rule_call(vouch_trail_file, "history", params_json);
 }
@@ -156,17 +156,22 @@ inline std::string render_table(const std::string& params_json) {
 
 // -- Reasoned actions, limits on a permission, and actions that wait.
 
-// sign an action together with its reason.
+// sign an action together with its reason. With a "seed" it signs two proofs,
+// Ed25519 and ML-DSA, and needs "mldsaSecretKey" and "mldsaPublicKey";
+// "postQuantum": false signs with the Ed25519 key alone.
 inline std::string sign_reasoned_action(const std::string& params_json) {
   return detail::rule_call(vouch_reasoning_rules, "signReasonedAction", params_json);
 }
 
-// why a reasoned action is refused, if it is.
+// why a reasoned action is refused, if it is. "mldsaPublicKey" (a Multikey) is
+// the agent's ML-DSA key; the Ed25519 proof alone is refused unless
+// "requirePostQuantum" is false and no ML-DSA key is given.
 inline std::string check_reasoned_action(const std::string& params_json) {
   return detail::rule_call(vouch_reasoning_rules, "checkReasonedAction", params_json);
 }
 
-// {"justification", "credential", "publicKey", "artifacts"?}: does the shown reason match the sealed one?
+// {"justification", "credential", "publicKey", "mldsaPublicKey"?,
+// "requirePostQuantum"?, "artifacts"?}: does the shown reason match the sealed one?
 inline std::string verify_justification(const std::string& params_json) {
   return detail::rule_call(vouch_reasoning_rules, "verifyJustification", params_json);
 }
@@ -214,7 +219,7 @@ inline std::string check_execution(const std::string& params_json) {
 
 // May this chain of limited permissions do this action? The request is
 // {"chain": [link text], "context": text, "now"?, "clockSkewSeconds"?,
-// "rootIssuer"? | "trustedRoots"?, "maxCaveats"?}; the answer is {"ok",
+// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?}; the answer is {"ok",
 // "reason"}. key_of gives an issuer's key (a Multikey, or "" for none: a
 // did:key then uses the key it holds). revoked says whether a link id or a
 // DID is revoked; left out, nothing is. A lookup that throws refuses.

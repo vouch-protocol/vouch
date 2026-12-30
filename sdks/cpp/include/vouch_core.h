@@ -91,9 +91,12 @@ char *vouch_verify_proof(const char *credential_json, const char *public_b64, ch
 
 /**
  * Verify a credential's proof, validity window and delegation chain. Returns
- * JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
- * that carries a delegation chain is refused here because no trusted starting
- * point is named: use vouch_verify_with_roots for those. credentialStatus is
+ * JSON {proofValid, timeValid, chainValid, valid, chainReason}. The
+ * post-quantum proof is required, and this call takes no ML-DSA key: use
+ * vouch_verify_with_keys (with the ML-DSA key, or require_post_quantum 0 to
+ * accept an Ed25519-only credential) or vouch_verify_credential_request. A
+ * credential that carries a delegation chain is refused here because no
+ * trusted starting point is named: use vouch_verify_with_roots for those. credentialStatus is
  * not checked here (call vouch_check_credential_status), and the core keeps no
  * replay store: the caller keeps one, keyed by vouch_replay_key.
  */
@@ -105,17 +108,26 @@ char *vouch_verify(const char *credential_json,
 
 /**
  * vouch_verify with the trusted starting points a delegation chain must begin
- * from: trusted_roots_json is a JSON array of root DID strings, for example
+ * from: trusted_root_json is a JSON array of root DID strings, for example
  * ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
- * trusts nobody. A credential without a chain needs none. Returns JSON
+ * trusts nobody. A credential without a chain needs none.
+ * mldsa_public_b64 is the issuer's ML-DSA public key (base64), or NULL when
+ * it is not known. grant_mldsa_keys_json is NULL or a JSON object of DID to
+ * ML-DSA Multikey ("u", base64url) for the issuers of the chain's grants.
+ * require_post_quantum non-zero (the default rule) refuses a credential or
+ * grant without its ML-DSA proof; zero accepts an Ed25519-only one whose
+ * ML-DSA key is not given (a known key always needs its proof). Returns JSON
  * {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
  * are the caller's, as for vouch_verify.
  */
 char *vouch_verify_with_roots(const char *credential_json,
                               const char *public_b64,
+                              const char *mldsa_public_b64,
                               const char *now_iso,
                               int64_t clock_skew_seconds,
-                              const char *trusted_roots_json,
+                              const char *trusted_root_json,
+                              const char *grant_mldsa_keys_json,
+                              int32_t require_post_quantum,
                               char **err_out);
 
 /**
@@ -128,17 +140,17 @@ char *vouch_verify_with_roots(const char *credential_json,
  * required for this credential, a set member with no key is refused, and
  * require_post_quantum non-zero also requires a post-quantum proof of every
  * grant.
- * trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
+ * trusted_root_json is a JSON array of root DIDs ("[]" trusts nobody).
  * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
  * and replay are the caller's, as for vouch_verify.
  */
 char *vouch_verify_with_keys(const char *credential_json,
                              const char *ed25519_public_b64,
-                             const char *mldsa44_public_b64,
+                             const char *mldsa_public_b64,
                              const char *slhdsa128_public_b64,
                              const char *now_iso,
                              int64_t clock_skew_seconds,
-                             const char *trusted_roots_json,
+                             const char *trusted_root_json,
                              int32_t require_post_quantum,
                              char **err_out);
 
@@ -146,7 +158,7 @@ char *vouch_verify_with_keys(const char *credential_json,
  * Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
  * does: credentials presented one by one, root grant first, leaf action last.
  * credentials_json is a JSON array of strings, each one credential's JSON
- * text. trusted_roots_json is a JSON object of root DID to base64 Ed25519
+ * text. trusted_root_json is a JSON object of root DID to base64 Ed25519
  * key: the first issuer must be there, its DIDs are the trusted starting
  * points of any embedded chain, and its keys resolve later issuers and grants
  * before a did:key is decoded. options_json is a JSON object:
@@ -154,7 +166,11 @@ char *vouch_verify_with_keys(const char *credential_json,
  * "revoked": [revoked device DIDs and credential ids], "requireAction",
  * "requireTarget", "requireResource": exact leaf intent fields,
  * "checkStatus": true (default), "statusLists": {statusListCredential URL:
- * the list fetched from it}, "maxDepth": the most grants above the leaf};
+ * the list fetched from it}, "maxDepth": the most grants above the leaf,
+ * "mldsaKeys": {DID: the issuer's ML-DSA public key as a base64url ("u")
+ * Multikey} for issuers whose ML-DSA key you pinned (a did:key names only its
+ * Ed25519 key), "requirePostQuantum": true (default; false accepts
+ * Ed25519-only chains)};
  * an option that is present must be well formed. Returns JSON {"ok",
  * "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
  * reason is verifier_budget_exceeded, and "code" on a refusal that has one
@@ -166,7 +182,7 @@ char *vouch_verify_with_keys(const char *credential_json,
  * returned leaf in your replay store.
  */
 char *vouch_verify_delegated_chain(const char *credentials_json,
-                                   const char *trusted_roots_json,
+                                   const char *trusted_root_json,
                                    const char *options_json,
                                    char **err_out);
 
@@ -189,14 +205,21 @@ char *vouch_fleet_revocation_candidates(const char *credentials_json, char **err
  * the DID itself, and a key given for one must be that key). Every key here
  * also makes its DID a trusted root: to give keys for grant issuers that are
  * not trusted roots, use vouch_verify_credential_request ("grantKeys").
+ * mldsa_public_b64, grant_mldsa_keys_json and require_post_quantum are as
+ * for vouch_verify_with_roots: the issuer's ML-DSA key (or NULL), the
+ * grant issuers' ML-DSA Multikeys by DID (or NULL), and non-zero for the
+ * default rule that every credential and grant carries its ML-DSA proof.
  * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
  * Status and replay are the caller's, as for vouch_verify.
  */
 char *vouch_verify_with_root_keys(const char *credential_json,
                                   const char *public_b64,
+                                  const char *mldsa_public_b64,
                                   const char *now_iso,
                                   int64_t clock_skew_seconds,
                                   const char *root_keys_json,
+                                  const char *grant_mldsa_keys_json,
+                                  int32_t require_post_quantum,
                                   char **err_out);
 
 /**
@@ -267,8 +290,8 @@ char *vouch_create_did_webvh_log(const char *request_json, char **err_out);
  * lists an ML-DSA-44 assertion key requires the post-quantum proof.
  * request_json is {"credential", "issuerLog" or "issuerLogB64",
  * "seenVersionId"} plus the members of vouch_verify_credential_request
- * ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
- * "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+ * ("now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
+ * "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
  * "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
  * the system clock (or logNow), never against the credential's now. Returns
  * JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -283,12 +306,12 @@ char *vouch_verify_with_did_webvh_log(const char *request_json, char **err_out);
  * Verify a credential with the issuer's keys the caller holds, as one JSON
  * request that keeps a delegation chain's grant keys apart from its trusted
  * roots. request_json is {"credential", "publicKey" (base64 Ed25519),
- * "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
+ * "mldsaPublicKey" and "slhdsa128PublicKey" (optional, base64; giving
  * one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
- * "trustedRoots" (the DIDs a chain must start from; without it a chain is
+ * "trustedRoot" (the DIDs a chain must start from; without it a chain is
  * refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
  * resolves a grant signature, never makes its DID a trusted root),
- * "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
+ * "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
  * grant issuer's did.jsonl, fetched by the caller), "grantSeenVersionIds"
  * (DID to the versionId seen before), "limits", "logNow" (a fixed log
  * clock for tests; the system clock otherwise)}. Returns JSON
@@ -378,7 +401,7 @@ char *vouch_verify_status(const char *credential_status_json,
  * The full status check a verifier must run for a credential that carries
  * credentialStatus. status_lists_json is a JSON object mapping each
  * statusListCredential URL to the list fetched from it. issuer_public_b64 and
- * issuer_mldsa44_public_b64 are optional (NULL): with no Ed25519 key a did:key
+ * issuer_mldsa_public_b64 are optional (NULL): with no Ed25519 key a did:key
  * issuer's key comes from the DID; the ML-DSA-44 key is needed only for a
  * list with a dual proof. Returns JSON {ok, reason, detail}, where reason is
  * status_ok, no_status, revoked, suspended or status_unavailable.
@@ -386,7 +409,7 @@ char *vouch_verify_status(const char *credential_status_json,
 char *vouch_check_credential_status(const char *credential_json,
                                     const char *status_lists_json,
                                     const char *issuer_public_b64,
-                                    const char *issuer_mldsa44_public_b64,
+                                    const char *issuer_mldsa_public_b64,
                                     const char *now_iso,
                                     int64_t clock_skew_seconds,
                                     char **err_out);
@@ -520,6 +543,7 @@ char *vouch_robotics_mint_identity(const char *robot_seed_b64,
 char *vouch_robotics_verify_identity(const char *credential_json,
                                      const char *robot_public_b64,
                                      const char *issuer_did,
+                                     const char *post_quantum_json,
                                      char **err_out);
 
 /**
@@ -545,6 +569,7 @@ char *vouch_robotics_check_action(const char *scope_credential_json,
                                   const char *public_b64,
                                   const char *issuer_did,
                                   const char *robot_did,
+                                  const char *post_quantum_json,
                                   char **err_out);
 
 /**
@@ -556,6 +581,7 @@ char *vouch_robotics_verify_passport(const char *uri,
                                      const char *public_b64,
                                      const char *now_iso,
                                      const char *issuer_did,
+                                     const char *post_quantum_json,
                                      char **err_out);
 
 /**
@@ -582,6 +608,7 @@ char *vouch_robotics_build_conformance_attestation(const char *signer_seed_b64,
 char *vouch_robotics_verify_conformance_attestation(const char *credential_json,
                                                     const char *public_b64,
                                                     const char *issuer_did,
+                                                    const char *post_quantum_json,
                                                     char **err_out);
 
 /**
@@ -598,15 +625,18 @@ char *vouch_robotics_sign_pq(const char *credential_json,
 /**
  * Dual verify a robot credential (auto-detected hybrid proof set). Pass the
  * Ed25519 public key (base64), the issuer DID it is trusted for (`issuer_did`,
- * NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA-44
+ * NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA
  * public key (base64, or NULL). `now_iso` is the moment to check at (an
- * RFC 3339 UTC time), or NULL for the host clock. Returns "true" or "false".
+ * RFC 3339 UTC time), or NULL for the host clock. A classical (Ed25519-only)
+ * credential is refused unless `require_post_quantum` is 0 and no ML-DSA key
+ * is given. Returns "true" or "false".
  */
 char *vouch_robotics_verify_robot_credential(const char *credential_json,
                                              const char *ed25519_public_b64,
-                                             const char *mldsa44_public_b64,
+                                             const char *mldsa_public_b64,
                                              const char *issuer_did,
                                              const char *now_iso,
+                                             int32_t require_post_quantum,
                                              char **err_out);
 
 /**
@@ -618,6 +648,7 @@ char *vouch_robotics_verify_robot_credential(const char *credential_json,
 char *vouch_robotics_authorize_access(const char *params_json,
                                       const char *operator_public_b64,
                                       const char *robot_public_b64,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
@@ -631,6 +662,7 @@ char *vouch_robotics_verify_fused_attestation(const char *credential_json,
                                               const char *public_b64,
                                               const char *fused_output_mb,
                                               const char *issuer_did,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
@@ -641,6 +673,7 @@ char *vouch_robotics_verify_fused_attestation(const char *credential_json,
 char *vouch_robotics_verify_wear_attestation(const char *credential_json,
                                              const char *public_b64,
                                              const char *issuer_did,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
@@ -657,6 +690,7 @@ char *vouch_robotics_attenuate_for_wear(const char *params_json, char **err_out)
  */
 char *vouch_robotics_verify_consent_evidence(const char *params_json,
                                              const char *robot_public_b64,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
@@ -665,13 +699,16 @@ char *vouch_robotics_verify_consent_evidence(const char *params_json,
  */
 char *vouch_robotics_verify_continuity_chain(const char *params_json,
                                              const char *agent_public_b64,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * Verify a physical custody handoff chain. params_json carries the chain, the
  * actor keys, and options. Returns the result JSON.
  */
-char *vouch_robotics_verify_handoff_chain(const char *params_json, char **err_out);
+char *vouch_robotics_verify_handoff_chain(const char *params_json,
+                                          const char *post_quantum_json,
+                                          char **err_out);
 
 /**
  * Seal a robot's Halos safety-event record into a signed
@@ -693,6 +730,7 @@ char *vouch_robotics_verify_safety_evidence(const char *credential_json,
                                             const char *robot_public_b64,
                                             const char *entries_json,
                                             const char *issuer_did,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -745,50 +783,65 @@ char *vouch_robotics_build_validity_root(const char *seed_b64,
 /**
  * Verify a lease chain {leases, publicKeys, expectedRobot, rootIssuers, now?} -> {ok, leaf}.
  */
-char *vouch_robotics_verify_lease_chain(const char *params_json, char **err_out);
+char *vouch_robotics_verify_lease_chain(const char *params_json,
+                                        const char *post_quantum_json,
+                                        char **err_out);
 
 /**
  * {credential, publicKeys, robotDid?, trustedOperators?, now?} -> {ok, domain}.
  */
-char *vouch_robotics_verify_odd_credential(const char *params_json, char **err_out);
+char *vouch_robotics_verify_odd_credential(const char *params_json,
+                                           const char *post_quantum_json,
+                                           char **err_out);
 
 /**
  * {credential, publicKeys, domain, now?} -> {ok, subject}.
  */
-char *vouch_robotics_verify_odd_conformance(const char *params_json, char **err_out);
+char *vouch_robotics_verify_odd_conformance(const char *params_json,
+                                            const char *post_quantum_json,
+                                            char **err_out);
 
 /**
  * {credential, publicKeys, scope?, now?} -> {ok, subject}.
  */
-char *vouch_robotics_verify_human_handover(const char *params_json, char **err_out);
+char *vouch_robotics_verify_human_handover(const char *params_json,
+                                           const char *post_quantum_json,
+                                           char **err_out);
 
 /**
  * {credential, publicKeys, handover, now?} -> {ok, subject}.
  */
-char *vouch_robotics_verify_handover_ack(const char *params_json, char **err_out);
+char *vouch_robotics_verify_handover_ack(const char *params_json,
+                                         const char *post_quantum_json,
+                                         char **err_out);
 
 /**
  * {witness, signedRoot, publicKeys, credentialId, verifierEpoch, tier?, maxEpochGap?, seenEpoch?, now?} -> {ok, epoch}.
  */
 char *vouch_robotics_verify_validity_witness(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * {tier, credentialStatus?, snapshot?, credentialIssuer, publicKeys, now?, budgetSeconds?, clockSkewSeconds?} -> verdict.
  */
 char *vouch_robotics_evaluate_snapshot_freshness(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
  * {credential, statusList, statusPurpose?, publicKeys?, now?} -> {result}; a wrong list, issuer or signature is an error.
  */
 char *vouch_robotics_check_credential_status_signed(const char *params_json,
+                                                    const char *post_quantum_json,
                                                     char **err_out);
 
 /**
  * {passport (object or URI), publicKeys, trustedIssuers?, now?} -> {ok, summary}.
  */
-char *vouch_robotics_verify_passport_summary(const char *params_json, char **err_out);
+char *vouch_robotics_verify_passport_summary(const char *params_json,
+                                             const char *post_quantum_json,
+                                             char **err_out);
 
 /**
  * Verify an AuthorityState (JSON text; a key named twice is refused) under its
@@ -863,6 +916,7 @@ char *vouch_robotics_verify_blackbox_head(const char *params_json,
                                           const char *robot_public_b64,
                                           const char *issuer_did,
                                           const char *now_iso,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -875,6 +929,7 @@ char *vouch_robotics_verify_perception_segment(const char *params_json,
                                                const char *public_b64,
                                                const char *issuer_did,
                                                const char *now_iso,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
@@ -888,6 +943,7 @@ char *vouch_robotics_build_swarm_membership(const char *seed_b64,
  * Verify a SwarmMembershipCredential. params: {credential, publicKeys, swarmId?, coordinatorDid?, now?}. Returns {ok, subject}.
  */
 char *vouch_robotics_verify_swarm_membership(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
@@ -901,6 +957,7 @@ char *vouch_robotics_build_collective_action(const char *seed_b64,
  * Verify a CollectiveActionAttestation. params: {credential, publicKeys, memberships?, now?}. Returns {ok, unverified}.
  */
 char *vouch_robotics_verify_collective_action(const char *params_json,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
@@ -914,12 +971,14 @@ char *vouch_robotics_build_control_handoff(const char *seed_b64,
  * Verify a ControlHandoffCredential. params: {credential, publicKeys, robotDid?, now?}. Returns {ok, subject}.
  */
 char *vouch_robotics_verify_control_handoff(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
  * Verify a control handoff chain. params: {handoffs, publicKeys, robotDid, originController?, now?}. Returns {ok, currentController}.
  */
 char *vouch_robotics_verify_control_chain(const char *params_json,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -953,6 +1012,7 @@ char *vouch_robotics_verify_provenance(const char *attestation_json,
                                        const char *config_json,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -977,6 +1037,7 @@ char *vouch_robotics_build_accept(const char *signer_seed_b64,
                                   const char *hello_public_key_b64,
                                   const char *policy_json,
                                   const char *params_json,
+                                  const char *post_quantum_json,
                                   char **err_out);
 
 /**
@@ -989,6 +1050,7 @@ char *vouch_robotics_verify_accept(const char *accept_json,
                                    const char *policy_json,
                                    const char *responder_did,
                                    const char *now_iso,
+                                   const char *post_quantum_json,
                                    char **err_out);
 
 /**
@@ -998,6 +1060,7 @@ char *vouch_robotics_build_confirm(const char *signer_seed_b64,
                                    const char *from_did,
                                    const char *session_json,
                                    const char *created,
+                                   const char *params_json,
                                    char **err_out);
 
 /**
@@ -1008,6 +1071,7 @@ char *vouch_robotics_verify_confirm(const char *confirm_json,
                                     const char *accept_json,
                                     const char *initiator_did,
                                     const char *now_iso,
+                                    const char *post_quantum_json,
                                     char **err_out);
 
 /**
@@ -1055,6 +1119,7 @@ char *vouch_robotics_verify_killswitch(const char *credential_json,
                                        const char *trusted_authorities_json,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1083,6 +1148,7 @@ char *vouch_robotics_verify_passport_uri(const char *uri,
                                          const char *public_key_b64,
                                          const char *now_iso,
                                          const char *issuer_did,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
@@ -1111,6 +1177,7 @@ char *vouch_robotics_verify_heartbeat(const char *credential_json,
                                       const char *robot_public_key_b64,
                                       const char *issuer_did,
                                       const char *now_iso,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
@@ -1185,6 +1252,7 @@ char *vouch_robotics_verify_safety_record(const char *credential_json,
                                           const char *entries_json,
                                           const char *issuer_did,
                                           const char *now_iso,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1221,6 +1289,7 @@ char *vouch_robotics_verify_perception(const char *credential_json,
                                        const char *frame_mb,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1239,12 +1308,14 @@ char *vouch_robotics_verify_lease(const char *credential_json,
                                   const char *parent_scope_json,
                                   const char *issuer_did,
                                   const char *expected_robot,
+                                  const char *post_quantum_json,
                                   char **err_out);
 
 /**
  * C entry point for `robotics_lease_permits` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_lease_permits(const char *params_json,
+                                   const char *post_quantum_json,
                                    char **err_out);
 
 /**
@@ -1258,6 +1329,7 @@ char *vouch_robotics_build_action_approval(const char *approver_seed_b64,
  * C entry point for `robotics_verify_action_authorization` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_verify_action_authorization(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
@@ -1275,12 +1347,14 @@ char *vouch_robotics_verify_ownership_transfer(const char *credential_json,
                                                const char *issuer_did,
                                                const char *robot_did,
                                                const char *now_iso,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
  * C entry point for `robotics_verify_custody_chain` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_verify_custody_chain(const char *params_json,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1297,12 +1371,14 @@ char *vouch_robotics_verify_key_rotation(const char *credential_json,
                                          const char *old_public_key_b64,
                                          const char *robot_did,
                                          const char *now_iso,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
  * C entry point for `robotics_verify_key_history` (same arguments as the UniFFI binding; byte arguments are standard base64, booleans come back as "true"/"false"; a NULL optional pointer means absent).
  */
 char *vouch_robotics_verify_key_history(const char *params_json,
+                                        const char *post_quantum_json,
                                         char **err_out);
 
 /**
@@ -1320,6 +1396,7 @@ char *vouch_robotics_verify_decommission(const char *credential_json,
                                          const char *trusted_authorities_json,
                                          const char *issuer_did,
                                          const char *now_iso,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
@@ -1339,7 +1416,7 @@ char *vouch_robotics_is_pq(const char *credential_json,
  */
 char *vouch_robotics_verify_pq(const char *credential_json,
                                const char *ed25519_public_b64,
-                               const char *mldsa44_public_b64,
+                               const char *mldsa_public_b64,
                                char **err_out);
 
 /**
@@ -1366,6 +1443,7 @@ char *vouch_robotics_verify_embodiment(const char *credential_json,
                                        const char *agent_public_key_b64,
                                        const char *issuer_did,
                                        const char *now_iso,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1388,6 +1466,7 @@ char *vouch_robotics_verify_handoff(const char *credential_json,
                                     const char *receiver_public_key_b64,
                                     const char *issuer_did,
                                     const char *now_iso,
+                                    const char *post_quantum_json,
                                     char **err_out);
 
 /**
@@ -1414,6 +1493,7 @@ char *vouch_robotics_build_access_grant(const char *operator_seed_b64,
  */
 char *vouch_robotics_verify_access_grant(const char *credential_json,
                                          const char *operator_public_key_b64,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
@@ -1466,6 +1546,7 @@ char *vouch_robotics_build_wear_attestation(const char *robot_seed_b64,
  */
 char *vouch_robotics_verify_wear_chain(const char *params_json,
                                        const char *public_key_b64,
+                                       const char *post_quantum_json,
                                        char **err_out);
 
 /**
@@ -1486,6 +1567,7 @@ char *vouch_robotics_build_consent_token(const char *bystander_seed_b64,
  */
 char *vouch_robotics_verify_consent_token(const char *params_json,
                                           const char *bystander_public_key_b64,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1504,6 +1586,7 @@ char *vouch_robotics_verify_passport_json(const char *passport_json,
                                           const char *public_key_b64,
                                           const char *now_iso,
                                           const char *issuer_did,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1675,42 +1758,49 @@ char *vouch_robotics_verify_non_revocation_proof(const char *params_json,
  * C entry point for `robotics_verify_conditional_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_conditional_revocation(const char *params_json,
+                                                   const char *post_quantum_json,
                                                    char **err_out);
 
 /**
  * C entry point for `robotics_conditional_revocation_active` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_conditional_revocation_active(const char *params_json,
+                                                   const char *post_quantum_json,
                                                    char **err_out);
 
 /**
  * C entry point for `robotics_verify_non_revocation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_non_revocation(const char *params_json,
+                                           const char *post_quantum_json,
                                            char **err_out);
 
 /**
  * C entry point for `robotics_verify_bundle_trust` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_bundle_trust(const char *params_json,
+                                         const char *post_quantum_json,
                                          char **err_out);
 
 /**
  * C entry point for `robotics_verify_custody_transfer` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_custody_transfer(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * C entry point for `robotics_custody_chain_ok` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_custody_chain_ok(const char *params_json,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
  * C entry point for `robotics_verify_time_quality_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_time_quality_attestation(const char *params_json,
+                                                     const char *post_quantum_json,
                                                      char **err_out);
 
 /**
@@ -1729,6 +1819,7 @@ char *vouch_robotics_schedule_problem(const char *params_json,
  * C entry point for `robotics_verify_autonomy_schedule` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_autonomy_schedule(const char *params_json,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
@@ -1753,12 +1844,14 @@ char *vouch_robotics_integrity_attestation_hash(const char *params_json,
  * C entry point for `robotics_verify_integrity_risk_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_integrity_risk_attestation(const char *params_json,
+                                                       const char *post_quantum_json,
                                                        char **err_out);
 
 /**
  * C entry point for `robotics_verify_integrity_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_integrity_chain(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -1771,6 +1864,7 @@ char *vouch_robotics_integrity_authority_level(const char *params_json,
  * C entry point for `robotics_verify_freshness_token` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_freshness_token(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -1819,6 +1913,7 @@ char *vouch_robotics_region_attenuates(const char *params_json,
  * C entry point for `robotics_verify_geoscoped_grant` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_geoscoped_grant(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
@@ -1831,18 +1926,21 @@ char *vouch_robotics_geoscope_permits(const char *params_json,
  * C entry point for `robotics_verify_range_observation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_range_observation(const char *params_json,
+                                              const char *post_quantum_json,
                                               char **err_out);
 
 /**
  * C entry point for `robotics_count_consistent` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_count_consistent(const char *params_json,
+                                      const char *post_quantum_json,
                                       char **err_out);
 
 /**
  * C entry point for `robotics_location_confirmed` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_location_confirmed(const char *params_json,
+                                        const char *post_quantum_json,
                                         char **err_out);
 
 /**
@@ -1861,6 +1959,7 @@ char *vouch_robotics_within_beam(const char *params_json,
  * C entry point for `robotics_verify_beam_presence` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_beam_presence(const char *params_json,
+                                          const char *post_quantum_json,
                                           char **err_out);
 
 /**
@@ -1879,24 +1978,28 @@ char *vouch_robotics_reachable_two_body(const char *params_json,
  * C entry point for `robotics_verify_perception_claim` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_perception_claim(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * C entry point for `robotics_cross_check_perception` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_cross_check_perception(const char *params_json,
+                                            const char *post_quantum_json,
                                             char **err_out);
 
 /**
  * C entry point for `robotics_verify_interaction_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_interaction_attestation(const char *params_json,
+                                                    const char *post_quantum_json,
                                                     char **err_out);
 
 /**
  * C entry point for `robotics_node_standing` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_node_standing(const char *params_json,
+                                   const char *post_quantum_json,
                                    char **err_out);
 
 /**
@@ -1927,6 +2030,7 @@ char *vouch_robotics_check_presence(const char *params_json,
  * C entry point for `robotics_verify_presence_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_presence_attestation(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
@@ -1939,36 +2043,42 @@ char *vouch_robotics_provenance_attestation_id(const char *params_json,
  * C entry point for `robotics_verify_provenance_chain` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_provenance_chain(const char *params_json,
+                                             const char *post_quantum_json,
                                              char **err_out);
 
 /**
  * C entry point for `robotics_verify_distress_attestation` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_distress_attestation(const char *params_json,
+                                                 const char *post_quantum_json,
                                                  char **err_out);
 
 /**
  * C entry point for `robotics_is_quarantined` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_is_quarantined(const char *params_json,
+                                    const char *post_quantum_json,
                                     char **err_out);
 
 /**
  * C entry point for `robotics_verify_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_trust_state_update(const char *params_json,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
  * C entry point for `robotics_accept_trust_state_update` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_accept_trust_state_update(const char *params_json,
+                                               const char *post_quantum_json,
                                                char **err_out);
 
 /**
  * C entry point for `robotics_verify_key_continuity` (same arguments as the UniFFI binding; byte arguments are standard base64).
  */
 char *vouch_robotics_verify_key_continuity(const char *params_json,
+                                           const char *post_quantum_json,
                                            char **err_out);
 
 /**
@@ -1998,14 +2108,14 @@ char *vouch_robotics_validate_safety_summary(const char *params_json,
 /**
  * Decide whether to accept a credential, as the reference verifier decides
  * it, with everything the caller fetched in one JSON request:
- * {"credential", "now", "clockSkewSeconds", "publicKey", "mldsa44PublicKey",
- * "trustedKeys", "resolvedKeys", "mldsa44Keys", "documents", "didLogs",
- * "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoots",
+ * {"credential", "now", "clockSkewSeconds", "publicKey", "mldsaPublicKey",
+ * "trustedKeys", "resolvedKeys", "mldsaKeys", "documents", "didLogs",
+ * "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoot",
  * "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
  * "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
  * {"valid", "reason", "passport", "replay": {"key", "expiresAt",
  * "singleUse"}, "didLogVersions", "didLogErrors"}. NULL (with *err_out set)
- * on a malformed request; an error starting "missing_mldsa44_key" when the
+ * on a malformed request; an error starting "missing_mldsa_key" when the
  * caller handed over the issuer's Ed25519 key for a post-quantum proof and
  * no ML-DSA-44 key is known. did:webvh logs are checked against the system
  * clock unless the request gives logNow.
@@ -2038,7 +2148,7 @@ char *vouch_replay_identity(const char *request_json, char **err_out);
  * "intent", "now", "validFrom", "validSeconds", "reputationScore",
  * "delegationChain", "parentCredential", "credentialId",
  * "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
- * "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey",
+ * "postQuantum", "mldsaSecretKey", "mldsaPublicKey",
  * "slhdsa128SecretKey" (base64)}. With postQuantum the credential carries a
  * proof set: the Ed25519 proof and one proof per post-quantum key. Returns
  * the signed credential (JSON). With "prepare": true and no key, returns
@@ -2134,7 +2244,7 @@ char *vouch_delegation_links(const char *request_json, char **err_out);
 /**
  * Check the proofs of a parent grant or grant chain with the keys at hand,
  * as signing under it does: {"parentCredential", "now", "documents"?,
- * "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+ * "resolvedKeys"?, "mldsaKeys"?, "slhdsa128Keys"?} to {"refusal",
  * "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
  */
 char *vouch_check_parent_grants(const char *request_json, char **err_out);
@@ -2153,34 +2263,37 @@ char *vouch_attenuation_rules(const char *request_json, char **err_out);
 
 /**
  * The v1.7 attenuation chain validation (see
- * vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+ * vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoot",
  * "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
  */
 char *vouch_validate_delegation_chain(const char *request_json, char **err_out);
 
 /**
- * Generate an ML-DSA-44 key pair. Returns JSON {secret_b64, public_b64,
+ * Generate an ML-DSA key pair of a level: "ML-DSA-44", "ML-DSA-65" or
+ * "ML-DSA-87" (NULL is ML-DSA-44). Returns JSON {secret_b64, public_b64,
  * multikey}.
  */
-char *vouch_generate_mldsa44(char **err_out);
+char *vouch_generate_mldsa(const char *level, char **err_out);
 
 /**
- * Sign raw bytes with an ML-DSA-44 key (FIPS 204). Every argument is base64;
- * returns the signature, base64.
+ * Sign raw bytes with an ML-DSA key (FIPS 204; the key's length says its
+ * level). Every argument is base64; returns the signature, base64. The
+ * signature carries the fixed context "vouch-raw-v1", so it never checks as
+ * a credential proof; vouch_mldsa_verify checks it.
  */
-char *vouch_mldsa44_sign(const char *secret_b64,
-                         const char *public_b64,
+char *vouch_mldsa_sign(const char *secret_b64,
+                       const char *public_b64,
+                       const char *message_b64,
+                       char **err_out);
+
+/**
+ * Verify an ML-DSA signature (the key's length says its level). Every
+ * argument is base64; returns "true"/"false".
+ */
+char *vouch_mldsa_verify(const char *public_b64,
                          const char *message_b64,
+                         const char *signature_b64,
                          char **err_out);
-
-/**
- * Verify an ML-DSA-44 signature. Every argument is base64; returns
- * "true"/"false".
- */
-char *vouch_mldsa44_verify(const char *public_b64,
-                           const char *message_b64,
-                           const char *signature_b64,
-                           char **err_out);
 
 /**
  * Attach the post-quantum proof set to a credential: an eddsa-jcs-2022 proof
@@ -2223,26 +2336,39 @@ char *vouch_live_pass_authority_problem(const char *subject_json, char **err_out
  * - "justificationDigest" {justification} to {digest};
  * - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
  *   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
- *   credentialId} to the signed receipt;
- * - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
- *   subject};
+ *   credentialId, mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the
+ *   signed receipt;
+ * - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64),
+ *   escrowMldsaPublicKey?, requirePostQuantum?} to {valid, subject};
+ * - every builder with a seed signs post-quantum by default: it needs the
+ *   signer's "mldsaSecretKey" and "mldsaPublicKey" (standard base64, both
+ *   or neither) and adds the ML-DSA proof beside the Ed25519 one;
+ *   "postQuantum": false signs with the Ed25519 key alone;
+ * - every check needs the ML-DSA proofs by default: "mldsaPublicKey" and
+ *   "escrowMldsaPublicKey" are the agent's and the escrow's ML-DSA keys
+ *   (Multikey, "u" base64url), and a record whose ML-DSA key is given always
+ *   needs its proof; "requirePostQuantum": false accepts a record with the
+ *   Ed25519 proof alone from a signer whose ML-DSA key is not given;
  * - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
  *   intent, justification, validFrom, credentialId, includeReasoning?,
- *   sealedAt?, escrowReceipt?} to the credential (the justification's
- *   "intent" must be this intent, else an error whose message names
+ *   sealedAt?, escrowReceipt?, mldsaSecretKey?, mldsaPublicKey?,
+ *   postQuantum?} to the credential (the justification's "intent" must be
+ *   this intent, else an error whose message names
  *   "justification_intent_mismatch");
  * - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
- *   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
+ *   requireEscrow, now?, clockSkewSeconds?, mldsaPublicKey?,
+ *   escrowMldsaPublicKey?, requirePostQuantum?} to {reason} (null when it
  *   verifies; with "now" the seal times are also checked against it);
  * - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
  *   inGap, secondsIntoWindow};
  * - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
  * - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
  * - "recheckIntentFreshness" {credential, tier, lastPulse, now,
- *   clockSkewSeconds, escrowPublicKey?} to {reason};
+ *   clockSkewSeconds, escrowPublicKey?, escrowMldsaPublicKey?,
+ *   requirePostQuantum?} to {reason};
  * - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
- *   commitmentLevel?, now, credentialId, includeReasoning?} to the
- *   credential.
+ *   commitmentLevel?, now, credentialId, includeReasoning?,
+ *   mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the credential.
  *
  * NULL (with *err_out set) on a malformed request.
  */
@@ -2260,12 +2386,12 @@ char *vouch_status_list_rules(const char *request_json, char **err_out);
  * {"op": "hashData" | "legacyDigest" | "contentDigest" | "prepare" | "attach"
  * | "verify" | "verifySet" | "proofSuites" | "decodeProofValue" |
  * "multikeyDecode" | "multikeyEncode" | "ed25519KeyProblem" |
- * "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
- * "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
+ * "ed25519SignatureProblem" | "ed25519Verify" | "mldsaKeysMatch" |
+ * "mldsaPublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
  * "documentPublishes", ...} to that rule's JSON answer (bytes in standard
- * base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
- * or signature the strict Ed25519 rules refuse, and the words alone
- * otherwise, each with the reference's text. A request may carry an ML-DSA-44 secret
+ * base64). A refusal is NULL with *err_out set to the reference's words; a key
+ * or signature the strict Ed25519 rules refuse starts "Ed25519 public key "
+ * or "Ed25519 signature ". A request may carry an ML-DSA-44 secret
  * key: the core wipes its copy.
  */
 char *vouch_proof_rules(const char *request_json, char **err_out);
@@ -2433,7 +2559,8 @@ char *vouch_identity_rules(const char *request_json, char **err_out);
  * answer may hold keys: the library wipes its copies, and vouch_string_free
  * wipes the answer. NULL (with *err_out set) on a request it cannot read.
  */
-char *vouch_identity_store(const char *request_json, char **err_out);
+char *vouch_identity_store(const char *request_json,
+                           char **err_out);
 
 /**
  * The rules of every limit (vouch_core::limits::rules_json), one JSON
@@ -2462,6 +2589,17 @@ char *vouch_identity_store(const char *request_json, char **err_out);
  * it cannot read. A caller treats that as a no.
  */
 char *vouch_limits_rules(const char *request_json, char **err_out);
+
+/**
+ * The job card rules (vouch_core::job::rules_json), one JSON request with
+ * the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
+ * "job.check", "job.takeStep", "job.answer", the counter on disk
+ * ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
+ * "job.storeRead", "job.storeApprove") and the owner's approval
+ * ("approval.build", "approval.verify"). Returns the answer as JSON text;
+ * free it with vouch_string_free.
+ */
+char *vouch_job_rules(const char *request_json, char **err_out);
 
 /**
  * The media rules (vouch_core::media_rules::rules_json), one JSON request

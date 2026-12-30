@@ -23,7 +23,7 @@ from vouch.guard._engine import DETAIL_GRANT_EPOCH, REASON_AUTHORITY
 from vouch.guard._epochs import SourceEpochs, grant_epoch_refusal
 from vouch.policy import Policy, load_policy
 from vouch.policy._revoked import RevokedList
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.status.authority import AuthorityEpochs, sign_authority_state
 
 VECTOR = Path(__file__).resolve().parent.parent / "test-vectors" / "grant-epoch" / "vector.json"
@@ -84,7 +84,7 @@ class Stopping:
 
     def guard(self, **options):
         policy = load_policy(str(self.file), env={})
-        return Guard(policy, replay_store=MemoryNonceTracker(), **options)
+        return Guard(policy, replay_store=MemoryReplayStore(), **options)
 
     def chain(self, epoch):
         w = self.w
@@ -292,7 +292,7 @@ class World:
 
     def guard(self, **options):
         policy = self.policy(options.pop("tiers", None), options.pop("chain", True))
-        return Guard(policy, replay_store=MemoryNonceTracker(), **options)
+        return Guard(policy, replay_store=MemoryReplayStore(), **options)
 
     def publish(self, epoch, subject=None, authority=None):
         state = sign_authority_state(

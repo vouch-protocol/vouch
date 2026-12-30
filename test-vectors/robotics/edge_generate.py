@@ -27,7 +27,9 @@ import sys
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
 
+import _classical  # noqa: E402
 from binding_generate import Party, resign  # noqa: E402
 
 from vouch.profiles.robotics import accumulator, blackbox, bundle, dtn_revocation  # noqa: E402
@@ -53,6 +55,8 @@ def km(*parties):
 
 
 def main():
+    # The cases carry the Ed25519 proof alone, and each says postQuantum false.
+    _classical.apply_here()
     a = Party(0x61, "did:web:edge-a.example.com")
     bb = Party(0x62, "did:web:edge-b.example.com")
     c = Party(0x63, "did:web:edge-c.example.com")
@@ -61,6 +65,9 @@ def main():
     cases = []
 
     def add(name, fn, params, expect, seed=None, json_number_grammar=False, exact=False):
+        if seed is not None:
+            # The vector's credentials carry the Ed25519 proof alone.
+            params = {**params, "postQuantum": False}
         case = {"name": name, "fn": fn, "params": params, "expect": expect}
         if seed is not None:
             case["seed"] = seed
@@ -1109,12 +1116,12 @@ def main():
         "build_custody_transfer",
         a,
         {"relayDid": a.did, "bundleId": "bundle-1", "previousCustodian": origin, "epoch": 1},
-        bundle.build_custody_transfer(
+        bundle.build_bundle_custody_transfer(
             a.signer, bundle_id="bundle-1", previous_custodian=origin, epoch=1
         ),
     )
     t2 = resign(
-        bundle.build_custody_transfer(
+        bundle.build_bundle_custody_transfer(
             bb.signer, bundle_id="bundle-1", previous_custodian=a.did, epoch=2
         ),
         bb,
@@ -1123,7 +1130,7 @@ def main():
         "custody transfer verifies",
         "verify_custody_transfer",
         {"credential": t1, "publicKeys": km(a), "now": NOW},
-        verdict(bundle.verify_custody_transfer(t1, xs(km(a)))),
+        verdict(bundle.verify_bundle_custody_transfer(t1, xs(km(a)))),
     )
     for label, chain in (("in order", [t1, t2]), ("gap", [t2])):
         add(
@@ -1136,7 +1143,7 @@ def main():
                 "originator": origin,
                 "now": NOW,
             },
-            bundle.custody_chain_ok(
+            bundle.bundle_custody_chain_ok(
                 chain, bundle_id="bundle-1", originator=origin, public_keys=xs(km(a, bb)), now=NOW
             ),
         )
@@ -1312,6 +1319,7 @@ def main():
             trusted_root=rot["trustedRoot"],
             robot_public_key={"kty": "OKP", "crv": "Ed25519", "x": key},
             root_credential=rot["rootOfTrust"],
+            require_post_quantum=False,
         )
         add(
             f"robot identity chain {label}",
@@ -1324,6 +1332,8 @@ def main():
                 "robotPublicKey": key,
                 "rootCredential": rot["rootOfTrust"],
                 "now": NOW,
+                # The chain carries the Ed25519 proof alone.
+                "requirePostQuantum": False,
             },
             {
                 "ok": res.ok,
@@ -1699,13 +1709,13 @@ def main():
 
     sk_transfers = [
         resign(
-            bundle.build_custody_transfer(
+            bundle.build_bundle_custody_transfer(
                 sk[0].signer, bundle_id="bundle-1", previous_custodian=origin, epoch=1
             ),
             sk[0],
         ),
         resign(
-            bundle.build_custody_transfer(
+            bundle.build_bundle_custody_transfer(
                 sk[1].signer, bundle_id="bundle-1", previous_custodian=sk[0].did, epoch=2
             ),
             sk[1],
@@ -1724,7 +1734,7 @@ def main():
             f"custody chain did:key relays, {label}",
             "custody_chain_ok",
             params,
-            bundle.custody_chain_ok(
+            bundle.bundle_custody_chain_ok(
                 sk_transfers,
                 bundle_id="bundle-1",
                 originator=origin,

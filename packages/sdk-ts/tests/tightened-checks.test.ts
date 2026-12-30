@@ -16,7 +16,7 @@ import {
   grantDigest,
   verify,
   encodeEd25519Public,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
 } from '../src';
 import { checkCredentialStatus, defaultStatusKeyResolver } from '../src/status-list';
 
@@ -34,10 +34,10 @@ describe('credential text', () => {
   it('a structure check refuses text that names a member twice', async () => {
     const cred = (await signer().sign({ intent: INTENT })) as unknown as Obj;
     const text = JSON.stringify(cred);
-    expect(Verifier.checkStructureOnly(text).isValid).toBe(true);
+    expect(Verifier.checkStructureOnly(text).valid).toBe(true);
     const doubled = text.replace('"action":"read"', '"action":"delete","action":"read"');
     expect(doubled).not.toBe(text);
-    expect(Verifier.checkStructureOnly(doubled).isValid).toBe(false);
+    expect(Verifier.checkStructureOnly(doubled).valid).toBe(false);
   });
 });
 
@@ -50,13 +50,13 @@ const ROOT = 'did:web:root.example';
 
 async function publishingRoot() {
   const rootKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
-  const ml = generateMLDSA44KeyPair();
-  const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsa44Key: ml });
+  const ml = generateMLDSAKeyPair();
+  const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsaKey: ml });
   const document = {
     id: ROOT,
     verificationMethod: [
       { id: `${ROOT}#key-1`, type: 'Multikey', controller: ROOT, publicKeyMultibase: await root.getPublicKeyMultikey() },
-      { id: `${ROOT}#key-2`, type: 'Multikey', controller: ROOT, publicKeyMultibase: root.publicKeyMLDSA44Multikey() },
+      { id: `${ROOT}#key-2`, type: 'Multikey', controller: ROOT, publicKeyMultibase: root.publicKeyMLDSAMultikey() },
     ],
     assertionMethod: [`${ROOT}#key-1`, `${ROOT}#key-2`],
   };
@@ -72,7 +72,7 @@ async function publishingRoot() {
   );
   const unsignedList = buildStatusListCredential({ issuerDid: ROOT, statusList: list }) as unknown as Obj;
   const classical = (await root.attachProof(unsignedList)) as Obj;
-  const pq = (await root.attachProofHybrid(unsignedList)) as Obj;
+  const pq = (await root.attachProofSet(unsignedList)) as Obj;
   return { root, document, cred, classical, pq };
 }
 
@@ -140,18 +140,18 @@ describe('a pinned issuer that publishes a post-quantum key', () => {
     const run = async (grant: unknown) => {
       const leaf = await agent.sign({ intent: INTENT, parentCredential: grant as never });
       return new Verifier().checkVouchCredential(leaf, {
-        trustedRoots: roots,
+        trustedRoot: roots,
         fetchDidDocument: async () => document,
         replayStore: false,
       } as never);
     };
     const agentDid = (agent as unknown as { did: string }).did;
     const classical = await root.sign({ intent: { ...INTENT, delegatee: agentDid } as never });
-    expect((await run(classical)).isValid).toBe(false);
-    const hybrid = await root.attachProofHybrid(
+    expect((await run(classical)).valid).toBe(false);
+    const hybrid = await root.attachProofSet(
       buildVouchCredential({ issuerDid: ROOT, intent: { ...INTENT, delegatee: agentDid } as never, validSeconds: 300 }) as never
     );
-    expect((await run(hybrid)).isValid).toBe(true);
+    expect((await run(hybrid)).valid).toBe(true);
   });
 
   it('still needs the post-quantum proof on its own credential', async () => {
@@ -159,11 +159,11 @@ describe('a pinned issuer that publishes a post-quantum key', () => {
     const key = await root.getPublicKeyMultikey();
     const run = (cred: unknown) =>
       Verifier.verify(cred as Obj, key, 30, { fetchDidDocument: async () => document, replayStore: false } as never);
-    expect((await run(await root.sign({ intent: INTENT }))).isValid).toBe(false);
-    const hybrid = await root.attachProofHybrid(
+    expect((await run(await root.sign({ intent: INTENT }))).valid).toBe(false);
+    const hybrid = await root.attachProofSet(
       buildVouchCredential({ issuerDid: ROOT, intent: INTENT as never, validSeconds: 300 }) as never
     );
-    expect((await run(hybrid)).isValid).toBe(true);
+    expect((await run(hybrid)).valid).toBe(true);
   });
 });
 
@@ -199,9 +199,9 @@ describe('a delegation chain that loops', () => {
     );
     const self = await handSigned(a, grantIntent(did(a)));
     for (const asGrant of [true, false]) {
-      const r = await verify(self, undefined, { trustedRoots: [did(a)], asGrant, replayStore: false } as never);
-      expect(r.isValid).toBe(false);
-      expect(r.error).toBe('delegation_cycle');
+      const r = await verify(self, undefined, { trustedRoot: [did(a)], asGrant, replayStore: false } as never);
+      expect(r.valid).toBe(false);
+      expect(r.reason).toBe('delegation_cycle');
     }
   });
 
@@ -211,9 +211,9 @@ describe('a delegation chain that loops', () => {
     const g1 = await root.sign({ intent: grantIntent(did(a)) as never, validSeconds: 3600 });
     const back = grantIntent(did(root));
     const g2 = await handSigned(a, back, { delegationChain: chainLinks([g1 as unknown as Obj], back) });
-    const r = await verify(g2, undefined, { trustedRoots: [did(root)], asGrant: true, replayStore: false } as never);
-    expect(r.isValid).toBe(false);
-    expect(r.error).toBe('delegation_cycle');
+    const r = await verify(g2, undefined, { trustedRoot: [did(root)], asGrant: true, replayStore: false } as never);
+    expect(r.valid).toBe(false);
+    expect(r.reason).toBe('delegation_cycle');
   });
 
   it('refuses to sign under a parent chain that already loops', async () => {

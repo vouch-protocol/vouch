@@ -84,7 +84,7 @@ struct PacingCall {
     /// A number as it is given: a whole one is written with no fraction.
     static func number(_ value: Double?) throws -> Json? {
         guard let value = value else { return nil }
-        guard value.isFinite else { throw CoreError.Core(message: "not a usable number") }
+        guard value.isFinite else { throw VouchError.Core(message: "not a usable number") }
         if value.magnitude <= 9_007_199_254_740_992, let whole = Int64(exactly: value) {
             return .number(String(whole))
         }

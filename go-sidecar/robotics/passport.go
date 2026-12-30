@@ -40,6 +40,10 @@ type BuildPassportOptions struct {
 	Status            string // "" defaults to active
 	ValidSeconds      int    // 0 omits validUntil
 	ValidFrom         time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildPassport builds a signed RobotPassport credential (issued by the robot or
@@ -53,7 +57,7 @@ func BuildPassport(s *signer.Signer, opts BuildPassportOptions) (map[string]any,
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(s, "build_passport", withParams(p))
+	return build(s, "build_passport", withParams(p), opts.PostQuantum)
 }
 
 // EncodePassport encodes a passport into a compact vouch-passport: URI for a QR
@@ -107,9 +111,9 @@ func VerifyPassport(passport map[string]any, keys Keys, opts VerifyPassportOptio
 	if keys.Pinned != "" && IssuerID(passport["issuer"]) != keys.Pinned {
 		return false, nil
 	}
-	res, err := rcallObject("verify_passport_summary", map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
+	res, err := rcallObject("verify_passport_summary", withRule(map[string]any{"now": nowArg(opts.Now), "params": map[string]any{
 		"passport": passport, "publicKeys": keyMap(keys, passport), "trustedIssuers": setList(opts.TrustedIssuers),
-	}})
+	}}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}

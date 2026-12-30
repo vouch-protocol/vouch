@@ -12,7 +12,7 @@ import * as path from 'path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import { core } from '../src/core';
 import { CanaryChain, HeartbeatRefused, HeartbeatSession, Vitals } from '../src/heartbeat';
 
@@ -182,7 +182,7 @@ function playAgent(v: Json, c: Json): void {
   };
   c.steps.forEach((s: Json, n: number) => {
     if (s.do === 'record') {
-      agent = step({ type: 'record', actions: s.actions, calls: s.calls }).agent;
+      agent = step({ type: 'record', actions: s.actions, calls: s.calls, now: s.now ?? null }).agent;
       return;
     }
     let result: Json;
@@ -252,9 +252,9 @@ describe('the agent vectors', () => {
 });
 
 describe('heartbeats through the SDK', () => {
-  const made: Agent[] = [];
-  const agent = async (): Promise<Agent> => {
-    const a = await Agent.create(undefined, { persist: false });
+  const made: AgentIdentity[] = [];
+  const agent = async (): Promise<AgentIdentity> => {
+    const a = await AgentIdentity.create(undefined, { persist: false });
     made.push(a);
     return a;
   };

@@ -77,10 +77,13 @@ fn assert_no_yes(policy: bool, request: &str) {
 
 /// A policy anyone may use, so nothing but the credential stands in the way.
 fn open_policy() -> String {
+    // The credential in [`signed`] carries the Ed25519 proof alone, so the
+    // policy opts out of the post-quantum proof.
     json!({
         "version": 1,
         "target": "files",
         "trust": {"allowAnyIssuer": true},
+        "credential": {"requirePostQuantum": false},
         "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
     })
     .to_string()

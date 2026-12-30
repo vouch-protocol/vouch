@@ -62,12 +62,7 @@ SIGN_REQUEST: Dict[str, Any] = {
             "type": "integer",
             "minimum": 1,
             "description": "How long the credential lasts, in seconds. Left out, the policy's "
-            "signing.defaultValidity. At most signing.maxValidity. valid_seconds is the same field.",
-        },
-        "valid_seconds": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Another name for validSeconds.",
+            "signing.defaultValidity. At most signing.maxValidity.",
         },
         "reputationScore": {
             "type": "integer",
@@ -81,15 +76,8 @@ SIGN_REQUEST: Dict[str, Any] = {
         "parentCredential": {
             "description": "The grant this agent signs under: a grant object, or a grant chain (a list of "
             "grants, root first). The sidecar checks the intent against it and builds the chain links. "
-            "parent_credential is the same field. Leave it out while the sidecar runs with VOUCH_GRANT: "
+            "Leave it out while the sidecar runs with VOUCH_GRANT: "
             "every credential is then signed under that grant.",
-            "oneOf": [
-                {"type": "object"},
-                {"type": "array", "items": {"type": "object"}, "minItems": 1},
-            ],
-        },
-        "parent_credential": {
-            "description": "Another name for parentCredential.",
             "oneOf": [
                 {"type": "object"},
                 {"type": "array", "items": {"type": "object"}, "minItems": 1},
@@ -282,7 +270,8 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "method": "get",
         "summary": "Is the sidecar up",
         "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether "
-        "it signs with the post-quantum proof, its validity window and when it last signed.",
+        "it signs with the post-quantum proof, its validity window, when it last signed, and how its own "
+        "heartbeats go.",
         "responses": {
             "200": {
                 "description": "The sidecar's state.",
@@ -307,6 +296,46 @@ ROUTES: Dict[str, Dict[str, Any]] = {
                                 "defaultValiditySeconds": {"type": "integer"},
                                 "maxValiditySeconds": {"type": "integer"},
                                 "lastSignedAt": {"type": ["string", "null"], "format": "date-time"},
+                                "heartbeat": {
+                                    "type": ["object", "null"],
+                                    "description": "The sidecar's own heartbeats (heartbeat.client in "
+                                    "the policy), in facts; null when it sends none.",
+                                    "properties": {
+                                        "vitals": {
+                                            "type": ["string", "null"],
+                                            "description": "The vitals service's DID, once known.",
+                                        },
+                                        "sessionId": {"type": ["string", "null"]},
+                                        "livePass": {
+                                            "type": ["object", "null"],
+                                            "description": "The current live pass while it is valid, "
+                                            "for the agent to send with its calls.",
+                                        },
+                                        "intervalSeconds": {"type": "integer"},
+                                        "lastBeatAt": {
+                                            "type": ["string", "null"],
+                                            "format": "date-time",
+                                        },
+                                        "lastPassAt": {
+                                            "type": ["string", "null"],
+                                            "format": "date-time",
+                                        },
+                                        "passValidUntil": {
+                                            "type": ["string", "null"],
+                                            "format": "date-time",
+                                        },
+                                        "sent": {"type": "integer"},
+                                        "failed": {
+                                            "type": "integer",
+                                            "description": "Tries that got no live pass.",
+                                        },
+                                        "lastProblem": {"type": ["string", "null"]},
+                                        "waitingToReport": {
+                                            "type": "integer",
+                                            "description": "Signatures not yet in a heartbeat.",
+                                        },
+                                    },
+                                },
                             },
                         }
                     }
@@ -341,7 +370,7 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "method": "get",
         "summary": "The public keys",
         "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 "
-        "public key under mldsa44.",
+        "public key under mldsa.",
         "responses": {
             "200": {
                 "description": "The public keys.",
@@ -352,7 +381,7 @@ ROUTES: Dict[str, Dict[str, Any]] = {
                             "properties": {
                                 "verificationMethod": {"type": "string"},
                                 "publicKeyMultibase": {"type": "string"},
-                                "mldsa44": {"type": "object"},
+                                "mldsa": {"type": "object"},
                             },
                         }
                     }

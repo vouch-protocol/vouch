@@ -20,14 +20,14 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import vouch
-from vouch import Agent, Signer, generate_identity
+from vouch import AgentIdentity, Signer, generate_identity
 from vouch.crypto import data_integrity
 from vouch.guard import Call, Guard
 from vouch.guard._resource import call_resource
 from _rules_kit import Rules
 from vouch.policy import Policy
 from vouch.policy.rules import RuleSet, load_rules
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.verifier import (
     REASON_POLICY_GRANT_RULES_ALLOW_NOTHING,
     REASON_POLICY_NO_RULE_FOR_CALLER,
@@ -98,7 +98,7 @@ def _grant(boss, worker, **intent):
 
 
 def test_a_grant_for_another_target_is_refused():
-    boss, worker = Agent(persist=False), Agent(persist=False)
+    boss, worker = AgentIdentity(persist=False), AgentIdentity(persist=False)
     rules = Rules(target="crm", roots=[boss.did]).allow("read", resource="customers/**")
     payroll = _grant(boss, worker, action="delete", target="payroll", resource="salaries/")
     out = vouch.verify(payroll, policy=rules, as_grant=True, replay_store=False)
@@ -108,7 +108,7 @@ def test_a_grant_for_another_target_is_refused():
 
 
 def test_a_grant_with_a_star_target_is_refused_when_the_policy_names_one():
-    boss, worker = Agent(persist=False), Agent(persist=False)
+    boss, worker = AgentIdentity(persist=False), AgentIdentity(persist=False)
     rules = Rules(target="crm", roots=[boss.did]).allow("read", resource="customers/**")
     anywhere = _grant(boss, worker, target="*")
     out = vouch.verify(anywhere, policy=rules, as_grant=True, replay_store=False)
@@ -117,7 +117,7 @@ def test_a_grant_with_a_star_target_is_refused_when_the_policy_names_one():
 
 def test_a_grant_with_no_target_takes_the_policys():
     boss = _signer()
-    worker = Agent(persist=False)
+    worker = AgentIdentity(persist=False)
     rules = Rules(target="crm", roots=[boss.did]).allow("read", resource="customers/**")
     grant = boss.sign(intent={"action": "read", "resource": "customers/", "delegatee": worker.did})
     out = vouch.verify(grant, policy=rules, as_grant=True, replay_store=False)
@@ -134,7 +134,7 @@ def test_a_grant_with_no_target_takes_the_policys():
     ],
 )
 def test_rules_that_allow_nothing_refuse_every_grant(rules):
-    boss, worker = Agent(persist=False), Agent(persist=False)
+    boss, worker = AgentIdentity(persist=False), AgentIdentity(persist=False)
     if rules == "empty section":
         policy = _plain(boss.did, rules=[])
     elif rules == "Rules()":
@@ -149,7 +149,7 @@ def test_rules_that_allow_nothing_refuse_every_grant(rules):
 
 
 def test_a_grant_refusal_comes_only_after_the_signature():
-    boss, worker = Agent(persist=False), Agent(persist=False)
+    boss, worker = AgentIdentity(persist=False), AgentIdentity(persist=False)
     rules = Rules(target="crm", roots=[boss.did]).allow("read", resource="customers/**")
     grant = _grant(boss, worker)
     grant["credentialSubject"]["intent"]["target"] = "payroll"
@@ -158,7 +158,7 @@ def test_a_grant_refusal_comes_only_after_the_signature():
 
 
 def test_a_policy_without_a_target_takes_a_grant_for_any_target():
-    boss, worker = Agent(persist=False), Agent(persist=False)
+    boss, worker = AgentIdentity(persist=False), AgentIdentity(persist=False)
     policy = Policy.from_dict(
         {
             "version": 1,
@@ -175,8 +175,8 @@ def test_a_policy_without_a_target_takes_a_grant_for_any_target():
 
 
 def test_a_refused_grant_is_not_used_up():
-    boss, worker = Agent(persist=False), Agent(persist=False)
-    store = MemoryNonceTracker()
+    boss, worker = AgentIdentity(persist=False), AgentIdentity(persist=False)
+    store = MemoryReplayStore()
     grant = _grant(boss, worker, valid_seconds=300)
     nothing = Rules(target="crm", roots=[boss.did])
     out = vouch.verify(copy.deepcopy(grant), policy=nothing, as_grant=True, replay_store=store)
@@ -199,7 +199,7 @@ def test_a_star_in_an_all_arguments_resource_is_taken_as_the_guard_takes_it():
     policy = _star_policy(s.did)
     credential = s.sign(intent={"action": "search", "target": "crm", "resource": resource})
     assert _answer(credential, policy) == (True, None)
-    decision = Guard(policy, replay_store=MemoryNonceTracker()).check(
+    decision = Guard(policy, replay_store=MemoryReplayStore()).check(
         copy.deepcopy(credential), Call("search", resource)
     )
     assert decision.allowed, decision.reason
@@ -286,7 +286,7 @@ def test_the_status_list_is_held_to_the_tiers_status_max_age(tier, age, valid):
     )
     assert out.valid is valid, out.reason
     # The guard reading the same policy gives the same answer.
-    guard = Guard(policy, replay_store=MemoryNonceTracker(), status_fetch=lambda u: listed)
+    guard = Guard(policy, replay_store=MemoryReplayStore(), status_fetch=lambda u: listed)
     decided = guard.check(json.dumps(pay), Call("pay", "accounts/1"))
     assert decided.allowed is valid, decided.reason
 
@@ -383,7 +383,7 @@ def test_an_offline_check_fetches_no_status_list(
     assert calls == []
     if rules and did_resolution is False:
         # The guard reading the same policy refuses too, and fetches nothing.
-        decided = Guard(policy, replay_store=MemoryNonceTracker()).check(
+        decided = Guard(policy, replay_store=MemoryReplayStore()).check(
             json.dumps(pay), Call("pay", "accounts/1")
         )
         assert not decided.allowed

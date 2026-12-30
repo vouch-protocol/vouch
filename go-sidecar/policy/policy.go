@@ -32,6 +32,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/paths"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -53,9 +54,11 @@ func newError(line string) *Error { return &Error{Lines: []string{line}} }
 type Signing struct {
 	DefaultValidity int64
 	MaxValidity     int64
-	Hybrid          bool
-	Consent         string
-	AllowAnyAction  bool
+	// Hybrid is signing.hybrid: sign with the post-quantum proof set (true
+	// unless the file says false).
+	Hybrid         bool
+	Consent        string
+	AllowAnyAction bool
 	// AllowGrants lets the sidecar sign an intent that names a delegatee
 	// (a grant). Off by default.
 	AllowGrants bool
@@ -90,16 +93,21 @@ type Network struct {
 	AllowedOrigins []string
 }
 
-// PinnedKey is one trust.keys entry: Multikey text.
+// PinnedKey is one trust.keys entry: Multikey text. MLDSA is an ML-DSA key
+// of any level ("u", base64url): a did:key names only its Ed25519 key, so its
+// ML-DSA key is pinned here.
 type PinnedKey struct {
 	Ed25519   string
-	MLDSA44   string
+	MLDSA     string
 	SLHDSA128 string
 }
 
 // Tier is one freshness tier.
 type Tier struct {
-	RequireSession bool
+	// RequireSession is the tier's requireSession, or nil when it is not
+	// written: the guard then asks for a live pass whenever the policy names
+	// a vitals service, even one added in code after the file was read.
+	RequireSession *bool
 	TrustThreshold float64
 	// StatusMaxAge is in seconds: the written value, else the tier's
 	// default. "0s" is exactly zero.
@@ -176,17 +184,29 @@ type Policy struct {
 	// AllowAnyIssuer is trust.allowAnyIssuer.
 	AllowAnyIssuer bool
 	// ClockSkew, MaxPresentationLifetime (seconds), RequirePostQuantum and
-	// MaxBytes are the credential section.
+	// MaxBytes are the credential section. RequirePostQuantum is true unless
+	// the file says false: a credential or grant with no verified
+	// post-quantum proof is refused.
 	ClockSkew               int64
 	MaxPresentationLifetime int64
 	RequirePostQuantum      bool
-	MaxBytes                int64
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner has an
+	// ML-DSA key pinned in trust.keys and the card names that key. The
+	// agent's own call is left as it is.
+	RequirePostQuantumJobCards bool
+	MaxBytes                   int64
 	// DefaultTier and Tiers are the freshness section.
 	DefaultTier string
 	Tiers       map[string]Tier
 	// TrustedVitals and Quorum are the heartbeat section.
 	TrustedVitals []string
 	Quorum        int64
+	// ClientVitals and ClientInterval are heartbeat.client: the vitals
+	// service (its http:// or https:// address) this sidecar sends its own
+	// heartbeats to, and how often, in seconds. Empty: it sends none.
+	ClientVitals   string
+	ClientInterval int64
 }
 
 // DelegatesAccepted reports whether an issuer that is not listed is
@@ -437,9 +457,11 @@ var (
 	multikeyRE = regexp.MustCompile(`^z[1-9A-HJ-NP-Za-km-z]+$`)
 	// An SLH-DSA-SHA2-128s Multikey is base64url ("u"), not base58btc.
 	slhdsa128MultikeyRE = regexp.MustCompile(`^u[A-Za-z0-9_-]{46}$`)
-	replayRE            = regexp.MustCompile(`(?s)^(memory|(redis|rediss|unix)://.+)$`)
-	urlRE               = regexp.MustCompile(`^https?://`)
-	unitSecs            = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400}
+	// An ML-DSA Multikey of any level: "u", then base64url.
+	mldsaMultikeyRE = regexp.MustCompile(`^u[A-Za-z0-9_-]+$`)
+	replayRE        = regexp.MustCompile(`(?s)^(memory|(redis|rediss|unix)://.+)$`)
+	urlRE           = regexp.MustCompile(`^https?://`)
+	unitSecs        = map[string]int64{"s": 1, "m": 60, "h": 3600, "d": 86400}
 )
 
 const (
@@ -821,9 +843,9 @@ func (r *reader) dids(s obj, key, p string, root bool, maxItems int) []string {
 }
 
 // RequireSuiteNames are the cryptosuites credential.requireSuites can name.
-var RequireSuiteNames = []string{"eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"}
+var RequireSuiteNames = []string{"eddsa-jcs-2022", "mldsa44-jcs-2024", "mldsa65-jcs-2024", "slhdsa128-jcs-2024"}
 
-const notASuite = `must be "eddsa-jcs-2022", "mldsa44-jcs-2024" or "slhdsa128-jcs-2024"`
+const notASuite = `must be "eddsa-jcs-2022", "mldsa44-jcs-2024", "mldsa65-jcs-2024" or "slhdsa128-jcs-2024"`
 
 func (r *reader) suites(s obj, key, p string) []string {
 	items := r.listOf(s, key, p, len(RequireSuiteNames))
@@ -898,13 +920,26 @@ func asABrowserSends(origin string) string {
 	return scheme + "://" + host + ":" + strconv.Itoa(n)
 }
 
+// anyMLDSA is what a pinned key's mldsa member takes: an ML-DSA key of any
+// level.
+const anyMLDSA = "ML-DSA"
+
 func (r *reader) multikey(v interface{}, pointer, want string) bool {
 	s, ok := v.(string)
 	shape := multikeyRE
-	if want == "SLH-DSA-SHA2-128s" {
+	switch want {
+	case "SLH-DSA-SHA2-128s":
 		shape = slhdsa128MultikeyRE
+	case anyMLDSA:
+		shape = mldsaMultikeyRE
 	}
 	if !ok || len(s) > 4096 || !shape.MatchString(s) {
+		// A post-quantum key is written in base64url ("u"), as the W3C
+		// draft writes it; one in base58btc ("z") is refused by name.
+		if want != "Ed25519" && ok && strings.HasPrefix(s, "z") {
+			r.err(pointer, signer.ReasonPQKeyNotBase64URL)
+			return false
+		}
 		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
 		return false
 	}
@@ -917,7 +952,8 @@ func (r *reader) multikey(v interface{}, pointer, want string) bool {
 		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
 		return false
 	}
-	if alg != want {
+	if alg != want && !(want == anyMLDSA && (alg == signer.AlgorithmMLDSA44 ||
+		alg == signer.AlgorithmMLDSA65 || alg == signer.AlgorithmMLDSA87)) {
 		r.err(pointer, fmt.Sprintf("is not an %s Multikey", want))
 		return false
 	}
@@ -972,16 +1008,16 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 				edOK := false
 				var pinned PinnedKey
 				if k, isKeyObj := keys[rawDID].(obj); isKeyObj {
-					r.obj(k, kp, "ed25519", "mldsa44", "slhdsa128")
+					r.obj(k, kp, "ed25519", "mldsa", "slhdsa128")
 					if _, hasEd := k["ed25519"]; !hasEd {
 						r.err(kp, "ed25519 is required")
 					} else {
 						edOK = r.multikey(k["ed25519"], kp+"/ed25519", "Ed25519")
 						pinned.Ed25519, _ = k["ed25519"].(string)
 					}
-					if ml, hasML := k["mldsa44"]; hasML {
-						if r.multikey(ml, kp+"/mldsa44", "ML-DSA-44") {
-							pinned.MLDSA44, _ = ml.(string)
+					if ml, hasML := k["mldsa"]; hasML {
+						if r.multikey(ml, kp+"/mldsa", anyMLDSA) {
+							pinned.MLDSA, _ = ml.(string)
 						}
 					}
 					if slh, hasSLH := k["slhdsa128"]; hasSLH {
@@ -1022,12 +1058,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requirePostQuantumJobCards", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
 	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
-	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", false)
+	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", pqdefault.On())
+	p.RequirePostQuantumJobCards = r.boolean(c, "requirePostQuantumJobCards", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
 	p.MaxBytes = r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
 
@@ -1087,8 +1124,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 			sealAge = &age
 		}
 		maxAge := r.seconds(tv, "statusMaxAge", tp, defaults.statusMaxAge, "statusMaxAge")
+		var requireSession *bool
+		if _, has := tv["requireSession"]; has {
+			said := r.boolean(tv, "requireSession", tp, true)
+			requireSession = &said
+		}
 		p.Tiers[name] = Tier{
-			RequireSession:   r.boolean(tv, "requireSession", tp, false),
+			RequireSession:   requireSession,
 			TrustThreshold:   threshold,
 			StatusMaxAge:     maxAge,
 			IntentSealMaxAge: sealAge,
@@ -1129,8 +1171,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	cl := r.obj(h["client"], "/heartbeat/client", "vitals", "interval")
 	if url, has := r.str(cl, "vitals", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
 		r.err("/heartbeat/client/vitals", "must be an http:// or https:// URL")
+	} else if has {
+		p.ClientVitals = url
 	}
-	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
+	p.ClientInterval = r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
 	vitalsServices := r.dids(h, "vitals", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
 	p.TrustedVitals, p.Quorum = vitalsServices, quorum
@@ -1154,7 +1198,7 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 			p.Signing.Consent = s
 		}
 	}
-	p.Signing.Hybrid = r.boolean(sg, "hybrid", "/signing", false)
+	p.Signing.Hybrid = r.boolean(sg, "hybrid", "/signing", pqdefault.On())
 	p.Signing.AllowAnyAction = r.boolean(sg, "allowAnyAction", "/signing", false)
 	p.Signing.AllowGrants = r.boolean(sg, "allowGrants", "/signing", false)
 

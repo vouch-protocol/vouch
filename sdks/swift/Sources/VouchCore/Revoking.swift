@@ -148,7 +148,7 @@ public enum Revoking {
         let answer: Json
         do {
             answer = try JsonReader.read(revokedListFile(requestJson: Json.object(request).text))
-        } catch CoreError.Core(let message) {
+        } catch VouchError.Core(let message) {
             throw PolicyError(message)
         } catch {
             throw PolicyError("the core gave no usable answer about the revoked list")

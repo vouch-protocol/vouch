@@ -6,7 +6,7 @@ import java.util.Map;
 /**
  * Who looks up whether a credential was cancelled. An issuer cancels one in its
  * status list, a signed file on its website, and the credential names that file.
- * {@link VouchAgent#verify(String)} does not fetch it, so it refuses such a
+ * {@link AgentIdentity#verify(String)} does not fetch it, so it refuses such a
  * credential ({@code status_unavailable}) unless the call says one of these.
  */
 public final class StatusCheck {

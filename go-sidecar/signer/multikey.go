@@ -2,33 +2,33 @@
 //
 // Mirrors vouch/multikey.py and typescript/src/multikey.ts. Per
 // Controlled Identifiers specification, public keys in DID Documents are
-// encoded as a Multikey:
-//
-//	publicKeyMultibase = base58btc( multicodec_prefix || raw_public_key_bytes )
-//
-// The leading 'z' character indicates base58btc encoding. Cross-implementation
-// interop with the Python and TypeScript modules is REQUIRED.
+// encoded as a Multikey: a multibase prefix, then the multicodec code and
+// the raw public key. Cross-implementation interop with the Python and
+// TypeScript modules is REQUIRED.
 //
 // Supported algorithms (Specification §13.5), with their multicodec codes
 // from the multicodec table:
 //
 //	Ed25519            ed25519-pub           0xed    (32-byte key)
 //	ML-DSA-44          mldsa-44-pub          0x1210  (1312-byte key)
+//	ML-DSA-65          mldsa-65-pub          0x1211  (1952-byte key)
+//	ML-DSA-87          mldsa-87-pub          0x1212  (2592-byte key)
 //	SLH-DSA-SHA2-128s  slhdsa-sha2-128s-pub  0x1220  (32-byte key)
 //
-// An SLH-DSA-SHA2-128s key is written the way the W3C Quantum-Resistant
-// Cryptosuites draft writes it: base64url without padding, with a leading
-// 'u'. Each algorithm has one spelling: an Ed25519 or ML-DSA-44 key under
-// 'u', or an SLH-DSA key under 'z', is refused.
+// An Ed25519 key is base58btc, with a leading 'z'. The post-quantum keys
+// (ML-DSA at every level, SLH-DSA) are written the way the W3C
+// Quantum-Resistant Cryptosuites draft writes them: base64url without
+// padding, with a leading 'u'. Each algorithm has one spelling: an Ed25519
+// key under 'u' is refused, and a post-quantum key under 'z' is refused with
+// ReasonPQKeyNotBase64URL.
 //
 // Only public-key codes decode as keys. The private-key codes (ed25519-priv
-// 0x1300, mldsa-44-priv 0x1317, slhdsa-sha2-128s-priv 0x131d) are recognised
-// only so they can be refused.
+// 0x1300, mldsa-44/65/87-priv 0x1317/0x1318/0x1319, slhdsa-sha2-128s-priv
+// 0x131d) are recognised only so they can be refused.
 
 package signer
 
 import (
-	"bytes"
 	"encoding/binary"
 )
 
@@ -38,6 +38,10 @@ const (
 	MulticodecEd25519Priv = 0x1300
 	MulticodecMLDSA44Pub  = 0x1210
 	MulticodecMLDSA44Priv = 0x1317
+	MulticodecMLDSA65Pub  = 0x1211
+	MulticodecMLDSA65Priv = 0x1318
+	MulticodecMLDSA87Pub  = 0x1212
+	MulticodecMLDSA87Priv = 0x1319
 
 	MulticodecSLHDSA128Pub  = 0x1220
 	MulticodecSLHDSA128Priv = 0x131d
@@ -47,20 +51,24 @@ const (
 // MultikeyDecode reports it.
 const AlgorithmSLHDSA128 = "SLH-DSA-SHA2-128s"
 
+// ReasonPQKeyNotBase64URL is the refusal of an ML-DSA or SLH-DSA key written
+// in base58btc ("z"): they are written in base64url ("u"), as the W3C draft
+// writes them, with no fallback.
+const ReasonPQKeyNotBase64URL = "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft"
+
 // Multicodec prefixes: the unsigned-varint encoding of each code.
 var (
 	Ed25519PubPrefix  = binary.AppendUvarint(nil, MulticodecEd25519Pub)
 	Ed25519PrivPrefix = binary.AppendUvarint(nil, MulticodecEd25519Priv)
 	MLDSA44PubPrefix  = binary.AppendUvarint(nil, MulticodecMLDSA44Pub)
 	MLDSA44PrivPrefix = binary.AppendUvarint(nil, MulticodecMLDSA44Priv)
+	MLDSA65PubPrefix  = binary.AppendUvarint(nil, MulticodecMLDSA65Pub)
+	MLDSA65PrivPrefix = binary.AppendUvarint(nil, MulticodecMLDSA65Priv)
+	MLDSA87PubPrefix  = binary.AppendUvarint(nil, MulticodecMLDSA87Pub)
+	MLDSA87PrivPrefix = binary.AppendUvarint(nil, MulticodecMLDSA87Priv)
 
 	SLHDSA128PubPrefix  = binary.AppendUvarint(nil, MulticodecSLHDSA128Pub)
 	SLHDSA128PrivPrefix = binary.AppendUvarint(nil, MulticodecSLHDSA128Priv)
-)
-
-// Exact raw key sizes per algorithm.
-const (
-	mldsa44PublicKeySize = 1312
 )
 
 // multikeyEncode writes a raw public key as a Multikey through the core.
@@ -81,10 +89,16 @@ func EncodeEd25519Public(rawKey []byte) (string, error) {
 	return multikeyEncode("Ed25519", rawKey)
 }
 
-// EncodeMLDSA44Public encodes a 1312-byte ML-DSA-44 public key as a Multikey
-// string. Used in the hybrid post-quantum profile (Specification §13.2).
-func EncodeMLDSA44Public(rawKey []byte) (string, error) {
-	return multikeyEncode("ML-DSA-44", rawKey)
+// EncodeMLDSAPublic encodes a raw ML-DSA public key as a Multikey string:
+// "u" plus base64url, with the multicodec code of its level, which its
+// length says (1312, 1952 or 2592 bytes). Used in the post-quantum profile
+// (Specification §13.2).
+func EncodeMLDSAPublic(rawKey []byte) (string, error) {
+	key, err := ParseMLDSAPublicKey(rawKey)
+	if err != nil {
+		return "", err
+	}
+	return multikeyEncode(key.Scheme().Name(), rawKey)
 }
 
 // EncodeSLHDSA128Public encodes a 32-byte SLH-DSA-SHA2-128s public key as a
@@ -98,9 +112,11 @@ func EncodeSLHDSA128Public(rawKey []byte) (string, error) {
 // and the raw key bytes, with the core's rules (vouch_proof_rules
 // "multikeyDecode"): only public-key codecs decode (a private-key codec is
 // refused), the key length must be exact for its algorithm (Ed25519 32 bytes,
-// ML-DSA-44 1312 bytes, SLH-DSA-SHA2-128s 32 bytes), and an Ed25519 key must
-// be a canonical point that is not of small order. An SLH-DSA-SHA2-128s key
-// is base64url ("u"); the other two are base58btc ("z").
+// ML-DSA-44 1312, ML-DSA-65 1952 and ML-DSA-87 2592 bytes, SLH-DSA-SHA2-128s
+// 32 bytes), and an Ed25519 key must be a canonical point that is not of
+// small order. An Ed25519 key is base58btc ("z"); the post-quantum keys are
+// base64url ("u"), and one in base58btc is refused with
+// ReasonPQKeyNotBase64URL.
 func MultikeyDecode(multikey string) (algorithm string, rawKey []byte, err error) {
 	answer, err := proofRules("multikeyDecode", map[string]any{"multikey": multikey}, nil)
 	if err != nil {
@@ -112,34 +128,6 @@ func MultikeyDecode(multikey string) (algorithm string, rawKey []byte, err error
 		return "", nil, err
 	}
 	return algorithm, rawKey, nil
-}
-
-// retiredMLDSA44PubPrefix is the ML-DSA-44 public-key code (0x1207, as a
-// varint) this package wrote before it moved to the registered mldsa-44-pub
-// code. It is never decoded as a key.
-var retiredMLDSA44PubPrefix = binary.AppendUvarint(nil, 0x1207)
-
-// CurrentMLDSA44Multikey returns a saved ML-DSA-44 public key written under
-// the current multicodec. Identity files saved before the move to the
-// registered code hold the key under the retired code; only identity-file
-// readers call this (the row was already checked and opened under the text it
-// was saved with), matching the Python reference's reader. A key written under
-// the retired code is refused everywhere else. Any other input is returned
-// unchanged.
-func CurrentMLDSA44Multikey(publicKey string) string {
-	if len(publicKey) == 0 || publicKey[0] != 'z' {
-		return publicKey
-	}
-	raw, err := b58Decode(publicKey[1:])
-	if err != nil || !bytes.HasPrefix(raw, retiredMLDSA44PubPrefix) ||
-		len(raw) != len(retiredMLDSA44PubPrefix)+mldsa44PublicKeySize {
-		return publicKey
-	}
-	current, err := EncodeMLDSA44Public(raw[len(retiredMLDSA44PubPrefix):])
-	if err != nil {
-		return publicKey
-	}
-	return current
 }
 
 // MultikeyAlgorithm returns the algorithm name encoded in a Multikey

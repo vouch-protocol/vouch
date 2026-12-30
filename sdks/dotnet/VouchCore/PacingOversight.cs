@@ -19,7 +19,7 @@ public static partial class Pacing
     }
 
     /// <summary>A receipt for review work, signed by the person who did it.</summary>
-    public static string OversightReceipt(VouchAgent performer, string workClass, double measure, string period,
+    public static string OversightReceipt(AgentIdentity performer, string workClass, double measure, string period,
         IEnumerable<string> artifactDigests, string nonce, string? independence = null, string? unit = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {
@@ -97,7 +97,7 @@ public static partial class Pacing
     }
 
     /// <summary>Sign the authorization of a step. Keep the new ledger.</summary>
-    public static string AuthorizeOversightStep(VouchAgent operatorIdentity, string stepId, double computeMeasure,
+    public static string AuthorizeOversightStep(AgentIdentity operatorIdentity, string stepId, double computeMeasure,
         string accumulation, double ratio, string ledger, string? policyReference = null, string? classFloors = null,
         DateTimeOffset? validFrom = null, string? credentialId = null)
     {

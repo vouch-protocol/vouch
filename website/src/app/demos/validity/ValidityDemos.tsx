@@ -24,7 +24,7 @@ const DENY = 'rgb(var(--color-burgundy))';
 
 type Core = {
   generateEd25519: () => string;
-  sign: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
+  attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
   verify: (credentialJson: string, publicB64: string, nowIso: string, skewSeconds: number) => string;
 };
 
@@ -141,7 +141,7 @@ function decide(
       intent: { action: 'read', target: 'reports', resource: 'https://api.example.com/reports/1' },
     },
   };
-  const signed = core.sign(JSON.stringify(unsigned), identity.seed_b64, `${did}#${identity.multikey}`, iso(now));
+  const signed = core.attachProof(JSON.stringify(unsigned), identity.seed_b64, `${did}#${identity.multikey}`, iso(now));
   return {
     kind: 'signed',
     credential: JSON.parse(signed) as Record<string, unknown>,

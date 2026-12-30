@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any, Dict, Optional, Set, Tuple
+from typing import Any, Dict, Mapping, Optional, Set, Tuple
 
 from vouch import _steady_math
 from vouch.status.list import (
@@ -51,11 +51,17 @@ def build_freshness_token(
     subject_did: str,
     epoch: int,
     nonce: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     A relay (freshness anchor) issues `subject_did` a token proving recent contact,
     bound to the current monotonic network `epoch` and an anti-replay nonce.
+
+    ``post_quantum`` (True by default) signs the token with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(relay_signer, post_quantum)
     if not is_strict_int(epoch) or epoch < 0:
         raise RoboticsError("epoch must be a non-negative integer")
     if not subject_did:
@@ -69,6 +75,7 @@ def build_freshness_token(
                 "subjectDid": subject_did,
                 "epoch": epoch,
                 "nonce": nonce or uuid.uuid4().hex,
+                **how,
             },
         },
     )
@@ -196,6 +203,8 @@ def verify_freshness_token(
     max_epoch_gap: Any = None,
     seen_epoch: Optional[int] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a FreshnessToken offline.
@@ -213,9 +222,15 @@ def verify_freshness_token(
     subject's freshness, so a token signed by any freshly minted did:key must
     not count. `now` is the verifier's clock for any validity window.
 
+    The token must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the relay's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the relay's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(expected_subject, str) or not expected_subject:
         raise RoboticsError("expected_subject is required")
     require_nonce_rule(expected_nonce, seen_nonces)
@@ -233,7 +248,8 @@ def verify_freshness_token(
                 **replay_fields(
                     verifier_epoch, tier, max_epoch_gap, seen_epoch, expected_nonce, seen_nonces
                 ),
-            }
+            },
+            **rule,
         },
         now,
     )

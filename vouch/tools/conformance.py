@@ -46,7 +46,7 @@ from vouch import keys, credential as vc
 from vouch.accountability.audit_trail import AuditTrail, verify_entries
 from vouch.heartbeat.session import HeartbeatSession
 from vouch.heartbeat.vitals import HeartbeatVitals
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 from vouch.heartbeat.quorum import HeartbeatQuorum, QuorumVitals
 from vouch.signer import Signer
 from vouch.status.list import (
@@ -181,7 +181,7 @@ def check_nonce_replay() -> CheckResult:
             "resource": "https://conformance.test/probe",
         }
     )
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     first, _ = Verifier.verify(credential, public_key=kp.public_key_jwk, replay_store=store)
     if not first:
         return CheckResult("nonce_replay", Status.FAIL, "a first presentation was rejected")
@@ -313,7 +313,7 @@ def check_delegation_narrowing() -> CheckResult:
             "the child did not record its parent in the delegation chain",
         )
     ok, _ = Verifier.verify(
-        child, public_key=child_signer.get_public_key_multikey(), trusted_roots=[root.did]
+        child, public_key=child_signer.get_public_key_multikey(), trusted_root=[root.did]
     )
     if not ok:
         return CheckResult(
@@ -341,14 +341,14 @@ def check_delegation_narrowing() -> CheckResult:
         intent={"action": "delete", "target": "users_table", "resource": db + "/users"},
         delegation_chain=chain,
     )
-    if verify_delegation_chain(widened, trusted_roots=[root.did]) != "scope_exceeds_parent:action":
+    if verify_delegation_chain(widened, trusted_root=[root.did]) != "scope_exceeds_parent:action":
         return CheckResult(
             "delegation_narrowing",
             Status.FAIL,
             "a broadening chain was not rejected by the verifier",
         )
     refused = Verifier.verify(
-        widened, public_key=child_signer.get_public_key_multikey(), trusted_roots=[root.did]
+        widened, public_key=child_signer.get_public_key_multikey(), trusted_root=[root.did]
     )
     if refused.valid:
         return CheckResult(
@@ -382,7 +382,7 @@ def check_delegation_narrowing() -> CheckResult:
     deep_chain = current.get("credentialSubject", {}).get("delegationChain") or []
     if (
         len(deep_chain) < 8
-        or verify_delegation_chain(current, trusted_roots=[hops[0].did]) is not None
+        or verify_delegation_chain(current, trusted_root=[hops[0].did]) is not None
     ):
         return CheckResult(
             "delegation_narrowing", Status.FAIL, "a deep attenuating chain was not accepted"
@@ -396,7 +396,7 @@ def check_delegation_narrowing() -> CheckResult:
 
 def check_sidecar_allow_deny() -> CheckResult:
     """Identity Sidecar: an allowed intent passes the guard, a disallowed one is rejected with a reason."""
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     ident = keys.generate_identity("conformance.test")
     signer = Signer(private_key=ident.private_key_jwk, did=ident.did)
@@ -422,7 +422,7 @@ def check_sidecar_allow_deny() -> CheckResult:
                 },
                 env={},
             ),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             # A self-test records nothing in the folder it is run from.
             audit=False,
         )
@@ -485,23 +485,20 @@ def check_audit_trail() -> CheckResult:
 
 def check_hybrid_pq() -> CheckResult:
     """Post-quantum proof set: a credential carrying an eddsa-jcs-2022 proof and an mldsa44-jcs-2024 proof verifies under both, and a proof object that names the earlier composite cryptosuite is refused."""
-    try:
-        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-        from vouch.crypto.data_integrity_hybrid import (
-            CRYPTOSUITE_EDDSA,
-            CRYPTOSUITE_MLDSA44,
-            REASON_UNSUPPORTED_CRYPTOSUITE,
-            generate_mldsa44_keypair,
-            sign_dual,
-            verify_dual,
-        )
-    except ImportError as exc:  # post-quantum support is optional at runtime
-        return CheckResult("hybrid_pq", Status.SKIP, f"post-quantum support unavailable: {exc}")
+    from vouch.crypto.data_integrity_hybrid import (
+        CRYPTOSUITE_EDDSA,
+        CRYPTOSUITE_MLDSA44,
+        REASON_UNSUPPORTED_CRYPTOSUITE,
+        generate_mldsa_keypair,
+        sign_dual,
+        verify_dual,
+    )
 
     ed_priv = Ed25519PrivateKey.generate()
     ed_pub = ed_priv.public_key()
-    ml_pub, ml_sec = generate_mldsa44_keypair()
+    ml_pub, ml_sec = generate_mldsa_keypair()
     unsigned = vc.build_vouch_credential(
         issuer_did="did:web:conformance.test",
         intent={
@@ -513,7 +510,7 @@ def check_hybrid_pq() -> CheckResult:
     credential = sign_dual(
         unsigned,
         ed25519_private_key=ed_priv,
-        mldsa44_secret_key=ml_sec,
+        mldsa_secret_key=ml_sec,
         ed25519_verification_method="did:web:conformance.test#key-1",
     )
 
@@ -529,12 +526,12 @@ def check_hybrid_pq() -> CheckResult:
         return CheckResult("hybrid_pq", Status.FAIL, "the Ed25519 proofValue is not base58btc")
     if not proofs[1].get("proofValue", "").startswith("u"):
         return CheckResult("hybrid_pq", Status.FAIL, "the ML-DSA-44 proofValue is not base64url")
-    if not verify_dual(credential, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub):
+    if not verify_dual(credential, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub):
         return CheckResult("hybrid_pq", Status.FAIL, "both proofs did not verify")
 
     tampered = json.loads(json.dumps(credential))
     tampered["credentialSubject"]["intent"]["action"] = "tampered"
-    if verify_dual(tampered, ed25519_public_key=ed_pub, mldsa44_public_key=ml_pub):
+    if verify_dual(tampered, ed25519_public_key=ed_pub, mldsa_public_key=ml_pub):
         return CheckResult("hybrid_pq", Status.FAIL, "a tampered proof set verified")
 
     # The earlier composite proof is never issued, and the verifier refuses
@@ -547,7 +544,7 @@ def check_hybrid_pq() -> CheckResult:
     outcome = Verifier.verify(
         composite,
         public_key=ed_pub,
-        mldsa44_public_key=ml_pub,
+        mldsa_public_key=ml_pub,
         allow_did_resolution=False,
         check_status=False,
         replay_store=False,

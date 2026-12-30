@@ -78,8 +78,8 @@ describe('conformance checker (structure)', () => {
 
     const report = checkConformance(creds, VECTOR.conformance_profile_id);
     expect(report.conforms).toBe(false);
-    expect(report.satisfiedCount).toBe(3);
-    expect(report.totalCount).toBe(4);
+    expect(report.satisfiedCount).toBe(4);
+    expect(report.totalCount).toBe(5);
     const recordKeeping = report.requirements.find(
       (r) => r.id === 'eu-aia-record-keeping'
     );
@@ -130,7 +130,7 @@ describe('conformance attestation round-trip', () => {
 
     const res = verifyConformanceAttestation(cred, kd(cred, authority.pub));
     expect(res.ok).toBe(true);
-    expect(res.subject?.satisfiedCount).toBe(4);
+    expect(res.subject?.satisfiedCount).toBe(5);
   });
 
   it('sets validUntil when validSeconds is given', async () => {

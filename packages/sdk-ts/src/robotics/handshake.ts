@@ -15,6 +15,7 @@ import { coreMessage } from '../core';
 import type { Signer } from '../signer';
 
 import { defined, keyArgsFor, nowArg, rbool, rcall, signedBuild } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys, nowNs, timeNs } from './verify';
 import { lifetimeMs } from '../lifetime';
 
@@ -76,7 +77,7 @@ export function sessionIsCurrent(session: BoundedSession, now?: Date | string): 
   }
 }
 
-export interface BuildHelloOptions {
+export interface BuildHelloOptions extends PostQuantumSigning {
   proposedScope: string[];
   nonce?: string;
   peerDid?: string;
@@ -98,11 +99,17 @@ export async function buildHello(
         issuedAt: iso(new Date()),
       }),
     },
-    wrap
+    wrap,
+    opts.postQuantum
   );
 }
 
-export interface BuildAcceptOptions {
+/**
+ * Options for {@link buildAccept}. `postQuantum` says how the ACCEPT is
+ * signed; `mldsaKeys` and `requirePostQuantum` say how the HELLO is checked
+ * (the initiator's ML-DSA key goes in `mldsaKeys`).
+ */
+export interface BuildAcceptOptions extends PostQuantumSigning, PostQuantumCheck {
   hello: Record<string, any>;
   /** Key source for the HELLO's `from` DID (a `{did: key}` map, or the bare key of a did:key initiator). */
   helloKeys: Keys;
@@ -127,6 +134,7 @@ export async function buildAccept(
   } catch (e) {
     throw new HandshakeError((e as Error).message);
   }
+  const rule = pqRule(opts);
   const k = keyArgsFor(hello && typeof hello.from === 'string' ? hello.from : null, helloKeys, true);
   if (!k) throw new HandshakeError('HELLO is not signed by the DID it is from');
   return signedBuild(
@@ -144,8 +152,10 @@ export async function buildAccept(
         created: iso(new Date(nowMs)),
         helloFromDid: k.issuerDid,
       }),
+      ...rule,
     },
-    wrap
+    wrap,
+    opts.postQuantum
   );
 }
 
@@ -164,7 +174,7 @@ export function verifyAccept(
     now?: Date | string;
     maxAcceptAgeSeconds?: number;
     maxSessionSeconds?: number;
-  }
+  } & PostQuantumCheck
 ): { ok: boolean; session?: BoundedSession } {
   const hello = opts?.hello;
   if (!hello || typeof hello !== 'object' || !accept || typeof accept !== 'object') return { ok: false };
@@ -173,6 +183,7 @@ export function verifyAccept(
   let session: BoundedSession | null;
   try {
     session = rcall<BoundedSession | null>('verify_accept_params', {
+      ...pqRule(opts),
       acceptPublicKey: k.publicKey,
       params: defined({
         accept,
@@ -195,15 +206,16 @@ export function verifyAccept(
 
 export async function buildConfirm(
   signer: Signer,
-  opts: { session: BoundedSession; now?: Date | string }
+  opts: { session: BoundedSession; now?: Date | string } & PostQuantumSigning
 ): Promise<Record<string, unknown>> {
   const { session } = opts;
   if (!sessionIsCurrent(session, opts.now)) throw new HandshakeError('the session has expired');
   return signedBuild(
     'build_confirm',
     signer,
-    { fromDid: signer.getDid(), session, created: iso(new Date()) },
-    wrap
+    { fromDid: signer.getDid(), session, created: iso(new Date()), params: {} },
+    wrap,
+    opts.postQuantum
   );
 }
 
@@ -220,13 +232,14 @@ function wrap(e: unknown): Error {
 export function verifyConfirm(
   confirm: Record<string, any>,
   confirmKeys: Keys,
-  opts: { accept: Record<string, any>; now?: Date | string }
+  opts: { accept: Record<string, any>; now?: Date | string } & PostQuantumCheck
 ): boolean {
   const accept = opts?.accept;
   if (!accept || typeof accept !== 'object' || !confirm || typeof confirm !== 'object') return false;
   const k = keyArgsFor(typeof confirm.from === 'string' ? confirm.from : null, confirmKeys, true);
   if (!k) return false;
   return rbool('verify_confirm', {
+    ...pqRule(opts),
     confirm,
     confirmPublicKey: k.publicKey,
     initiatorDid: k.issuerDid,

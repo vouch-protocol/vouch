@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using System.Reflection;
 using System.Text.Json;
@@ -6,11 +7,22 @@ using Xunit;
 
 namespace VouchCore.Tests;
 
-/// <summary>AgentIdentity is the clearer name for VouchAgent, and works wherever it does.</summary>
+/// <summary>AgentIdentity: loading, verifying each other, refusals and fleets.</summary>
 public class AgentIdentityTests
 {
+    // Signs with the Ed25519 key alone.
+    private static readonly SignOptions Classical = new() { PostQuantum = false };
+
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static bool VerifiesClassical(string credential, string publicB64)
+    {
+        using var answer = System.Text.Json.JsonDocument.Parse(Vouch.VerifyWithKeys(credential,
+            new VerifyOptions { PublicKeyB64 = publicB64, RequirePostQuantum = false }));
+        return answer.RootElement.GetProperty("valid").GetBoolean();
+    }
+
     [Fact]
-    public void FactoriesReturnTheNewType()
+    public void FactoriesGiveTheIdentityAskedFor()
     {
         AgentIdentity web = AgentIdentity.Create("agent.example");
         Assert.IsType<AgentIdentity>(web);
@@ -25,82 +37,65 @@ public class AgentIdentityTests
         Assert.IsType<AgentIdentity>(loaded);
         Assert.Equal(did, loaded.Did);
         Assert.Equal(pub, loaded.PublicKeyB64);
-        // The old factories still give a plain VouchAgent.
-        Assert.IsType<VouchAgent>(VouchAgent.Create());
-        Assert.IsType<VouchAgent>(VouchAgent.Load(did, seed, pub));
-        // An AgentIdentity is a VouchAgent.
-        VouchAgent asOld = web;
-        Assert.Equal(web.Did, asOld.Did);
     }
 
     [Fact]
-    public void AgentIdentityAddsNothing()
-    {
-        // It declares only its factories and holds no state of its own, and no
-        // VouchAgent member can be overridden, so it signs and verifies exactly
-        // as VouchAgent does.
-        const BindingFlags declared =
-            BindingFlags.DeclaredOnly | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-        Assert.True(typeof(AgentIdentity).IsSealed);
-        Assert.Equal(typeof(VouchAgent), typeof(AgentIdentity).BaseType);
-        Assert.Empty(typeof(AgentIdentity).GetFields(declared));
-        Assert.Empty(typeof(AgentIdentity).GetProperties(declared));
-        Assert.Empty(typeof(AgentIdentity).GetMethods(declared));
-        foreach (MethodInfo m in typeof(AgentIdentity).GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Static | BindingFlags.Public))
-            Assert.Equal(typeof(AgentIdentity), m.ReturnType);
-        foreach (MethodInfo m in typeof(VouchAgent).GetMethods(declared))
-            Assert.False(m.IsVirtual && !m.IsFinal, m.Name + " can not be overridden");
-    }
-
-    [Fact]
-    public void TheTwoNamesLoadTheSameIdentity()
+    public void LoadingGivesTheSameIdentity()
     {
         var (did, seed, pub) = NewKeys();
-        VouchAgent old = VouchAgent.Load(did, seed, pub);
+        AgentIdentity first = AgentIdentity.Load(did, seed, pub);
         AgentIdentity made = AgentIdentity.Load(did, seed, pub);
-        Assert.Equal(old.Did, made.Did);
-        Assert.Equal(old.PublicKeyB64, made.PublicKeyB64);
-        string signedOld = old.Sign("read", "reports-api", "reports/q3");
-        string signedNew = made.Sign("read", "reports-api", "reports/q3");
-        Assert.True(AgentIdentity.VerifyWith(signedOld, made.PublicKeyB64));
-        Assert.True(VouchAgent.VerifyWith(signedNew, old.PublicKeyB64));
-        Assert.True(made.Verify(signedOld));
-        Assert.True(old.Verify(signedNew));
+        Assert.Equal(first.Did, made.Did);
+        Assert.Equal(first.PublicKeyB64, made.PublicKeyB64);
+        // Loaded from the Ed25519 key alone, it holds no ML-DSA key: it signs
+        // with the Ed25519 key once told to, and a verifier opts out to take it.
+        Assert.Null(first.MldsaPublicKeyB64);
+        var e = Assert.Throws<VouchException>(() => first.Sign("read", "reports-api", "reports/q3"));
+        Assert.Contains("PostQuantum = false", e.Message);
+        string signedOne = first.Sign("read", "reports-api", "reports/q3", Classical);
+        string signedTwo = made.Sign("read", "reports-api", "reports/q3", Classical);
+        Assert.False(AgentIdentity.VerifyWith(signedOne, made.PublicKeyB64));
+        Assert.True(VerifiesClassical(signedOne, made.PublicKeyB64));
+        Assert.True(VerifiesClassical(signedTwo, first.PublicKeyB64));
+        Assert.False(made.Verify(signedOne));
+        Assert.True(made.Verify(signedOne, StatusCheck.NoLists, requirePostQuantum: false).Valid);
+        Assert.True(first.Verify(signedTwo, StatusCheck.NoLists, requirePostQuantum: false).Valid);
     }
 
     [Fact]
-    public void EachNameVerifiesWhatTheOtherSigned()
+    public void TwoIdentitiesVerifyEachOther()
     {
-        AgentIdentity newName = AgentIdentity.Create("new.example");
-        VouchAgent oldName = VouchAgent.Create("old.example");
-        string fromNew = newName.Sign("read", "t", "https://x/new");
-        string fromOld = oldName.Sign("read", "t", "https://x/old");
+        AgentIdentity oneName = AgentIdentity.Create("one.example");
+        AgentIdentity otherName = AgentIdentity.Create("other.example");
+        string fromOne = oneName.Sign("read", "t", "https://x/new");
+        string fromOther = otherName.Sign("read", "t", "https://x/old");
         // Not trusted yet: refused.
-        Assert.False(oldName.Verify(fromNew));
-        Assert.False(newName.Verify(fromOld));
-        oldName.Trust(newName.Did, newName.PublicKeyB64);
-        newName.Trust(oldName.Did, oldName.PublicKeyB64);
-        Assert.True(oldName.Verify(fromNew));
-        Assert.True(newName.Verify(fromOld));
+        Assert.False(otherName.Verify(fromOne));
+        Assert.False(oneName.Verify(fromOther));
+        otherName.Trust(oneName.Did, oneName.PublicKeyB64, oneName.MldsaPublicKeyB64);
+        oneName.Trust(otherName.Did, otherName.PublicKeyB64, otherName.MldsaPublicKeyB64);
+        Assert.True(otherName.Verify(fromOne));
+        Assert.True(oneName.Verify(fromOther));
         // A short-lived credential is accepted once.
-        Assert.False(oldName.Verify(fromNew));
-        Assert.False(newName.Verify(fromOld));
+        Assert.False(otherName.Verify(fromOne));
+        Assert.False(oneName.Verify(fromOther));
     }
 
     [Fact]
-    public void RefusalsHoldUnderTheNewName()
+    public void RefusalsHold()
     {
         AgentIdentity checker = AgentIdentity.Create();
         AgentIdentity issuer = AgentIdentity.Create("b.example");
         AgentIdentity impostor = AgentIdentity.Create("b.example");
-        checker.Trust(issuer.Did, issuer.PublicKeyB64);
+        checker.Trust(issuer.Did, issuer.PublicKeyB64, issuer.MldsaPublicKeyB64);
         Assert.False(checker.Verify(impostor.Sign("read", "t", "https://x/y")));
         string good = issuer.Sign("read", "t", "https://x/y");
         Assert.False(checker.Verify(good.Replace("https://x/y", "https://x/z")));
-        Assert.False(checker.Verify(issuer.Sign("read", "t", "https://x/old", -120)));
+        Assert.Throws<VouchException>(() => issuer.Sign("read", "t", "https://x/old", -120));
         Assert.False(checker.Verify("not json"));
         Assert.False(checker.Verify("{}"));
-        Assert.False(AgentIdentity.VerifyWith(good, checker.PublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(good, checker.PublicKeyB64, issuer.MldsaPublicKeyB64));
+        Assert.False(AgentIdentity.VerifyWith(good, issuer.PublicKeyB64, checker.MldsaPublicKeyB64));
         // A seed and a public key that do not belong together are refused at load.
         var (_, otherSeed, _) = NewKeys();
         Assert.Throws<VouchException>(() => AgentIdentity.Load(issuer.Did, otherSeed, issuer.PublicKeyB64));
@@ -114,30 +109,35 @@ public class AgentIdentityTests
         string grant = VouchFleet.EnrollDevice(root, device.Did, "charge", "api.bank", "https://api.bank/invoices");
         // Every grant is made before the action, so the action's dates sit
         // inside each grant's dates even when the clock ticks over a second.
-        VouchAgent oldRoot = VouchAgent.Create("old-root.example");
-        string oldGrant = VouchFleet.EnrollDevice(oldRoot, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        AgentIdentity otherRoot = AgentIdentity.Create("other-root.example");
+        string otherGrant = VouchFleet.EnrollDevice(otherRoot, device.Did, "charge", "api.bank", "https://api.bank/invoices");
+        AgentIdentity otherDevice = AgentIdentity.Create();
+        string secondGrant = VouchFleet.EnrollDevice(root, otherDevice.Did, "charge", "api.bank", "https://api.bank/invoices");
+        // Both proofs on every credential; the verifier pins each ML-DSA key.
         string action = device.Sign("charge", "api.bank", "https://api.bank/invoices/42");
-        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, Roots(root));
+        var pins = new[] { root, otherRoot, device, otherDevice }.ToDictionary(a => a.Did, a => a.MldsaPublicKeyB64!);
+        VerifyDelegatedChainOptions Under(AgentIdentity who) => new() { TrustedRoot = Roots(who), MldsaKeys = pins };
+        var result = VouchFleet.VerifyDelegatedChain(new[] { grant, action }, Under(root));
         Assert.True(result.Ok, result.Reason);
         Assert.Equal(root.Did, result.RootDid);
         Assert.Equal(device.Did, result.Leaf!.Issuer);
 
-        // An old-name root enrolls a new-name device, and the other way round.
-        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { oldGrant, action }, Roots(oldRoot)).Ok);
-        VouchAgent oldDevice = VouchAgent.Create();
-        string newGrant = VouchFleet.EnrollDevice(root, oldDevice.Did, "charge", "api.bank", "https://api.bank/invoices");
-        string oldAction = oldDevice.Sign("charge", "api.bank", "https://api.bank/invoices/7");
-        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { newGrant, oldAction }, Roots(root)).Ok);
+        // A second root enrolls the device, and the root enrolls a second device.
+        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { otherGrant, action }, Under(otherRoot)).Ok);
+        string otherAction = otherDevice.Sign("charge", "api.bank", "https://api.bank/invoices/7");
+        Assert.True(VouchFleet.VerifyDelegatedChain(new[] { secondGrant, otherAction }, Under(root)).Ok);
 
         // The chain is still refused when the root is not trusted, when another
         // device signs, or when the action is changed.
-        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new Dictionary<string, string>()).Ok);
-        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, oldAction }, Roots(root)).Ok);
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>(), MldsaKeys = pins }).Ok);
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, otherAction }, Under(root)).Ok);
         string changed = action.Replace("https://api.bank/invoices/42", "https://api.bank/invoices/43");
-        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, changed }, Roots(root)).Ok);
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, changed }, Under(root)).Ok);
+        // Without the ML-DSA keys the post-quantum proofs cannot be checked.
+        Assert.False(VouchFleet.VerifyDelegatedChain(new[] { grant, action }, new VerifyDelegatedChainOptions { TrustedRoot = Roots(root) }).Ok);
     }
 
-    private static Dictionary<string, string> Roots(VouchAgent root)
+    private static Dictionary<string, string> Roots(AgentIdentity root)
         => new() { [root.Did] = root.PublicKeyB64 };
 
     // Fresh key material: the did:key, the seed and the public key (base64).

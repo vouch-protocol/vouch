@@ -37,8 +37,8 @@ func limitFile() -> String {
 
 final class LimitBudgetTests: XCTestCase {
     private func budget(daily: String = "100") throws -> (credential: String, key: String, agent: String) {
-        let boss = try VouchAgent.create()
-        let agent = try VouchAgent.create()
+        let boss = try AgentIdentity.create()
+        let agent = try AgentIdentity.create()
         let credential = try buildBudgetCredential(boss, subjectDid: agent.did, currency: "USD", daily: daily)
         return (credential, try Multikey.encodeEd25519Public(boss.publicKey), agent.did)
     }
@@ -147,7 +147,7 @@ final class LimitBudgetTests: XCTestCase {
         for amount in ["", "-1", "1e3", "nan", "0"] {
             XCTAssertNotEqual(try? verifier.checkAndRecord(amount, currency: "USD").allowed, true, amount)
         }
-        let other = try VouchAgent.create()
+        let other = try AgentIdentity.create()
         let wrongKey = BudgetVerifier(
             credential, publicKey: try Multikey.encodeEd25519Public(other.publicKey), agentDid: agent,
             store: MemoryLimitStore())

@@ -1,15 +1,16 @@
-"""Check that an ML-DSA-44 private key belongs to a public key (FIPS 204).
+"""Check that an ML-DSA private key belongs to a public key (FIPS 204).
 
-A saved ML-DSA-44 key pair is two byte strings: a 1312-byte public key and a
-2560-byte private key. This module answers one question about them, the same
-way every time: is this exactly the private key that key generation makes for
-this public key?
+A saved ML-DSA key pair is two byte strings: a public key and a private key,
+of one level (ML-DSA-44: 1312 and 2560 bytes, ML-DSA-65: 1952 and 4032,
+ML-DSA-87: 2592 and 4896). This module answers one question about them, the
+same way every time: is this exactly the private key that key generation
+makes for this public key?
 
 It recomputes what key generation would have made from the private key's own
 parts and compares byte for byte:
 
 1. The private key starts with rho, K and tr, then holds s1, s2 and t0.
-2. Every s1 and s2 coefficient must be in range (a 3-bit field of at most 4).
+2. Every s1 and s2 coefficient must be in range for the level.
 3. t = A·s1 + s2, with A expanded from rho (FIPS 204 Algorithms 30, 32, 41, 42).
 4. t splits into t1 and t0 (Power2Round, Algorithm 35).
 5. rho and t1 must give the public key exactly, tr must be SHAKE256 of that
@@ -22,15 +23,15 @@ steps run in the Rust core (``proof_rules``), the one copy every SDK uses.
 
 from typing import Optional
 
-K_ROWS = 4  # k
-L_COLS = 4  # l
+# The (public, secret) key sizes of each level: ML-DSA-44, -65 and -87.
+KEY_SIZES = ((1312, 2560), (1952, 4032), (2592, 4896))
+PUBLIC_KEY_SIZES = tuple(public for public, _ in KEY_SIZES)
+SECRET_KEY_SIZES = tuple(secret for _, secret in KEY_SIZES)
 
-PUBLIC_KEY_BYTES = 32 + K_ROWS * 320
-SECRET_KEY_BYTES = 32 + 32 + 64 + (L_COLS + K_ROWS) * 96 + K_ROWS * 416
 
-
-def mldsa44_keys_match(public_key: bytes, secret_key: bytes) -> bool:
-    """Whether ``secret_key`` is the ML-DSA-44 private key of ``public_key``.
+def mldsa_keys_match(public_key: bytes, secret_key: bytes) -> bool:
+    """Whether ``secret_key`` is the ML-DSA private key of ``public_key``,
+    at any of the three levels (both of one level).
 
     Both are the raw FIPS 204 encodings. Returns False for any length, range
     or value that key generation could not have produced; never raises for
@@ -42,27 +43,28 @@ def mldsa44_keys_match(public_key: bytes, secret_key: bytes) -> bool:
         secret_key, (bytes, bytearray)
     ):
         return False
-    if len(public_key) != PUBLIC_KEY_BYTES or len(secret_key) != SECRET_KEY_BYTES:
+    if (len(public_key), len(secret_key)) not in KEY_SIZES:
         return False
-    answer = proof_rules("mldsa44KeysMatch", publicKey=b64(public_key), secretKey=b64(secret_key))
+    answer = proof_rules("mldsaKeysMatch", publicKey=b64(public_key), secretKey=b64(secret_key))
     return bool(answer["match"])
 
 
-def mldsa44_public_from_secret(secret_key: bytes) -> Optional[bytes]:
-    """The ML-DSA-44 public key that belongs to ``secret_key``, recomputed the
-    same way :func:`mldsa44_keys_match` checks it, or None when the bytes are
+def mldsa_public_from_secret(secret_key: bytes) -> Optional[bytes]:
+    """The ML-DSA public key that belongs to ``secret_key``, recomputed the
+    same way :func:`mldsa_keys_match` checks it, or None when the bytes are
     not a secret key generation could have produced."""
     from vouch.crypto._proofcore import b64, proof_rules, unb64
 
-    if not isinstance(secret_key, (bytes, bytearray)) or len(secret_key) != SECRET_KEY_BYTES:
+    if not isinstance(secret_key, (bytes, bytearray)) or len(secret_key) not in SECRET_KEY_SIZES:
         return None
-    answer = proof_rules("mldsa44PublicFromSecret", secretKey=b64(secret_key))
+    answer = proof_rules("mldsaPublicFromSecret", secretKey=b64(secret_key))
     return None if answer["publicKey"] is None else unb64(answer["publicKey"])
 
 
 __all__ = [
-    "mldsa44_keys_match",
-    "mldsa44_public_from_secret",
-    "PUBLIC_KEY_BYTES",
-    "SECRET_KEY_BYTES",
+    "mldsa_keys_match",
+    "mldsa_public_from_secret",
+    "KEY_SIZES",
+    "PUBLIC_KEY_SIZES",
+    "SECRET_KEY_SIZES",
 ]

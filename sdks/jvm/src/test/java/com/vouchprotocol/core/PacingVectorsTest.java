@@ -253,9 +253,9 @@ class PacingVectorsTest {
             return out;
         }
 
-        VouchAgent signer(String name) {
+        AgentIdentity signer(String name) {
             String key = Multikey.encodeEd25519Public(Base64.getDecoder().decode(KEY.publicKeyB64()));
-            return VouchAgent.fromBackend(need(s(name)), key, KEY::signBytes);
+            return AgentIdentity.fromBackend(need(s(name)), key, KEY::signBytes);
         }
     }
 
@@ -356,7 +356,7 @@ class PacingVectorsTest {
                 return () -> PacingOrdering.evidenceFor(a0, a1);
             }
             case "pacing.recursion.authorshipCredential": {
-                VouchAgent signer = c.signer("author");
+                AgentIdentity signer = c.signer("author");
                 var a0 = c.s("artifactDigest");
                 var a1 = c.s("authorClass");
                 var o = new PacingRecursion.AuthorshipCredentialOptions();
@@ -368,7 +368,7 @@ class PacingVectorsTest {
                 return () -> PacingRecursion.authorshipCredential(signer, a0, a1, o);
             }
             case "pacing.recursion.humanReview": {
-                VouchAgent signer = c.signer("reviewer");
+                AgentIdentity signer = c.signer("reviewer");
                 var a0 = c.s("artifactDigest");
                 var o = new PacingRecursion.HumanReviewOptions();
                 if (c.has("custodyClass")) o.custodyClass(c.s("custodyClass"));
@@ -382,7 +382,7 @@ class PacingVectorsTest {
                 return () -> PacingRecursion.humanDistances(a0, a1);
             }
             case "pacing.recursion.stepCredential": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.s("stepId");
                 var a1 = c.sl("inputs");
                 var a2 = c.l("graph");
@@ -427,7 +427,7 @@ class PacingVectorsTest {
                 return () -> PacingFuse.verifyDelay(a0, a1, a2);
             }
             case "pacing.fuse.advancementCredential": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.s("stepId");
                 var a1 = c.n("increment");
                 var a2 = c.n("referencePoint");
@@ -555,7 +555,7 @@ class PacingVectorsTest {
                 return () -> PacingPrereg.stepRegistrationDigest(a0);
             }
             case "pacing.prereg.registerStep": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.s("stepId");
                 var a1 = c.j("configuration");
                 var a2 = c.j("evaluationPlan");
@@ -568,7 +568,7 @@ class PacingVectorsTest {
                 return () -> PacingPrereg.registerStep(signer, a0, a1, a2, a3, a4, o);
             }
             case "pacing.prereg.objectToStep": {
-                VouchAgent signer = c.signer("objector");
+                AgentIdentity signer = c.signer("objector");
                 var a0 = c.j("registration");
                 var a1 = c.s("reasonCode");
                 var o = new PacingPrereg.ObjectToStepOptions();
@@ -577,7 +577,7 @@ class PacingVectorsTest {
                 return () -> PacingPrereg.objectToStep(signer, a0, a1, o);
             }
             case "pacing.prereg.issueExecution": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.j("registration");
                 var o = new PacingPrereg.IssueExecutionOptions();
                 if (c.has("logIndex")) o.logIndex(c.need(c.i("logIndex")));
@@ -608,7 +608,7 @@ class PacingVectorsTest {
                 return () -> PacingPrereg.decideStepAdmission(a0, a1, a2, a3, o);
             }
             case "pacing.prereg.publishResults": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.j("registration");
                 var a1 = c.j("results");
                 var at = c.t("validFrom");
@@ -655,7 +655,7 @@ class PacingVectorsTest {
                 return () -> PacingRedline.verifyOpenedThreshold(a0, a1, a2);
             }
             case "pacing.redline.publishPolicy": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.j("policy");
                 var o = new PacingRedline.PublishRedlinePolicyOptions();
                 if (c.has("logIndex")) o.logIndex(c.need(c.i("logIndex")));
@@ -665,7 +665,7 @@ class PacingVectorsTest {
                 return () -> PacingRedline.publishRedlinePolicy(signer, a0, o);
             }
             case "pacing.redline.measurementRecord": {
-                VouchAgent signer = c.signer("evaluator");
+                AgentIdentity signer = c.signer("evaluator");
                 var a0 = c.s("measurement");
                 var a1 = c.n("value");
                 var a2 = c.s("subjectOfMeasurement");
@@ -699,7 +699,7 @@ class PacingVectorsTest {
                 return () -> PacingRedline.verifyPolicyAmendments(a0, a1, o);
             }
             case "pacing.disclosure.openRound": {
-                VouchAgent signer = c.signer("convenor");
+                AgentIdentity signer = c.signer("convenor");
                 var a0 = c.s("roundId");
                 var a1 = c.sl("participants");
                 var a2 = c.j("schema");
@@ -724,7 +724,7 @@ class PacingVectorsTest {
                 return () -> PacingDisclosure.measurementCommitmentPayload(a0, a1, a2, a3);
             }
             case "pacing.disclosure.commitMeasurement": {
-                VouchAgent signer = c.signer("participant");
+                AgentIdentity signer = c.signer("participant");
                 var a0 = c.j("descriptor");
                 var a1 = c.n("value");
                 var a2 = c.s("blinding");
@@ -734,7 +734,7 @@ class PacingVectorsTest {
                 return () -> PacingDisclosure.commitMeasurement(signer, a0, a1, a2, o);
             }
             case "pacing.disclosure.revealMeasurement": {
-                VouchAgent signer = c.signer("participant");
+                AgentIdentity signer = c.signer("participant");
                 var a0 = c.j("descriptor");
                 var a1 = c.n("value");
                 var a2 = c.s("blinding");
@@ -762,7 +762,7 @@ class PacingVectorsTest {
                 return () -> PacingDisclosure.collectDisclosureRound(a0, a1, a2, a3, a4, o);
             }
             case "pacing.disclosure.closureRecord": {
-                VouchAgent signer = c.signer("signer");
+                AgentIdentity signer = c.signer("signer");
                 var a0 = c.j("descriptor");
                 var a1 = c.j("state");
                 var a2 = c.need(c.i("logSize"));
@@ -787,7 +787,7 @@ class PacingVectorsTest {
                 return () -> PacingOversight.oversightReceiptKey(a0, a1);
             }
             case "pacing.oversight.oversightReceipt": {
-                VouchAgent signer = c.signer("performer");
+                AgentIdentity signer = c.signer("performer");
                 var a0 = c.s("workClass");
                 var a1 = c.n("measure");
                 var a2 = c.s("period");
@@ -840,7 +840,7 @@ class PacingVectorsTest {
                 return () -> PacingOversight.checkOversightRatio(a0, a1, a2, o);
             }
             case "pacing.oversight.authorizeStep": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.s("stepId");
                 var a1 = c.n("computeMeasure");
                 var a2 = c.j("accumulation");
@@ -864,7 +864,7 @@ class PacingVectorsTest {
                 return () -> PacingOversight.receiptNonces(a0);
             }
             case "pacing.custody.computeMandate": {
-                VouchAgent signer = c.signer("issuer");
+                AgentIdentity signer = c.signer("issuer");
                 var a0 = c.s("operator");
                 var a1 = c.s("period");
                 var a2 = c.need(c.i("envelope"));
@@ -879,7 +879,7 @@ class PacingVectorsTest {
                 return () -> PacingCustody.mandateId(a0);
             }
             case "pacing.custody.allocationReceipt": {
-                VouchAgent signer = c.signer("signerDid");
+                AgentIdentity signer = c.signer("signerDid");
                 var a0 = c.j("mandate");
                 var a1 = c.s("workloadId");
                 var a2 = c.s("period");
@@ -899,7 +899,7 @@ class PacingVectorsTest {
                 return () -> PacingCustody.admissionLimit(a0, a1, a2, o);
             }
             case "pacing.custody.admit": {
-                VouchAgent signer = c.signer("signerDid");
+                AgentIdentity signer = c.signer("signerDid");
                 var a0 = c.j("mandate");
                 var a1 = c.s("mandatePublicKey");
                 var a2 = c.s("providerDid");
@@ -913,7 +913,7 @@ class PacingVectorsTest {
                 return () -> PacingCustody.admitWorkload(signer, a0, a1, a2, a3, a4, a5, o);
             }
             case "pacing.custody.declaredLedger": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.s("period");
                 var a1 = c.l("entries");
                 var o = new PacingCustody.DeclaredComputeLedgerOptions();
@@ -933,7 +933,7 @@ class PacingVectorsTest {
                 return () -> PacingCustody.reconcileCompute(a0, a1, a2, a3, o);
             }
             case "pacing.custody.providerAggregate": {
-                VouchAgent signer = c.signer("signerDid");
+                AgentIdentity signer = c.signer("signerDid");
                 var a0 = c.s("counterparty");
                 var a1 = c.s("period");
                 var a2 = c.need(c.i("totalMagnitude"));
@@ -948,7 +948,7 @@ class PacingVectorsTest {
                 return () -> PacingRestraint.workloadCommitment(a0, a1);
             }
             case "pacing.restraint.workRecord": {
-                VouchAgent signer = c.signer("device");
+                AgentIdentity signer = c.signer("device");
                 var a0 = c.s("censusCommitment");
                 var a1 = c.s("period");
                 var a2 = c.s("workload");
@@ -1017,7 +1017,7 @@ class PacingVectorsTest {
                 return () -> PacingRestraint.buildRestraintOpenings(a0, a1);
             }
             case "pacing.restraint.attestRestraint": {
-                VouchAgent signer = c.signer("operator");
+                AgentIdentity signer = c.signer("operator");
                 var a0 = c.j("accounting");
                 var a1 = c.need(c.i("ceiling"));
                 var a2 = c.need(c.i("quota"));

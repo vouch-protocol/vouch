@@ -46,15 +46,8 @@ dependencies = [
     "jwcrypto>=1.5.0",
     "cryptography",
     "httpx>=0.24.0",
-    # Post-quantum profile (Specification 13.2): a Data Integrity proof set,
-    # an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof on the same
-    # credential. Bundled by default: pqcrypto ships prebuilt wheels for all
-    # mainstream platforms (~80 KB, no compiler needed). 0.4.x and 1.0.x are
-    # both supported: they differ in the ML-DSA-44 entry point names and in
-    # how verify() reports a verdict, and vouch/crypto/data_integrity_hybrid.py
-    # handles both. The major version is capped so a future release cannot
-    # change those contracts underneath a verifier.
-    "pqcrypto>=0.4.0,<2.0.0",
+    # Post-quantum signing (ML-DSA, Specification 13.2) runs on the Rust core
+    # inside the wheel (vouch._core), so it needs no package of its own.
 ]
 
 # Every profile, server, guard adapter and framework integration has an extra

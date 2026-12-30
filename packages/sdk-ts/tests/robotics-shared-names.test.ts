@@ -1,11 +1,9 @@
 /**
- * The robotics names every Vouch Protocol SDK shares (TypeScript). Mirrors
+ * The robotics names every Vouch Protocol SDK has (TypeScript). Mirrors
  * tests/test_robotics_shared_names.py.
  *
- * Each shared name is either the same function as an earlier name, or a check
- * that is stricter than the earlier one (it always checks a signature). The
- * tests run both names on the shared vectors, one case that passes and one
- * that fails at least, and attack the two checks that are new.
+ * The tests run the calls on the shared vectors, one case that passes and one
+ * that fails at least, and attack the checks that always check a signature.
  */
 
 import * as fs from 'fs';
@@ -32,6 +30,7 @@ import * as pq from '../src/robotics/pq';
 import { checkCredentialStatus, checkRobotCredentialStatus, KEYS_NEEDED } from '../src/robotics/revocation';
 import * as rootIdentity from '../src/robotics/root-identity';
 import { ACTION_ISSUE_ROBOT_IDENTITY } from '../src/robotics/root-identity';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, any>;
 
@@ -52,41 +51,16 @@ const ROBOT = 'did:web:robot.example.com';
 async function party(domain?: string): Promise<{ signer: Signer; x: Uint8Array; did: string }> {
   const kp = domain ? await generateIdentity(domain) : await generateDidKeyIdentity();
   const did = kp.did as string;
-  const signer = new Signer({ privateKey: kp.privateKeyJwk, did });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: kp.privateKeyJwk, did });
   const x = raw((JSON.parse(kp.publicKeyJwk) as { x: string }).x);
   return { signer, x, did };
 }
 
 // ---------------------------------------------------------------------------
-// One function, two names
+// The shared vectors
 // ---------------------------------------------------------------------------
 
-describe('a shared name is the earlier function', () => {
-  const pairs: Array<[string, unknown, unknown]> = [
-    ['buildOwnershipHead', lifecycle.buildOwnershipHead, lifecycle.buildCustodyHead],
-    ['verifyOwnershipChain', lifecycle.verifyOwnershipChain, lifecycle.verifyCustodyChain],
-    ['buildBundleCustodyTransfer', dtn.buildBundleCustodyTransfer, dtn.buildCustodyTransfer],
-    ['verifyBundleCustodyTransfer', dtn.verifyBundleCustodyTransfer, dtn.verifyCustodyTransfer],
-    ['bundleCustodyChainOk', dtn.bundleCustodyChainOk, dtn.custodyChainOk],
-    ['signRobotPostQuantum', pq.signRobotPostQuantum, pq.signPq],
-    ['verifyRobotPostQuantum', pq.verifyRobotPostQuantum, pq.verifyPq],
-    ['isPostQuantum', pq.isPostQuantum, pq.isPq],
-    ['migrateToPostQuantum', pq.migrateToPostQuantum, pq.migrateToPq],
-    ['buildRobotIdentityCredential', rootIdentity.buildRobotIdentityCredential, rootIdentity.buildRobotIdentity],
-  ];
-  for (const [name, next, prev] of pairs) {
-    it(name, () => {
-      expect(typeof next).toBe('function');
-      expect(next).toBe(prev);
-    });
-  }
-});
-
-// ---------------------------------------------------------------------------
-// The shared vectors, under both names
-// ---------------------------------------------------------------------------
-
-describe('shared vectors under both names', () => {
+describe('shared vectors', () => {
   const ownership = BINDING.filter((c) => c.kind === 'ownership_chain');
   it('the ownership vectors hold a pass and a refusal', () => {
     expect(new Set(ownership.map((c) => c.expect.ok))).toEqual(new Set([true, false]));
@@ -100,9 +74,7 @@ describe('shared vectors under both names', () => {
         historyOnly: c.historyOnly ?? undefined,
         now: c.now,
       };
-      const prev = lifecycle.verifyCustodyChain(c.transfers, keyMap(c.keys), opts);
       const next = lifecycle.verifyOwnershipChain(c.transfers, keyMap(c.keys), opts);
-      expect(next).toEqual(prev);
       expect(next.ok).toBe(c.expect.ok);
       if (c.expect.ok && !c.historyOnly) expect(next.currentOwner).toBe(c.expect.currentOwner);
     });
@@ -111,39 +83,36 @@ describe('shared vectors under both names', () => {
   for (const c of BINDING.filter((x) => x.kind === 'bundle_custody')) {
     it(`bundle custody: ${c.name}`, () => {
       const opts = { trustedIssuers: c.trustedIssuers ?? undefined, now: c.now };
-      const prev = dtn.custodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, opts);
       const next = dtn.bundleCustodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, opts);
-      expect([prev, next]).toEqual([c.expect.ok, c.expect.ok]);
+      expect(next).toBe(c.expect.ok);
     });
   }
 
   it('the post-quantum vector, and a changed copy', () => {
     const cred = MAIN.pq_robot_identity_credential as Obj;
     const ed = JSON.stringify(MAIN.robot_public_key_jwk);
-    const ml = MAIN.robot_mldsa44_public_multikey as string;
+    const ml = MAIN.robot_mldsa_public_multikey as string;
     expect(pq.isPostQuantum(cred)).toBe(true);
-    expect(pq.verifyRobotPostQuantum(cred, ed, ml)).toBe(pq.verifyPq(cred, ed, ml));
     expect(pq.verifyRobotPostQuantum(cred, ed, ml)).toBe(true);
     const tampered = structuredClone(cred);
     tampered.credentialSubject.serial = 'SN-FORGED';
     expect(pq.verifyRobotPostQuantum(tampered, ed, ml)).toBe(false);
-    expect(pq.verifyPq(tampered, ed, ml)).toBe(false);
     expect(pq.isPostQuantum(MAIN.robot_identity_credential as Obj)).toBe(false);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Builders under the shared names
+// Builders
 // ---------------------------------------------------------------------------
 
-describe('builders under the shared names', () => {
+describe('builders', () => {
   it('signRobotPostQuantum makes two signatures that verify', async () => {
     const robot = await party('robot.example.com');
     const body: Obj = { ...(MAIN.robot_identity_credential as Obj), issuer: robot.did };
     delete body.proof;
     const signed = await pq.signRobotPostQuantum(body, robot.signer);
     expect((signed.proof as Obj[]).map((p) => p.cryptosuite)).toEqual([pq.CLASSICAL_CRYPTOSUITE, pq.PQ_CRYPTOSUITE]);
-    const ml = robot.signer.publicKeyMLDSA44();
+    const ml = robot.signer.publicKeyMLDSA();
     const edJwk = JSON.stringify({ kty: 'OKP', crv: 'Ed25519', x: Buffer.from(robot.x).toString('base64url') });
     expect(pq.verifyRobotPostQuantum(signed, edJwk, ml)).toBe(true);
     const other = await party('other.example.com');
@@ -152,7 +121,7 @@ describe('builders under the shared names', () => {
     expect(pq.isPostQuantum(await pq.migrateToPostQuantum(body, robot.signer))).toBe(true);
   });
 
-  it('a bundle custody transfer builds and verifies under the shared names', async () => {
+  it('a bundle custody transfer builds and verifies', async () => {
     const relay = await party('relay.example.com');
     const t = await dtn.buildBundleCustodyTransfer(relay.signer, {
       bundleId: 'bundle-9',
@@ -229,7 +198,7 @@ describe('builders under the shared names', () => {
 });
 
 // ---------------------------------------------------------------------------
-// The robot identity chain: pinnedKeys and its earlier name
+// The robot identity chain: pinnedKeys
 // ---------------------------------------------------------------------------
 
 describe('pinnedKeys in the robot identity chain', () => {
@@ -263,34 +232,22 @@ describe('pinnedKeys in the robot identity chain', () => {
     return { keys, run, maker };
   }
 
-  it('pinnedKeys verifies a did:web maker as trustedRoots does', async () => {
+  it('pinnedKeys verifies a did:web maker', async () => {
     const s = await scenario();
-    const byNew = await s.run({ pinnedKeys: s.keys });
-    const byOld = await s.run({ trustedRoots: s.keys });
-    expect(byNew).toEqual(byOld);
-    expect(byNew.ok).toBe(true);
-    expect(byNew.hardwareRooted).toBe(true);
+    const result = await s.run({ pinnedKeys: s.keys });
+    expect(result.ok).toBe(true);
+    expect(result.hardwareRooted).toBe(true);
   });
 
-  it("without the maker's key the chain is refused under both names", async () => {
+  it("without the maker's key the chain is refused", async () => {
     const s = await scenario();
     const stranger = await party('maker.example.com');
     const wrong = { [s.maker.did]: await stranger.signer.getPublicKeyMultikey() };
-    for (const extra of [{}, { pinnedKeys: wrong }, { trustedRoots: wrong }]) {
+    for (const extra of [{}, { pinnedKeys: wrong }]) {
       expect((await s.run(extra)).ok).toBe(false);
     }
   });
 
-  it('pinnedKeys and trustedRoots together are refused before reading', async () => {
-    await expect(
-      rootIdentity.verifyRobotIdentityChain('x' as any, null as any, 42 as any, {
-        trustedRoot: 'did:key:z6Mkfake',
-        robotPublicKey: undefined as any,
-        pinnedKeys: {},
-        trustedRoots: {},
-      })
-    ).rejects.toThrow(new TypeError(rootIdentity.PINNED_KEYS_TWICE));
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -491,11 +448,11 @@ describe('checkRobotCredentialStatus', () => {
   });
 
   for (const c of STATUS.filter((x) => x.keys)) {
-    it(`status vector under both names: ${c.name}`, () => {
+    it(`status vector, with both status checks: ${c.name}`, () => {
       const keys = keyMap(c.keys);
-      const prev = answer(() => checkCredentialStatus(c.credential, c.statusList, { keys, now: NOW }));
-      const next = answer(() => checkRobotCredentialStatus(c.credential, c.statusList, { keys, now: NOW }));
-      expect([prev, next]).toEqual([c.expect, c.expect]);
+      const plain = answer(() => checkCredentialStatus(c.credential, c.statusList, { keys, now: NOW }));
+      const robot = answer(() => checkRobotCredentialStatus(c.credential, c.statusList, { keys, now: NOW }));
+      expect([plain, robot]).toEqual([c.expect, c.expect]);
     });
   }
 

@@ -5,7 +5,7 @@
  * tests/test_guard_http_host.py.
  */
 
-import { Agent, Guard, MemoryReplayStore, checkRequest, httpResource, policyFromObject, statusFor } from '../src';
+import { AgentIdentity, Guard, MemoryReplayStore, checkRequest, httpResource, policyFromObject, statusFor } from '../src';
 
 const TARGET = 'api';
 const INVALID = 'invalid resource';
@@ -19,10 +19,10 @@ const DEFAULT_PORT = "the request's Host header must leave out the default port,
 const UNSIGNED_BODY = 'a request with this method must be sent without a body';
 const BODY_MISSING = "the request's body did not reach the guard";
 
-let agent: Agent;
+let agent: AgentIdentity;
 
 beforeAll(async () => {
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
 });
 
 function guard(...resources: string[]): Guard {

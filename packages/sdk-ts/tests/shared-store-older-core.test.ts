@@ -26,7 +26,7 @@ vi.mock('@vouch-protocol-official/core-wasm', async (importOriginal) => {
   };
 });
 
-import { Agent, Guard, MemoryReplayStore, Verifier, parseProtocolTimeNs, policyFromObject } from '../src';
+import { AgentIdentity, Guard, MemoryReplayStore, Verifier, parseProtocolTimeNs, policyFromObject } from '../src';
 import { REASON_REPLAYED, keepUntilMs, rememberOnce, replayIdentity } from '../src/verifier';
 
 const TARGET = 'files';
@@ -52,7 +52,7 @@ function ms(value: unknown): number {
 }
 
 async function signed() {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const credential = await agent.sign({
     intent: { action: 'read', target: TARGET, resource: 'reports/q3' },
     validSeconds: 60,
@@ -79,10 +79,10 @@ describe('an older core that answers with the caller\'s own skew', () => {
   test('a verifier keeps it for the largest skew', async () => {
     const { agent, credential, from, until } = await signed();
     const replayStore = new MemoryReplayStore();
-    const roots = { trustedRoots: [agent.did], replayStore };
-    expect((await Verifier.verify(credential, undefined, 0, { ...roots, now: new Date(from) })).isValid).toBe(true);
+    const roots = { trustedRoot: [agent.did], replayStore };
+    expect((await Verifier.verify(credential, undefined, 0, { ...roots, now: new Date(from) })).valid).toBe(true);
     const again = await Verifier.verify(credential, undefined, 120, { ...roots, now: new Date(until + 100_000) });
-    expect([again.isValid, again.error]).toEqual([false, REASON_REPLAYED]);
+    expect([again.valid, again.reason]).toEqual([false, REASON_REPLAYED]);
   });
 
   test('rememberOnce keeps it for the largest skew', async () => {
@@ -90,11 +90,11 @@ describe('an older core that answers with the caller\'s own skew', () => {
     const replayStore = new MemoryReplayStore();
     expect(await rememberOnce(replayStore, credential as never, agent.did, 0)).toBeNull();
     const later = await Verifier.verify(credential, undefined, 120, {
-      trustedRoots: [agent.did],
+      trustedRoot: [agent.did],
       replayStore,
       now: new Date(until + 110_000),
     });
-    expect([later.isValid, later.error]).toEqual([false, REASON_REPLAYED]);
+    expect([later.valid, later.reason]).toEqual([false, REASON_REPLAYED]);
   });
 
   test('a credential with an unreadable end is never marked', () => {

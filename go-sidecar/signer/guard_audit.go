@@ -108,6 +108,10 @@ func (a Audit) given() (any, error) {
 	return given, nil
 }
 
+// workingFolder is the folder a guard with no policy file records in: the
+// current one. The package's tests point it at a temporary folder.
+var workingFolder = os.Getwd
+
 // startRecording works out where the guard records, and checks it can write
 // there. A file named on purpose that cannot be written stops the start.
 func (g *Guard) startRecording() error {
@@ -126,7 +130,7 @@ func (g *Guard) startRecording() error {
 	if g.policy.PolicyFile != "" {
 		request["policyFile"] = g.policy.PolicyFile
 	} else {
-		folder, err := os.Getwd()
+		folder, err := workingFolder()
 		if err != nil {
 			return fmt.Errorf("%w: the working directory is not known (%v)", ErrGuardPolicy, err)
 		}
@@ -179,6 +183,36 @@ func (g *Guard) recorded(decision GuardDecision, call auditCall) GuardDecision {
 	return refused
 }
 
+// auditReady is false when the policy requires an entry and none could be
+// written to the trail now (the core's "ready"). It never panics.
+func (g *Guard) auditReady() (ready bool) {
+	r := g.recording
+	if r == nil || !r.required {
+		return true
+	}
+	defer func() {
+		if recover() != nil {
+			ready = false
+		}
+	}()
+	raw, err := core.GuardAudit(map[string]any{"fn": "ready", "path": r.path})
+	if err != nil {
+		return false
+	}
+	var answer struct {
+		Ready bool `json:"ready"`
+	}
+	return json.Unmarshal(raw, &answer) == nil && answer.Ready
+}
+
+// auditNotReady is the refusal of a call whose required entry cannot be
+// written now.
+func (g *Guard) auditNotReady(shown string) GuardDecision {
+	d := guardDeny(GuardReasonAuditNotWritten, "")
+	d.Issuer, d.Note = shown, "audit_not_written"
+	return d
+}
+
 // record writes one entry, and says whether it was written.
 func (g *Guard) record(r *recording, decision GuardDecision, call auditCall) (written bool) {
 	defer func() {
@@ -188,7 +222,7 @@ func (g *Guard) record(r *recording, decision GuardDecision, call auditCall) (wr
 	}()
 	var passport any
 	if p := decision.Passport; p != nil {
-		passport = map[string]any{"iss": p.Issuer, "credentialId": p.CredentialID}
+		passport = map[string]any{"issuer": p.Issuer, "credentialId": p.CredentialID}
 	}
 	raw, err := core.GuardAudit(map[string]any{
 		"fn":       "record",

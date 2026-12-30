@@ -16,11 +16,11 @@ Post-quantum mode signs the delegation with a proof set (Ed25519 and
 ML-DSA-44), so it keeps verifying once the root's DID document lists an
 ML-DSA-44 key under assertionMethod:
 
-  python scripts/mint_delegation.py --post-quantum --mldsa44-secret-out root-mldsa44.key
+  python scripts/mint_delegation.py --post-quantum --mldsa-secret-out root-mldsa.key
 
-The root's ML-DSA-44 secret key is read from VOUCH_MLDSA44_SECRET_KEY (base64)
+The root's ML-DSA-44 secret key is read from VOUCH_MLDSA_SECRET_KEY (base64)
 when it is set. Otherwise a new ML-DSA-44 key pair is made and its secret is
-saved, readable only by you, to the file named by --mldsa44-secret-out (keep it
+saved, readable only by you, to the file named by --mldsa-secret-out (keep it
 offline, next to the root's Ed25519 key). Either way the script prints the
 public Multikey and the exact entry to publish in the root's did.json as #key-2.
 
@@ -47,8 +47,8 @@ REPO_RESOURCE = "https://github.com/vouch-protocol/vouch"
 # Delegations are an operational authority, so they rotate. Ten years is a
 # generous window; re-run this script to refresh before it lapses.
 VALID_SECONDS = 10 * 365 * 86400
-MLDSA44_SECRET_ENV = "VOUCH_MLDSA44_SECRET_KEY"
-MLDSA44_KEY_ID = "#key-2"
+MLDSA_SECRET_ENV = "VOUCH_MLDSA_SECRET_KEY"
+MLDSA_KEY_ID = "#key-2"
 
 # The grant covers what the contributor issuer signs: "attest" badges under
 # the repository, and nothing more (no workflow delegates further). It names no
@@ -72,34 +72,34 @@ def _save_secret(path: str, secret: bytes) -> None:
     os.chmod(path, 0o600)
 
 
-def mldsa44_keys(secret_out: Optional[str]) -> Tuple[bytes, bytes, bool]:
+def mldsa_keys(secret_out: Optional[str]) -> Tuple[bytes, bytes, bool]:
     """(public, secret, made_new): the root's ML-DSA-44 key pair, read from
-    VOUCH_MLDSA44_SECRET_KEY, or made fresh and saved to ``secret_out``.
+    VOUCH_MLDSA_SECRET_KEY, or made fresh and saved to ``secret_out``.
 
     Raises:
       ValueError: the saved secret is not an ML-DSA-44 secret key, or a new key
         is needed and no file was named for it (or the file already exists).
     """
-    from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
-    from vouch.crypto.mldsa_check import mldsa44_public_from_secret
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+    from vouch.crypto.mldsa_check import mldsa_public_from_secret
 
-    encoded = os.getenv(MLDSA44_SECRET_ENV)
+    encoded = os.getenv(MLDSA_SECRET_ENV)
     if encoded:
         try:
             secret = base64.b64decode(encoded.strip(), validate=True)
         except (binascii.Error, ValueError):
-            raise ValueError(f"{MLDSA44_SECRET_ENV} is not base64") from None
-        public = mldsa44_public_from_secret(secret)
+            raise ValueError(f"{MLDSA_SECRET_ENV} is not base64") from None
+        public = mldsa_public_from_secret(secret)
         if public is None:
-            raise ValueError(f"{MLDSA44_SECRET_ENV} is not an ML-DSA-44 secret key")
+            raise ValueError(f"{MLDSA_SECRET_ENV} is not an ML-DSA-44 secret key")
         return public, secret, False
     if not secret_out:
         raise ValueError(
-            f"Set {MLDSA44_SECRET_ENV}, or name a file for a new key with --mldsa44-secret-out"
+            f"Set {MLDSA_SECRET_ENV}, or name a file for a new key with --mldsa-secret-out"
         )
     if os.path.exists(secret_out):
         raise ValueError(f"{secret_out} already exists; it is never overwritten")
-    public, secret = generate_mldsa44_keypair()
+    public, secret = generate_mldsa_keypair()
     _save_secret(secret_out, secret)
     return public, secret, True
 
@@ -108,13 +108,13 @@ def did_json_entry(did: str, public: bytes) -> Dict[str, Any]:
     """The verification method to publish, and its assertionMethod reference."""
     from vouch.crypto import multikey
 
-    vm_id = did + MLDSA44_KEY_ID
+    vm_id = did + MLDSA_KEY_ID
     return {
         "verificationMethod": {
             "id": vm_id,
             "type": "Multikey",
             "controller": did,
-            "publicKeyMultibase": multikey.encode_mldsa44_public(public),
+            "publicKeyMultibase": multikey.encode_mldsa_public(public),
         },
         "assertionMethod": vm_id,
     }
@@ -122,7 +122,7 @@ def did_json_entry(did: str, public: bytes) -> Dict[str, Any]:
 
 def mint(signer: Signer, post_quantum: bool) -> Dict[str, Any]:
     if post_quantum:
-        return signer.sign_hybrid(intent=dict(INTENT), valid_seconds=VALID_SECONDS)
+        return signer.sign_post_quantum(intent=dict(INTENT), valid_seconds=VALID_SECONDS)
     return signer.sign(intent=dict(INTENT), valid_seconds=VALID_SECONDS)
 
 
@@ -134,9 +134,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="sign with a proof set (Ed25519 and ML-DSA-44)",
     )
     parser.add_argument(
-        "--mldsa44-secret-out",
+        "--mldsa-secret-out",
         metavar="FILE",
-        help=f"where to save a new ML-DSA-44 secret key when {MLDSA44_SECRET_ENV} is not set",
+        help=f"where to save a new ML-DSA-44 secret key when {MLDSA_SECRET_ENV} is not set",
     )
     parser.add_argument("--out", default="delegation.json", help="output file")
     args = parser.parse_args(argv)
@@ -149,14 +149,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.post_quantum:
         try:
-            public, secret, made_new = mldsa44_keys(args.mldsa44_secret_out)
+            public, secret, made_new = mldsa_keys(args.mldsa_secret_out)
         except ValueError as e:
             print(f"Error: {e}", file=sys.stderr)
             return 1
-        signer = Signer(private_key=private_key, did=did, mldsa44_keypair=(public, secret))
+        signer = Signer(private_key=private_key, did=did, mldsa_keypair=(public, secret))
         entry = did_json_entry(did, public)
         if made_new:
-            print(f"Made a new ML-DSA-44 key; its secret is in {args.mldsa44_secret_out} (0600).")
+            print(f"Made a new ML-DSA-44 key; its secret is in {args.mldsa_secret_out} (0600).")
         print("Publish in the root's did.json (both lists):")
         print(json.dumps(entry, indent=2))
     else:

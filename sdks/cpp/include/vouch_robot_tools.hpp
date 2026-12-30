@@ -11,7 +11,16 @@
 // model gets the refusal in plain words, so it can plan another step. Every
 // decision goes into a hash-chained audit trail.
 //
-//   vouch::robotics::RobotTools tools(std::move(list), robot_did, robot_seed_b64, grant, trust);
+// Every grant, signed call, approval and hand-over carries two proofs,
+// Ed25519 and ML-DSA-44, and both must hold, so each trusted key is a pin with
+// both public keys: {"ed25519": key, "mldsa": "u..." Multikey}.
+// post_quantum = false is the opt-out, and it is logged. An emergency stop
+// counts with its Ed25519 proof alone.
+//
+//   vouch::robotics::RobotToolsOptions options;
+//   options.mldsa_secret_b64 = robot_mldsa_secret_b64;
+//   options.mldsa_public_b64 = robot_mldsa_public_b64;
+//   vouch::robotics::RobotTools tools(std::move(list), robot_did, robot_seed_b64, grant, trust, options);
 //   vouch::Json response = tools.call("move_arm", arguments, call_id);
 //
 // Vouch Protocol is the permission and record layer. It is not collision
@@ -30,6 +39,7 @@
 #include <ctime>
 #include <deque>
 #include <functional>
+#include <iostream>
 #include <locale>
 #include <map>
 #include <memory>
@@ -112,7 +122,8 @@ struct RobotToolsOptions {
   std::function<std::optional<RobotWorld>(const std::string& tool, const Json& arguments)> resolve;
   // Asks a person and returns the signed approvals (one, or a list), or null.
   std::function<Json(const RobotApprovalRequest&)> approve;
-  // The DIDs of the people who may approve, each mapped to its key.
+  // The DIDs of the people who may approve, each mapped to its pin,
+  // {"ed25519": key, "mldsa": Multikey}.
   Json approvers;
   // How many of them must approve (0 is the default, 1).
   int threshold = 0;
@@ -121,7 +132,8 @@ struct RobotToolsOptions {
   std::chrono::milliseconds approval_timeout{0};
   // The emergency stops seen so far (a list).
   std::function<Json()> stops;
-  // The DIDs that may stop this robot, each mapped to its key.
+  // The DIDs that may stop this robot, each mapped to its pin. A stop counts
+  // with its Ed25519 proof alone.
   Json stop_authorities;
   // The fleets this robot answers to.
   std::optional<std::vector<std::string>> fleet;
@@ -129,7 +141,7 @@ struct RobotToolsOptions {
   std::function<Json(const std::string& url)> status_lists;
   // The robot's latest signed heartbeat (null when it has none).
   std::function<Json()> heartbeat;
-  // The DIDs of robots that may message this one, each mapped to its key.
+  // The DIDs of robots that may message this one, each mapped to its pin.
   Json peers;
   // Keeps the messages already read (in memory when not given).
   std::shared_ptr<ReplayStore> peer_replay_store;
@@ -143,6 +155,15 @@ struct RobotToolsOptions {
   // refused and the robot does not move, and a peer message is refused. It
   // must not call back into the guard.
   std::function<void(const std::string& line)> on_record;
+  // The robot's ML-DSA-44 key pair in standard base64 (vouch::generate_mldsa
+  // makes one). The robot signs its calls and hand-overs with it beside its
+  // Ed25519 seed. The guard wipes its copy of the secret when it is destroyed.
+  std::string mldsa_secret_b64;
+  std::string mldsa_public_b64;
+  // Both proofs, Ed25519 and ML-DSA. False is the opt-out, and it is logged:
+  // the robot signs with its Ed25519 key alone, and a signer pinned by its
+  // Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+  bool post_quantum = true;
 };
 
 namespace robot_detail {
@@ -154,7 +175,26 @@ inline bool seed_text_ok(const std::string& seed) {
   return seed.find_first_not_of(letters) == 43;
 }
 
-// A text that holds a seed, written over with zero bytes when it goes. The
+inline bool base64_text_ok(const std::string& value) {
+  static const std::string letters =
+      "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=";
+  return value.find_first_not_of(letters) == std::string::npos;
+}
+
+// An ML-DSA key pair is given whole or not at all, in base64 letters.
+inline void check_mldsa_pair(const std::string& secret_b64, const std::string& public_b64) {
+  if (secret_b64.empty() != public_b64.empty() || !base64_text_ok(secret_b64) || !base64_text_ok(public_b64)) {
+    throw VouchError("give the ML-DSA secret key and public key together, each in standard base64");
+  }
+}
+
+// Logs the sentence the core gives about an opt-out, when it gives one.
+inline void log_warning(const Json& answer) {
+  const Json* words = answer.is_object() ? answer.find("warning") : nullptr;
+  if (words != nullptr && words->is_text()) std::clog << words->as_text() << std::endl;
+}
+
+// A text that holds a key, written over with zero bytes when it goes. The
 // writes are volatile, so the compiler cannot remove them.
 struct Secret {
   std::string text;
@@ -173,18 +213,31 @@ inline Json run_rules(const std::string& text) {
 inline Json rules(const Json& request) { return run_rules(request.dump()); }
 
 // Runs a rule that signs: check, signedRecord, readPeer, peerMessage and
-// issueGrant. The request gets the member who: {"did", "seed"}. The seed (base64
-// letters, see seed_text_ok) is written straight into the request text, which
-// is made at its full size once and written over after use, so no JSON value
-// or outgrown buffer keeps a copy.
+// issueGrant. The request gets the member who: {"did", "seed"} and, when
+// given, "mldsaSecretKey" and "mldsaPublicKey". The seed and the ML-DSA keys
+// (base64 letters, see seed_text_ok and check_mldsa_pair) are written straight
+// into the request text, which is made at its full size once and written over
+// after use, so no JSON value or outgrown buffer keeps a copy.
 inline Json signing_rules(const Json& request, const char* who, const std::string& did,
-                          const std::string& seed_b64) {
+                          const std::string& seed_b64, const std::string& mldsa_secret_b64 = std::string(),
+                          const std::string& mldsa_public_b64 = std::string()) {
   const std::string head = std::string("{\"") + who + "\":{\"did\":" + Json::text(did).dump() + ",\"seed\":\"";
+  const std::string secret_name = "\",\"mldsaSecretKey\":\"";
+  const std::string public_name = "\",\"mldsaPublicKey\":\"";
   const std::string tail = "\"}," + request.dump().substr(1);  // a request is never empty
+  const bool both = !mldsa_secret_b64.empty();
   Secret body;
-  body.text.reserve(head.size() + seed_b64.size() + tail.size());
+  body.text.reserve(head.size() + seed_b64.size() + tail.size() +
+                    (both ? secret_name.size() + mldsa_secret_b64.size() + public_name.size() + mldsa_public_b64.size()
+                          : 0));
   body.text += head;
   body.text += seed_b64;
+  if (both) {
+    body.text += secret_name;
+    body.text += mldsa_secret_b64;
+    body.text += public_name;
+    body.text += mldsa_public_b64;
+  }
   body.text += tail;
   return run_rules(body.text);
 }
@@ -300,9 +353,10 @@ inline Json error_answer(Json words) {
 }  // namespace robot_detail
 
 // The guarded tools. Build them with the robot's DID and its Ed25519 seed
-// (standard base64; it signs each call under the grant), the robot's grant (a
-// RobotToolGrant), and trust: the DIDs of the operators whose grants the robot
-// accepts, each mapped to its key. A guard that cannot be built throws
+// (standard base64), its ML-DSA key pair in the options (both sign each call
+// under the grant), the robot's grant (a RobotToolGrant), and trust: the DIDs
+// of the operators whose grants the robot accepts, each mapped to its pin,
+// {"ed25519": key, "mldsa": Multikey}. A guard that cannot be built throws
 // VouchError, saying what to fix.
 class RobotTools {
  public:
@@ -312,10 +366,19 @@ class RobotTools {
         seed_{std::move(robot_seed_b64)},
         grant_(std::move(grant)),
         trust_(std::move(trust)),
-        options_(std::move(options)) {
+        options_(std::move(options)),
+        mldsa_secret_{std::move(options_.mldsa_secret_b64)} {
     namespace rd = robot_detail;
     if (!rd::seed_text_ok(seed_.text)) {
       throw VouchError("robot_seed_b64 must be the robot's Ed25519 seed: 32 bytes in standard base64");
+    }
+    options_.mldsa_secret_b64.clear();
+    rd::check_mldsa_pair(mldsa_secret_.text, options_.mldsa_public_b64);
+    if (!options_.post_quantum) {
+      // The opt-out signs with the Ed25519 key alone, so the secret is not kept.
+      rd::Secret unused{std::move(mldsa_secret_.text)};
+      mldsa_secret_.text.clear();
+      options_.mldsa_public_b64.clear();
     }
     Json specs = Json::array();
     for (const RobotTool& tool : tools) {
@@ -328,7 +391,9 @@ class RobotTools {
     request.set("fn", Json::text("start"));
     Json robot = Json::object();
     robot.set("did", Json::text(robot_did_));
+    if (!options_.mldsa_public_b64.empty()) robot.set("mldsaPublicKey", Json::text(options_.mldsa_public_b64));
     request.set("robot", robot);
+    request.set("postQuantum", Json::boolean(options_.post_quantum));
     request.set("grant", grant_);
     request.set("trust", trust_);
     request.set("tools", specs);
@@ -346,6 +411,7 @@ class RobotTools {
       request.set("repeatWindowSeconds", rd::seconds(options_.repeat_window));
     }
     const Json started = rd::rules(request);
+    rd::log_warning(started);
     declarations_ = rd::get(started, "declarations");
     resource_ = rd::get(started, "resource");
     peer_store_ = options_.peer_replay_store;
@@ -499,7 +565,8 @@ class RobotTools {
   Json signed_record() {
     Json request = request_for("signedRecord");
     request.set("text", Json::text(trail_text()));
-    return robot_detail::get(signing(request), "export");
+    // The record is signed with the Ed25519 key alone.
+    return robot_detail::get(robot_detail::signing_rules(request, "robot", robot_did_, seed_.text), "export");
   }
 
  private:
@@ -541,6 +608,7 @@ class RobotTools {
     request.set("fn", Json::text(fn));
     request.set("grant", grant_);
     request.set("trust", trust_);
+    request.set("postQuantum", Json::boolean(options_.post_quantum));
     request.set("nowMs", Json::integer(robot_detail::unix_ms(at)));
     request.set("utcOffsetMinutes", Json::integer(robot_detail::utc_offset_minutes(at)));
     return request;
@@ -555,9 +623,10 @@ class RobotTools {
     return request;
   }
 
-  // Runs a rule that signs, with the robot's seed.
+  // Runs a rule that signs, with the robot's seed and ML-DSA key pair.
   Json signing(const Json& request) const {
-    return robot_detail::signing_rules(request, "robot", robot_did_, seed_.text);
+    return robot_detail::signing_rules(request, "robot", robot_did_, seed_.text, mldsa_secret_.text,
+                                       options_.mldsa_public_b64);
   }
 
   bool replaced_locked(uint64_t generation, const std::string& cid) const {
@@ -1048,6 +1117,7 @@ class RobotTools {
   Json grant_;
   Json trust_;
   RobotToolsOptions options_;
+  robot_detail::Secret mldsa_secret_;
   std::map<std::string, RobotTool> tools_;
   std::map<std::string, Json> specs_;
   Json resource_;
@@ -1067,19 +1137,24 @@ class RobotTools {
   std::vector<Json> entries_;
 };
 
-// A signed message from the robot sender_did (its Ed25519 seed in standard
-// base64) to the robot whose DID is to, read with RobotTools::read_peer_message.
+// A signed message from the robot sender_did (its Ed25519 seed and ML-DSA key
+// pair in standard base64) to the robot whose DID is to, read with
+// RobotTools::read_peer_message. It carries both proofs.
 inline Json robot_peer_message(const std::string& sender_did, const std::string& sender_seed_b64,
-                               const std::string& to, const std::string& text) {
+                               const std::string& sender_mldsa_secret_b64,
+                               const std::string& sender_mldsa_public_b64, const std::string& to,
+                               const std::string& text) {
   if (!robot_detail::seed_text_ok(sender_seed_b64)) {
     throw VouchError("sender_seed_b64 must be an Ed25519 seed: 32 bytes in standard base64");
   }
+  robot_detail::check_mldsa_pair(sender_mldsa_secret_b64, sender_mldsa_public_b64);
   Json request = Json::object();
   request.set("fn", Json::text("peerMessage"));
   request.set("to", Json::text(to));
   request.set("text", Json::text(text));
   request.set("nowMs", Json::integer(robot_detail::unix_ms(std::chrono::system_clock::now())));
-  return robot_detail::signing_rules(request, "sender", sender_did, sender_seed_b64);
+  return robot_detail::signing_rules(request, "sender", sender_did, sender_seed_b64, sender_mldsa_secret_b64,
+                                     sender_mldsa_public_b64);
 }
 
 // What issue_robot_grant is given beside the operator.
@@ -1102,20 +1177,29 @@ struct RobotGrantOptions {
   std::string resource;
   // The work area's grant id (empty is a fresh urn:uuid).
   std::string grant_id;
+  // The operator's ML-DSA-44 key pair in standard base64. Both grants carry
+  // an ML-DSA proof beside the Ed25519 one.
+  std::string mldsa_secret_b64;
+  std::string mldsa_public_b64;
+  // False signs both grants with the Ed25519 key alone, which a robot accepts
+  // only when its guard runs with post_quantum false too.
+  bool post_quantum = true;
 };
 
 // A robot's grant for its tools (a RobotToolGrant), signed by the operator
 // whose DID is operator_did and whose Ed25519 seed is operator_seed_b64
-// (standard base64): a tool grant naming the tools the robot may call and a
-// work area grant with its area and physical limits. Give it to RobotTools;
-// the robot trusts the operator's key.
+// (standard base64) and ML-DSA key pair (in the options): a tool grant naming
+// the tools the robot may call and a work area grant with its area and
+// physical limits. Give it to RobotTools; the robot trusts the operator's pin.
 inline Json issue_robot_grant(const std::string& operator_did, const std::string& operator_seed_b64,
                               const RobotGrantOptions& options) {
   if (!robot_detail::seed_text_ok(operator_seed_b64)) {
     throw VouchError("operator_seed_b64 must be the operator's Ed25519 seed: 32 bytes in standard base64");
   }
+  robot_detail::check_mldsa_pair(options.mldsa_secret_b64, options.mldsa_public_b64);
   Json request = Json::object();
   request.set("fn", Json::text("issueGrant"));
+  request.set("postQuantum", Json::boolean(options.post_quantum));
   request.set("robot", Json::text(options.robot));
   request.set("tools", robot_detail::text_list(options.tools));
   request.set("area", options.area);
@@ -1125,7 +1209,10 @@ inline Json issue_robot_grant(const std::string& operator_did, const std::string
   if (!options.rate.is_null()) request.set("rate", options.rate);
   if (!options.resource.empty()) request.set("resource", Json::text(options.resource));
   if (!options.grant_id.empty()) request.set("grantId", Json::text(options.grant_id));
-  return robot_detail::signing_rules(request, "operator", operator_did, operator_seed_b64);
+  const std::string none;
+  return robot_detail::signing_rules(request, "operator", operator_did, operator_seed_b64,
+                                     options.post_quantum ? options.mldsa_secret_b64 : none,
+                                     options.post_quantum ? options.mldsa_public_b64 : none);
 }
 
 // What check_motor_command is given beside the order.
@@ -1142,15 +1229,20 @@ struct MotorCommand {
   Json stops;
   Json stop_authorities;
   std::optional<std::vector<std::string>> fleet;
-  // The robot's Ed25519 public key in standard base64, for a robot whose DID
-  // is not a did:key (a did:web robot, for example). Without it such a
-  // command is refused with robot_key_needed. Take it from the controller's
-  // own configuration, never from the order or a message: it is what ties
-  // the order to the robot. It only checks the robot's own signature: it
-  // never lets the robot start a grant.
-  std::string robot_key;
+  // The robot's pin, {"ed25519": key, "mldsa": Multikey}: the order carries two
+  // proofs, and the pin's ML-DSA key checks the second. A did:key robot carries
+  // its Ed25519 key in its DID, and its pin still names its ML-DSA key. Any
+  // other robot (did:web, for example) is refused with robot_key_needed
+  // without it. Take it from the controller's own configuration, never from
+  // the order or a message: it is what ties the order to the robot. It only
+  // checks the robot's own signature: it never lets the robot start a grant.
+  Json robot_key;
   // The time to check at (the system clock when not given).
   std::optional<std::chrono::system_clock::time_point> now;
+  // Both proofs. False is the opt-out, for a robot whose guard runs with it,
+  // and it is logged: an order or grant signed with the Ed25519 key alone is
+  // accepted when its signer's pin names no ML-DSA key.
+  bool post_quantum = true;
 };
 
 // What check_motor_command found: send the command only when ok.
@@ -1162,8 +1254,8 @@ struct MotorCheck {
 
 // Checks one motor command on the robot's side against a signed order from a
 // hand-off tool (RobotCall::order): no trusted stop, the order signed by
-// robot_did under a grant from someone in trust and holding now, no
-// revocation (status_lists fetches a list by URL; when not given it fetches
+// robot_did under a grant from someone in trust ({did: pin}) and holding now,
+// both proofs checked, no revocation (status_lists fetches a list by URL; when not given it fetches
 // none), the point inside the signed work area and the force, speed,
 // people-near flag and zone inside the signed limits. Throws VouchError when
 // the core cannot read the request.
@@ -1181,7 +1273,8 @@ inline MotorCheck check_motor_command(const Json& order, const std::string& robo
   request.set("nowMs", Json::integer(rd::unix_ms(at)));
   request.set("utcOffsetMinutes", Json::integer(rd::utc_offset_minutes(at)));
   request.set("statusFetch", Json::boolean(static_cast<bool>(status_lists)));
-  if (!command.robot_key.empty()) request.set("robotKey", Json::text(command.robot_key));
+  if (!command.robot_key.is_null()) request.set("robotKey", command.robot_key);
+  request.set("postQuantum", Json::boolean(command.post_quantum));
   if (command.force_n) request.set("forceN", rd::finite(*command.force_n));
   if (command.speed_mps) request.set("speedMps", rd::finite(*command.speed_mps));
   if (command.near_humans) request.set("nearHumans", Json::boolean(*command.near_humans));
@@ -1211,6 +1304,7 @@ inline MotorCheck check_motor_command(const Json& order, const std::string& robo
       }
       continue;
     }
+    rd::log_warning(answer);
     MotorCheck check;
     check.ok = rd::is_true(answer, "ok");
     check.instruction = rd::text(answer, "instruction");

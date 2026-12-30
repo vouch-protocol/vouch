@@ -102,18 +102,30 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 /// - "justificationDigest" {justification} to {digest};
 /// - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
 ///   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
-///   credentialId} to the signed receipt;
-/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
-///   subject};
+///   credentialId, mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the
+///   signed receipt;
+/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64),
+///   escrowMldsaPublicKey?, requirePostQuantum?} to {valid, subject};
+/// - every builder with a seed signs post-quantum by default: it needs the
+///   signer's "mldsaSecretKey" and "mldsaPublicKey" (standard base64) and
+///   adds the ML-DSA proof beside the Ed25519 one; "postQuantum": false
+///   signs with the Ed25519 key alone;
+/// - every check needs the ML-DSA proofs by default: "mldsaPublicKey" and
+///   "escrowMldsaPublicKey" are the agent's and the escrow's ML-DSA keys
+///   (Multikey, "u" base64url), and a record whose ML-DSA key is given
+///   always needs its proof; "requirePostQuantum": false accepts a record
+///   with the Ed25519 proof alone from a signer whose ML-DSA key is not given;
 /// - every signing builder stamps its proof `created` with the time of
 ///   signing (the host clock), unless the request gives "created";
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential (the justification's
+///   sealedAt?, escrowReceipt?, mldsaSecretKey?, mldsaPublicKey?,
+///   postQuantum?} to the credential (the justification's
 ///   "intent" must be this intent, else an error whose message names
 ///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
-///   requireEscrow, now?, clockSkewSeconds?, credentialUnreadable?} to
+///   requireEscrow, now?, clockSkewSeconds?, credentialUnreadable?,
+///   mldsaPublicKey?, escrowMldsaPublicKey?, requirePostQuantum?} to
 ///   {reason} ("credentialUnreadable": the host's credential had no JSON
 ///   form; it is answered without a signature check);
 /// - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
@@ -125,7 +137,8 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   (300 seconds high, 60 seconds critical), for a deployment that opts in;
 /// - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
 /// - "recheckIntentFreshness" {credential, tier, lastPulse, now,
-///   clockSkewSeconds, escrowPublicKey?, receiptUnreadable?} to {reason}
+///   clockSkewSeconds, escrowPublicKey?, receiptUnreadable?,
+///   escrowMldsaPublicKey?, requirePostQuantum?} to {reason}
 ///   ("receiptUnreadable": the escrow receipt had no JSON form and never
 ///   verifies);
 /// - "sealTimestamp" {credential} to {sealedAt};
@@ -137,8 +150,8 @@ fn skew_in(request: &serde_json::Value) -> Result<i64, String> {
 ///   credential when no seed is given (the host signs it with the proof
 ///   rules, `created` as documented on each builder);
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
-///   commitmentLevel?, now, credentialId, includeReasoning?} to the
-///   credential;
+///   commitmentLevel?, now, credentialId, includeReasoning?,
+///   mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the credential;
 /// - with `std`: the justification, deliberation and capability rules. Their
 ///   one list is `REASONING_RULES` in `accountability_json.rs`.
 #[cfg(feature = "std")]
@@ -169,6 +182,13 @@ fn created_of(request: &serde_json::Value, host_now: &str) -> Result<String, Str
 /// builder stamps its proof `created` with it unless the request names one.
 pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_json::Value, String> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep().to_string()); request);
+    // The rules below need a large stack frame. Keep it out of this one, so a
+    // too-deep request is refused on a small stack (a microcontroller task).
+    rules_checked(request, host_now)
+}
+
+#[inline(never)]
+fn rules_checked(request: &serde_json::Value, host_now: &str) -> Result<serde_json::Value, String> {
     use crate::reasoning as r;
     use serde_json::json;
     let e = |err: crate::error::CoreError| err.to_string();
@@ -198,27 +218,39 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
         "justificationDigest" => Ok(json!({
             "digest": r::justification_digest(req_value(request, "justification")?).map_err(e)?
         })),
-        "buildEscrowReceipt" => r::build_escrow_receipt_with(
-            optional_seed(request, "escrowSeed")?
-                .as_deref()
-                .map(|s| &s[..]),
-            &req_str(request, "escrowDid")?,
-            &req_str(request, "escrowVerificationMethod")?,
-            &req_str(request, "agentDid")?,
-            &req_str(request, "committedDigest")?,
-            &req_str(request, "depositedAt")?,
-            &req_str(request, "credentialId")?,
-            Some(&created_of(request, host_now)?),
-        )
-        .map_err(e),
+        "buildEscrowReceipt" => {
+            let seed = optional_seed(request, "escrowSeed")?;
+            let mldsa = crate::hybrid::record_signer(request, seed.is_some()).map_err(e)?;
+            r::build_escrow_receipt_with(
+                seed.as_deref().map(|s| &s[..]),
+                &req_str(request, "escrowDid")?,
+                &req_str(request, "escrowVerificationMethod")?,
+                &req_str(request, "agentDid")?,
+                &req_str(request, "committedDigest")?,
+                &req_str(request, "depositedAt")?,
+                &req_str(request, "credentialId")?,
+                Some(&created_of(request, host_now)?),
+                mldsa.as_ref(),
+            )
+            .map_err(e)
+        }
         "verifyEscrowReceipt" => {
-            let (valid, subject) = r::verify_escrow_receipt(
+            let mldsa =
+                crate::hybrid::mldsa_public_of(request, "escrowMldsaPublicKey").map_err(e)?;
+            let rule = crate::hybrid::RecordRule {
+                require_post_quantum: crate::hybrid::require_post_quantum_of(request).map_err(e)?,
+                mldsa_public: mldsa.as_deref(),
+            };
+            let (valid, subject) = r::verify_escrow_receipt_with(
                 req_value(request, "receipt")?,
                 &unb64(&req_str(request, "escrowPublicKey")?)?,
+                rule,
             );
             Ok(json!({"valid": valid, "subject": subject}))
         }
         "signReasonedAction" => {
+            let seed = optional_seed(request, "seed")?;
+            let mldsa = crate::hybrid::record_signer(request, seed.is_some()).map_err(e)?;
             let opts = r::SignReasonedActionOptions {
                 include_reasoning: opt_bool(request, "includeReasoning", true)?,
                 escrow_receipt: request
@@ -229,7 +261,7 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
                 created: Some(created_of(request, host_now)?),
             };
             r::sign_reasoned_action_with(
-                optional_seed(request, "seed")?.as_deref().map(|s| &s[..]),
+                seed.as_deref().map(|s| &s[..]),
                 &req_str(request, "issuerDid")?,
                 &req_str(request, "verificationMethod")?,
                 req_value(request, "intent")?,
@@ -237,6 +269,7 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
                 &req_str(request, "validFrom")?,
                 &req_str(request, "credentialId")?,
                 &opts,
+                mldsa.as_ref(),
             )
             .map_err(e)
         }
@@ -257,18 +290,28 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
                 }
                 return Ok(json!({"reason": r::check_unreadable_reasoned_action(credential)}));
             }
-            let reason = match opt_str(request, "now")? {
-                Some(now) => r::check_reasoned_action_at(
-                    credential,
-                    &key,
-                    escrow.as_deref(),
-                    require,
-                    &now,
-                    skew_in(request)?,
-                )
-                .map_err(e)?,
-                None => r::check_reasoned_action(credential, &key, escrow.as_deref(), require),
+            let mldsa = crate::hybrid::mldsa_public_of(request, "mldsaPublicKey").map_err(e)?;
+            let escrow_mldsa =
+                crate::hybrid::mldsa_public_of(request, "escrowMldsaPublicKey").map_err(e)?;
+            let rule = r::ReasonedActionRule {
+                require_post_quantum: crate::hybrid::require_post_quantum_of(request).map_err(e)?,
+                mldsa_public: mldsa.as_deref(),
+                escrow_mldsa_public: escrow_mldsa.as_deref(),
             };
+            let now = opt_str(request, "now")?;
+            let clock = match &now {
+                Some(now) => Some((now.as_str(), skew_in(request)?)),
+                None => None,
+            };
+            let reason = r::check_reasoned_action_with(
+                credential,
+                &key,
+                escrow.as_deref(),
+                require,
+                clock,
+                rule,
+            )
+            .map_err(e)?;
             Ok(json!({"reason": reason}))
         }
         "pulseWindow" => {
@@ -307,6 +350,12 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
         "recheckIntentFreshness" => {
             let tier = req_int(request, "tier")?;
             let escrow = opt_b64(request, "escrowPublicKey")?;
+            let escrow_mldsa =
+                crate::hybrid::mldsa_public_of(request, "escrowMldsaPublicKey").map_err(e)?;
+            let escrow_rule = crate::hybrid::RecordRule {
+                require_post_quantum: crate::hybrid::require_post_quantum_of(request).map_err(e)?,
+                mldsa_public: escrow_mldsa.as_deref(),
+            };
             Ok(json!({"reason": r::recheck_intent_freshness_with(
                 req_value(request, "credential")?,
                 tier,
@@ -316,22 +365,28 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
                 skew_in(request)?,
                 escrow.as_deref(),
                 flag(request, "receiptUnreadable")?,
+                escrow_rule,
             )
             .map_err(e)?}))
         }
-        "resealIntent" => r::reseal_intent_with(
-            optional_seed(request, "seed")?.as_deref().map(|s| &s[..]),
-            &req_str(request, "issuerDid")?,
-            &req_str(request, "verificationMethod")?,
-            req_value(request, "intent")?,
-            &req_array(request, "anchors")?,
-            opt_int(request, "commitmentLevel")?,
-            &req_str(request, "now")?,
-            &req_str(request, "credentialId")?,
-            opt_bool(request, "includeReasoning", true)?,
-            Some(&created_of(request, host_now)?),
-        )
-        .map_err(e),
+        "resealIntent" => {
+            let seed = optional_seed(request, "seed")?;
+            let mldsa = crate::hybrid::record_signer(request, seed.is_some()).map_err(e)?;
+            r::reseal_intent_with(
+                seed.as_deref().map(|s| &s[..]),
+                &req_str(request, "issuerDid")?,
+                &req_str(request, "verificationMethod")?,
+                req_value(request, "intent")?,
+                &req_array(request, "anchors")?,
+                opt_int(request, "commitmentLevel")?,
+                &req_str(request, "now")?,
+                &req_str(request, "credentialId")?,
+                opt_bool(request, "includeReasoning", true)?,
+                Some(&created_of(request, host_now)?),
+                mldsa.as_ref(),
+            )
+            .map_err(e)
+        }
         "sealTimestamp" => Ok(json!({
             "sealedAt": r::seal_timestamp(req_value(request, "credential")?)
         })),
@@ -523,6 +578,7 @@ mod tests {
             "fn": "signReasonedAction", "seed": seed(), "issuerDid": did,
             "verificationMethod": vm, "intent": intent, "justification": justification,
             "validFrom": "2026-07-01T12:00:00Z", "credentialId": "urn:uuid:1",
+            "postQuantum": false,
         });
         let signed = rules_at(&action, SIGNED_AT).unwrap();
         assert_eq!(created(&signed), SIGNED_AT);
@@ -539,7 +595,7 @@ mod tests {
                 "fn": "buildEscrowReceipt", "escrowSeed": seed(), "escrowDid": "did:web:escrow.example",
                 "escrowVerificationMethod": "did:web:escrow.example#key-1", "agentDid": did,
                 "committedDigest": "sha256:aa", "depositedAt": "2026-07-01T11:59:00Z",
-                "credentialId": "urn:uuid:2",
+                "credentialId": "urn:uuid:2", "postQuantum": false,
             }),
             SIGNED_AT,
         )
@@ -550,7 +606,7 @@ mod tests {
             &json!({
                 "fn": "resealIntent", "seed": seed(), "issuerDid": did, "verificationMethod": vm,
                 "intent": intent, "anchors": anchors, "now": "2026-07-01T12:00:00Z",
-                "credentialId": "urn:uuid:3",
+                "credentialId": "urn:uuid:3", "postQuantum": false,
             }),
             SIGNED_AT,
         )

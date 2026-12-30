@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import copy
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from vouch.status import list as _status_list
 from vouch.status.registry import RevocationRegistry
@@ -48,6 +48,7 @@ def attach_credential_status(
     status_list_index: int,
     status_purpose: str = STATUS_PURPOSE_REVOCATION,
     entry_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Add a BitstringStatusList `credentialStatus` entry to a robot credential and
@@ -60,7 +61,12 @@ def attach_credential_status(
     list), matching the Verifiable Credentials data model.
 
     Returns the signed credential.
+
+    ``post_quantum`` (True by default) signs the credential with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     signed = _core.call(
         "attach_credential_status",
         {
@@ -72,6 +78,7 @@ def attach_credential_status(
                 "statusPurpose": status_purpose,
                 "entryId": entry_id,
                 "created": _core.time_text(datetime.now(timezone.utc).replace(microsecond=0)),
+                **how,
             },
         },
     )
@@ -138,6 +145,7 @@ def check_robot_credential_status(
     key_resolver: Any,
     status_purpose: str = STATUS_PURPOSE_REVOCATION,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """
     Return True if the robot credential's status bit for `status_purpose` is
@@ -159,6 +167,10 @@ def check_robot_credential_status(
             or None when it has none. Required.
         status_purpose: Which bit to read (revocation by default).
         now: The verifier's clock for the list's proof dates (default: now).
+        mldsa_keys: ``{DID: ML-DSA public key}`` (raw bytes or a "u"
+            Multikey). A list from a DID named here must carry an ML-DSA
+            proof under that key, and the key comes from here only, never
+            from ``key_resolver``.
 
     Returns:
         False when the credential has no status entry for that purpose, or
@@ -177,6 +189,7 @@ def check_robot_credential_status(
         status_purpose,
         key_resolver,
         now,
+        mldsa_keys,
     )
 
 
@@ -186,6 +199,7 @@ def _check_status(
     status_purpose: str,
     key_resolver: Optional[Any],
     now: Optional[datetime],
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
 ) -> bool:
     """The status check behind both public calls. With `key_resolver`, the
     list's signature is checked at `now` before any bit is read."""
@@ -203,7 +217,7 @@ def _check_status(
     if issuer_id(status_list_credential.get("issuer")) != issuer_id(credential.get("issuer")):
         raise StatusListError("the status list is not from the credential's issuer")
     if key_resolver is not None and not _status_list.verify_status_list_signature(
-        status_list_credential, key_resolver=key_resolver, now=now
+        status_list_credential, key_resolver=key_resolver, now=now, mldsa_keys=mldsa_keys
     ):
         raise StatusListError("the status list signature does not verify")
     return any(

@@ -113,7 +113,13 @@ def test_the_words_follow_the_house_style():
 
 NEW = [
     ("Python", "vouch/signer.py", "", "def guard_twice():\n    pass\n", "guard_twice"),
-    ("Python", "vouch/agent.py", "class Agent:\n", "    def twice(self): ...\n", "Agent.twice"),
+    (
+        "Python",
+        "vouch/agent.py",
+        "class AgentIdentity:\n",
+        "    def twice(self): ...\n",
+        "AgentIdentity.twice",
+    ),
     ("TypeScript", "packages/sdk-ts/src/index.ts", "", "export function twice() {}\n", "twice"),
     (
         "TypeScript",

@@ -16,6 +16,12 @@
  *      then sign a point-in-time conformance attestation and verify it, and
  *      confirm a wrong key is rejected.
  *
+ * The assessor signs with two proofs by default: the Ed25519 proof and an
+ * ML-DSA-44 proof beside it. Its params carry mldsaSecretKey and
+ * mldsaPublicKey, and each check pins the assessor's ML-DSA key in its
+ * post_quantum_json. The vector's Python-minted identity carries the Ed25519
+ * proof alone, so its check opts out with {"requirePostQuantum": false}.
+ *
  * A note on minting, and a real limit of the C ABI: a RobotIdentityCredential
  * embeds a hardware-root attestation, the secure element's signature over the
  * binding of the robot DID to the robot key. The C ABI deliberately exposes no
@@ -41,17 +47,26 @@
 static const char *kAssessorSeedB64 = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
 static const char *kAssessorPubB64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
 
-/* A different key (0x04 x 32) used only to prove a wrong key is rejected. */
+/* Another Ed25519 public key, used only to prove a wrong key is rejected. */
 static const char *kOtherPubB64 = "T7LUicUOAmZaTdRW8bYFPLoLNRUeDVaJRq1cyfw8jSU=";
 
 /* The scope parameters the assessor signs into a PhysicalCapabilityScope
- * credential; the gate only ever uses the signed, issuer-bound credential. */
+ * credential; the gate only ever uses the signed, issuer-bound credential.
+ * The assessor's ML-DSA members and the closing brace are added in main. */
 static const char *kScopeParams =
     "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:ar7.example.com\","
     "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
     "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],"
-    "\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+    "\"validFrom\":\"2026-01-01T00:00:00Z\"";
 static const char *kAssessorDid = "did:web:assessor.example.com";
+
+/* The check rule for a credential that carries the Ed25519 proof alone. */
+static const char *kClassical = "{\"requirePostQuantum\":false}";
+
+/* The assessor's ML-DSA members for a builder's params, and the check rule
+ * that pins its ML-DSA key. Set once in main. */
+static char *g_signer = NULL;
+static char *g_pinned = NULL;
 
 /* ---- small helpers -------------------------------------------------------- */
 
@@ -178,7 +193,7 @@ static char *b64url_to_b64(const char *in) {
 static void report_action(const char *label, const char *scope, const char *action) {
     char *err = NULL;
     char *res = take(vouch_robotics_check_action(scope, action, kAssessorPubB64, kAssessorDid,
-                                                 "did:web:ar7.example.com", &err),
+                                                 "did:web:ar7.example.com", g_pinned, &err),
                      err, "check_action");
     int allowed = strstr(res, "\"ok\":true") != NULL;
     char *reasons = json_value(res, "reasons");
@@ -213,7 +228,8 @@ int main(int argc, char **argv) {
 
     err = NULL;
     char *subject =
-        take(vouch_robotics_verify_identity(identity, robot_pub, "did:web:robot.example.com", &err),
+        take(vouch_robotics_verify_identity(identity, robot_pub, "did:web:robot.example.com",
+                                            kClassical, &err),
              err, "verify_identity");
     char *make = json_value(subject, "make");
     char *model = json_value(subject, "model");
@@ -241,7 +257,7 @@ int main(int argc, char **argv) {
              "\"rootPublicMultibase\":\"%s\","
              "\"attestation\":\"uAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
              "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\","
-             "\"validFrom\":\"2026-01-01T00:00:00Z\"}",
+             "\"validFrom\":\"2026-01-01T00:00:00Z\",\"postQuantum\":false}",
              root_mk);
 
     err = NULL;
@@ -252,7 +268,7 @@ int main(int argc, char **argv) {
 
     err = NULL;
     char *minted_subject =
-        vouch_robotics_verify_identity(minted, fresh_pub, "did:web:ar7.example.com", &err);
+        vouch_robotics_verify_identity(minted, fresh_pub, "did:web:ar7.example.com", kClassical, &err);
     printf("  hardware root enforced: locally minted credential %s\n",
            rejected(minted_subject) ? "REJECTED (expected: fabricated attestation)"
                                     : "ACCEPTED (unexpected)");
@@ -265,10 +281,32 @@ int main(int argc, char **argv) {
     vouch_string_free(keys);
 
     /* ---- 2. the pre-actuation scope gate --------------------------------- */
-    printf("\npre-actuation scope gate:\n");
+    /* The assessor's ML-DSA key pair, for the second proof. */
     err = NULL;
-    char *scope = take(vouch_robotics_build_scope(kAssessorSeedB64, kScopeParams, &err), err,
+    char *mldsa = take(vouch_generate_mldsa(NULL, &err), err, "generate_mldsa");
+    char *ml_secret_q = json_value(mldsa, "secret_b64");
+    char *ml_public_q = json_value(mldsa, "public_b64");
+    char *ml_multikey_q = json_value(mldsa, "multikey");
+    size_t signer_len = strlen(ml_secret_q) + strlen(ml_public_q) + 64;
+    g_signer = malloc(signer_len);
+    snprintf(g_signer, signer_len, ",\"mldsaSecretKey\":%s,\"mldsaPublicKey\":%s}", ml_secret_q,
+             ml_public_q);
+    size_t pinned_len = strlen(ml_multikey_q) + 64;
+    g_pinned = malloc(pinned_len);
+    snprintf(g_pinned, pinned_len, "{\"mldsaKeys\":{\"%s\":%s}}", kAssessorDid, ml_multikey_q);
+    free(ml_secret_q);
+    free(ml_public_q);
+    free(ml_multikey_q);
+    vouch_string_free(mldsa);
+
+    printf("\npre-actuation scope gate:\n");
+    size_t scope_len = strlen(kScopeParams) + strlen(g_signer) + 1;
+    char *scope_params = malloc(scope_len);
+    snprintf(scope_params, scope_len, "%s%s", kScopeParams, g_signer);
+    err = NULL;
+    char *scope = take(vouch_robotics_build_scope(kAssessorSeedB64, scope_params, &err), err,
                        "build_scope");
+    free(scope_params);
     report_action("pick up the cup", scope,
                   "{\"forceN\":20.0,\"speedMps\":0.3,\"nearHumans\":true,\"zone\":\"cell-3\"}");
     report_action("sprint to the dock", scope,
@@ -301,13 +339,13 @@ int main(int argc, char **argv) {
     free(citations);
 
     /* Sign a point-in-time attestation over that report, then verify it. */
-    size_t att_len = strlen(report) + 512;
+    size_t att_len = strlen(report) + strlen(g_signer) + 512;
     char *att_params = malloc(att_len);
     snprintf(att_params, att_len,
              "{\"issuerDid\":\"did:web:assessor.example.com\","
              "\"robotDid\":\"did:web:ar7.example.com\",\"report\":%s,"
-             "\"validFrom\":\"2026-01-01T00:00:00Z\"}",
-             report);
+             "\"validFrom\":\"2026-01-01T00:00:00Z\"%s",
+             report, g_signer);
 
     err = NULL;
     char *attestation =
@@ -317,7 +355,7 @@ int main(int argc, char **argv) {
     err = NULL;
     char *att_subject =
         take(vouch_robotics_verify_conformance_attestation(attestation, kAssessorPubB64,
-                                                           kAssessorDid, &err),
+                                                           kAssessorDid, g_pinned, &err),
              err,
              "verify_conformance_attestation");
     char *digest = json_value(att_subject, "reportDigest");
@@ -327,12 +365,15 @@ int main(int argc, char **argv) {
 
     err = NULL;
     char *wrong =
-        vouch_robotics_verify_conformance_attestation(attestation, kOtherPubB64, kAssessorDid, &err);
+        vouch_robotics_verify_conformance_attestation(attestation, kOtherPubB64, kAssessorDid,
+                                                      g_pinned, &err);
     printf("wrong key rejected: %s\n", rejected(wrong) ? "yes" : "no (unexpected)");
     if (wrong) vouch_string_free(wrong);
     if (err) vouch_string_free(err);
 
     free(att_params);
+    free(g_signer);
+    free(g_pinned);
     vouch_string_free(attestation);
     vouch_string_free(report);
     free(profile_q);

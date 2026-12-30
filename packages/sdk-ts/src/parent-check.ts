@@ -20,7 +20,7 @@ export type GrantKey = PublicKeyInput | GrantKeySet;
 /** A grant issuer's keys, one for each kind of proof. */
 export interface GrantKeySet {
   ed25519?: PublicKeyInput | null;
-  mldsa44?: Uint8Array | string | null;
+  mldsa?: Uint8Array | string | null;
   slhdsa128?: Uint8Array | string | null;
 }
 
@@ -51,7 +51,7 @@ export interface GrantCheck {
 
 type Obj = Record<string, unknown>;
 
-const MEMBERS = ['documents', 'resolvedKeys', 'mldsa44Keys', 'slhdsa128Keys'] as const;
+const MEMBERS = ['documents', 'resolvedKeys', 'mldsaKeys', 'slhdsa128Keys'] as const;
 
 /**
  * The `documents`, `resolvedKeys` and post-quantum key members of a signing
@@ -96,7 +96,7 @@ export async function knownGrantKeys(parent: unknown, source: GrantKeySource): P
     }
     if (key === null || key === undefined) continue;
     const keys: GrantKeySet = isKeySet(key) ? key : { ed25519: key };
-    if (keys.mldsa44 !== null && keys.mldsa44 !== undefined) put('mldsa44Keys', did, mldsaText(keys.mldsa44));
+    if (keys.mldsa !== null && keys.mldsa !== undefined) put('mldsaKeys', did, mldsaText(keys.mldsa));
     if (keys.slhdsa128 !== null && keys.slhdsa128 !== undefined) put('slhdsa128Keys', did, slhdsaText(keys.slhdsa128));
     if (keys.ed25519 !== null && keys.ed25519 !== undefined) put('resolvedKeys', did, keyText(keys.ed25519));
   }
@@ -104,7 +104,7 @@ export async function knownGrantKeys(parent: unknown, source: GrantKeySource): P
 }
 
 function isKeySet(key: GrantKey): key is GrantKeySet {
-  return typeof key === 'object' && ('ed25519' in key || 'mldsa44' in key || 'slhdsa128' in key);
+  return typeof key === 'object' && ('ed25519' in key || 'mldsa' in key || 'slhdsa128' in key);
 }
 
 function issuerDid(grant: Obj): string | null {
@@ -143,6 +143,7 @@ function ask(request: Obj): GrantCheck {
   try {
     return JSON.parse(core().checkParentGrants(toJsonText(request))) as GrantCheck;
   } catch (error) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     const message = coreMessage(error).replace(/^json error: /, '');
     throw message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
   }

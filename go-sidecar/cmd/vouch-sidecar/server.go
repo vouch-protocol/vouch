@@ -54,7 +54,7 @@ const maxBodyBytes = 1 << 20
 // maxLoggedText bounds caller-supplied text copied into logs and spans.
 const maxLoggedText = 128
 
-// Where the ML-DSA-44 key comes from. Reported on /health.
+// Where the ML-DSA key comes from. Reported on /health.
 const (
 	pqSaved  = "saved"
 	pqPerRun = "per-run"
@@ -137,10 +137,11 @@ type serverConfig struct {
 	sensitive bool
 
 	// hybrid makes /sign return the post-quantum proof set: an eddsa-jcs-2022
-	// proof and an mldsa44-jcs-2024 proof on the same credential.
+	// proof and the ML-DSA proof on the same credential. On by default
+	// (signing.hybrid, -hybrid).
 	hybrid bool
 
-	// postQuantum says where the ML-DSA-44 key comes from: pqSaved with the
+	// postQuantum says where the ML-DSA key comes from: pqSaved with the
 	// identity, pqPerRun (made for this process, as an ephemeral key does), or pqNone.
 	postQuantum string
 
@@ -196,6 +197,10 @@ type serverConfig struct {
 	// consent, when set and not off, asks the person at the machine before
 	// each signature (signing.consent).
 	consent *consentPolicy
+
+	// heartbeats, when set, sends the sidecar's own heartbeats
+	// (heartbeat.client, heartbeat.go); each signature is counted there.
+	heartbeats *sidecarBeats
 }
 
 // decodeSignBody reads a signing request by the Python sidecar's rules and in
@@ -683,13 +688,11 @@ const grantsNotAllowed = "this intent names a delegatee, so it is a grant of aut
 // refused, so a field the sidecar would not act on (a grant under another
 // name, a hand-built chain) is never dropped without a word.
 var signFields = map[string]bool{
-	"intent":            true,
-	"validSeconds":      true,
-	"valid_seconds":     true,
-	"reputationScore":   true,
-	"credentialStatus":  true,
-	"parentCredential":  true,
-	"parent_credential": true,
+	"intent":           true,
+	"validSeconds":     true,
+	"reputationScore":  true,
+	"credentialStatus": true,
+	"parentCredential": true,
 }
 
 // chainNotAccepted refuses hand-built delegation links: the sidecar builds
@@ -718,20 +721,11 @@ func unknownMembers(top map[string]json.RawMessage) string {
 		"credentialStatus and parentCredential"
 }
 
-// parentOf reads the grant a request signs under, from parentCredential (the
-// TypeScript and JSON name) or parent_credential (the Python name): a grant
-// object, or a grant chain (a list of grant objects, root first). null counts
-// as absent.
+// parentOf reads the grant a request signs under, from parentCredential: a
+// grant object, or a grant chain (a list of grant objects, root first). null
+// counts as absent.
 func parentOf(top map[string]json.RawMessage) (parent any, has bool, problem string) {
-	camel, hasCamel := member(top, "parentCredential")
-	snake, hasSnake := member(top, "parent_credential")
-	if hasCamel && hasSnake {
-		return nil, false, "send the grant once, as parentCredential or parent_credential, not both"
-	}
-	raw := camel
-	if hasSnake {
-		raw = snake
-	}
+	raw, _ := member(top, "parentCredential")
 	if raw == nil {
 		return nil, false, ""
 	}
@@ -832,22 +826,12 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 		}
 	}
 
-	// validSeconds (or valid_seconds, the Python name). Left out means the
-	// default; when it is there it must be a whole number above zero: 0, a
-	// negative number, null, a fraction, text or true are refused, never
-	// read as "the default" (signer.ErrInvalidValidSeconds).
+	// validSeconds left out means the default; when it is there it must be a
+	// whole number above zero: 0, a negative number, null, a fraction, text or
+	// true are refused, never read as "the default"
+	// (signer.ErrInvalidValidSeconds).
 	requested := 0
-	_, camel := top["validSeconds"]
-	_, snake := top["valid_seconds"]
-	if camel && snake {
-		h.refuse(w, r, http.StatusBadRequest, "send the lifetime once, as validSeconds or valid_seconds, not both")
-		return
-	}
-	for _, name := range []string{"validSeconds", "valid_seconds"} {
-		raw, ok := top[name]
-		if !ok {
-			continue
-		}
+	if raw, ok := top["validSeconds"]; ok {
 		seconds, whole := wholeInt(raw)
 		if !whole || seconds <= 0 {
 			h.refuse(w, r, http.StatusBadRequest, signer.ErrInvalidValidSeconds.Error())
@@ -942,8 +926,10 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	var cred map[string]any
 	var err error
 	if postQuantum {
-		cred, err = h.signer.SignHybrid(opts)
+		cred, err = h.signer.SignPostQuantum(opts)
 	} else {
+		// signing.hybrid false (or -hybrid=false): the Ed25519 proof alone.
+		opts.PostQuantum = signer.Bool(false)
 		cred, err = h.signer.Sign(opts)
 	}
 	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
@@ -974,7 +960,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	info.validUntil, _ = cred["validUntil"].(string)
 	// The proofs the credential carries, named as the SDKs name them.
 	info.proof = strings.Join(signer.ProofSuites(cred), "+")
-	h.lastSigned.Store(time.Now().UnixNano())
+	h.signedNow()
 	writeJSON(w, answer)
 }
 
@@ -1020,6 +1006,7 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 		"defaultValiditySeconds": h.cfg.defaultValidSeconds,
 		"maxValiditySeconds":     h.cfg.maxValidSeconds,
 		"lastSignedAt":           lastSignedAt,
+		"heartbeat":              h.cfg.heartbeats.health(),
 	})
 }
 
@@ -1030,7 +1017,7 @@ func (h *handler) did(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// pubkey returns the Ed25519 public key and, under "mldsa44" and "slhdsa128",
+// pubkey returns the Ed25519 public key and, under "mldsa" and "slhdsa128",
 // the public keys that check the other proofs of a post-quantum credential.
 func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 	multikey, err := h.signer.PublicKeyMultikey()
@@ -1046,9 +1033,9 @@ func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, out)
 		return
 	}
-	if pq, err := h.signer.PublicKeyMLDSA44Multikey(); err == nil {
-		out["mldsa44"] = map[string]string{
-			"verificationMethod": h.signer.MLDSA44VerificationMethodID(),
+	if pq, err := h.signer.PublicKeyMLDSAMultikey(); err == nil {
+		out["mldsa"] = map[string]string{
+			"verificationMethod": h.signer.MLDSAVerificationMethodID(),
 			"publicKeyMultibase": pq,
 		}
 	}
@@ -1092,8 +1079,8 @@ func (h *handler) didDocument(w http.ResponseWriter, r *http.Request) {
 	// /sign/hybrid signs with these whatever signing.hybrid says, so they are
 	// listed whenever this sidecar can sign post-quantum.
 	if h.cfg.postQuantum != pqNone {
-		pq, err := h.signer.PublicKeyMLDSA44Multikey()
-		add(h.signer.MLDSA44VerificationMethodID(), pq, err)
+		pq, err := h.signer.PublicKeyMLDSAMultikey()
+		add(h.signer.MLDSAVerificationMethodID(), pq, err)
 		slh, err := h.signer.PublicKeySLHDSA128Multikey()
 		add(h.signer.SLHDSA128VerificationMethodID(), slh, err)
 	}

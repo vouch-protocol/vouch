@@ -1,9 +1,7 @@
 """The robotics names every Vouch Protocol SDK shares.
 
-Each shared name is either the same function as an earlier name, or a check
-that is stricter than the earlier one (it always checks a signature). The
-tests run both names on the shared vectors, one case that passes and one that
-fails at least, and attack the two checks that are new.
+These tests run each name on the shared vectors, one case that passes and one
+that fails at least, and attack the checks that always verify a signature.
 """
 
 import copy
@@ -68,26 +66,27 @@ def _when(case):
 
 
 # ---------------------------------------------------------------------------
-# One function, two names
+# The names
 # ---------------------------------------------------------------------------
 
-SAME = [
-    (lifecycle.build_ownership_head, lifecycle.build_custody_head),
-    (lifecycle.verify_ownership_chain, lifecycle.verify_custody_chain),
-    (bundle.build_bundle_custody_transfer, bundle.build_custody_transfer),
-    (bundle.verify_bundle_custody_transfer, bundle.verify_custody_transfer),
-    (bundle.bundle_custody_chain_ok, bundle.custody_chain_ok),
-    (pq.sign_robot_post_quantum, pq.sign_pq),
-    (pq.verify_robot_post_quantum, pq.verify_pq),
-    (pq.is_post_quantum, pq.is_pq),
-    (pq.migrate_to_post_quantum, pq.migrate_to_pq),
-    (root_identity.build_robot_identity_credential, root_identity.build_robot_identity),
+GONE = [
+    (lifecycle, "build_custody_head"),
+    (lifecycle, "verify_custody_chain"),
+    (bundle, "build_custody_transfer"),
+    (bundle, "verify_custody_transfer"),
+    (bundle, "custody_chain_ok"),
+    (pq, "sign_pq"),
+    (pq, "verify_pq"),
+    (pq, "is_pq"),
+    (pq, "migrate_to_pq"),
+    (root_identity, "build_robot_identity"),
 ]
 
 
-@pytest.mark.parametrize("new, old", SAME, ids=lambda f: f.__name__)
-def test_a_shared_name_is_the_earlier_function(new, old):
-    assert new is old
+@pytest.mark.parametrize("module, name", GONE, ids=lambda x: getattr(x, "__name__", x))
+def test_each_function_has_one_name(module, name):
+    assert not hasattr(module, name)
+    assert not hasattr(r, name) and name not in r.__all__
 
 
 def test_the_package_exports_every_shared_name():
@@ -111,7 +110,7 @@ def test_the_package_exports_every_shared_name():
 
 
 # ---------------------------------------------------------------------------
-# The shared vectors, under both names
+# The shared vectors
 # ---------------------------------------------------------------------------
 
 BINDING = _load("binding_vector.json")["cases"]
@@ -122,24 +121,19 @@ MAIN = _load("vector.json")
 @pytest.mark.parametrize(
     "case", [c for c in BINDING if c["kind"] == "ownership_chain"], ids=lambda c: c["name"]
 )
-def test_ownership_chain_vectors_under_both_names(case):
-    answers = []
-    for fn in (lifecycle.verify_custody_chain, lifecycle.verify_ownership_chain):
-        answers.append(
-            fn(
-                case["transfers"],
-                _jwk_map(case["keys"]),
-                robot_did=case["robotDid"],
-                origin_owner=case["originOwner"],
-                custody_head=case["custodyHead"],
-                history_only=case["historyOnly"],
-                now=_when(case),
-            )
-        )
-    assert answers[0] == answers[1]
-    assert answers[1][0] is case["expect"]["ok"]
+def test_ownership_chain_vectors(case):
+    answer = lifecycle.verify_ownership_chain(
+        case["transfers"],
+        _jwk_map(case["keys"]),
+        robot_did=case["robotDid"],
+        origin_owner=case["originOwner"],
+        custody_head=case["custodyHead"],
+        history_only=case["historyOnly"],
+        now=_when(case),
+    )
+    assert answer[0] is case["expect"]["ok"]
     if case["expect"]["ok"] and not case["historyOnly"]:
-        assert answers[1][1] == case["expect"]["currentOwner"]
+        assert answer[1] == case["expect"]["currentOwner"]
 
 
 def test_ownership_vectors_hold_a_pass_and_a_refusal():
@@ -150,42 +144,40 @@ def test_ownership_vectors_hold_a_pass_and_a_refusal():
 @pytest.mark.parametrize(
     "case", [c for c in BINDING if c["kind"] == "bundle_custody"], ids=lambda c: c["name"]
 )
-def test_bundle_custody_vectors_under_both_names(case):
+def test_bundle_custody_vectors(case):
     trusted = case.get("trustedIssuers")
-    answers = [
-        fn(
-            case["transfers"],
-            bundle_id=case["bundleId"],
-            originator=case["originator"],
-            public_keys=_jwk_map(case["keys"]),
-            trusted_issuers=set(trusted) if trusted is not None else None,
-            now=_when(case),
-        )
-        for fn in (bundle.custody_chain_ok, bundle.bundle_custody_chain_ok)
-    ]
-    assert answers == [case["expect"]["ok"]] * 2
+    answer = bundle.bundle_custody_chain_ok(
+        case["transfers"],
+        bundle_id=case["bundleId"],
+        originator=case["originator"],
+        public_keys=_jwk_map(case["keys"]),
+        trusted_issuers=set(trusted) if trusted is not None else None,
+        now=_when(case),
+    )
+    assert answer == case["expect"]["ok"]
 
 
-def test_post_quantum_vector_under_both_names():
+def test_post_quantum_vector():
     cred = MAIN["pq_robot_identity_credential"]
     ed = MAIN["robot_public_key_jwk"]
-    ml = MAIN["robot_mldsa44_public_multikey"]
-    assert pq.is_pq(cred) is pq.is_post_quantum(cred) is True
-    assert pq.verify_pq(cred, ed, ml) is pq.verify_robot_post_quantum(cred, ed, ml) is True
+    ml = MAIN["robot_mldsa_public_multikey"]
+    assert pq.is_post_quantum(cred) is True
+    assert pq.verify_robot_post_quantum(cred, ed, ml) is True
     tampered = copy.deepcopy(cred)
     tampered["credentialSubject"]["serial"] = "SN-FORGED"
-    assert pq.verify_pq(tampered, ed, ml) is pq.verify_robot_post_quantum(tampered, ed, ml) is False
-    classical = MAIN["robot_identity_credential"]
-    assert pq.is_pq(classical) is pq.is_post_quantum(classical) is False
+    assert pq.verify_robot_post_quantum(tampered, ed, ml) is False
+    assert pq.is_post_quantum(MAIN["robot_identity_credential"]) is False
 
 
 # ---------------------------------------------------------------------------
-# Builders under the shared names
+# Builders
 # ---------------------------------------------------------------------------
 
 
 def test_sign_robot_post_quantum_makes_two_signatures_that_verify():
-    kp, robot = _party("robot.example.com")
+    # The robot holds its own ML-DSA key: a key is never made up on the spot.
+    kp = generate_identity(domain="robot.example.com", post_quantum=True)
+    robot = Signer.from_keypair(kp)
     body = {k: v for k, v in MAIN["robot_identity_credential"].items() if k != "proof"}
     body["issuer"] = robot.did
     signed = pq.sign_robot_post_quantum(body, robot)
@@ -193,7 +185,7 @@ def test_sign_robot_post_quantum_makes_two_signatures_that_verify():
         pq.CLASSICAL_CRYPTOSUITE,
         pq.POST_QUANTUM_CRYPTOSUITE,
     ]
-    ml = robot.public_key_mldsa44()
+    ml = robot.public_key_mldsa()
     assert pq.verify_robot_post_quantum(signed, kp.public_key_jwk, ml) is True
     other_kp, _ = _party("other.example.com")
     assert pq.verify_robot_post_quantum(signed, other_kp.public_key_jwk, ml) is False
@@ -201,7 +193,7 @@ def test_sign_robot_post_quantum_makes_two_signatures_that_verify():
     assert pq.is_post_quantum(migrated) is True
 
 
-def test_bundle_custody_transfer_builds_and_verifies_under_the_shared_names():
+def test_bundle_custody_transfer_builds_and_verifies():
     kp, relay = _party("relay.example.com")
     t = bundle.build_bundle_custody_transfer(
         relay, bundle_id="bundle-9", previous_custodian="did:web:origin.example.com", epoch=1
@@ -216,7 +208,7 @@ def test_bundle_custody_transfer_builds_and_verifies_under_the_shared_names():
     )
 
 
-def test_ownership_head_confirms_the_owner_under_the_shared_names():
+def test_ownership_head_confirms_the_owner():
     fleet_kp, fleet = _party("fleet.example.com")
     buyer_kp, buyer = _party("buyer.example.com")
     car_kp, car = _party("car.example.com")
@@ -276,7 +268,7 @@ def test_perception_append_goes_through_record():
 
 
 # ---------------------------------------------------------------------------
-# The robot identity chain: pinned_keys and its earlier name
+# The robot identity chain: pinned_keys
 # ---------------------------------------------------------------------------
 
 
@@ -313,34 +305,18 @@ def _chain(s, **kw):
     )
 
 
-def test_pinned_keys_verify_a_did_web_maker_as_trusted_roots_does():
+def test_pinned_keys_verify_a_did_web_maker():
     s = _chain_scenario()
-    keys = s[5]
-    by_new = _chain(s, pinned_keys=keys)
-    by_old = _chain(s, trusted_roots=keys)
-    assert by_new == by_old
-    assert by_new.ok is True and by_new.hardware_rooted is True
+    result = _chain(s, pinned_keys=s[5])
+    assert result.ok is True and result.hardware_rooted is True
 
 
-def test_without_the_makers_key_the_chain_is_refused_under_both_names():
+def test_without_the_makers_key_the_chain_is_refused():
     s = _chain_scenario()
     stranger_kp, _ = _party("maker.example.com")
     wrong = {next(iter(s[5])): stranger_kp.public_key_jwk}
-    for kw in ({}, {"pinned_keys": wrong}, {"trusted_roots": wrong}):
+    for kw in ({}, {"pinned_keys": wrong}):
         assert _chain(s, **kw).ok is False, kw
-
-
-def test_pinned_keys_and_trusted_roots_together_are_refused_before_reading():
-    with pytest.raises(TypeError, match="pinned_keys or trusted_roots"):
-        root_identity.verify_robot_identity_chain(
-            "not a credential",
-            None,
-            42,
-            trusted_root="did:key:z6MkfakefakefakefakefakefakefakefakefakefakefakeF",
-            robot_public_key=None,
-            pinned_keys={},
-            trusted_roots={},
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -361,6 +337,8 @@ def scope_setup():
         shift_windows=[{"start": "06:00", "end": "18:00"}],
         valid_from=T0,
         valid_seconds=3600,
+        # A module fixture runs before the per-test opt-out.
+        post_quantum=False,
     )
     return kp, maker, cred, {kp.did: kp.public_key_jwk}
 
@@ -551,7 +529,7 @@ STATUS = [c for c in PARITY if c["kind"] == "status_check"]
 
 
 @pytest.mark.parametrize("case", [c for c in STATUS if c["keys"]], ids=lambda c: c["name"])
-def test_status_vectors_with_keys_under_both_names(case):
+def test_status_vectors_with_keys(case):
     resolver = _resolver(case["keys"])
     answers = []
     for check in (
@@ -576,7 +554,7 @@ def test_status_vectors_hold_revoked_clear_and_an_error():
 
 def test_an_edited_list_is_never_read_by_the_signed_check():
     case = next(c for c in STATUS if c["keys"] is None)
-    # The earlier name reads it when it is given no keys.
+    # The plain check reads it when it is given no keys.
     assert revocation.check_credential_status(case["credential"], case["statusList"]) is True
     with pytest.raises(TypeError, match="key_resolver"):
         revocation.check_robot_credential_status(

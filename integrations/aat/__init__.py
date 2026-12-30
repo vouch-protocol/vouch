@@ -1,59 +1,128 @@
-"""AAT <-> Vouch interop adapter.
+"""AAT <-> Vouch Protocol interop adapter.
 
-Verifies an Attenuating Authorization Token chain against its root trust
-anchor using the AAT reference implementation, turns the leaf's authority into
-Vouch Shield rules, enforces them before a tool call runs, and links the
-resulting Vouch credential back to the AAT that authorised the action.
+Supports both:
 
-See ``README.md`` for what AAT is and ``DESIGN.md`` for the mapping and its
-lossy rows.
+1. **IETF AAT -02 (JWS profile)** in :mod:`integrations.aat.aat_jws` (no
+   ``tenuo`` dependency required): independent Section 8 verification, offline
+   derivation, Proof-of-Possession signing, and bridging into Vouch Protocol
+   job cards, shared counters, and signed credentials.
+2. **Legacy CBOR / Tenuo adapter** in :mod:`integrations.aat.aat_chain` and
+   :mod:`integrations.aat.aat_to_shield` (loaded lazily so importing the AAT -02
+   JWS modules works without installing ``tenuo``).
+
+See ``README.md`` and ``DESIGN.md`` for details.
 """
 
-from .aat_chain import (
-    AatBadSignature,
-    AatBrokenChain,
-    AatError,
-    AatExpired,
-    AatMalformedChain,
-    AatPopMismatch,
-    AatUntrustedRoot,
-    AatWidenedScope,
-    ChainDocument,
-    VerifiedChain,
-    load_chain_document,
-    verify_chain,
-    verify_chain_file,
-)
-from .aat_to_shield import AatDecision, AatGate, ShieldRules, leaf_to_shield_rules
-from .credential_link import (
-    AAT_LINK_KEY,
-    attach_aat_link,
-    build_aat_link,
-    extract_aat_link,
-    sign_with_aat_link,
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+from .aat_jws import (
+    AAT_AUTH_DETAIL_TYPE,
+    AAT_POP_TYP,
+    AAT_SPEC,
+    AAT_TYP,
+    DEFAULT_ALLOWED_ALGS,
+    DEFAULT_MAX_CHAIN_SIZE,
+    DEFAULT_MAX_CONSTRAINT_DEPTH,
+    DEFAULT_MAX_DELEGATION_DEPTH,
+    DEFAULT_MAX_IAT_SKEW,
+    DEFAULT_MAX_TOKEN_LIFETIME,
+    DEFAULT_MAX_TOKEN_SIZE,
+    DEFAULT_POP_WINDOW,
+    JWK_THUMBPRINT_URI_PREFIX,
+    MAX_JSON_DEPTH,
+    AatJwsResult,
+    JsonNumber,
+    TrustAnchor,
+    VerificationParams,
+    VerificationPolicy,
+    VerifiedJwsToken,
+    derive_token,
+    ed25519_public_jwk,
+    is_admissible_number,
+    jwk_thumbprint,
+    jwk_thumbprint_uri,
+    mint_root_token,
+    parse_strict_json,
+    sign_pop_jwt,
+    verify_presentation,
+    verify_root_token,
 )
 
-__all__ = [
-    "AatBadSignature",
-    "AatBrokenChain",
-    "AatError",
-    "AatExpired",
-    "AatMalformedChain",
-    "AatPopMismatch",
-    "AatUntrustedRoot",
-    "AatWidenedScope",
-    "ChainDocument",
-    "VerifiedChain",
-    "load_chain_document",
-    "verify_chain",
-    "verify_chain_file",
-    "AatDecision",
-    "AatGate",
-    "ShieldRules",
-    "leaf_to_shield_rules",
-    "AAT_LINK_KEY",
-    "attach_aat_link",
-    "build_aat_link",
-    "extract_aat_link",
-    "sign_with_aat_link",
-]
+from .aat_jws_bridge import AatVouchBridge, BridgeDecision
+
+_LAZY = {
+    # Legacy Tenuo CBOR adapter (optional `tenuo` dependency)
+    "AatBadSignature": "integrations.aat.aat_chain",
+    "AatBrokenChain": "integrations.aat.aat_chain",
+    "AatError": "integrations.aat.aat_chain",
+    "AatExpired": "integrations.aat.aat_chain",
+    "AatMalformedChain": "integrations.aat.aat_chain",
+    "AatPopMismatch": "integrations.aat.aat_chain",
+    "AatUntrustedRoot": "integrations.aat.aat_chain",
+    "AatWidenedScope": "integrations.aat.aat_chain",
+    "ChainDocument": "integrations.aat.aat_chain",
+    "VerifiedChain": "integrations.aat.aat_chain",
+    "load_chain_document": "integrations.aat.aat_chain",
+    "verify_chain": "integrations.aat.aat_chain",
+    "verify_chain_file": "integrations.aat.aat_chain",
+    "AatDecision": "integrations.aat.aat_to_shield",
+    "AatGate": "integrations.aat.aat_to_shield",
+    "ShieldRules": "integrations.aat.aat_to_shield",
+    "leaf_to_shield_rules": "integrations.aat.aat_to_shield",
+    # Credential linking (supports both VerifiedJwsToken chains and VerifiedChain)
+    "AAT_LINK_KEY": "integrations.aat.credential_link",
+    "attach_aat_link": "integrations.aat.credential_link",
+    "build_aat_link": "integrations.aat.credential_link",
+    "extract_aat_link": "integrations.aat.credential_link",
+    "sign_with_aat_link": "integrations.aat.credential_link",
+}
+
+__all__ = sorted(
+    [
+        "AAT_AUTH_DETAIL_TYPE",
+        "AAT_POP_TYP",
+        "AAT_SPEC",
+        "AAT_TYP",
+        "AatVouchBridge",
+        "BridgeDecision",
+        "DEFAULT_ALLOWED_ALGS",
+        "DEFAULT_MAX_CHAIN_SIZE",
+        "DEFAULT_MAX_CONSTRAINT_DEPTH",
+        "DEFAULT_MAX_DELEGATION_DEPTH",
+        "DEFAULT_MAX_IAT_SKEW",
+        "DEFAULT_MAX_TOKEN_LIFETIME",
+        "DEFAULT_MAX_TOKEN_SIZE",
+        "DEFAULT_POP_WINDOW",
+        "JWK_THUMBPRINT_URI_PREFIX",
+        "MAX_JSON_DEPTH",
+        "AatJwsResult",
+        "JsonNumber",
+        "TrustAnchor",
+        "VerificationParams",
+        "VerificationPolicy",
+        "VerifiedJwsToken",
+        "derive_token",
+        "ed25519_public_jwk",
+        "is_admissible_number",
+        "jwk_thumbprint",
+        "jwk_thumbprint_uri",
+        "mint_root_token",
+        "parse_strict_json",
+        "sign_pop_jwt",
+        "verify_presentation",
+        "verify_root_token",
+        *_LAZY,
+    ]
+)
+
+
+def __getattr__(name: str) -> Any:
+    module_name = _LAZY.get(name)
+    if module_name is None:
+        raise AttributeError(f"module 'integrations.aat' has no attribute {name!r}")
+    value = getattr(importlib.import_module(module_name), name)
+    globals()[name] = value
+    return value

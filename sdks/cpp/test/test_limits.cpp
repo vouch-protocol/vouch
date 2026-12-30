@@ -13,6 +13,7 @@
 #include "vouch_governor.hpp"
 #include "vouch_pacing.hpp"
 #include "vouch_reputation.hpp"
+#include "vouch_trust.hpp"
 
 using vouch::detail::Json;
 namespace fs = std::filesystem;
@@ -133,8 +134,8 @@ static void the_shared_budget_vectors_hold() {
 }
 
 struct Money {
-  vouch::Agent boss = vouch::Agent::create();
-  vouch::Agent agent = vouch::Agent::create();
+  vouch::AgentIdentity boss = vouch::AgentIdentity::create();
+  vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   std::string key = multikey_of(boss.did());
   std::string credential;
 
@@ -300,14 +301,14 @@ static void a_whole_number_from_the_core_is_exact() {
 // -- pacing ------------------------------------------------------------------------
 
 struct Holders {
-  std::vector<vouch::Agent> all;
+  std::vector<vouch::AgentIdentity> all;
   std::vector<std::string> dids;
   std::string keys;
 
   Holders() {
     Json by = Json::object();
     for (int n = 0; n < 3; n++) {
-      all.push_back(vouch::Agent::create());
+      all.push_back(vouch::AgentIdentity::create());
       dids.push_back(all.back().did());
       by.set(dids.back(), Json::text(multikey_of(dids.back())));
     }
@@ -430,7 +431,7 @@ static void the_shared_reputation_vectors_hold() {
 
 static void a_score_and_a_ledger_work() {
   namespace rep = vouch::reputation;
-  const vouch::Agent bank = vouch::Agent::create(), agent = vouch::Agent::create();
+  const vouch::AgentIdentity bank = vouch::AgentIdentity::create(), agent = vouch::AgentIdentity::create();
   const std::string path = (scratch / "scores.json").string();
   const auto engine = [&] {
     rep::ReputationEngine out;
@@ -484,7 +485,7 @@ static void a_score_and_a_ledger_work() {
 // the Rust ledger does.
 static void a_receipt_whose_issuer_is_an_object_is_admitted() {
   namespace rep = vouch::reputation;
-  const vouch::Agent bank = vouch::Agent::create(), agent = vouch::Agent::create();
+  const vouch::AgentIdentity bank = vouch::AgentIdentity::create(), agent = vouch::AgentIdentity::create();
   const std::string key = multikey_of(bank.did());
   Json params = Json::object();
   params.set("agent", Json::text(agent.did()));
@@ -517,9 +518,9 @@ static void a_receipt_whose_issuer_is_an_object_is_admitted() {
 // and another interaction from the same issuer, still count.
 static void a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived() {
   namespace rep = vouch::reputation;
-  const vouch::Agent bank = vouch::Agent::create(), shop = vouch::Agent::create(), arbiter = vouch::Agent::create();
+  const vouch::AgentIdentity bank = vouch::AgentIdentity::create(), shop = vouch::AgentIdentity::create(), arbiter = vouch::AgentIdentity::create();
   const std::string agent = "did:web:agent.example";
-  const auto receipt = [&](const vouch::Agent& by, const char* interaction) {
+  const auto receipt = [&](const vouch::AgentIdentity& by, const char* interaction) {
     Json params = Json::object();
     params.set("agent", Json::text(agent));
     params.set("interactionId", Json::text(interaction));
@@ -567,12 +568,27 @@ static vouch::RecordSigner person(const Json& vector, const char* name) {
   Json ask = Json::object();
   ask.set("text", Json::text(multikey_of(did)));
   const Json read = vouch::guard_detail::ask_core(vouch_identity_rules, "publicKey", std::move(ask));
-  return vouch::RecordSigner(did, read.at("publicKey").as_text(),
+  return vouch::detail::RecordSignerAccess::with_mldsa(
+      vouch::RecordSigner(did, read.at("publicKey").as_text(),
                              [b64 = vouch::detail::base64_encode(seed)](const std::string& input) {
                                char* err = nullptr;
                                return vouch::detail::take(
                                    vouch_ed25519_sign(b64.c_str(), input.c_str(), &err), err);
-                             });
+                             }),
+      one.at("mldsaSecretKey").as_text(), one.at("mldsaPublicKey").as_text());
+}
+
+// The trust.keys pins of identities: a did:key names only its Ed25519 key, so
+// the ML-DSA key is pinned beside it.
+static std::string pins_of(std::initializer_list<const vouch::AgentIdentity*> people) {
+  Json pins = Json::object();
+  for (const vouch::AgentIdentity* one : people) {
+    Json& pin = pins.set(one->did(), Json::object());
+    pin.set("ed25519", Json::text(multikey_of(one->did())));
+    pin.set("mldsa", Json::text(vouch::multikey::encode_mldsa_public(
+                         vouch::detail::base64_bytes(one->mldsa_public_key_b64()))));
+  }
+  return pins.dump();
 }
 
 // A guard whose clock the test moves.
@@ -592,6 +608,7 @@ static vouch::Policy bank_policy(const Json& vector) {
   Json& tools = params.set("tools", Json::object());
   tools.set("send_email", Json::text("routine"));
   tools.set("transfer", Json::text("routine"));
+  params.set("keys", vector.at("pins"));
   return gov::tool_policy(params.dump());
 }
 
@@ -664,6 +681,7 @@ static void compiling_signing_and_checking_a_task() {
   };
   CHECK_THROWS(sign("{\"to_account\": \"LANDLORD-7\", \"amount\": 1201}"));
   const std::string call = sign(arguments);
+  CHECK(Json::parse(call).at("proof").as_list().size() == 2);  // both proofs
   CHECK(!check.check(call, "transfer", "{\"to_account\": \"EVE\", \"amount\": 1200}").allowed());
   const vouch::Decision first = check.check(call, "transfer", arguments);
   CHECK(first.allowed());
@@ -698,7 +716,8 @@ static void every_input_of_the_shared_vector_gets_its_level() {
       from = member(signed_one->at("credential"), "validFrom", from);
     }
     const auto now = std::make_shared<Clock>(at_time(from));
-    const vouch::Guard guard = guard_at(gov::input_policy(owner.did(), governor.did()), now);
+    const vouch::Guard guard =
+        guard_at(gov::input_policy(owner.did(), governor.did(), std::nullopt, vector.at("pins").dump()), now);
     gov::InputLevels levels(guard, owner.did());
     levels.worker_did(worker.did());
     const std::string got = levels.assign(one.at("request").dump());
@@ -710,14 +729,15 @@ static void every_input_of_the_shared_vector_gets_its_level() {
 }
 
 static void an_owner_request_counts_once() {
-  const vouch::Agent owner = vouch::Agent::create(), governor = vouch::Agent::create();
+  const vouch::AgentIdentity owner = vouch::AgentIdentity::create(), governor = vouch::AgentIdentity::create();
   const auto now = std::make_shared<Clock>(std::chrono::system_clock::now());
   const std::string content = "\"pay the rent\"";
   Json request = Json::object();
   request.set("owner_policy", Json::text("pay the rent"));
   request.set("owner_signature", Json::object())
       .set("credential", Json::parse(gov::sign_owner_request(owner, content, governor.did())));
-  const vouch::Guard guard = guard_at(gov::input_policy(owner.did(), governor.did()), now);
+  const vouch::Guard guard =
+      guard_at(gov::input_policy(owner.did(), governor.did(), std::nullopt, pins_of({&owner})), now);
   *now = std::chrono::system_clock::now();
   const gov::InputLevels levels(guard, owner.did());
   CHECK(Json::parse(levels.assign(request.dump())).at("denied").dump() == "[]");
@@ -817,13 +837,13 @@ static void the_epoch_cases_of_the_shared_vector_hold() {
 }
 
 static void a_cancel_after_a_restart_reaches_the_tools_and_a_wrong_key_does_not() {
-  const vouch::Agent governor = vouch::Agent::create(), other = vouch::Agent::create();
+  const vouch::AgentIdentity governor = vouch::AgentIdentity::create(), other = vouch::AgentIdentity::create();
   const std::string worker = "did:web:worker.example";
   Json trusted = Json::array();
   trusted.push(Json::text(governor.did()));
   const auto tool = std::make_shared<vouch::AuthorityEpochs>(trusted.dump());
   const std::string path = (scratch / "epochs.json").string();
-  const auto open = [&](const vouch::Agent& signer) {
+  const auto open = [&](const vouch::AgentIdentity& signer) {
     auto out = std::make_unique<gov::IssuingEpochs>(signer, gov::publish_to({tool}));
     out->store(std::make_shared<vouch::FileLimitStore>(path));
     return out;
@@ -903,7 +923,7 @@ static void the_shared_census_vectors_hold() {
     CHECK(vouch::pacing::census_device_dids(dumps_of(one.at("enrollments"))) == texts_of(one.at("deviceDids")));
   }
 
-  const vouch::Agent owner = vouch::Agent::create();
+  const vouch::AgentIdentity owner = vouch::AgentIdentity::create();
   Json own = Json::object();
   own.set(owner.did(), Json::text(multikey_of(owner.did())));
   const std::string record =

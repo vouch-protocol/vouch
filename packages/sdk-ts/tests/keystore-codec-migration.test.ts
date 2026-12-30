@@ -1,8 +1,8 @@
 /**
- * Identity files saved before the move to the registered ML-DSA-44 multicodec
- * (0x1210) hold the post-quantum public key under the retired code 0x1207.
- * They keep loading: the reader re-encodes the key under 0x1210 (the raw key
- * is unchanged), and the next save writes 0x1210. Nothing else reads 0x1207.
+ * ML-DSA public keys in a saved identity file are written in base64url ("u")
+ * under the registered multicodec (0x1210 for ML-DSA-44), as the W3C draft
+ * writes them. A file that holds one in base58btc ("z"), under the registered
+ * code or the retired 0x1207, is refused with the reason, never re-encoded.
  */
 import * as fs from 'fs';
 import * as os from 'os';
@@ -10,8 +10,8 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { currentMlDsa44Multikey, EncryptedFileKeyStore } from '../src/keystore';
-import { b58decode, b58encode, decode, MLDSA44_PUB_PREFIX, multicodecVarint } from '../src/multikey';
+import { EncryptedFileKeyStore } from '../src/keystore';
+import { b58encode, decode, MLDSA44_PUB_PREFIX, multicodecVarint, REASON_PQ_KEY_NOT_BASE64URL } from '../src/multikey';
 
 // Files written here are the owner's alone, as the tools write them: a
 // private key file others can read is refused.
@@ -27,9 +27,10 @@ afterAll(() => {
 const FIXTURES = path.join(__dirname, 'fixtures', 'keystore');
 const expected = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-identity.json'), 'utf8'));
 
-function retired(multikey: string): string {
+/** The same raw key in base58btc ("z") under `code`. */
+function base58(multikey: string, code: number): string {
   const raw = decode(multikey).rawKey;
-  return 'z' + b58encode(new Uint8Array([...multicodecVarint(0x1207), ...raw]));
+  return 'z' + b58encode(new Uint8Array([...multicodecVarint(code), ...raw]));
 }
 
 let dir: string;
@@ -40,39 +41,35 @@ afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-describe('the retired ML-DSA-44 code in saved identity files', () => {
+describe('ML-DSA keys in saved identity files', () => {
   it('the registered code is 0x1210, as an unsigned varint', () => {
     expect(Buffer.from(MLDSA44_PUB_PREFIX).toString('hex')).toBe(
       Buffer.from(multicodecVarint(0x1210)).toString('hex')
     );
   });
 
-  it('is refused by the multikey decoder everywhere else', () => {
-    expect(() => decode(retired(expected.main.mldsa44_public_key))).toThrow(/Unknown multicodec/);
+  it('the fixture key is written in base64url', () => {
+    expect(expected.main.mldsa_public_key.startsWith('u')).toBe(true);
+    expect(decode(expected.main.mldsa_public_key).algorithm).toBe('ML-DSA-44');
   });
 
-  it('a saved row with the retired code loads under 0x1210 and is saved back that way', async () => {
-    const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
-    const current = data.keys[0].public_key as string;
-    data.keys[0].public_key = retired(current);
-    const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
-    const file = store.filename(expected.main.did);
-    fs.writeFileSync(file, JSON.stringify(data));
-
-    const loaded = await store.load(expected.main.did);
-    const pq = loaded.additionalKeys![0];
-    expect(pq.publicKey).toBe(current);
-    expect(Buffer.from(decode(pq.publicKey).rawKey).equals(Buffer.from(decode(current).rawKey))).toBe(true);
-
-    fs.rmSync(file);
-    await store.save(loaded);
-    const written = JSON.parse(fs.readFileSync(file, 'utf8'));
-    const prefix = b58decode((written.keys[0].public_key as string).slice(1)).slice(0, 2);
-    expect(Buffer.from(prefix).toString('hex')).toBe(Buffer.from(MLDSA44_PUB_PREFIX).toString('hex'));
+  it('a base58btc key is refused by the multikey decoder, with the reason', () => {
+    expect(() => decode(base58(expected.main.mldsa_public_key, 0x1210))).toThrow(REASON_PQ_KEY_NOT_BASE64URL);
+    expect(() => decode(base58(expected.main.mldsa_public_key, 0x1207))).toThrow();
   });
 
-  it('leaves any other text unchanged', () => {
-    expect(currentMlDsa44Multikey('not-a-multikey')).toBe('not-a-multikey');
-    expect(currentMlDsa44Multikey(expected.main.mldsa44_public_key)).toBe(expected.main.mldsa44_public_key);
-  });
+  for (const [name, code] of [['the registered code', 0x1210], ['the retired code', 0x1207]] as const) {
+    it(`a saved row in base58btc under ${name} is refused, not re-encoded`, async () => {
+      const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
+      data.keys[0].public_key = base58(data.keys[0].public_key as string, code);
+      const store = new EncryptedFileKeyStore({ keyDir: dir });
+      fs.writeFileSync(store.filename(expected.main.did), JSON.stringify(data));
+      await expect(store.load(expected.main.did)).rejects.toThrow(/ML-DSA/);
+      if (code === 0x1210) {
+        await expect(store.load(expected.main.did)).rejects.toThrow(
+          `saved ML-DSA-44 public key: ${REASON_PQ_KEY_NOT_BASE64URL}`
+        );
+      }
+    });
+  }
 });

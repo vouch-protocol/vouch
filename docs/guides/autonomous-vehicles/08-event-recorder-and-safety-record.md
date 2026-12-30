@@ -55,11 +55,13 @@ def new_signer() -> Signer:
     return Signer.from_keypair(generate_identity())
 ```
 
-**1. Record events and seal the recorder.** `BlackBoxLog.append` encrypts each payload and links the entry. `build_blackbox_head` signs the head and count. `verify_blackbox_head` checks the entries against that signed head with no key. Only `open_entry` with the right key reads a payload. A long recording is checked from a file in segments with `verify_log_stream`, in constant memory.
+**1. Record events and seal the recorder.** `BlackBoxLog.append` encrypts each payload and links the entry. `build_blackbox_head` signs the head and count. `verify_blackbox_head` checks the entries against that signed head with no key. Only `open_entry` with the right key reads a payload. A long recording is checked from a file in segments with `verify_log_stream`, in constant memory. Every signed record in this guide is now checked with the car's ML-DSA key too.
 
 ```python
 car = new_signer()
 car_key = {car.did: car.get_public_key_multikey()}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+car_mldsa = {car.did: car.public_key_mldsa_multikey()}
 
 # 1. The recorder. The key stays with the operator (or an escrow agent).
 key = os.urandom(32)
@@ -71,7 +73,7 @@ recorder.append("controller", {"mode": "autonomous"})
 head = build_blackbox_head(car, recorder)
 entries = recorder.entries()
 
-ok, _ = verify_blackbox_head(head, car_key, entries=entries)
+ok, _ = verify_blackbox_head(head, car_key, entries=entries, mldsa_keys=car_mldsa)
 print("1. recorder matches the car's signed head (no key needed):", ok)
 print("   brake entry, read with the key:", recorder.open_entry(entries[2]))
 
@@ -79,7 +81,7 @@ edited = copy.deepcopy(entries)
 edited[1]["event"] = "nothing"
 ok, reason = verify_blackbox_chain(edited)
 print("   an entry edited after the crash:", ok, "|", reason)
-ok, reason = verify_blackbox_head(head, car_key, entries=entries[:2])
+ok, reason = verify_blackbox_head(head, car_key, entries=entries[:2], mldsa_keys=car_mldsa)
 print("   the last two entries cut off:", ok, "|", reason)
 try:
     BlackBoxLog(os.urandom(32)).open_entry(entries[2])
@@ -93,7 +95,9 @@ with tempfile.TemporaryDirectory() as tmp:
     with open(path, "w") as fh:
         for e in entries:
             fh.write(json.dumps(e) + "\n")
-    ok, _ = verify_log_stream(path, head_credential=head, robot_public_key=car_key)
+    ok, _ = verify_log_stream(
+        path, head_credential=head, robot_public_key=car_key, mldsa_keys=car_mldsa
+    )
     print("   recorder file checked in segments:", ok)
 ```
 
@@ -108,7 +112,9 @@ ledger.append("maintenance", severity="info", details={"what": "lidar recalibrat
 ledger.append("incident", severity="high", details={"what": "low-speed contact, parked car"})
 summary = summarize_entries(ledger.entries(), head=ledger.head())
 record = build_safety_record(car, robot_did=car.did, summary=summary)
-ok, sub = verify_safety_record(record, car_key, entries=ledger.entries(), robot_did=car.did)
+ok, sub = verify_safety_record(
+    record, car_key, entries=ledger.entries(), robot_did=car.did, mldsa_keys=car_mldsa
+)
 counts = {k: v for k, v in sub["eventCounts"].items() if v}
 print("2. safety record verifies against the ledger:", ok, "| events:", counts)
 
@@ -117,7 +123,9 @@ cleaner = dict(summary, totalEvents=summary["totalEvents"] - 1)
 cleaner["eventCounts"] = dict(summary["eventCounts"], incident=0)
 cleaner["severityCounts"] = dict(summary["severityCounts"], high=0)
 whitewashed = build_safety_record(car, robot_did=car.did, summary=cleaner)
-ok, _ = verify_safety_record(whitewashed, car_key, entries=ledger.entries(), robot_did=car.did)
+ok, _ = verify_safety_record(
+    whitewashed, car_key, entries=ledger.entries(), robot_did=car.did, mldsa_keys=car_mldsa
+)
 print("   a summary that leaves out the incident:", ok)
 ```
 
@@ -136,7 +144,7 @@ beat = build_robot_heartbeat(
     motion_digest=motion.digest(),
     interval_seconds=60,
 )
-ok, _ = verify_robot_heartbeat(beat, car_key)
+ok, _ = verify_robot_heartbeat(beat, car_key, mldsa_keys=car_mldsa)
 print("3. heartbeat verifies:", ok, "| car counts as live:", is_live(beat))
 
 fast = MotionCollector(scope=limits)
@@ -149,7 +157,7 @@ beat2 = build_robot_heartbeat(
     motion_digest=fast.digest(),
     interval_seconds=60,
 )
-ok, _ = verify_robot_heartbeat(beat2, car_key)
+ok, _ = verify_robot_heartbeat(beat2, car_key, mldsa_keys=car_mldsa)
 print("   fresh heartbeat but a limit was broken:", ok, "| live:", is_live(beat2))
 ```
 

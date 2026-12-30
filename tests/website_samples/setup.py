@@ -100,6 +100,12 @@ for _who, _domain in [
     )
 for _who in "robot authority assessor".split():
     _add(f"{_who}_key", f"{_who}_key = {{{_who}.did: {_who}.get_public_key_multikey()}}", [_who])
+    # Robot credentials carry two proofs; a check needs the ML-DSA key too.
+    _add(
+        f"{_who}_mldsa",
+        f"{_who}_mldsa = {{{_who}.did: {_who}.public_key_mldsa_multikey()}}",
+        [_who],
+    )
 _add("robot_did", "robot_did = robot.did", ["robot"])
 _add("authority_did", "authority_did = authority.did", ["authority"])
 _add("peer_did", "peer_did = 'did:web:peer.example.com'")
@@ -113,7 +119,10 @@ _add(
 _add(
     "scope",
     "from vouch.profiles.robotics import verify_physical_scope_credential\n"
-    "_ok, scope = verify_physical_scope_credential(scope_cred, authority.get_public_key_multikey())",
+    "_ok, scope = verify_physical_scope_credential(scope_cred, "
+    "{authority.did: authority.get_public_key_multikey()}, "
+    "mldsa_keys={authority.did: authority.public_key_mldsa_multikey()})\n"
+    "assert _ok",
     ["scope_cred"],
 )
 _add(
@@ -226,3 +235,15 @@ _add(
 )
 _add("sign_tools", "from vouch.integrations.langchain import sign_tools")
 _add("request", "class request:\n    headers = {}")
+_add(
+    "crm_lookup",
+    "def crm_lookup(customer_id: str) -> str:\n    return 'found ' + customer_id",
+)
+_add("send_email", "def send_email(to: str, body: str) -> str:\n    return 'sent'")
+_add("show_and_ask", "def show_and_ask(screen):\n    return True")
+_add(
+    "card",
+    "card = owner.job_card('Look up 20 customers and email Asha', to=agent.did, "
+    "tools=[crm_lookup, send_email], target='acme-dev', approve=lambda screen, body: True)",
+    ["owner", "agent", "crm_lookup", "send_email"],
+)

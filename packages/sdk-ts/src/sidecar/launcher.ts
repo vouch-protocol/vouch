@@ -165,8 +165,6 @@ export interface FindOptions extends PlatformOptions {
   log?: (line: string) => void;
 }
 
-export type DownloadOptions = FindOptions;
-
 function executable(file: string): boolean {
   try {
     if (!fs.statSync(file).isFile()) return false;
@@ -528,7 +526,7 @@ function sameDigest(a: string, b: string): boolean {
  */
 export async function downloadSidecarBinary(
   env: NodeJS.ProcessEnv = process.env,
-  opts: DownloadOptions = {}
+  opts: FindOptions = {}
 ): Promise<string> {
   const log = opts.log ?? ((line: string) => process.stderr.write(`${line}\n`));
   const tag = platformTag(opts);
@@ -737,7 +735,7 @@ export function findSidecarBinary(env: NodeJS.ProcessEnv = process.env, opts: Fi
  * is not set, downloadSidecarBinary. */
 export async function findOrDownloadSidecarBinary(
   env: NodeJS.ProcessEnv = process.env,
-  opts: DownloadOptions = {}
+  opts: FindOptions = {}
 ): Promise<string> {
   try {
     return findSidecarBinary(env, opts);
