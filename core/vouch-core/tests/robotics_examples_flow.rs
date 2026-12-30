@@ -13,13 +13,13 @@ use sha2::{Digest, Sha256};
 
 use vouch_core::keys::Ed25519KeyPair;
 use vouch_core::robotics::{
-    build_conformance_attestation, build_perception_attestation, build_physical_scope_credential,
-    build_provenance_attestation, build_robot_heartbeat, build_safety_record, check_conformance,
-    check_physical_action, hash_frame, mint_robot_identity, robot_identity_binding,
-    verify_blackbox_chain, verify_conformance_attestation, BlackBoxLog,
-    BuildConformanceAttestation, BuildPerception, BuildPhysicalScope, BuildProvenance,
-    BuildRobotHeartbeat, BuildSafetyRecord, MintRobotIdentity, MotionCollector, MotionSample,
-    PerceptionLog, PhysicalAction, SafetyEventLog,
+    build_conformance_attestation, build_killswitch_credential, build_perception_attestation,
+    build_physical_scope_credential, build_provenance_attestation, build_robot_heartbeat,
+    build_safety_record, check_conformance, check_physical_action, hash_frame, mint_robot_identity,
+    robot_identity_binding, verify_blackbox_chain, verify_conformance_attestation, BlackBoxLog,
+    BuildConformanceAttestation, BuildKillswitch, BuildPerception, BuildPhysicalScope,
+    BuildProvenance, BuildRobotHeartbeat, BuildSafetyRecord, MintRobotIdentity, MotionCollector,
+    MotionSample, PerceptionLog, PhysicalAction, SafetyEventLog,
 };
 use vouch_core::robotics_verify::Keys;
 
@@ -59,8 +59,9 @@ fn scope_credential() -> Value {
     .expect("build scope")
 }
 
-/// The six-credential evidence pack the example assembles: identity,
-/// provenance, scope, safety record, heartbeat, and perception provenance.
+/// The seven-credential evidence pack the example assembles: identity,
+/// provenance, scope, safety record, emergency stop, heartbeat, and perception
+/// provenance.
 fn evidence_pack() -> Vec<Value> {
     let robot_kp = Ed25519KeyPair::from_seed(&ROBOT_SEED);
     let root_kp = Ed25519KeyPair::from_seed(&ROOT_SEED);
@@ -121,6 +122,20 @@ fn evidence_pack() -> Vec<Value> {
     )
     .expect("build safety record");
 
+    let killswitch = build_killswitch_credential(
+        &ASSESSOR_SEED,
+        &BuildKillswitch {
+            issuer_did: ASSESSOR_DID.into(),
+            target: ROBOT_DID.into(),
+            reason: "pre-deployment emergency stop drill".into(),
+            command: None,
+            scope: None,
+            valid_from: NOW.into(),
+            valid_until: None,
+        },
+    )
+    .expect("build killswitch");
+
     let mut collector =
         MotionCollector::new(Some(scope["credentialSubject"]["physicalScope"].clone()));
     collector
@@ -171,7 +186,9 @@ fn evidence_pack() -> Vec<Value> {
     )
     .expect("build perception");
 
-    vec![identity, provenance, scope, record, heartbeat, perception]
+    vec![
+        identity, provenance, scope, record, killswitch, heartbeat, perception,
+    ]
 }
 
 #[test]
@@ -191,7 +208,7 @@ fn evidence_pack_conforms_to_all_five_profiles() {
 #[test]
 fn base_credentials_leave_the_expected_gaps() {
     let credentials = evidence_pack();
-    let base = &credentials[..4];
+    let base = &credentials[..5];
     for (pid, want) in [
         ("iso-ts-15066", false),
         ("ul-3300", false),

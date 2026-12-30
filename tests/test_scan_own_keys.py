@@ -1658,12 +1658,19 @@ def test_many_keys_that_start_alike_are_hidden_quickly():
     rng = random.Random("keys that start alike")
     keys = ["AAAAAAAA" + "".join(rng.choice("bcdefgh") for _ in range(36)) for _ in range(500)]
     text = " ".join(keys) + " " + "A" * 1_000_000
-    began = time.monotonic()
-    hide_keys(text, keys[:50])
-    small = time.monotonic() - began
-    began = time.monotonic()
-    shown = hide_keys(text, keys)
-    large = time.monotonic() - began
+
+    def fastest(some):
+        # The fastest of three runs, so a busy machine does not skew one run.
+        best = None
+        for _ in range(3):
+            began = time.monotonic()
+            out = hide_keys(text, some)
+            took = time.monotonic() - began
+            best = took if best is None else min(best, took)
+        return best, out
+
+    small, _ = fastest(keys[:50])
+    large, shown = fastest(keys)
     # Trying each key in turn took 9 s, and ten times the keys took ten
     # times as long. Compare with fifty keys, so a slow machine does not fail.
     assert large < 8 * _SLOW

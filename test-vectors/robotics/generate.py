@@ -416,6 +416,15 @@ def main():
             "type": ["VerifiableCredential", "RobotSafetyRecordCredential"],
             "credentialSubject": {"id": ROBOT_DID, "totalEvents": 2, "logHead": "uHEAD"},
         },
+        {
+            "type": ["VerifiableCredential", "KillSwitchCredential"],
+            "credentialSubject": {
+                "id": ROBOT_DID,
+                "command": "emergency_stop",
+                "reason": "operator stop capability",
+                "issuedBy": "did:web:authority.example.com",
+            },
+        },
     ]
     conformance_profile_id = "eu-ai-act-high-risk"
     conformance_report = check_conformance(conformance_credentials, conformance_profile_id)

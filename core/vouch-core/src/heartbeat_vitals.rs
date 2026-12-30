@@ -1205,10 +1205,10 @@ impl VitalsService {
         if let Some(last) = last_interval {
             if !resend && interval <= last {
                 if interval == last && accepted_chain.is_some() && !same_heartbeat {
-                    return Ok(self.break_chain(&key, &state, request, now_f)?);
+                    return self.break_chain(&key, &state, request, now_f);
                 }
                 if interval < last && sent_later(issued_ns, state.get("last_issued_at")) {
-                    return Ok(self.break_chain(&key, &state, request, now_f)?);
+                    return self.break_chain(&key, &state, request, now_f);
                 }
                 reasons.push(format!("stale_interval_index:{interval}<= last={last}"));
                 return Ok(Verdict::reasons(reasons));

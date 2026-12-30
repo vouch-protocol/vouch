@@ -4976,11 +4976,7 @@ const EU_MACHINERY_REQUIREMENTS: &[ProfileRequirement] = &[
         fields: &["vla.weightsHash", "vla.safetyPolicy"],
         expect_true: &[],
         citation: CITATION_UNVERIFIED_SECONDARY,
-        citation_note: Some(concat!(
-            oj_note!(),
-            " The Annex III subclause for protection against corruption has \
-             not been confirmed and may need to be re-pointed."
-        )),
+        citation_note: Some(oj_note!()),
     },
     ProfileRequirement {
         id: "eu-mr-safe-limits",
@@ -4994,13 +4990,19 @@ const EU_MACHINERY_REQUIREMENTS: &[ProfileRequirement] = &[
     },
     ProfileRequirement {
         id: "eu-mr-records",
-        clause: "Reg (EU) 2023/1230, Annex III 1.2.1",
-        title: "Recording of safety-relevant data",
+        clause: "Reg (EU) 2023/1230, Annex III 1.1.9",
+        title: "Evidence of interventions and safety-relevant records",
         credential: "RobotSafetyRecordCredential",
         fields: &["totalEvents", "logHead"],
         expect_true: &[],
         citation: CITATION_UNVERIFIED_SECONDARY,
-        citation_note: Some(oj_note!()),
+        citation_note: Some(concat!(
+            oj_note!(),
+            " Annex III 1.1.9 requires collecting evidence of legitimate or \
+             illegitimate intervention; Annex III 1.2.1 separately requires a \
+             five-year tracing log of safety software uploads and (for \
+             self-evolving systems) recording of safety-related decision data."
+        )),
     },
 ];
 
@@ -5033,12 +5035,17 @@ const EU_AI_ACT_REQUIREMENTS: &[ProfileRequirement] = &[
         fields: &["physicalScope.maxSpeedNearHumansMps"],
         expect_true: &[],
         citation: CITATION_UNVERIFIED_SECONDARY,
-        citation_note: Some(concat!(
-            oj_note!(),
-            " Art. 14 also requires a means for the overseer to intervene or \
-             stop the system, which an operating-limit scope alone does not \
-             evidence."
-        )),
+        citation_note: Some(oj_note!()),
+    },
+    ProfileRequirement {
+        id: "eu-aia-human-interrupt",
+        clause: "Reg (EU) 2024/1689, Art. 14(4)(e)",
+        title: "Human oversight ability to intervene or interrupt (stop)",
+        credential: "KillSwitchCredential",
+        fields: &["command"],
+        expect_true: &[],
+        citation: CITATION_UNVERIFIED_SECONDARY,
+        citation_note: Some(oj_note!()),
     },
     ProfileRequirement {
         id: "eu-aia-accuracy-robustness",
@@ -5226,6 +5233,15 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
         && path_value(subject, "motionDigest.samples")
             .and_then(|v| v.as_u64())
             .is_none_or(|n| n < 1)
+    {
+        return false;
+    }
+    // A stop capability only counts as evidence when `command` is a non-empty
+    // string (not "", whitespace, boolean, or number).
+    if requirement.credential == KILLSWITCH_TYPE
+        && !path_value(subject, "command")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty())
     {
         return false;
     }
@@ -10239,7 +10255,7 @@ mod tests {
         let empty = check_conformance(&[], "eu-ai-act-high-risk").unwrap();
         assert_eq!(empty["conforms"], json!(false));
         assert_eq!(empty["satisfiedCount"], json!(0));
-        assert_eq!(empty["totalCount"], json!(4));
+        assert_eq!(empty["totalCount"], json!(5));
 
         // A safety record with no logHead does not satisfy the record-keeping
         // requirement (a missing field counts as unsatisfied).
@@ -10272,6 +10288,78 @@ mod tests {
             .find(|r| r["id"] == json!("ul3300-operating-limits"))
             .unwrap();
         assert_eq!(limits["satisfied"], json!(false));
+    }
+
+    #[test]
+    fn conformance_p1_killswitch_and_p6_machinery_clause() {
+        // P1: EU AI Act Art. 14(4)(e) requires a KillSwitchCredential with a
+        // non-empty string command, scoped to robot_did when robot_did is given.
+        for bad_command in [json!(""), json!("   "), json!(false), json!(42), json!(null)] {
+            let bad = vec![json!({
+                "type": ["VerifiableCredential", "KillSwitchCredential"],
+                "credentialSubject": {
+                    "id": "did:web:robot.example.com",
+                    "command": bad_command
+                }
+            })];
+            let report = check_conformance(&bad, "eu-ai-act-high-risk").unwrap();
+            let req = report["requirements"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == json!("eu-aia-human-interrupt"))
+                .unwrap();
+            assert_eq!(
+                req["satisfied"],
+                json!(false),
+                "bad command {bad_command} must not satisfy eu-aia-human-interrupt"
+            );
+        }
+
+        let good = vec![json!({
+            "type": ["VerifiableCredential", "KillSwitchCredential"],
+            "credentialSubject": {
+                "id": "did:web:robot.example.com",
+                "command": "emergency_stop"
+            }
+        })];
+        let ok_report =
+            check_conformance_for(&good, "eu-ai-act-high-risk", Some("did:web:robot.example.com"))
+                .unwrap();
+        let ok_req = ok_report["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!("eu-aia-human-interrupt"))
+            .unwrap();
+        assert_eq!(ok_req["clause"], json!("Reg (EU) 2024/1689, Art. 14(4)(e)"));
+        assert_eq!(ok_req["satisfied"], json!(true));
+
+        // A kill switch targeting another robot must not satisfy robot A.
+        let wrong_robot =
+            check_conformance_for(&good, "eu-ai-act-high-risk", Some("did:web:other.example.com"))
+                .unwrap();
+        let wrong_req = wrong_robot["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!("eu-aia-human-interrupt"))
+            .unwrap();
+        assert_eq!(wrong_req["satisfied"], json!(false));
+
+        // P6: eu-mr-records cites Annex III 1.1.9 (not duplicated on 1.2.1).
+        let mr = check_conformance(&[], "eu-machinery-2023-1230").unwrap();
+        let mr_reqs = mr["requirements"].as_array().unwrap();
+        let mr_records = mr_reqs
+            .iter()
+            .find(|r| r["id"] == json!("eu-mr-records"))
+            .unwrap();
+        assert_eq!(mr_records["clause"], json!("Reg (EU) 2023/1230, Annex III 1.1.9"));
+        let on_121 = mr_reqs
+            .iter()
+            .filter(|r| r["clause"] == json!("Reg (EU) 2023/1230, Annex III 1.2.1"))
+            .count();
+        assert_eq!(on_121, 1);
     }
 
     #[test]

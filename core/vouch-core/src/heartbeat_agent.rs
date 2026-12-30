@@ -1353,7 +1353,7 @@ impl AgentSession {
                     ));
                 }
                 let followed = head.get("session").and_then(Value::as_str);
-                let unnamed = sent.get("predecessor").map_or(true, Value::is_null);
+                let unnamed = sent.get("predecessor").is_none_or(Value::is_null);
                 let opening = sent.get("interval_index").and_then(Value::as_u64) == Some(0);
                 if let Some(followed) = followed {
                     if unnamed

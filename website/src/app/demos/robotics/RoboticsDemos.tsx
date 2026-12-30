@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 
 import styles from './RoboticsDemos.module.css';
+import SafeDefaults from './SafeDefaults';
 
 /**
  * Interactive demos for ten robotics capabilities: infrastructure access
@@ -1008,7 +1009,7 @@ export default function RoboticsDemos() {
         </div>
       </section>
 
-      <section id="vla-loop" className="scroll-mt-24">
+      <section id="vla-loop" className="border-b border-rule scroll-mt-24">
         <div className="container-wide py-16">
           <div className="section-heading">
             <span className="num">§ XI</span>
@@ -1016,6 +1017,17 @@ export default function RoboticsDemos() {
           </div>
           <p className="eyebrow mb-6">Provenance on load, a pre-actuation gate, a tamper-evident black box · vouch.profiles.robotics</p>
           <VlaLoop />
+        </div>
+      </section>
+
+      <section id="safe-defaults" className="scroll-mt-24">
+        <div className="container-wide py-16">
+          <div className="section-heading">
+            <span className="num">§ XII</span>
+            <h2>Safe when nothing is said</h2>
+          </div>
+          <p className="eyebrow mb-6">Speed near people, checked moves and missed heartbeats · vouch.profiles.robotics</p>
+          <SafeDefaults />
         </div>
       </section>
     </>

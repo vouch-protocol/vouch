@@ -177,6 +177,7 @@ impl HeartbeatSession {
 /// function of yours that sends the heartbeat text and gives back the
 /// service's answer text.
 #[derive(Clone)]
+#[allow(clippy::type_complexity)]
 pub enum HeartbeatTarget {
     Vitals(Arc<Vitals>),
     Send {
@@ -330,6 +331,7 @@ impl AgentIdentity {
 
     /// [`Self::start_heartbeats`] to any target, with a function told about
     /// each problem (a refusal, a failed send) in plain words.
+    #[allow(clippy::type_complexity)]
     pub fn start_heartbeats_with(
         &self,
         target: HeartbeatTarget,

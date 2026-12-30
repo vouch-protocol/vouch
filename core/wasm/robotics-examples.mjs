@@ -2,7 +2,7 @@
 // reference runs (examples/robotics_ai_act_evidence_pack.py and
 // examples/robotics_vla_accountability_loop.py) onto the WASM producer surface.
 //
-//   1. Regulatory evidence pack: assemble the six credentials (identity, model
+//   1. Regulatory evidence pack: assemble the seven credentials (identity, model
 //      provenance, physical scope, safety record, heartbeat with a motion
 //      digest, perception provenance), check them against all five built-in
 //      conformance profiles, and sign plus verify one point-in-time
@@ -165,11 +165,19 @@ const perception = core.roboticsBuildPerception(ROBOT_SEED, JSON.stringify({
   validFrom: NOW,
 }));
 
+// ---- emergency stop capability (EU AI Act Art. 14(4)(e)) ------------------
+const killswitch = core.roboticsBuildKillswitch(ASSESSOR_SEED, JSON.stringify({
+  issuerDid: ASSESSOR_DID,
+  target: ROBOT_DID,
+  reason: 'pre-deployment emergency stop drill',
+  validFrom: NOW,
+}));
+
 // ---- check every profile, and sign an attestation per profile -------------
-const base = [identity, provenance, scopeCred, safetyRecord].map(JSON.parse);
+const base = [identity, provenance, scopeCred, safetyRecord, killswitch].map(JSON.parse);
 const full = [...base, JSON.parse(heartbeat), JSON.parse(perception)];
 
-ok('full evidence pack carries six credentials', full.length === 6);
+ok('full evidence pack carries seven credentials', full.length === 7);
 
 // CONFORMS answers "does the evidence cover the clauses this profile maps?",
 // which is a different and weaker claim than "does the robot comply with the
@@ -202,7 +210,7 @@ ok('a conforming ul-3300 report still reports descriptive-only citations',
   ul.conforms === true && ul.citations.descriptive === ul.totalCount &&
   ul.citations['verified-primary'] === 0);
 
-// The base four credentials leave exactly the two documented gaps.
+// The base five credentials leave exactly the two documented gaps.
 const baseGaps = ALL_PROFILE_IDS.filter((pid) =>
   !JSON.parse(core.roboticsCheckConformance(JSON.stringify(base), pid)).conforms);
 ok('base set leaves exactly the iso-ts-15066 and ul-3300 gaps',

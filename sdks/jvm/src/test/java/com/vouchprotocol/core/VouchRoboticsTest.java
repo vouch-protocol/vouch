@@ -44,11 +44,13 @@ class VouchRoboticsTest {
                 + "\"credentialSubject\":{\"id\":\"did:web:r\",\"physicalScope\":{\"maxForceN\":80.0,"
                 + "\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"]}}},"
                 + "{\"type\":[\"VerifiableCredential\",\"RobotSafetyRecordCredential\"],"
-                + "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}}"
+                + "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}},"
+                + "{\"type\":[\"VerifiableCredential\",\"KillSwitchCredential\"],"
+                + "\"credentialSubject\":{\"id\":\"did:web:r\",\"command\":\"emergency_stop\"}}"
                 + "]";
 
         String report = VouchRobotics.checkConformance(credentials, "eu-ai-act-high-risk");
-        assertTrue(report.contains("\"conforms\":true"), "all four requirements should be satisfied: " + report);
-        assertTrue(report.contains("\"totalCount\":4"), "profile should have four requirements: " + report);
+        assertTrue(report.contains("\"conforms\":true"), "all five requirements should be satisfied: " + report);
+        assertTrue(report.contains("\"totalCount\":5"), "profile should have five requirements: " + report);
     }
 }
