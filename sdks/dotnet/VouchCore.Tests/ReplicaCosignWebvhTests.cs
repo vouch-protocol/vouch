@@ -112,6 +112,11 @@ public class ReplicaCosignWebvhTests
         Assert.Equal(2, ((JsonArray)g["proof"]!).Count);
         var classical = JsonNode.Parse(parent.IssueReplica("read", "crm", "customers", new ReplicaOptions { PostQuantum = false }).Grant)!;
         Assert.Equal("eddsa-jcs-2022", classical["proof"]!["cryptosuite"]!.GetValue<string>());
+        // The replica is an AgentIdentity that remembers its grant: no parent credential needed.
+        Assert.IsType<AgentIdentity>(copy);
+        Assert.True(verifier.Verify(copy.Sign("read", "crm", "customers/8", new SignOptions())));
+        Assert.True(verifier.Verify(copy.Sign("read", "crm", "customers/9")));
+        Assert.Throws<VouchException>(() => copy.Sign("read", "crm", "salaries/7", new SignOptions()));
 
         // Wider than the grant.
         Assert.Throws<VouchException>(() => copy.Sign("read", "crm", "salaries/7", under));

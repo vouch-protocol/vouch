@@ -259,7 +259,9 @@ def run_gemini(robot_tools: Any, arm: Arm, model: str) -> None:
     from google import genai
     from google.genai import types
 
-    client = genai.Client()  # reads GEMINI_API_KEY itself; the key is never printed
+    # ER 2 is a preview model, so it lives on the preview API (v1beta).
+    # The client reads GEMINI_API_KEY itself; the key is never printed.
+    client = genai.Client(http_options=types.HttpOptions(api_version="v1beta"))
     b = arm.block()
     task = (
         "You control a gantry robot arm through function calls. Coordinates are meters. "

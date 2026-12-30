@@ -1,11 +1,10 @@
-import { createPrivateKey, createPublicKey } from 'node:crypto';
+import { createPrivateKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import { describe, expect, it } from 'vitest';
 
 import { limitsCall } from '../src/limits/store';
 import { withRealDefaults } from './pq-defaults-helper';
-import { encodeEd25519Public } from '../src/multikey';
 import {
   AuthorityEpochs,
   Guard,

@@ -69,7 +69,7 @@ def cases(made):
     def ask(credential, *, root=None, status=None, **more):
         request = {"credential": made["credentials"][credential], "now": now, **more}
         if root is not None:
-            request["trustedRoots"] = [root["did"]]
+            request["trustedRoot"] = [root["did"]]
         if status is not None:
             request["statusLists"] = {URL: made["lists"][status]}
         return request

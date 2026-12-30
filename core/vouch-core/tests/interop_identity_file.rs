@@ -239,9 +239,7 @@ fn a_seal_never_takes_a_salt_a_nonce_or_keys_that_do_not_belong_together() {
     assert!(changed("did", json!("not a did")).contains("DID"));
     assert!(changed("ed25519Seed", json!("AAAA")).contains("32 bytes"));
     assert!(changed("ed25519Seed", json!(b64(&[1u8; 33]))).contains("32 bytes"));
-    assert!(
-        changed("mldsaPublicKey", other["mldsaPublicKey"].clone()).contains("does not match")
-    );
+    assert!(changed("mldsaPublicKey", other["mldsaPublicKey"].clone()).contains("does not match"));
     assert!(changed("mldsaSecretKey", Value::Null).contains("half of a key"));
     assert!(
         changed("slhdsa128PublicKey", other["slhdsa128PublicKey"].clone())

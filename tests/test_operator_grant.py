@@ -477,7 +477,7 @@ def test_a_did_web_written_two_ways_is_one_agent(process):
     _refused(_run_signed, "write", signer=signer)
 
 
-# -- Agent, sign_intent and delegate --------------------------------------------------
+# -- AgentIdentity, sign_intent and delegate --------------------------------------------------
 
 
 def test_agent_and_sign_intent_sign_under_it(process):

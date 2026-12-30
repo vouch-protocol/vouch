@@ -69,12 +69,18 @@ print("\n🔐 Creating Signer with Rotation:")
 signer = provider.get_signer()
 print(f"   Got signer for DID: {signer.get_did()}")
 
-# Sign something
-credential = signer.sign(action="rotate", target="demo", resource="https://agent.example.com/demo")
+# Sign something. A KeyConfig holds one Ed25519 key, like a key in a cloud key
+# service, so this signer signs with Ed25519 alone (post_quantum=False).
+credential = signer.sign(
+    action="rotate", target="demo", resource="https://agent.example.com/demo", post_quantum=False
+)
 print(f"   Signed credential id: {credential['id']}")
 
-# Verify it with the active key's public half.
-is_valid, _ = vouch.verify(credential, public_key=signer.get_public_key_jwk())
+# Verify it with the active key's public half. The verifier accepts the Ed25519
+# signature alone on purpose here (require_post_quantum=False).
+is_valid, _ = vouch.verify(
+    credential, public_key=signer.get_public_key_jwk(), require_post_quantum=False
+)
 print(f"   Verifies: {is_valid}")
 
 # =============================================================================

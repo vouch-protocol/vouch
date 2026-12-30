@@ -137,7 +137,7 @@ final class VouchNamesTests: XCTestCase {
                     credential: try jsonText(credential),
                     key: try XCTUnwrap(AgentIdentity.publicKeyForIssuer(credential["issuer"] as? String)),
                     now: c["now"] as! String,
-                    roots: c["trustedRoots"] as! [String],
+                    roots: c["trustedRoot"] as! [String],
                     expected: c["expected"] is NSNull,
                     requirePq: (c["requirePostQuantum"] as? Bool) ?? true))
         }
@@ -394,7 +394,7 @@ final class VouchNamesTests: XCTestCase {
         var cases: [FleetCase] = []
         for c in try resource("flat")["fleet"] as! [[String: Any]] {
             var keys: [String: Data] = [:]
-            for did in (c["trustedRoots"] as! [String: Any]).keys {
+            for did in (c["trustedRoot"] as! [String: Any]).keys {
                 keys[did] = try XCTUnwrap(AgentIdentity.publicKeyForIssuer(did))
             }
             cases.append(

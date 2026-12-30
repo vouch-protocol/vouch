@@ -42,7 +42,7 @@ func TestDelegationChainVector(t *testing.T) {
 		cred, _ := c["credential"].(map[string]any)
 		expected, _ := c["expected"].(string)
 		var roots []string
-		if raw, ok := c["trustedRoots"].([]any); ok {
+		if raw, ok := c["trustedRoot"].([]any); ok {
 			for _, r := range raw {
 				roots = append(roots, asString(r))
 			}
@@ -227,7 +227,7 @@ func TestDelegationChainSizeGuardVector(t *testing.T) {
 				}
 			}
 			var roots []string
-			for _, r := range bc["trustedRoots"].([]any) {
+			for _, r := range bc["trustedRoot"].([]any) {
 				roots = append(roots, r.(string))
 			}
 			if got := VerifyDelegationChain(cred, bc["now"].(string), 30, nil, roots); got != c.Expected {
@@ -249,7 +249,7 @@ func TestDelegationChainPostQuantumGrantVector(t *testing.T) {
 		Cases []struct {
 			Name               string            `json:"name"`
 			Now                string            `json:"now"`
-			TrustedRoots       []string          `json:"trustedRoots"`
+			TrustedRoots       []string          `json:"trustedRoot"`
 			MLDSAKeys          map[string]string `json:"mldsaKeys"`
 			RequirePostQuantum bool              `json:"requirePostQuantum"`
 			Credential         map[string]any    `json:"credential"`

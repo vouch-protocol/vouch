@@ -25,6 +25,8 @@ use crate::rule_request::object;
 const CREDENTIAL_ARG: &str = "credential";
 const CREDENTIAL_META_KEY: &str = "com.vouch-protocol/credential";
 const LIVE_PASS_META_KEY: &str = "com.vouch-protocol/live-pass";
+/// Where an MCP call carries the session proof of a job call (`_meta`).
+const SESSION_PROOF_META_KEY: &str = "com.vouch-protocol/session-proof";
 
 /// How a `resourceError` starts when the arguments do not fit the template.
 pub(crate) const TEMPLATE_ERROR: &str = "TemplateError";
@@ -481,6 +483,9 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if let Some(live_pass) = meta.get(LIVE_PASS_META_KEY).filter(|v| !v.is_null()) {
         call.insert("livePass".into(), live_pass.clone());
     }
+    if let Some(proof) = meta.get(SESSION_PROOF_META_KEY).filter(|v| !v.is_null()) {
+        call.insert("sessionProof".into(), proof.clone());
+    }
     // The call answers a question the tool asked.
     let answers = |name: &str| params.get(name).is_some_and(|v| !v.is_null());
     if answers("inputResponses") || answers("requestState") {
@@ -717,11 +722,16 @@ mod tests {
             let out = read(json!({"params": {
                 "name": "t",
                 "arguments": {"credential": "argument", "a": 1},
-                "_meta": {CREDENTIAL_META_KEY: given, LIVE_PASS_META_KEY: {"v": 1}},
+                "_meta": {
+                    CREDENTIAL_META_KEY: given,
+                    LIVE_PASS_META_KEY: {"v": 1},
+                    SESSION_PROOF_META_KEY: {"p": 2},
+                },
             }}));
             assert_eq!(out["credential"], want);
             assert_eq!(out["arguments"], json!({"a": 1}));
             assert_eq!(out["call"]["livePass"], json!({"v": 1}));
+            assert_eq!(out["call"]["sessionProof"], json!({"p": 2}));
         }
     }
 

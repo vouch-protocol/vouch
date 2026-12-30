@@ -28,7 +28,8 @@ const REDIRECTS: [u16; 5] = [301, 302, 303, 307, 308];
 ///   that is known, else null.
 /// - `{"status", "text"}`: the answer. For a document, a log or a status
 ///   list the status is always 200 and the text has passed the checks of
-///   `fetched`. For the sidecar it is a 2xx status and the body.
+///   `fetched`. For the sidecar it is a 2xx status and the body. For a
+///   vitals service it is any status that is no redirect, and the body.
 /// - `{"refusal"}`: no answer to use. It carries `status` when the server
 ///   answered with one that is refused (a redirect, a 404, or the
 ///   sidecar's own refusal, whose words are then the text).
@@ -113,6 +114,29 @@ fn read(kind: Kind, bytes: &[u8], ended: bool) -> Value {
     };
     let status = head.status;
     let refused = |why: String| json!({ "refusal": why, "status": status });
+    if kind == Kind::Vitals {
+        // A vitals service says no in a JSON body too, with its own status:
+        // the counter client reads the body whatever the status.
+        if (300..400).contains(&status) {
+            return refused(
+                "it sent a redirect, and redirects are not followed: check the vitals service's \
+                 address"
+                    .into(),
+            );
+        }
+        if status < 200 {
+            return refused("the vitals service's answer is not one this client reads".into());
+        }
+        let body = match body(view, &head, kind, ended) {
+            Step::Ready(body) => body,
+            Step::More(n) => return more(n),
+            Step::Stop(why) => return refusal(why),
+        };
+        return match String::from_utf8(body) {
+            Ok(text) => json!({ "status": status, "text": text }),
+            Err(_) => refused("the vitals service's answer is not UTF-8 text".into()),
+        };
+    }
     if kind == Kind::Sidecar {
         if (300..400).contains(&status) {
             return refused(

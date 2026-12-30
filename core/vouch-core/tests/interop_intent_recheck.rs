@@ -59,7 +59,10 @@ fn justification_digest_matches_reference() {
 fn cross_language_signature_verifies() {
     let v = vector();
     let pk = public_key(&v);
-    let (agent_ml, escrow_ml) = (ml(&v, "mldsa_public_key"), ml(&v, "escrow_mldsa_public_key"));
+    let (agent_ml, escrow_ml) = (
+        ml(&v, "mldsa_public_key"),
+        ml(&v, "escrow_mldsa_public_key"),
+    );
     let rule = ReasonedActionRule {
         require_post_quantum: true,
         mldsa_public: Some(&agent_ml),

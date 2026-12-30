@@ -37,28 +37,50 @@ import {
   IdentityNotFoundError,
   KeyStore,
   isMlDsaAlgorithm,
+  MLDSA_KEY_ID,
   NoVaultError,
   openKeystore,
   SLHDSA128,
   StoredIdentity,
+  type StoredKey,
 } from './keystore';
+import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
 import { MLDSA44_CRYPTOSUITE_ID, mldsaLevelOfSuite } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
-import { grantResourceProblem } from './grant-chain';
+import { grantChain, grantResourceProblem } from './grant-chain';
+import { encodeMLDSAPublic, mldsaAlgorithmOfLength } from './multikey';
 import { POST_QUANTUM_DEFAULTS, signsPostQuantum } from './pq-defaults';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import {
   heartbeat as makeHeartbeat,
+  jobPassOf,
   livePassOf,
+  sessionProofOf,
   startHeartbeats as startBeats,
   stopHeartbeats as stopBeats,
   type HeartbeatTarget,
 } from './heartbeat';
-import { grantFor, signChecked } from './operator-grant';
+import { grantFor, grantedIntent, signChecked } from './operator-grant';
+import { vouchDebug } from './debug';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { VerifyOutcome, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
+import {
+  issueJobCard,
+  jobRule,
+  reviewJobCard,
+  showJobCard,
+  signJobApproval,
+  signJobStop,
+  suggestJobCard,
+  type JobCardBody,
+  type JobContact,
+  type JobRequest,
+  type JobStore,
+  type JobSuggestRequest,
+  type JobTool,
+} from './job';
 
 export interface AgentCreateOptions {
   defaultExpirySeconds?: number;
@@ -96,6 +118,98 @@ export interface AgentDelegateOptions {
    * the grant with Ed25519 alone (a verifier then needs `requirePostQuantum: false`).
    */
   postQuantum?: boolean;
+}
+
+/** A grant, or a grant chain (root first). */
+type ParentCredential = VouchCredential | VouchCredential[];
+
+/** One call signed with {@link AgentIdentity.signCall}: send it as it is; `guard.checkCall` decides it. */
+export interface SignedCall {
+  action: string;
+  arguments: Record<string, unknown>;
+  credential: VouchCredential;
+}
+
+/**
+ * The grant chain each identity works under (root first), when it was made by
+ * `helper` or as a replica. Kept here so no one can change it on the object.
+ */
+const heldChains = new WeakMap<AgentIdentity, VouchCredential[]>();
+
+/**
+ * Let `agent` work under `chain` (root first) from now on: its `sign`,
+ * `signCall` and `helper` need no `parentCredential`. For `issueReplicaIdentity`.
+ *
+ * @internal
+ */
+export function holdChain(agent: AgentIdentity, chain: VouchCredential[]): void {
+  heldChains.set(agent, [...chain]);
+}
+
+/**
+ * The chain `agent` works under, when it was made with one.
+ *
+ * @internal
+ */
+export function heldChainOf(agent: AgentIdentity): VouchCredential[] | undefined {
+  const held = heldChains.get(agent);
+  return held === undefined ? undefined : [...held];
+}
+
+/** Tool arguments as plain JSON values, read once. */
+function jsonReady(args: unknown): Record<string, unknown> {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    throw new Error('the arguments must be an object of argument names and values');
+  }
+  let copy: unknown;
+  try {
+    copy = JSON.parse(JSON.stringify(args));
+  } catch {
+    throw new Error('an argument has no JSON form');
+  }
+  return copy as Record<string, unknown>;
+}
+
+/** How many identities were made in memory only, in this process. */
+let mintedCount = 0;
+
+/**
+ * Say once that identities made with `persist: false` are not saved, and
+ * count the rest: a lead with 20 helpers prints one line, and one summary
+ * when the program ends. With NODE_DEBUG=vouch each one is listed.
+ */
+function mintedInMemory(did: string): void {
+  mintedCount += 1;
+  if (mintedCount === 1) {
+    console.warn(
+      `vouch: AgentIdentity minted identity ${did} (in memory only, not persisted). It is lost when ` +
+        'this process exits; call agent.save() or pass a password to keep it. More identities made in ' +
+        'memory are counted, not listed (set NODE_DEBUG=vouch to list each).',
+    );
+    if (typeof process !== 'undefined' && typeof process.once === 'function') process.once('exit', sayMinted);
+  } else if (vouchDebug()) {
+    console.warn(`vouch: AgentIdentity minted identity ${did} (in memory only)`);
+  }
+}
+
+/**
+ * The one summary line at exit, when more than one was made.
+ *
+ * @internal
+ */
+export function sayMinted(): void {
+  if (mintedCount > 1) {
+    console.warn(`vouch: AgentIdentity: ${mintedCount} identities made in memory only in this run; none were saved.`);
+  }
+}
+
+/**
+ * How many identities this process made in memory only.
+ *
+ * @internal
+ */
+export function mintedInMemoryCount(): number {
+  return mintedCount;
 }
 
 /** Options for {@link AgentIdentity.verify}: every option of `verify()` is accepted. */
@@ -194,8 +308,9 @@ export class AgentIdentity {
         }
       }
     }
-    if (!kept) {
-      // eslint-disable-next-line no-console
+    if (!kept && !persist) {
+      mintedInMemory(did);
+    } else if (!kept) {
       console.warn(
         `vouch: AgentIdentity minted identity ${did} (in memory only, not persisted). ` +
         'It is lost when this process exits. To keep it, install the vouch-sidecar binary ' +
@@ -218,15 +333,37 @@ export class AgentIdentity {
   }
 
   /**
-   * Rehydrate an AgentIdentity from stored keys (no new identity is minted).
+   * Open an existing identity (no new identity is minted).
    *
-   * The keys must belong together: a `publicKeyJwk`, when given, must be the
-   * public half of `privateKeyJwk`, and a did:key DID must name that same key
-   * (a did:web DID names a document, so it cannot be checked offline).
+   * With no arguments, it opens this computer's identity, as Python's
+   * `AgentIdentity.load()` does: the key `VOUCH_KEY` names (a key file or an
+   * inline key), signing as `VOUCH_DID` or the DID the key file names; else
+   * the identity `VOUCH_DID` names among those `vouch init` saved, else the
+   * only one saved. A locked identity opens with `VOUCH_KEY_PASSPHRASE`. The
+   * raw key stays gated. This is how an agent that `vouch job` starts finds
+   * the identity made for it.
+   *
+   * With a key, it opens that key as `did`. The keys must belong together: a
+   * `publicKeyJwk`, when given, must be the public half of `privateKeyJwk`,
+   * and a did:key DID must name that same key (a did:web DID names a
+   * document, so it cannot be checked offline).
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity } from '@vouch-protocol-official/sdk';
+   *
+   * process.env.VOUCH_KEY = 'ephemeral';
+   * await AgentIdentity.load().catch((e) => console.log(e.message)); // names no saved identity
+   * delete process.env.VOUCH_KEY;
+   * // In an agent `vouch job` started: its own identity, from VOUCH_KEY.
+   * ```
    *
    * @throws IdentityError the key is not an Ed25519 private key, or the public
-   *   key or the did:key does not belong to it.
+   *   key or the did:key does not belong to it; with no arguments, no saved
+   *   identity can be used (the message says why and what to run).
+   * @throws KeySourceError `VOUCH_KEY` names no usable key.
    */
+  static load(): Promise<AgentIdentity>;
   static load(
     privateKeyJwk: string,
     did: string,
@@ -235,7 +372,23 @@ export class AgentIdentity {
       defaultExpirySeconds?: number;
       allowKeyExport?: boolean;
     }
-  ): AgentIdentity {
+  ): AgentIdentity;
+  static load(
+    privateKeyJwk?: string,
+    did?: string,
+    opts?: {
+      publicKeyJwk?: string;
+      defaultExpirySeconds?: number;
+      allowKeyExport?: boolean;
+    }
+  ): AgentIdentity | Promise<AgentIdentity> {
+    if (privateKeyJwk === undefined) {
+      if (did !== undefined || opts !== undefined) {
+        return Promise.reject(new TypeError('AgentIdentity.load: a DID or options need the private key with them'));
+      }
+      return AgentIdentity.loadSaved();
+    }
+    if (did === undefined) throw new TypeError('AgentIdentity.load: a private key needs its DID');
     let derived: string;
     try {
       derived = publicJwkFromPrivate(privateKeyJwk);
@@ -273,6 +426,49 @@ export class AgentIdentity {
     const publicKeyJwk = opts?.publicKeyJwk ?? derived;
     const identity: StoredIdentity = { privateKeyJwk, publicKeyJwk, did };
     return new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? true);
+  }
+
+  /** `load()` with no arguments: `VOUCH_KEY`, else the saved identity. */
+  private static async loadSaved(): Promise<AgentIdentity> {
+    const spec = keySpec(process.env);
+    if (spec !== null && spec.kind === 'ephemeral') {
+      throw new IdentityError(
+        'VOUCH_KEY=ephemeral names no saved identity: make one with AgentIdentity.create(undefined, { persist: false })'
+      );
+    }
+    if (spec !== null) {
+      const key = loadPrivateKey(spec);
+      const did = (process.env[DID_ENV] ?? '').trim() || key.did || didKeyFor(key.privateKeyJwk);
+      const opened = AgentIdentity.load(key.privateKeyJwk, did, { allowKeyExport: false });
+      if (key.mldsa === undefined) return opened;
+      const alg = mldsaAlgorithmOfLength(key.mldsa.publicKey.length);
+      if (alg === undefined) throw new IdentityError('VOUCH_KEY: the ML-DSA public key has no known length');
+      const extra: StoredKey = {
+        id: MLDSA_KEY_ID,
+        alg,
+        publicKey: encodeMLDSAPublic(key.mldsa.publicKey),
+        privateKey: key.mldsa.secretKey,
+      };
+      return new AgentIdentity({ ...opened.identity, additionalKeys: [extra] }, undefined, false);
+    }
+    const store = new EncryptedFileKeyStore({ password: process.env[PASSPHRASE_ENV] || undefined });
+    const saved = store.identities();
+    if (saved.length === 0) {
+      throw new IdentityError(
+        `no identity is saved in ${store.directory} and VOUCH_KEY is not set. Run: vouch init`
+      );
+    }
+    const named = (process.env[DID_ENV] ?? '').trim();
+    const wanted = named || (saved.length === 1 ? saved[0].did : undefined);
+    if (wanted === undefined) {
+      throw new IdentityError(
+        `${saved.length} identities are saved in ${store.directory}. Set VOUCH_DID to the one to open`
+      );
+    }
+    if (!saved.some((entry) => entry.did === wanted)) {
+      throw new IdentityError(`no identity ${wanted} is saved in ${store.directory}`);
+    }
+    return AgentIdentity.fromStore(wanted, store, { allowKeyExport: false });
   }
 
   /**
@@ -323,10 +519,12 @@ export class AgentIdentity {
    * Send a heartbeat to `to` now and then every `every` seconds (60 by
    * default), until `stopHeartbeats()`. `agent.livePass` is the latest live
    * pass. `onProblem` hears each refusal or failed send in plain words.
+   * With `card`, a job card counted at that vitals service, `jobPass()` and
+   * `sessionProof()` give what each call under the card needs.
    */
   startHeartbeats(
     to: HeartbeatTarget,
-    opts?: { every?: number; onProblem?: (problem: string) => void },
+    opts?: { every?: number; onProblem?: (problem: string) => void; card?: Record<string, unknown> },
   ): Promise<void> {
     return startBeats(this, to, opts);
   }
@@ -339,6 +537,29 @@ export class AgentIdentity {
   /** The latest live pass the heartbeat timer got, while it is valid, or null. */
   get livePass(): Record<string, unknown> | null {
     return livePassOf(this);
+  }
+
+  /**
+   * The job pass for the card given to `startHeartbeats`, when that card is
+   * counted at a vitals service (`countedAt.vitals`) and the target can ask
+   * it (`vitalsAt`), or null. A new one is asked for when there is none or
+   * it has less than 10 seconds left. It names this agent's session key,
+   * which lives in memory only, and lasts 30 seconds at most. Send it with
+   * each call under the card, together with `sessionProof(credential)`.
+   */
+  jobPass(): Promise<Record<string, unknown> | null> {
+    return jobPassOf(this);
+  }
+
+  /**
+   * The session proof of a signed call `credential`: a proof by this
+   * agent's session key, which a call under a card counted at a vitals
+   * service needs beside its job pass. Send it as `sessionProof` in the
+   * call, the `Vouch-Session-Proof` header, or the MCP `_meta` key
+   * `com.vouch-protocol/session-proof`. Null before `startHeartbeats`.
+   */
+  sessionProof(credential: Record<string, unknown>): Record<string, unknown> | null {
+    return sessionProofOf(this, credential);
   }
 
   /** The raw private key. Gated: requires `allowKeyExport: true`. */
@@ -380,7 +601,278 @@ export class AgentIdentity {
    * and never given before.
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
-    return (await grantFor(this.signerInstance, opts?.parentCredential)).sign(this.signerInstance, opts);
+    return (await grantFor(this.signerInstance, this.under(opts?.parentCredential))).sign(this.signerInstance, opts);
+  }
+
+  /**
+   * The grant (chain) a call is signed under: the one given, else the chain
+   * this identity was made with (by {@link helper} or as a replica), else
+   * none (then `VOUCH_GRANT`).
+   */
+  private under(given: ParentCredential | undefined): ParentCredential | undefined {
+    return given ?? heldChains.get(this);
+  }
+
+  /**
+   * The whole chain this identity works under, root first: the one given,
+   * the one it was made with, or the one `VOUCH_GRANT` names.
+   *
+   * @throws Error it holds none.
+   */
+  private async heldChain(given: ParentCredential | undefined): Promise<VouchCredential[]> {
+    const held = (await grantFor(this.signerInstance, this.under(given))).parent;
+    if (held === undefined || (Array.isArray(held) && held.length === 0)) {
+      throw new Error(
+        'this agent holds no job card. Give the card the owner signed for it once, as parentCredential, ' +
+          'or run it under: vouch job',
+      );
+    }
+    return Array.isArray(held) ? [...held] : [held];
+  }
+
+  /**
+   * Make a helper: a new identity, kept in memory, with a grant from this
+   * agent for `actions` under the job card this agent holds. The helper's
+   * calls count against the card's limits with the whole family's. It may do
+   * only what this agent may, and only the actions named; a helper may make
+   * helpers of its own the same way.
+   *
+   * The card is the one this agent was made with, or the one `VOUCH_GRANT`
+   * names (`vouch job` sets it). In one program where you signed the card
+   * yourself, give it once: `parentCredential: card`.
+   *
+   * @throws Error this agent holds no grant, or the actions are not ones it may hand on.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const lead = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * const guard = new Guard(policyFromObject({
+   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
+   * }), { jobStore: store, audit: false });
+   * const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
+   * const second = await lead.helper({ actions: ['crm_lookup'] }); // the lead keeps the card
+   * const request = await helper.signCall('crm_lookup', { customer_id: 'C1' });
+   * console.log((await guard.checkCall(request)).allowed); // true
+   * ```
+   */
+  async helper(opts: {
+    actions: string[];
+    parentCredential?: ParentCredential;
+    /**
+     * Add the post-quantum proof to the helper's grant (true by default), like
+     * `sign`. `false` signs it with Ed25519 alone.
+     */
+    postQuantum?: boolean;
+  }): Promise<AgentIdentity> {
+    const actions = (opts as { actions?: unknown } | undefined)?.actions;
+    if (
+      !Array.isArray(actions) ||
+      actions.length === 0 ||
+      actions.some((name) => typeof name !== 'string' || name === '')
+    ) {
+      throw new Error('actions must be a list of tool names, such as ["crm_lookup"]');
+    }
+    const postQuantum = signsPostQuantum(opts.postQuantum);
+    const chain = await this.heldChain(opts.parentCredential);
+    const rootPolicy = (chain[0]?.credentialSubject as { intent?: { policy?: unknown } } | undefined)?.intent
+      ?.policy;
+    if (typeof rootPolicy !== 'object' || rootPolicy === null || !('job' in rootPolicy)) {
+      throw new Error(
+        'this agent holds no job card: the first grant of its chain is not one. ' +
+          'A helper is made under a job card (vouch job, or owner.jobCard(...))',
+      );
+    }
+    const own = grantedIntent(chain);
+    const made = await AgentIdentity.create(undefined, { persist: false });
+    const intent = {
+      action: [...new Set(actions as string[])].sort(),
+      target: own.target,
+      resource: own.resource,
+      delegatee: made.did,
+    };
+    const grant = await signChecked(
+      this.signerInstance,
+      { intent: intent as never, parentCredential: chain, postQuantum },
+      chain,
+    );
+    heldChains.set(made, grantChain(chain, grant));
+    this.keep(chain, opts.parentCredential);
+    return made;
+  }
+
+  /** Remember the card given once, so later calls need no `parentCredential`. */
+  private keep(chain: VouchCredential[], given: ParentCredential | undefined): void {
+    if (given !== undefined && !heldChains.has(this)) heldChains.set(this, [...chain]);
+  }
+
+  /**
+   * Sign one tool call under the job card this agent holds. `args` are the
+   * tool's arguments; `target` is the guard's target (left out, it is the
+   * card's). What comes back is the signed call, `{action, arguments,
+   * credential}`: send it to the tool's server as it is, which checks it with
+   * `guard.checkCall(request)` and then runs the tool with exactly these
+   * arguments. The card is found as {@link helper} finds it. The call is
+   * signed with both keys unless `postQuantum: false`, as `sign` does.
+   *
+   * @throws Error this agent holds no job card, the action is not on the card
+   *   or not in this agent's grant, or an argument has no JSON form.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const lead = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * const guard = new Guard(policyFromObject({
+   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
+   * }), { jobStore: store, audit: false });
+   * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
+   * console.log(request.arguments); // { customer_id: 'C1' }
+   * console.log((await guard.checkCall(request)).allowed); // true
+   * ```
+   */
+  async signCall(
+    action: string,
+    args: Record<string, unknown> = {},
+    opts: { target?: string; parentCredential?: ParentCredential; postQuantum?: boolean } = {},
+  ): Promise<SignedCall> {
+    const chain = await this.heldChain(opts.parentCredential);
+    let given: Record<string, unknown>;
+    let intent: Record<string, unknown>;
+    try {
+      given = jsonReady(args);
+      const asked: Record<string, unknown> = { chain, action, arguments: given };
+      if (opts.target !== undefined) asked.target = opts.target;
+      intent = jobRule<{ intent: Record<string, unknown> }>('job.callIntent', asked).intent;
+    } catch (error) {
+      throw new Error(`cannot sign '${action}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const credential = await this.sign({
+      intent: intent as never,
+      parentCredential: chain,
+      postQuantum: signsPostQuantum(opts.postQuantum),
+    });
+    this.keep(chain, opts.parentCredential);
+    return { action, arguments: given, credential };
+  }
+
+  /**
+   * Sign a job card for the agent `to`, with this identity as the owner: one
+   * grant for a whole job, which the agent and every helper it makes work
+   * under, with one set of limits counted at `store`. For owners who run a
+   * service; from a terminal, `vouch job` does this.
+   *
+   * The prompt and the tools become the card with no model (the core's
+   * suggester). With `suggest`, your own model proposes the body instead,
+   * and the core puts it through the same floor. The card's screen goes to
+   * `approve(screen, body)`, and only `true` signs. With no `approve` nothing
+   * is signed: a library never waits for someone to type.
+   *
+   * @throws Error there is no `approve`, the owner said no, or the card is
+   *   not one the core takes.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, MemoryJobStore } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const agent = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const card = await owner.jobCard('Look up 20 customers', {
+   *   to: agent.did,
+   *   tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }],
+   *   target: 'acme-dev',
+   *   store,
+   *   approve: (screen) => { console.log(screen); return true; },
+   * });
+   * ```
+   */
+  async jobCard(
+    prompt: string,
+    opts: {
+      to: string;
+      tools: JobTool[];
+      target: string;
+      store: JobStore;
+      approve?: (screen: string, body: JobCardBody) => boolean | Promise<boolean>;
+      suggest?: (request: JobSuggestRequest) => JobCardBody | Promise<JobCardBody>;
+      contacts?: JobContact[];
+      endsIn?: number;
+      workspace?: string;
+      /**
+       * Your guard's policy (JSON text or an object). A draft never goes past it: a tool it
+       * does not allow is left off, a critical tier asks first, and a sensitive tier is at
+       * most limited.
+       */
+      policy?: string | Record<string, unknown>;
+      keyLocked?: boolean;
+    }
+  ): Promise<VouchCredential> {
+    if (opts.approve === undefined) {
+      throw new Error(
+        'nobody can say yes to this job card here. Pass approve (a function that shows the card and ' +
+          'returns true on yes), or run: vouch job'
+      );
+    }
+    const request: JobSuggestRequest = { prompt, tools: opts.tools };
+    if (opts.contacts !== undefined) request.contacts = opts.contacts;
+    if (opts.workspace !== undefined) request.workspace = opts.workspace;
+    if (opts.policy !== undefined) {
+      request.policy = opts.policy;
+      request.agentDid = opts.to;
+      request.target = opts.target;
+    }
+    const body =
+      opts.suggest === undefined
+        ? suggestJobCard(request).body
+        : reviewJobCard(await opts.suggest(request), request).body;
+    if (opts.endsIn !== undefined) body.endsIn = opts.endsIn;
+    const labels: Record<string, string> = {};
+    for (const tool of opts.tools) if (tool.label) labels[tool.name] = tool.label;
+    const screen = showJobCard({ body, agentDid: opts.to, labels, fence: 'off', keyLocked: opts.keyLocked ?? false });
+    if ((await opts.approve(screen, body)) !== true) {
+      throw new Error('the owner said no, so no job card was signed');
+    }
+    return issueJobCard(this, opts.to, body, { storeId: opts.store.storeId, target: opts.target });
+  }
+
+  /**
+   * Sign your yes, as the card's owner, to one request a job counter filed
+   * (`store.read().requests`). A yes to a request a device filed on its own
+   * names that device, so only it may spend it, and lasts until the card ends
+   * by default; any other yes lasts 300 seconds by default and at most 900.
+   * Keep it at the counter with `store.approve(request.n, yes, card)`.
+   *
+   * @throws Error this identity is not the card's owner, or the request is not one the core takes.
+   */
+  async signJobApproval(
+    card: VouchCredential | Record<string, unknown>,
+    request: JobRequest | Record<string, unknown>,
+    seconds?: number
+  ): Promise<Record<string, unknown>> {
+    return signJobApproval(this, card, request, seconds);
+  }
+
+  /**
+   * Sign your stop of a card, as its owner: a file every counter of that card
+   * honours (`store.stop(stop, card)`), for the card's whole window. It stops
+   * that card and no other.
+   *
+   * @throws Error this identity is not the card's owner.
+   */
+  async signJobStop(card: VouchCredential | Record<string, unknown>): Promise<Record<string, unknown>> {
+    return signJobStop(this, card);
   }
 
   /**
@@ -424,7 +916,7 @@ export class AgentIdentity {
       }
       intent.policy = { maxSpend: opts.maxSpend };
     }
-    const under = await grantFor(this.signerInstance, opts.parentCredential);
+    const under = await grantFor(this.signerInstance, this.under(opts.parentCredential));
     if (under.path !== undefined && !opts.to) throw new Error('a grant needs to, the DID of the agent it is for');
     try {
       return under.handOn(

@@ -30,17 +30,6 @@ export interface Passport {
 }
 
 /**
- * Result of legacy JWS verification.
- */
-export interface VerificationResult {
-  isValid: boolean;
-  passport: Passport | null;
-  error?: string;
-  /** What to do next, when the table has help for the error. */
-  help?: string;
-}
-
-/**
  * Verified Verifiable Credential under Vouch Protocol v1.0.
  *
  * Returned by `Verifier.verify()` and

@@ -200,8 +200,9 @@ pub fn finish(request_json: &str) -> Result<String> {
     }
     match crate::hybrid::record_signer(&request, true)? {
         None => Ok(credential.to_string()),
-        Some(key) => Ok(crate::robotics_json::with_mldsa_proof(&credential.to_string(), &key)?
-            .to_string()),
+        Some(key) => {
+            Ok(crate::robotics_json::with_mldsa_proof(&credential.to_string(), &key)?.to_string())
+        }
     }
 }
 
@@ -389,8 +390,8 @@ mod tests {
     fn finish_refuses_without_an_mldsa_key_unless_opted_out() {
         let e = finish_with(json!({})).unwrap_err().to_string();
         assert!(e.contains("ML-DSA") || e.contains("post-quantum"), "{e}");
-        let alone: Value = serde_json::from_str(&finish_with(json!({"postQuantum": false})).unwrap())
-            .unwrap();
+        let alone: Value =
+            serde_json::from_str(&finish_with(json!({"postQuantum": false})).unwrap()).unwrap();
         assert!(alone["proof"].is_object());
     }
 

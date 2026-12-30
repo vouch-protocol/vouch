@@ -52,6 +52,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence
 from vouch import timefmt
 from vouch.delegation.attenuation import parse_duration_seconds
 from vouch.delegation.grants import grant_digest
+from vouch._operator_grant import in_grant_currency
 from vouch.guard import Call, Decision, Guard, Policy
 from vouch.guard._engine import (
     DETAIL_FAILED,
@@ -159,6 +160,9 @@ def tool_policy(
     tiers: Dict[str, Dict[str, Any]] = {}
     for name, settings in _TIERS.items():
         tier = {k: v for k, v in settings.items() if k != "epoch"} if name in used else {}
+        if name == "routine" and name in used and vitals_dids:
+            # A routine tool asks for nothing live, so the policy says so.
+            tier["requireSession"] = False
         epoch = bool(settings.get("epoch")) and name in used
         tier["authority"] = {"enforceEpoch": epoch, "requireLiveCosign": False}
         tiers[name] = tier
@@ -265,6 +269,8 @@ def sign_governed_call(
         intent["amount"] = arguments[name]
     elif "maxSpend" in policy:
         intent["amount"] = 0  # under a spend cap a call states what it spends: nothing
+    # The amount is in the grant's currency, and the reasoning says so too.
+    intent = in_grant_currency(grant, intent)
     reasoned, act_at = reasoned_action(worker_signer, intent, anchors, escrow=escrow, clock=clock)
     credential = worker_signer.sign(
         intent, parent_credential=grant, valid_seconds=valid_seconds, valid_from=act_at

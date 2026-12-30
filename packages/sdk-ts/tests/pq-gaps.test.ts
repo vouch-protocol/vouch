@@ -568,7 +568,7 @@ describe('new identities', () => {
   test('a new replica holds an ML-DSA key, so it signs with both proofs', async () => {
     const parent = await AgentIdentity.create(undefined, { persist: false });
     const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 't', resource: 'r/*' });
-    expect(replica.hasMLDSAKey()).toBe(true);
+    expect(replica.signer.hasMLDSAKey()).toBe(true);
     expect(suitesOf(grant as unknown as Json)).toEqual(DUAL);
   });
 });

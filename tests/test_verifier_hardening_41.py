@@ -62,7 +62,7 @@ def test_a_stranger_naming_a_parent_grant_is_refused_with_roots_named():
     # refuses a sub-grant from a non-root for having no chain.
     answer = _corecall.call(
         "verify_decision",
-        {"credential": forged, "now": _now(), "trustedRoots": [root.did]},
+        {"credential": forged, "now": _now(), "trustedRoot": [root.did]},
     )
     assert answer["valid"] is False
     assert answer["reason"] == "delegation_chain_required"
@@ -93,7 +93,7 @@ def test_a_host_that_checked_the_grant_chain_apart_can_say_so():
         {
             "credential": forged,
             "now": _now(),
-            "trustedRoots": [root.did],
+            "trustedRoot": [root.did],
             "grantChainCheckedApart": True,
             "requirePostQuantum": False,  # signed with Ed25519 alone
         },
@@ -351,7 +351,7 @@ def test_a_tightening_setting_written_as_null_is_an_error(member):
     request = {
         "credential": signer.sign(INTENT),
         "now": _now(),
-        "trustedRoots": [signer.did],
+        "trustedRoot": [signer.did],
         "requirePostQuantum": False,  # signed with Ed25519 alone
         member: None,
     }

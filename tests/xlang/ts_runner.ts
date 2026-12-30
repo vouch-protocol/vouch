@@ -107,7 +107,7 @@ async function decisionApi(r: Obj, store: ReplayStore | false = false): Promise<
       return resolved[did] ?? null;
     };
   if (r.mldsaKeys !== undefined) options.mldsaKeyResolver = (did: string) => mlKeys[did] ?? null;
-  if (r.trustedRoots !== undefined) options.trustedRoot = r.trustedRoots as string[];
+  if (r.trustedRoot !== undefined) options.trustedRoot = r.trustedRoot as string[];
   if (r.mldsaPublicKey !== undefined) options.mldsaPublicKey = r.mldsaPublicKey as string;
   if (r.requirePostQuantum !== undefined) options.requirePostQuantum = r.requirePostQuantum as boolean;
   if (r.expectedResource !== undefined) options.expectedResource = r.expectedResource as string;

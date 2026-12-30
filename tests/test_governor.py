@@ -173,7 +173,9 @@ class World:
                 "trust": {"roots": [self.owner.did]},
                 "checks": {"chain": "required"},
                 "heartbeat": {"vitals": [self.vitals.did]},
-                "freshness": {"tiers": {"critical": critical}},
+                "freshness": {
+                    "tiers": {"routine": {"requireSession": False}, "critical": critical}
+                },
                 "rules": [
                     {
                         "did": "*",
@@ -1866,6 +1868,24 @@ def test_f5_f3_a_malformed_tool_entry_is_refused(w, entry):
         _task(w, {"search": entry})
 
 
+def test_a_call_under_a_cap_in_one_currency_is_signed_in_it(w):
+    standing = delegate(
+        action=["transfer"],
+        target=TARGET,
+        resource=gv.CALL_RESOURCE,
+        to=w.gov.did,
+        signer=w.owner,
+        valid_seconds=86400,
+        policy={"maxSpend": 1000, "currency": "INR"},
+    )
+    chain = _task(w, {"transfer": TRANSFER}, standing=standing)["transfer"]
+    assert _policy(chain)["currency"] == "INR"
+    governed = w.call("transfer", RENT, chain=chain)
+    assert governed.credential["credentialSubject"]["intent"]["currency"] == "INR"
+    assert governed.reasoned_action["credentialSubject"]["intent"]["currency"] == "INR"
+    assert w.tool_guard().check(governed.credential, "transfer", RENT).allowed
+
+
 def test_f2_a_task_grant_carries_the_standing_policy_forward(w):
     capped = _capped(w)
     chain = _task(w, {"transfer": TRANSFER}, standing=capped)["transfer"]
@@ -2281,7 +2301,16 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
         assert (rule.enforce_epoch, rule.require_live_cosign) == (epoch, False)
     assert full.freshness.tiers["critical"].intent_seal_max_age == 30
     assert full.freshness.tiers["critical"].require_session
-    assert not full.freshness.tiers["sensitive"].require_session  # no tool uses it
+    # Unwritten, so a policy with a vitals service asks for a live pass there.
+    assert full.freshness.tiers["sensitive"].require_session is None
+    assert full.freshness.tier("sensitive", bool(full.heartbeat.trusted_vitals)).require_session
+    mixed = gv.tool_policy(
+        owner_did=w.owner.did,
+        target=TARGET,
+        tools={"send_email": "routine", "delete_file": "critical"},
+        vitals_dids=[w.vitals.did],
+    )
+    assert not mixed.freshness.tiers["routine"].require_session  # nothing live
     with pytest.raises(Exception, match="authority source"):
         Guard(full, replay_store=MemoryReplayStore())  # the epoch check needs one
     for tools in ({}, {"x": "urgent"}, {"": "routine"}):

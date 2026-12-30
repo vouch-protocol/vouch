@@ -17,6 +17,8 @@ import (
 const (
 	lateLife = 300 * time.Second
 	lateSkew = 30 * time.Second
+	// A live pass gets at most 5 seconds of the guard's clock allowance.
+	livePassSkew = 5 * time.Second
 	// Two seconds before and one second after the last moment it counts.
 	lateBefore = lateLife + lateSkew - 2*time.Second
 	lateAfter  = lateLife + lateSkew + time.Second
@@ -303,15 +305,15 @@ func TestASessionThatEndsDuringTheCheckIsRefused(t *testing.T) {
 	}
 	g := lateGuard(t, c, GuardPolicy{
 		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
-		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
+		Tiers: map[string]GuardTier{"sensitive": {RequireSession: ptrTrue()}},
 	}, WithGuardPeerCheck(latePeer{c}))
 	call := lateCall()
 	call.LivePass, call.PeerSpiffeID = livePass, "spiffe://example.org/a"
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); !d.Allowed {
 		t.Fatalf("a live session: %+v", d)
 	}
-	c.at(time.Minute + lateSkew - time.Second)
-	c.to = time.Minute + lateSkew + time.Second
+	c.at(time.Minute + livePassSkew - time.Second)
+	c.to = time.Minute + livePassSkew + time.Second
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); d.Allowed || d.Reason != GuardReasonNoSession {
 		t.Fatalf("a session that ended: %+v", d)
 	}
@@ -335,15 +337,15 @@ func TestASessionThatEndsWhileTheStoreAnswersIsRefused(t *testing.T) {
 	}
 	g := lateGuard(t, c, GuardPolicy{
 		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
-		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
+		Tiers: map[string]GuardTier{"sensitive": {RequireSession: ptrTrue()}},
 	}, WithGuardReplayStore(lateStore{c, NewMemoryReplayStore(10)}))
 	call := lateCall()
 	call.LivePass = livePass
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); !d.Allowed {
 		t.Fatalf("a live session: %+v", d)
 	}
-	c.at(time.Minute + lateSkew - time.Second)
-	c.to = time.Minute + lateSkew + time.Second
+	c.at(time.Minute + livePassSkew - time.Second)
+	c.to = time.Minute + livePassSkew + time.Second
 	asked := c.asked
 	if d := g.Check(signLate(t, agent, c, SignOptions{}), call); d.Allowed || d.Reason != GuardReasonNoSession {
 		t.Fatalf("a session that ended while the store answered: %+v", d)

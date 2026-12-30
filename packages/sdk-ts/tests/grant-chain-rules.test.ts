@@ -28,6 +28,7 @@ import {
   encodeEd25519Public,
   grantChain,
   grantDigest,
+  helpFor,
   presentedChainProblem,
   verify,
   verifyDelegatedChain,
@@ -653,9 +654,9 @@ describe('fleet chains: the issuer and the keys', () => {
     // reads no issuer list, so the proof check fails).
     expect((await fleet([listed], roots(p.root))).reason).toBe('credential 0 failed verification');
     const other = await withIssuer(p.root, g1, ['did:web:other.example', p.root.did]);
-    expect((await fleet([other], roots(p.root))).reason).toBe(
-      'root issuer did:web:other.example is not in trustedRoot'
-    );
+    const refused = await fleet([other], roots(p.root));
+    expect(refused.reason).toBe('root issuer did:web:other.example is not in trustedRoot');
+    expect(helpFor(refused.reason)).toMatch(/not one of the trusted starting points/);
   });
 
   for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {

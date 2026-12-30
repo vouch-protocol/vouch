@@ -101,26 +101,33 @@ async function main(): Promise<void> {
   const resource = 'GET https://127.0.0.1/reports';
   const server$ = https.createServer(
     { key: server.key, cert: server.cert, ca: [ca], requestCert: true, rejectUnauthorized: false },
-    async (req, res) => {
+    (req, res) => {
       const request = new Request('https://127.0.0.1/reports', {
         headers: { 'Vouch-Credential': String(req.headers['vouch-credential']) },
       });
-      const decision = await checkRequest(guard, request, {
+      checkRequest(guard, request, {
         action: 'read',
         resource,
         // The opt-in: read the peer from this connection's verified certificate.
         peerCertificate: { socket: req.socket, peer },
-      });
-      res.statusCode = decision.allowed ? 200 : 401;
-      res.end(decision.allowed ? 'allowed' : `refused: ${decision.reason} (${decision.detail})`);
+      }).then(
+        (decision) => {
+          res.statusCode = decision.allowed ? 200 : 401;
+          res.end(decision.allowed ? 'allowed' : `refused: ${decision.reason} (${decision.detail})`);
+        },
+        (error: unknown) => {
+          res.statusCode = 500;
+          res.end(`error: ${String(error)}`);
+        },
+      );
     },
   );
   await new Promise<void>((resolve) => server$.listen(0, '127.0.0.1', resolve));
   const port = (server$.address() as { port: number }).port;
 
-  const call = (client?: { cert: Buffer; key: Buffer }, extra: Record<string, string> = {}) =>
-    new Promise<string>(async (resolve, reject) => {
-      const credential = await signer.sign({ action: 'read', target: 'files', resource });
+  const call = async (client?: { cert: Buffer; key: Buffer }, extra: Record<string, string> = {}) => {
+    const credential = await signer.sign({ action: 'read', target: 'files', resource });
+    return new Promise<string>((resolve, reject) => {
       const req = https.request(
         {
           host: '127.0.0.1', port, path: '/reports', ca, checkServerIdentity: () => undefined,
@@ -136,6 +143,7 @@ async function main(): Promise<void> {
       req.on('error', reject);
       req.end();
     });
+  };
 
   console.log('from the bound workload:    ', await call(agentWorkload));
   console.log('from another workload:      ', await call(otherWorkload));

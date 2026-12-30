@@ -607,7 +607,17 @@ fn time_and_root_of_trust_rules_refuse_deep_values() {
             &rot::TrustPostQuantum::default(),
             &mut NoKeys,
         );
-        let chain = rot::verify_identity_chain(&shallow, &cred, "did:x", None, None, "a", NOW, 30, &rot::TrustPostQuantum::default());
+        let chain = rot::verify_identity_chain(
+            &shallow,
+            &cred,
+            "did:x",
+            None,
+            None,
+            "a",
+            NOW,
+            30,
+            &rot::TrustPostQuantum::default(),
+        );
         let tail = robotics::robot_identity_chain_tail(
             rot::IdentityChainResult {
                 ok: true,

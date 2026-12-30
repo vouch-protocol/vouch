@@ -32,6 +32,7 @@ from vouch.profiles.robotics import (
     SafetyEventLog,
     SoftwareRootOfTrust,
     build_conformance_attestation,
+    build_killswitch_credential,
     build_perception_attestation,
     build_physical_scope_credential,
     build_provenance_attestation,
@@ -69,11 +70,11 @@ def digest(data: bytes) -> str:
 
 def build_base_credentials(robot, robot_did, authority):
     """
-    Build the four base credentials: identity, model provenance, physical
-    scope, and a safety record over a tamper-evident ledger. These satisfy
-    eu-ai-act-high-risk, iso-10218, and eu-machinery-2023-1230, but leave
-    gaps in iso-ts-15066 (no motion monitoring) and ul-3300 (no perception
-    integrity).
+    Build the five base credentials: identity, model provenance, physical
+    scope, a safety record over a tamper-evident ledger, and a signed
+    emergency-stop capability. These satisfy eu-ai-act-high-risk, iso-10218,
+    and eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no motion
+    monitoring) and ul-3300 (no perception integrity).
     """
     root = SoftwareRootOfTrust(kind="TPM")  # reference; a real deployment uses a TPM
     identity = mint_robot_identity(
@@ -104,7 +105,13 @@ def build_base_credentials(robot, robot_did, authority):
     ledger.append("manual_override", severity="info", actor="did:web:operator.example.com")
     record = build_safety_record(authority, robot_did=robot_did, summary=ledger.summarize())
 
-    return [identity, provenance, scope, record]
+    killswitch = build_killswitch_credential(
+        authority,
+        target=robot_did,
+        reason="pre-deployment emergency stop drill",
+    )
+
+    return [identity, provenance, scope, record, killswitch]
 
 
 def build_monitoring_credentials(robot, robot_did, scope_credential):
@@ -146,7 +153,7 @@ def build_monitoring_credentials(robot, robot_did, scope_credential):
 
 
 def build_evidence_pack(robot, robot_did, authority):
-    """Build the full six-credential evidence pack covering all five profiles."""
+    """Build the full seven-credential evidence pack covering all five profiles."""
     base = build_base_credentials(robot, robot_did, authority)
     scope_credential = base[2]
     return base + build_monitoring_credentials(robot, robot_did, scope_credential)
@@ -203,7 +210,7 @@ def main() -> None:
 
     # The base credential set leaves gaps in two of the five profiles.
     base = build_base_credentials(robot, robot_kp.did, assessor)
-    print("base credential set (identity, provenance, scope, safety record):")
+    print("base credential set (identity, provenance, scope, safety record, emergency stop):")
     print_summary(check_all_profiles(base))
 
     # The heartbeat and perception credentials close them.

@@ -13,6 +13,12 @@ type Benefit = {
   tryIt?: string;
 };
 
+const SWARM_POINTS = [
+  'One limit for the whole swarm, however many agents it creates.',
+  'Hit a limit, and only that kind of action stops. The rest carries on.',
+  'Every copy traces back to its owner.',
+];
+
 const BENEFITS: Benefit[] = [
   {
     problem: 'Something goes wrong. Which agent did it?',
@@ -203,6 +209,45 @@ export default function HomePage() {
             </div>
           </div>
           <SignFirstAction />
+        </div>
+      </section>
+
+      {/* Swarms */}
+      <section className="border-b border-rule bg-parchment-warm" aria-labelledby="swarms-band">
+        <div className="container-wide py-14 md:py-16">
+          <div className="eyebrow mb-4">Swarms of agents</div>
+          <h2
+            id="swarms-band"
+            className="font-serif font-semibold text-ink leading-[1.15] tracking-tight mb-4 max-w-[820px] text-[clamp(1.6rem,3vw,2.2rem)]"
+          >
+            Approve the job once. Every helper stays inside it.
+          </h2>
+          <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-8">
+            You write one job card, or check a draft made from your prompt, and read it in ten seconds. Your agent and every helper it makes share
+            one set of limits.
+          </p>
+          <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-3 max-w-[960px] mb-8">
+            {SWARM_POINTS.map((point) => (
+              <li key={point} className="border-t border-rule pt-4 font-serif text-ink text-[1.08rem] leading-snug">
+                {point}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-x-6 gap-y-3 items-center">
+            <Link href="/demos/job-card/" className="btn-primary">
+              Make a job card &rarr;
+            </Link>
+            <Link href="/concepts/swarms/" className="text-burgundy no-underline border-b border-burgundy">
+              See how it works
+            </Link>
+          </div>
+          <p className="text-ink-soft text-[1.02rem] leading-relaxed max-w-prose mt-8">
+            <span className="font-semibold text-ink">Long sessions.</span> Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted
+            all night, and you can stop it in the middle.{' '}
+            <Link href="/concepts/long-sessions/" className="text-burgundy no-underline border-b border-burgundy">
+              Long sessions
+            </Link>
+          </p>
         </div>
       </section>
 
@@ -532,7 +577,7 @@ if (res) vouch_string_free(res); else vouch_string_free(err);
 await init(); // fetches the .wasm next to the module
 
 const kp = JSON.parse(core.generateEd25519());
-const signed = core.sign(JSON.stringify(credential),
+const signed = core.attachProof(JSON.stringify(credential),
   kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
 const ok = core.verifyProof(signed, kp.public_b64);   // true
 `,

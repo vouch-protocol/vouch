@@ -188,6 +188,12 @@ class CredentialPolicy:
     max_presentation_lifetime: float = DEFAULT_MAX_PRESENTATION_LIFETIME
     clock_skew: int = 30
     require_post_quantum: bool = True
+    #: ``requirePostQuantumJobCards``: a call under a job card is refused
+    #: unless the card's owner has an ML-DSA key pinned in ``trust.keys``
+    #: and the card names that key. The card, its yeses and its stop then
+    #: carry both proofs under the pinned key. ``require_post_quantum``, on by
+    #: default, asks the same of every card.
+    require_post_quantum_job_cards: bool = False
     # The cryptosuites a credential's proofs must include (requireSuites), in
     # the order written. Empty: no such rule.
     require_suites: Tuple[str, ...] = ()
@@ -221,7 +227,10 @@ class TierPolicy:
     """The freshness settings of one consequence tier."""
 
     status_max_age: float
-    require_session: bool
+    #: Whether a call on this tier must carry a live pass. None (not said)
+    #: asks for one when the policy names a vitals service; only False turns
+    #: that off. :meth:`FreshnessPolicy.tier` gives the answer for a policy.
+    require_session: Optional[bool]
     trust_threshold: float
     #: The authority checks written in the policy, or None for the tier's
     #: defaults (which apply only where the guard has an authority source).
@@ -232,7 +241,7 @@ class TierPolicy:
     @classmethod
     def default(cls, tier: str) -> "TierPolicy":
         age, threshold, _epoch, _cosign, seal = _TIER_DEFAULTS[tier]
-        return cls(age, False, threshold, None, seal, tier)
+        return cls(age, None, threshold, None, seal, tier)
 
     def authority_rule(self) -> AuthorityRule:
         if self.authority is not None:
@@ -253,10 +262,27 @@ class FreshnessPolicy:
     authority_epoch_max_step: int = 1
     tiers: Mapping[str, TierPolicy] = field(default_factory=_default_tiers)
 
-    def tier(self, name: Optional[str]) -> TierPolicy:
-        """The settings of tier ``name`` (an unknown name is the strictest)."""
+    def tier(self, name: Optional[str], vitals: bool = False) -> TierPolicy:
+        """The settings of tier ``name`` (an unknown name is the strictest).
+
+        A tier the policy does not hold gets its defaults. A tier that does
+        not say ``require_session`` (one built in code) requires a live pass
+        with ``vitals`` (the policy names a vitals service), as a loaded
+        policy's tiers do. Only an explicit False turns that off."""
         key = name if name in TIERS else "critical"
-        return self.tiers.get(key) or TierPolicy.default(key)
+        found = self.tiers.get(key)
+        if found is None:
+            found = TierPolicy.default(key)
+        if found.require_session is not None:
+            return found
+        return replace(found, require_session=vitals)
+
+    def resolved(self, vitals: bool) -> "FreshnessPolicy":
+        """This policy with every tier's ``require_session`` said, for a
+        policy that does (``vitals``) or does not name a vitals service."""
+        return replace(
+            self, tiers=MappingProxyType({name: self.tier(name, vitals) for name in TIERS})
+        )
 
     def needs_authority(self) -> List[str]:
         """Tiers whose written authority settings turn a check on."""
@@ -268,7 +294,7 @@ class FreshnessPolicy:
         ]
 
     def needs_session(self) -> List[str]:
-        return [name for name, t in self.tiers.items() if t.require_session]
+        return [name for name, t in self.tiers.items() if t.require_session is True]
 
 
 @dataclass(frozen=True)
@@ -535,6 +561,11 @@ class Policy:
                     "clockSkew": _human(self.credential.clock_skew),
                     "requirePostQuantum": self.credential.require_post_quantum,
                     **(
+                        {"requirePostQuantumJobCards": True}
+                        if self.credential.require_post_quantum_job_cards
+                        else {}
+                    ),
+                    **(
                         {"requireSuites": list(self.credential.require_suites)}
                         if self.credential.require_suites
                         else {}
@@ -564,7 +595,10 @@ class Policy:
                 "freshness": {
                     "defaultTier": self.freshness.default_tier,
                     "authorityEpochMaxStep": self.freshness.authority_epoch_max_step,
-                    "tiers": {name: tier(self.freshness.tier(name)) for name in TIERS},
+                    "tiers": {
+                        name: tier(self.freshness.tier(name, bool(self.heartbeat.trusted_vitals)))
+                        for name in TIERS
+                    },
                 },
                 "network": {
                     "replayStore": ("memory" if self.network.replay_store == "memory" else "<url>"),
@@ -1127,6 +1161,7 @@ class _Reader:
                 "maxPresentationLifetime",
                 "clockSkew",
                 "requirePostQuantum",
+                "requirePostQuantumJobCards",
                 "requireSuites",
                 "maxBytes",
                 "maxGrantLifetime",
@@ -1145,6 +1180,7 @@ class _Reader:
             require_post_quantum=self.boolean(
                 s, "requirePostQuantum", p, CredentialPolicy().require_post_quantum
             ),
+            require_post_quantum_job_cards=self.boolean(s, "requirePostQuantumJobCards", p, False),
             require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),
             max_grant_lifetime=self.seconds(s, "maxGrantLifetime", p, None, "maxGrantLifetime"),
@@ -1304,7 +1340,10 @@ class _Reader:
                 status_max_age=self.seconds(
                     t, "statusMaxAge", tp, base.status_max_age, "statusMaxAge"
                 ),
-                require_session=self.boolean(t, "requireSession", tp, False),
+                # Not written: None, so the tier asks for a live pass whenever
+                # the policy names a vitals service, even one added in code
+                # after the file was read.
+                require_session=self.boolean(t, "requireSession", tp, None),
                 trust_threshold=threshold,
                 authority=authority,
                 intent_seal_max_age=seal,

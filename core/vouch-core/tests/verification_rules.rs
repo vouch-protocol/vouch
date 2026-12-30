@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use serde_json::{json, Map, Value};
 use vouch_core::credentials::{self, BuildCredentialOptions};
 use vouch_core::data_integrity::{self, BuildProofOptions};
-use vouch_core::decision::{self, DecisionInput, KeyEntry, TrustedRoots};
+use vouch_core::decision::{self, DecisionInput, KeyEntry, TrustedRoot};
 use vouch_core::delegation::{self, ChainOptions};
 use vouch_core::hybrid::{self, PqSigner, Suite};
 use vouch_core::keys::Ed25519KeyPair;
@@ -47,7 +47,7 @@ fn classic_verify_with_roots(
     roots: &[String],
 ) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(roots),
+        trusted_root: Some(roots),
         ..classic_opts()
     };
     vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
@@ -66,13 +66,12 @@ fn classic_chain(
         now,
         skew,
         &vouch_core::delegation::ChainOptions {
-            trusted_roots: root_dids,
+            trusted_root: root_dids,
             grant_keys: Some(root_keys),
             ..classic_opts()
         },
     )
 }
-
 
 const NOW: &str = "2026-04-26T10:01:00Z";
 const CREATED: &str = "2026-04-26T10:00:00Z";
@@ -163,11 +162,11 @@ fn link(issuer: &str, subject: &str, grant: &Value) -> Value {
 fn decide_with(cred: &Value, roots: Option<Vec<String>>) -> decision::Decision {
     let mut input = DecisionInput::new(cred.clone(), NOW);
     input.require_post_quantum = false;
-    input.trusted_roots = roots.map(|dids| TrustedRoots {
+    input.trusted_root = roots.map(|dids| TrustedRoot {
         dids,
         keys: BTreeMap::new(),
     });
-    input.chain_required_outside_roots = input.trusted_roots.is_some();
+    input.chain_required_outside_roots = input.trusted_root.is_some();
     decision::decide(&input).unwrap()
 }
 
@@ -494,14 +493,14 @@ fn a_budget_refusal_names_the_limit_reached() {
         &agent,
     );
     let answer = decision::decide_json(&json!({
-        "credential": cred, "now": NOW, "trustedRoots": [root.did], "maxDepth": 0,
+        "credential": cred, "now": NOW, "trustedRoot": [root.did], "maxDepth": 0,
         "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
     assert_eq!(answer["limit"], json!("depth"));
     let fine = decision::decide_json(&json!({
-        "credential": cred, "now": NOW, "trustedRoots": [root.did],
+        "credential": cred, "now": NOW, "trustedRoot": [root.did],
         "requirePostQuantum": false,
     }))
     .unwrap();
@@ -511,7 +510,7 @@ fn a_budget_refusal_names_the_limit_reached() {
     big["credentialSubject"]["delegationChain"][0]["pad"] =
         json!("a".repeat(attenuation::MAX_CHAIN_BYTES));
     let answer = decision::decide_json(&json!({
-        "credential": big, "now": NOW, "trustedRoots": [root.did],
+        "credential": big, "now": NOW, "trustedRoot": [root.did],
         "requirePostQuantum": false,
     }))
     .unwrap();
@@ -519,7 +518,7 @@ fn a_budget_refusal_names_the_limit_reached() {
     assert_eq!(answer["limit"], json!("size"));
     let roots = vec![root.did.clone()];
     let opts = ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         max_depth: Some(0),
         ..classic_opts()
     };
@@ -547,7 +546,7 @@ fn an_empty_trusted_root_list_trusts_no_issuer() {
     );
     // The JSON request reads [] the same way.
     let answer = decision::decide_json(&json!({
-        "credential": cred, "now": NOW, "trustedRoots": [],
+        "credential": cred, "now": NOW, "trustedRoot": [],
         "requirePostQuantum": false,
     }))
     .unwrap();
@@ -583,7 +582,7 @@ fn a_link_without_parent_proof_value_is_malformed() {
     let (cred, root) = one_link_chain(false);
     let roots = vec![root.clone()];
     let opts = ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..classic_opts()
     };
     assert_eq!(
@@ -595,7 +594,7 @@ fn a_link_without_parent_proof_value_is_malformed() {
     let (unbound, root) = one_link_chain(true);
     let roots = vec![root];
     let opts = ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..classic_opts()
     };
     assert_eq!(
@@ -646,7 +645,7 @@ fn a_chain_that_revisits_a_principal_is_refused() {
     let (leaf, grants, presented, root) = looping_chain();
     let roots = vec![root.clone()];
     let opts = ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..classic_opts()
     };
     assert_eq!(
@@ -671,7 +670,7 @@ fn a_chain_that_revisits_a_principal_is_refused() {
     let result = fleet::verify_delegated_chain(
         &creds,
         &fleet::FleetOptions {
-            trusted_roots: &trusted,
+            trusted_root: &trusted,
             revoked: &[],
             now_iso: NOW,
             clock_skew_seconds: 30,
@@ -843,6 +842,43 @@ fn an_action_under_a_spend_cap_states_its_amount() {
     );
 }
 
+#[test]
+fn a_signed_action_states_the_currency_of_its_grant() {
+    use vouch_core::delegation::capability_view;
+    let cap = json!({"intent": {"action": "pay"},
+                     "policy": {"maxSpend": 100, "currency": "INR"}});
+    let action = |intent: Value| {
+        capability_view(
+            &json!({"issuer": "did:web:b", "credentialSubject": {"intent": intent}}),
+            false,
+        )
+    };
+    let inr = action(json!({"action": "pay", "amount": 5, "currency": "INR"}));
+    assert_eq!(inr["intent"]["currency"], json!("INR"));
+    assert_eq!(attenuation::non_expansion(&cap, &inr), Ok(()));
+    for other in [
+        json!({"action": "pay", "amount": 5, "currency": "USD"}),
+        json!({"action": "pay", "amount": 5}),
+    ] {
+        let view = action(other);
+        assert_eq!(
+            attenuation::non_expansion(&cap, &view),
+            Err(attenuation::Dimension::Policy)
+        );
+        assert_eq!(
+            attenuation::currency_mismatch(&cap, &view).as_deref(),
+            Some("INR")
+        );
+    }
+    // A middle grant that writes no policy hands the currency on.
+    let middle = action(json!({"action": "pay", "delegatee": "did:web:b"}));
+    let usd = action(json!({"action": "pay", "amount": 5, "currency": "USD"}));
+    assert_eq!(
+        attenuation::first_broader_step(&[cap, middle, usd]),
+        Err(attenuation::Dimension::Policy)
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Required suites on the credential itself
 // ---------------------------------------------------------------------------
@@ -859,15 +895,9 @@ fn required_suites_hold_for_the_credential_itself() {
     let (r, _) =
         credentials::verify_with_keys(&cred, &public(&agent), None, NOW, 30, &opts).unwrap();
     assert!(!r.is_valid());
-    let (r, _) = credentials::verify_with_keys(
-        &cred,
-        &public(&agent),
-        None,
-        NOW,
-        30,
-        &classic_opts(),
-    )
-    .unwrap();
+    let (r, _) =
+        credentials::verify_with_keys(&cred, &public(&agent), None, NOW, 30, &classic_opts())
+            .unwrap();
     assert!(r.is_valid());
 }
 
@@ -1070,7 +1100,7 @@ fn a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists() {
             // on the grant's list.
             input.require_post_quantum = false;
             input.documents.insert(root.ed.did.clone(), root.document());
-            input.trusted_roots = Some(TrustedRoots {
+            input.trusted_root = Some(TrustedRoot {
                 dids: vec![root.ed.did.clone()],
                 keys: keys.clone(),
             });
@@ -1153,7 +1183,7 @@ fn every_core_entry_point_refuses_a_member_named_twice() {
 fn decide_as(cred: &Value, roots: Vec<String>, grant: bool) -> decision::Decision {
     let mut input = DecisionInput::new(cred.clone(), NOW);
     input.require_post_quantum = false;
-    input.trusted_roots = Some(TrustedRoots {
+    input.trusted_root = Some(TrustedRoot {
         dids: roots,
         keys: BTreeMap::new(),
     });
@@ -1203,8 +1233,7 @@ fn a_grant_to_its_own_issuer_is_refused_everywhere() {
         d.reason.as_deref(),
         Some(grant_chain::REASON_DELEGATION_CYCLE)
     );
-    let direct =
-        credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &classic_opts());
+    let direct = credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &classic_opts());
     assert!(direct.map_or(true, |(r, _)| !r.is_valid()));
     // A did:web issuer whose delegatee differs from it only in the case of
     // its host is the same principal.
@@ -1235,7 +1264,7 @@ fn a_grant_that_hands_authority_back_up_its_own_chain_is_refused() {
     }
     let roots = vec![root.did.clone()];
     let opts = ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..classic_opts()
     };
     assert_eq!(
@@ -1412,7 +1441,7 @@ fn two_names_for_one_key_in_a_chain_are_a_loop() {
     let (leaf, grants, presented, root) = one_key_two_names();
     let mut input = DecisionInput::new(leaf.clone(), NOW);
     input.require_post_quantum = false;
-    input.trusted_roots = Some(TrustedRoots {
+    input.trusted_root = Some(TrustedRoot {
         dids: vec![root.did.clone()],
         keys: [(root.did.clone(), KeyEntry::Ed25519(public(&root)))]
             .into_iter()
@@ -1430,7 +1459,7 @@ fn two_names_for_one_key_in_a_chain_are_a_loop() {
     let result = fleet::verify_delegated_chain(
         &creds,
         &fleet::FleetOptions {
-            trusted_roots: &trusted,
+            trusted_root: &trusted,
             revoked: &[],
             now_iso: NOW,
             clock_skew_seconds: 30,
@@ -1468,7 +1497,7 @@ fn a_fleet_chain_keeps_the_verifier_budget() {
         fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: &trusted,
+                trusted_root: &trusted,
                 revoked: &[],
                 now_iso: NOW,
                 clock_skew_seconds: 30,
@@ -1505,7 +1534,7 @@ fn a_fleet_chain_keeps_the_verifier_budget() {
 fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves() {
     let root = PqIssuer::new("did:web:root.example", 40);
     let agent = key_party(41);
-    let pinned_roots = || TrustedRoots {
+    let pinned_roots = || TrustedRoot {
         dids: vec![root.ed.did.clone()],
         keys: [(root.ed.did.clone(), KeyEntry::Ed25519(public(&root.ed)))]
             .into_iter()
@@ -1521,7 +1550,7 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
         let mut input = DecisionInput::new(leaf.clone(), NOW);
         input.require_post_quantum = false;
         input.documents.insert(root.ed.did.clone(), root.document());
-        input.trusted_roots = Some(pinned_roots());
+        input.trusted_root = Some(pinned_roots());
         decision::decide(&input).unwrap()
     };
     let body = build(&root.ed.did, grant_intent(&agent.did), None, None);
@@ -1566,7 +1595,7 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
     assert_eq!(plan.dids, vec![root.ed.did.clone()]);
     let mut input = DecisionInput::new(leaf_under(&root.sign_with(&body, false, false)), NOW);
     input.require_post_quantum = false;
-    input.trusted_roots = Some(pinned_roots());
+    input.trusted_root = Some(pinned_roots());
     let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
     assert_eq!(plan.dids, vec![root.ed.did.clone()]);
 }
@@ -1686,7 +1715,7 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     let decide_leaf = |ml: Option<Vec<u8>>| {
         let mut input = DecisionInput::new(leaf.clone(), NOW);
         input.require_post_quantum = false;
-        input.trusted_roots = Some(TrustedRoots {
+        input.trusted_root = Some(TrustedRoot {
             dids: vec![root_did.clone()],
             keys: BTreeMap::new(),
         });
@@ -1703,7 +1732,7 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     );
     let roots = vec![root_did.clone()];
     let opts = ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..classic_opts()
     };
     assert_eq!(
@@ -1724,7 +1753,7 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     let result = fleet::verify_delegated_chain(
         &[grant, presented],
         &fleet::FleetOptions {
-            trusted_roots: &trusted,
+            trusted_root: &trusted,
             revoked: &[],
             now_iso: NOW,
             clock_skew_seconds: 30,
@@ -1773,7 +1802,7 @@ fn a_status_with_no_list_to_read_is_refused_before_a_fetch() {
     let plan = |cred: &Value, check_status: bool| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
         input.require_post_quantum = false;
-        input.trusted_roots = Some(TrustedRoots {
+        input.trusted_root = Some(TrustedRoot {
             dids: vec![root.did.clone()],
             keys: BTreeMap::new(),
         });

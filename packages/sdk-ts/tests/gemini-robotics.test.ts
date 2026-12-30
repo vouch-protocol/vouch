@@ -100,7 +100,6 @@ async function play(c: any) {
   const ran: Array<[string, Record<string, unknown>]> = [];
   let mode = '';
   let kept: unknown[] = [];
-  let rt: ReturnType<typeof guardRobotTools>;
   const approve = async (request: RobotApprovalRequest) => {
     if (mode === 'none') return undefined;
     if (mode === 'supersede') rt.supersede(); // new text or speech came while the person was deciding
@@ -135,7 +134,7 @@ async function play(c: any) {
         : said;
   }
   if ('repeatWindow' in c) options.repeatWindowSeconds = c.repeatWindow;
-  rt = guardRobotTools(toolsFrom(VECTOR.tools, ran), {
+  const rt = guardRobotTools(toolsFrom(VECTOR.tools, ran), {
     robot: robot.signer,
     grant: VECTOR.grants[c.grant ?? 'main'],
     trust,

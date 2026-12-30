@@ -109,7 +109,7 @@ impl Fleet {
         verify_delegated_chain(
             chain,
             &FleetOptions {
-                trusted_roots: &self.roots(),
+                trusted_root: &self.roots(),
                 revoked,
                 now_iso: &now,
                 clock_skew_seconds: 30,

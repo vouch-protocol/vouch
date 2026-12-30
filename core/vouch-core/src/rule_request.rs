@@ -3,6 +3,8 @@
 //! A request holds only names the rule knows. A name it does not know is
 //! refused, so a mistyped option never goes unseen.
 
+use crate::prelude::*;
+
 use serde_json::{Map, Value};
 use zeroize::Zeroizing;
 
@@ -363,7 +365,7 @@ pub(crate) fn record_texts(request: &Map<String, Value>, name: &str) -> Result<V
     record_text_list(request, name)?.into_iter().collect()
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "std"))]
 mod tests {
     use super::*;
 

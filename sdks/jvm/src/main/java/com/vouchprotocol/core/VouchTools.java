@@ -135,7 +135,7 @@ public final class VouchTools {
         } catch (IllegalArgumentException e) {
             throw new SigningRefusedException(cannot + "an argument has no JSON form (" + e.getMessage() + ")");
         }
-        boolean named = options.parentCredential != null && !options.parentCredential.isEmpty();
+        boolean named = agent.named(options.parentCredential);
         Object parent;
         Map<String, Object> answer;
         try {

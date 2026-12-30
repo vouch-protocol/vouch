@@ -50,7 +50,7 @@ def test_the_refusal_says_how_to_pin_it():
     assert "trusted roots" in REASON_UNPINNED_DID_KEY
 
 
-@pytest.mark.parametrize("how", ["public_key", "key_resolver", "trusted_roots", "instance_roots"])
+@pytest.mark.parametrize("how", ["public_key", "key_resolver", "trusted_root", "instance_roots"])
 def test_a_named_did_key_verifies(stranger, how):
     cred = stranger.sign(intent=INTENT)
     if how == "public_key":
@@ -58,7 +58,7 @@ def test_a_named_did_key_verifies(stranger, how):
     elif how == "key_resolver":
         keys = {stranger.did: stranger.get_public_key_multikey()}
         outcome = vouch.verify(cred, key_resolver=keys.get, replay_store=False)
-    elif how == "trusted_roots":
+    elif how == "trusted_root":
         outcome = vouch.verify(cred, trusted_root=[stranger.did], replay_store=False)
     else:
         verifier = Verifier(

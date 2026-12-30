@@ -20,9 +20,9 @@ public final class SignatureCheck {
     /**
      * The signature algorithm.
      *
-     * @return "ecdsa-sha256", "ecdsa-sha384", "ecdsa-sha512", "rsa-sha256",
-     *     "rsa-sha384", "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384" or
-     *     "rsa-pss-sha512". Ed25519 is checked in the core.
+     * @return "ecdsa-sha256", "ecdsa-sha384", "rsa-sha256", "rsa-sha384",
+     *     "rsa-sha512", "rsa-pss-sha256", "rsa-pss-sha384" or
+     *     "rsa-pss-sha512". No other algorithm is ever asked about.
      */
     public String algorithm() {
         return algorithm;

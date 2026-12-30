@@ -28,8 +28,10 @@ vitals = Vitals(AgentIdentity(persist=False))   # the vitals service has an iden
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 
-# For an agent that keeps running: a timer, and the latest pass.
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# For an agent that keeps running: a timer, and the latest pass. Pin the
+# vitals service's DID (the did:key `vouch vitals` prints when it starts):
+# the service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 ```
@@ -81,10 +83,10 @@ itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
 The heartbeat runtime (sending heartbeats and running a vitals service) is in
-Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift: `agent.heartbeat`, `agent.start_heartbeats`,
 `Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
-language's style (see `language-sdks.md`). All four run the same rules from the
-Rust core and give the same refusals, and all four check what it produces,
+language's style (see `language-sdks.md`). All eight run the same rules from the
+Rust core and give the same refusals, and all eight check what it produces,
 such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
@@ -315,7 +317,10 @@ The same credential passes a guard once. A second check of it is refused with
 for `routine`, 0.75 for `sensitive`, 0.9 for `critical`. The default tier is
 `routine`.
 
-To require a live session on a tier, set
+A guard whose policy names a vitals service (`heartbeat.vitals`) requires a
+live session on every tier. A tier that should take calls with no live pass
+says `"requireSession": false`, and the guard names those tiers at start-up.
+With no vitals service named, set it per tier:
 `"freshness": {"tiers": {"sensitive": {"requireSession": true}}}`. Then:
 
 - a call that carries no live pass is refused with `no live session`
@@ -373,13 +378,13 @@ The agent records signals as it runs. At each heartbeat, the collector produces 
 `behavioralDigest`:
 
 ```python
-from vouch.heartbeat.behavioral import BehavioralCollector, ewma_drift_scorer
+from vouch.heartbeat.behavioral import BehavioralCollector
 
-collector = BehavioralCollector(intent_drift_scorer=ewma_drift_scorer(alpha=0.3))
+collector = BehavioralCollector()
 
 # During the interval
 collector.record_api_call("https://api.example.com/orders", tokens=120)
-collector.record_api_call("https://api.example.com/users", tokens=50, drift=0.1)
+collector.record_api_call("https://api.example.com/users", tokens=50)
 collector.record_resource_access("order:42")
 
 # At heartbeat time
@@ -388,17 +393,16 @@ digest = collector.digest()
 #     "apiCalls": 2,
 #     "tokensConsumed": 170,
 #     "resourcesAccessed": ["order:42"],
-#     "intentDriftScore": 0.1
+#     "lastCallAt": "2026-04-26T09:59:41Z"
 # }
 collector.reset()  # start fresh for next interval
 ```
 
-Three ready-made drift scorers (drift is how far the agent wandered from what it
-said it would do):
-
-- `mean_drift_scorer` (default): arithmetic mean of samples
-- `max_drift_scorer`: most cautious, highest sample wins
-- `ewma_drift_scorer(alpha)`: exponential weighted moving average, recent samples weighted more
+The digest holds facts only: how many calls, how many tokens, which resources,
+and when the last call was. The vitals service shows them and never decides with
+them. There is no drift score any more: a score the agent gives itself can't
+warn you about that agent, so a heartbeat that still sends `intentDriftScore`
+is refused.
 
 The resource list is capped at `DEFAULT_MAX_RESOURCES` (64), so it can't grow
 without limit. Beyond the cap, `apiCalls` still counts correctly, but individual
@@ -818,7 +822,9 @@ caller's credential verifies under. `verify_live_pass` takes it as
 (`Call(live_pass=...)`). It checks it against the vitals services your policy
 trusts (`heartbeat.vitals`, with `heartbeat.quorum` for how many must
 agree). A tier with `requireSession` set refuses a call that carries no live pass:
-`no live session`, note `live_pass_missing`.
+`no live session`, note `live_pass_missing`. Naming a vitals service in
+`heartbeat.vitals` turns this on for every tier, unless a tier says
+`"requireSession": false`.
 
 ### Authority state in a live pass
 
@@ -1342,8 +1348,8 @@ reference values. Tune them to your own risk.
 ## What's NOT here
 
 The Python implementation is the reference. The heartbeat runtime runs in
-Python, TypeScript, Go and Rust, and the data formats it produces work in every
-language.
+Python, TypeScript, Go, Rust, C++, .NET, Java and Swift, and the data formats it produces
+work in every language.
 
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.

@@ -115,7 +115,11 @@ fn fields(binding: &Value) -> Option<Fields<'_>> {
 /// agent was checked with. A did:key carries its own, and no other may speak
 /// for it.
 fn ed25519_key(did: &str, issuer_key: Option<&[u8]>) -> Option<Vec<u8>> {
-    match (did.starts_with("did:key:"), did_key_ed25519(did), issuer_key) {
+    match (
+        did.starts_with("did:key:"),
+        did_key_ed25519(did),
+        issuer_key,
+    ) {
         (true, Some(own), Some(given)) if own[..] == *given => Some(given.to_vec()),
         (true, Some(own), None) => Some(own),
         (false, _, Some(given)) => Some(given.to_vec()),
@@ -307,10 +311,10 @@ impl<'a> Workspace<'a> {
             let good = fields(presented).filter(|f| {
                 f.did == did
                     && signed(presented, did, key, post_quantum, mldsa_key)
-                        && self.lifetime_ok(f)
-                        && now_is_in(f)
-                        && self.domain_accepted(f.spiffe_id)
-                });
+                    && self.lifetime_ok(f)
+                    && now_is_in(f)
+                    && self.domain_accepted(f.spiffe_id)
+            });
             match good {
                 Some(f) if f.spiffe_id == peer => return Ok(f.until + skew),
                 Some(_) => bound = true,

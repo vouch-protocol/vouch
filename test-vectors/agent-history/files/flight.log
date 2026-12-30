@@ -1,3 +1,3 @@
-{"timestamp": "2026-12-28T13:07:06.340806Z", "event": "ALLOWED", "did": "did:key:z6Mki5ZxTEh9t5Qj4R7mAQWXkgjN8WoDkF5cmg5PhoEBqHq2", "tool": "send_email", "args": {"password": "hunter2"}}
-{"timestamp": "2026-12-28T13:07:06.340882Z", "event": "BLOCKED", "did": "did:key:z6Mki5ZxTEh9t5Qj4R7mAQWXkgjN8WoDkF5cmg5PhoEBqHq2", "tool": "delete_repo", "args": {"repo": "secret-repo"}, "reason": "not allowed"}
-{"timestamp": "2026-12-28T13:07:06.340910Z", "event": "ALLOWED", "did": "did:key:z6MknCFSNtXmheTVguCcrPcVSJDBktjX5cN6ACWi3Ro87kLs", "tool": "send_email", "args": {}}
+{"timestamp": "2026-12-30T12:21:59.015036Z", "event": "ALLOWED", "did": "did:key:z6MkpGRk8DvBsecgdW8R3GULedaoJvtX9o6EjwadwH2yiH63", "tool": "send_email", "args": {"password": "hunter2"}}
+{"timestamp": "2026-12-30T12:21:59.015242Z", "event": "BLOCKED", "did": "did:key:z6MkpGRk8DvBsecgdW8R3GULedaoJvtX9o6EjwadwH2yiH63", "tool": "delete_repo", "args": {"repo": "secret-repo"}, "reason": "not allowed"}
+{"timestamp": "2026-12-30T12:21:59.015727Z", "event": "ALLOWED", "did": "did:key:z6MksbVHiPhqLyqwFXu75X2HQY3eFEPHH7U3PTFy9HevbToa", "tool": "send_email", "args": {}}

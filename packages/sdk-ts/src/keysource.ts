@@ -107,7 +107,6 @@ export interface LoadedKey {
   mldsa?: { publicKey: Uint8Array; secretKey: Uint8Array };
 }
 
-const ED25519_SECRET_SIZE = 32;
 const MAX_KEY_FILE_BYTES = 1024 * 1024;
 
 const HEX_SEED = /^[0-9A-Fa-f]{64}$/;

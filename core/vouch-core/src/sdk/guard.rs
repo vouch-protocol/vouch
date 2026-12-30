@@ -50,6 +50,10 @@ pub struct Call {
     pub consume: bool,
     /// The live pass that came with the call, or a list of them.
     pub live_pass: Option<Value>,
+    /// The session proof that came with a call under a card counted at a
+    /// vitals service: the call credential signed again by the session key
+    /// its job pass names. The job pass goes in [`Self::live_pass`].
+    pub session_proof: Option<Value>,
     /// The caller's workload, as your server read it from its mTLS
     /// certificate. A guard with no [`SpiffeBindings`] refuses a call that
     /// has one.
@@ -61,6 +65,11 @@ pub struct Call {
     /// [`GuardOptions::peer_certificate`], the caller's workload comes from it
     /// alone, and [`Self::peer_spiffe_id`] is ignored.
     pub peer_certificate: Option<Vec<Vec<u8>>>,
+    /// The call's arguments, as one JSON object. A call under a job card
+    /// needs them: the card's lines are checked against them, and its
+    /// credential signs their hash as the resource. [`Guard::check_call`]
+    /// fills them in from the signed call.
+    pub arguments: Option<Value>,
 }
 
 impl Call {
@@ -73,9 +82,11 @@ impl Call {
             amount: None,
             consume: true,
             live_pass: None,
+            session_proof: None,
             peer_spiffe_id: None,
             spiffe_binding: None,
             peer_certificate: None,
+            arguments: None,
         }
     }
 
@@ -95,6 +106,9 @@ impl Call {
         }
         if let Some(live_pass) = &self.live_pass {
             call["livePass"] = live_pass.clone();
+        }
+        if let Some(proof) = &self.session_proof {
+            call["sessionProof"] = proof.clone();
         }
         if let Some(peer) = &self.peer_spiffe_id {
             call["peerSpiffeId"] = peer.as_str().into();
@@ -304,6 +318,8 @@ pub struct GuardOptions {
     span: Option<SpanHook>,
     /// Refused issuers a span may name.
     partners: Vec<String>,
+    /// Where calls under a job card are counted.
+    job_store: Option<Arc<dyn super::job_store::JobStore>>,
 }
 
 impl GuardOptions {
@@ -413,6 +429,17 @@ impl GuardOptions {
     /// [`Self::spiffe`].
     pub fn peer_certificate(mut self, reader: PeerCertificate) -> Self {
         self.peer_certificate = Some(reader);
+        self
+    }
+
+    /// Count calls under a job card in this store, such as a
+    /// [`MemoryJobStore`](super::MemoryJobStore) in an `Arc` that every guard
+    /// in the program shares. Without it, the guard counts in the folder
+    /// store the card names, under `$VOUCH_DIR/jobs`, which every guard on
+    /// the computer shares (with the `revoked-file` feature; without it, a
+    /// call under a card is refused).
+    pub fn job_store(mut self, store: Arc<dyn super::job_store::JobStore>) -> Self {
+        self.job_store = Some(store);
         self
     }
 
@@ -720,6 +747,9 @@ impl Guard {
         }))
         .map_err(|e| PolicyError::new(e.to_string()))?;
         no_errors(&answer)?;
+        if let Some(text) = answer["say"]["text"].as_str() {
+            say_to(text);
+        }
         match answer.get("errors") {
             Some(_) => Ok(guard),
             None => Err(PolicyError::new("the policy cannot be used")),
@@ -756,8 +786,13 @@ impl Guard {
     /// Whether this call may run with this credential. `credential` is the
     /// text that came with the call, and empty when none did.
     pub fn check(&self, credential: &str, call: &Call) -> Decision {
+        let arguments = call.arguments.clone();
         let call = self.call_json(call);
-        self.spanned("function", &call, || self.decide(credential, &call))
+        self.spanned("function", &call, || {
+            let input = json!({"credential": credential, "call": call});
+            let input = self.with_job(input, arguments.as_ref());
+            self.decide_input(input, true_unless_false(&call), None)
+        })
     }
 
     /// [`Self::check`] for a call whose amount only your tool can say.
@@ -769,12 +804,14 @@ impl Guard {
         call: &Call,
         amount: impl Fn() -> Option<f64>,
     ) -> Decision {
+        let arguments = call.arguments.clone();
         let mut call = self.call_json(call);
         if let Some(call) = call.as_object_mut() {
             call.remove("amount");
         }
         self.spanned("function", &call, || {
             let input = json!({"credential": credential, "call": call});
+            let input = self.with_job(input, arguments.as_ref());
             self.decide_input(input, true_unless_false(&call), Some(&amount))
         })
     }
@@ -905,7 +942,9 @@ impl Guard {
             let mut call = asked["call"].clone();
             self.read_peer(&mut call, tool.peer_certificate);
             *seen = shown_call(&call);
-            let (mut decision, line) = self.decide(credential, &call)?;
+            let input = json!({"credential": credential, "call": call});
+            let input = self.with_job(input, Some(&asked["arguments"]));
+            let (mut decision, line) = self.decide_input(input, true_unless_false(&call), None)?;
             if decision.allowed {
                 decision.arguments = Some(asked["arguments"].clone());
             }
@@ -1022,6 +1061,60 @@ impl Guard {
         self.decide_input(input, true_unless_false(call), None)
     }
 
+    /// `input`, with what the core needs to count a call under a job card:
+    /// the store this guard counts in (null: the card's own) and the call's
+    /// arguments. A build with no folder store and a guard with no store of
+    /// its own gives nothing, so the core refuses every call under a card.
+    fn with_job(&self, mut input: Value, arguments: Option<&Value>) -> Value {
+        let store = self.options.job_store.as_ref().map(|s| s.store_id());
+        if store.is_none() && !cfg!(feature = "revoked-file") {
+            return input;
+        }
+        let arguments = arguments.filter(|a| a.is_object()).cloned();
+        input["job"] = json!({
+            "storeId": store,
+            "arguments": arguments.unwrap_or_else(|| json!({})),
+        });
+        input
+    }
+
+    /// Ask the job store what the core said to ask (`{store, storeId,
+    /// check}`). A store that fails, or gives no object, cannot answer.
+    fn job_take(&self, take: &Value, arguments: &Value, now: &str) -> Value {
+        let said = guarded(|| match &self.options.job_store {
+            Some(store) if take["store"] == "free" => store.free(&take["check"]),
+            Some(store) => store.take(&take["check"], arguments, now),
+            None => super::job_store::folder_take(take, arguments, now),
+        });
+        super::job_store::answered(said.unwrap_or_else(|| Err("the job store panicked".into())))
+    }
+
+    /// Whether the trail can take the entry the policy requires, now. A call
+    /// under a job card is counted and marked only then, so a call the trail
+    /// cannot record uses no slot and can be sent again.
+    fn audit_ready(&self) -> bool {
+        let Some(recording) = self.recording.as_ref().filter(|r| r.required) else {
+            return true;
+        };
+        let request = json!({"fn": "ready", "path": recording.path});
+        guarded(|| crate::guard_audit::rules_json(&request).ok())
+            .flatten()
+            .is_some_and(|a| a["ready"] == true)
+    }
+
+    /// The refusal of a call whose required entry cannot be written now.
+    fn audit_not_ready() -> Answer {
+        let reason = crate::guard_audit::REASON_AUDIT_NOT_WRITTEN;
+        let mut refused = Decision::refused(AUDIT_NOTE);
+        refused.reason = Some(reason.into());
+        refused.detail = None;
+        refused.help = help_for(reason, None).map(Into::into);
+        refused.code = None;
+        refused.note = Some(AUDIT_NOTE.into());
+        let line = format!("DENY   -  -  -  {reason} [{AUDIT_NOTE}]");
+        Ok((refused, Some(line)))
+    }
+
     /// `input` is what says which call this is: `credential` and `call`, or
     /// `card` and `singleUse`. `consume`: the credential is used up.
     fn decide_input(&self, input: Value, consume: bool, amount: Option<Amount>) -> Answer {
@@ -1032,9 +1125,11 @@ impl Guard {
     /// and before the credential is marked used. It can refuse and never
     /// allow.
     pub(super) fn check_hooked(&self, credential: &str, call: &Call, last: LastCheck) -> Decision {
-        let call = call.to_json();
+        let arguments = call.arguments.clone();
+        let call = self.call_json(call);
         self.spanned("function", &call, || {
             let input = json!({"credential": credential, "call": call});
+            let input = self.with_job(input, arguments.as_ref());
             self.decide_with(input, true, None, Some(last))
         })
     }
@@ -1075,9 +1170,16 @@ impl Guard {
         let started = Instant::now();
         let mut answers = Map::new();
         let mut now = self.now();
+        let mut input = input;
+        let mut judged = false;
+        let mut taken = false;
         for _ in 0..MAX_ROUNDS {
-            // Within one check the time never goes back.
-            now = now.max(self.now());
+            // Within one check the time never goes back. After the take, the
+            // answer is given on the take's moment: a credential that ends in
+            // between has its slot taken already, so it is not refused for it.
+            if !taken {
+                now = now.max(self.now());
+            }
             let mut request = json!({
                 "fn": "step",
                 "policy": self.policy.text,
@@ -1098,24 +1200,62 @@ impl Guard {
             let step = (self.core)(&request).map_err(|e| format!("the core gave an error: {e}"))?;
             match step["next"].as_str() {
                 Some("fetch") => self.fetch(&step["fetch"], &mut answers, started, amount)?,
+                Some("take") => {
+                    // A call under a job card, marked and checked again:
+                    // count it, once the trail can take the entry.
+                    self.keep_seen(&step)?;
+                    if !self.audit_ready() {
+                        return Self::audit_not_ready();
+                    }
+                    let arguments = input["job"]["arguments"].clone();
+                    let said = self.job_take(&step["take"], &arguments, &protocol_time(now));
+                    input["job"]["taken"] = said;
+                    taken = true;
+                }
                 Some("mark") => {
                     self.keep_seen(&step)?;
-                    if let Some(last) = last {
-                        let (first, _) = Decision::read(step.get("ifFirst"))?;
+                    let job_mark = step["then"] == "step";
+                    // The last check runs once, before the mark and, for a
+                    // call under a job card, before any job store is asked:
+                    // a call it refuses uses no slot, no request and no yes.
+                    if let (Some(last), false) = (last, judged) {
+                        judged = true;
+                        // A job call's mark allows nothing yet: the check sees
+                        // the call as the core knows it so far, and can only
+                        // refuse.
+                        let (mut first, _) =
+                            Decision::read(step.get(if job_mark { "ifUsed" } else { "ifFirst" }))?;
+                        first.allowed = true;
                         if let Some(mut refusal) = last(&first) {
                             refusal.allowed = false;
                             let line = refusal.log_line();
                             return Ok((refusal, Some(line)));
                         }
                     }
-                    return self.mark(&step);
+                    if !job_mark {
+                        return self.mark(&step);
+                    }
+                    // A call the trail cannot record is refused before its
+                    // credential is used up, so it can be sent again.
+                    if !self.audit_ready() {
+                        return Self::audit_not_ready();
+                    }
+                    let answer = self.marked(&step)?;
+                    if answer != "ifFirst" {
+                        let (mut decision, line) = Decision::read(step.get(answer))?;
+                        decision.allowed = false;
+                        return Ok((decision, line));
+                    }
+                    input["job"]["marked"] = true.into();
                 }
                 Some("done") => {
                     self.keep_seen(&step)?;
                     let answer = Decision::read(step.get("decision"))?;
-                    // A call that uses its credential up is allowed by "mark"
-                    // and never here.
-                    if answer.0.allowed && consume {
+                    // A call that uses its credential up is allowed by "mark",
+                    // or for a call under a job card, here once it was marked
+                    // and counted.
+                    let counted = input["job"]["marked"] == true && taken;
+                    if answer.0.allowed && consume && !counted {
                         Err("a yes that did not go through the replay store")?;
                     }
                     return Ok(answer);
@@ -1232,12 +1372,22 @@ impl Guard {
     /// The last step: mark the credential used, and give the answer the core
     /// has ready for what the store says.
     fn mark(&self, step: &Value) -> Answer {
+        let answer = self.marked(step)?;
+        let decision = Decision::read(step.get(answer))?;
+        if answer != "ifFirst" && decision.0.allowed {
+            Err("the core gave no decision")?;
+        }
+        Ok(decision)
+    }
+
+    /// Mark the credential used, and say which of the core's answers holds:
+    /// `ifFirst`, `ifUsed`, `ifFailed` or `ifBindingEnded`.
+    fn marked(&self, step: &Value) -> Result<&'static str, String> {
         const UNREADABLE: &str = "the core gave no decision";
-        let first = Decision::read(step.get("ifFirst"))?;
-        let used = Decision::read(step.get("ifUsed"))?;
-        let failed = Decision::read(step.get("ifFailed"))?;
-        if used.0.allowed || failed.0.allowed {
-            Err(UNREADABLE)?;
+        for other in ["ifUsed", "ifFailed"] {
+            if Decision::read(step.get(other))?.0.allowed {
+                Err(UNREADABLE)?;
+            }
         }
         let key = step["replay"]["key"].as_str().ok_or(UNREADABLE)?;
         let expires_at = step["replay"]["expiresAt"].as_f64().ok_or(UNREADABLE)?;
@@ -1248,11 +1398,11 @@ impl Guard {
                     .as_f64()
                     .is_some_and(|until| super::seconds(self.now()) > until) =>
             {
-                Decision::read(step.get("ifBindingEnded"))?
+                "ifBindingEnded"
             }
-            Marked::First => first,
-            Marked::Used => used,
-            Marked::Failed => failed,
+            Marked::First => "ifFirst",
+            Marked::Used => "ifUsed",
+            Marked::Failed => "ifFailed",
             Marked::Ended => Err("the credential ended while it was checked")?,
         })
     }
@@ -1521,30 +1671,34 @@ mod tests {
             amount: Some(f64::NAN),
             consume: false,
             live_pass: Some(json!({"a": 1})),
+            session_proof: Some(json!({"b": 2})),
             ..Call::new("pay", "accounts/7")
         };
         assert!(gate.check("", &call).allowed);
         let asked = asked.lock().unwrap();
-        assert_eq!(
-            asked[0],
-            json!({
-                "fn": "step",
-                "policy": policy().text,
-                "credential": "a credential",
-                "call": {"action": "read", "resource": "reports/7", "consume": false},
-                "now": "1970-01-01T00:00:01Z",
-                "revokedList": null,
-                "can": ["documents"],
-                "answers": {},
-                "escrowKey": multikey::encode_ed25519_public(&[7; 32]).unwrap(),
-            })
-        );
+        let mut first = json!({
+            "fn": "step",
+            "policy": policy().text,
+            "credential": "a credential",
+            "call": {"action": "read", "resource": "reports/7", "consume": false},
+            "now": "1970-01-01T00:00:01Z",
+            "revokedList": null,
+            "can": ["documents"],
+            "answers": {},
+            "escrowKey": multikey::encode_ed25519_public(&[7; 32]).unwrap(),
+        });
+        // With the folder store, a guard with no store of its own counts a
+        // call under a card in the store the card names.
+        if cfg!(feature = "revoked-file") {
+            first["job"] = json!({"storeId": null, "arguments": {}});
+        }
+        assert_eq!(asked[0], first);
         assert_eq!(asked[1]["credential"], "");
         assert_eq!(
             asked[1]["call"],
             json!({
                 "action": "pay", "resource": "accounts/7", "consume": false, "target": "files",
-                "tier": "critical", "amount": null, "livePass": {"a": 1},
+                "tier": "critical", "amount": null, "livePass": {"a": 1}, "sessionProof": {"b": 2},
             })
         );
     }

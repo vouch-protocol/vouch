@@ -485,21 +485,38 @@ fn sent_credential(state: &RefCell<Pages>) -> Value {
 #[test]
 fn a_call_signs_both_proofs_by_default_and_one_when_told() {
     let agent = AgentIdentity::create().unwrap();
-    let state = RefCell::new(Pages { pages: Value::Null, sent: Vec::new() });
+    let state = RefCell::new(Pages {
+        pages: Value::Null,
+        sent: Vec::new(),
+    });
     let mut connection = one_tool_session(&state);
-    let target = CallOptions { target: Some("crm"), ..Default::default() };
-    agent.call_with(&mut connection, "read", "{}", &target).unwrap();
+    let target = CallOptions {
+        target: Some("crm"),
+        ..Default::default()
+    };
+    agent
+        .call_with(&mut connection, "read", "{}", &target)
+        .unwrap();
     let both = sent_credential(&state);
     assert_eq!(suites(&both), ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
     // The server's default verifier takes it once it knows the ML-DSA key.
     let mut server = AgentIdentity::create().unwrap();
     server
-        .trust(agent.did(), &agent.public_key(), agent.mldsa_public_key().as_deref())
+        .trust(
+            agent.did(),
+            &agent.public_key(),
+            agent.mldsa_public_key().as_deref(),
+        )
         .unwrap();
     assert!(server.verify(&both.to_string()).valid);
 
-    let classical = CallOptions { post_quantum: false, ..target.clone() };
-    agent.call_with(&mut connection, "read", "{}", &classical).unwrap();
+    let classical = CallOptions {
+        post_quantum: false,
+        ..target.clone()
+    };
+    agent
+        .call_with(&mut connection, "read", "{}", &classical)
+        .unwrap();
     let one = sent_credential(&state);
     assert_eq!(suites(&one), ["eddsa-jcs-2022"]);
     // The default verifier refuses an Ed25519-only call.
@@ -510,17 +527,30 @@ fn a_call_signs_both_proofs_by_default_and_one_when_told() {
 fn a_call_from_an_identity_without_a_post_quantum_key_is_not_sent_by_default() {
     let full = AgentIdentity::create().unwrap();
     let alone = AgentIdentity::load(full.did(), &full.seed().unwrap()).unwrap();
-    let state = RefCell::new(Pages { pages: Value::Null, sent: Vec::new() });
+    let state = RefCell::new(Pages {
+        pages: Value::Null,
+        sent: Vec::new(),
+    });
     let mut connection = one_tool_session(&state);
-    let target = CallOptions { target: Some("crm"), ..Default::default() };
-    let refused = alone.call_with(&mut connection, "read", "{}", &target).unwrap_err();
+    let target = CallOptions {
+        target: Some("crm"),
+        ..Default::default()
+    };
+    let refused = alone
+        .call_with(&mut connection, "read", "{}", &target)
+        .unwrap_err();
     assert!(
         refused.to_string().contains("holds no post-quantum key"),
         "{refused}"
     );
     assert!(state.borrow().sent.is_empty(), "nothing is sent");
-    let classical = CallOptions { post_quantum: false, ..target };
-    alone.call_with(&mut connection, "read", "{}", &classical).unwrap();
+    let classical = CallOptions {
+        post_quantum: false,
+        ..target
+    };
+    alone
+        .call_with(&mut connection, "read", "{}", &classical)
+        .unwrap();
     assert_eq!(suites(&sent_credential(&state)), ["eddsa-jcs-2022"]);
 }
 
@@ -531,15 +561,33 @@ fn sign_tools_signs_both_proofs_by_default_and_one_when_told() {
     let seen = RefCell::new(Vec::new());
     let keep = |credential: &str| seen.borrow_mut().push(credential.to_string());
     let run = || -> Tool { Box::new(|_, _| Ok(Value::Null)) };
-    let base = SignToolsOptions { target: Some("billing"), on_signed: Some(&keep), ..Default::default() };
-    sign_tools(&agent, vec![("pay", run())], base)["pay"].run(&json!({})).unwrap();
-    let classical = SignToolsOptions { post_quantum: false, ..base };
-    sign_tools(&agent, vec![("pay", run())], classical)["pay"].run(&json!({})).unwrap();
-    let made: Vec<Value> = seen.borrow().iter().map(|c| serde_json::from_str(c).unwrap()).collect();
+    let base = SignToolsOptions {
+        target: Some("billing"),
+        on_signed: Some(&keep),
+        ..Default::default()
+    };
+    sign_tools(&agent, vec![("pay", run())], base)["pay"]
+        .run(&json!({}))
+        .unwrap();
+    let classical = SignToolsOptions {
+        post_quantum: false,
+        ..base
+    };
+    sign_tools(&agent, vec![("pay", run())], classical)["pay"]
+        .run(&json!({}))
+        .unwrap();
+    let made: Vec<Value> = seen
+        .borrow()
+        .iter()
+        .map(|c| serde_json::from_str(c).unwrap())
+        .collect();
     assert_eq!(suites(&made[0]), ["eddsa-jcs-2022", "mldsa44-jcs-2024"]);
     assert_eq!(suites(&made[1]), ["eddsa-jcs-2022"]);
     // Without a post-quantum key the function does not run by default.
     let refused = sign_tools(&alone, vec![("pay", run())], base)["pay"].run(&json!({}));
-    assert!(refused.unwrap_err().to_string().contains("holds no post-quantum key"));
+    assert!(refused
+        .unwrap_err()
+        .to_string()
+        .contains("holds no post-quantum key"));
     assert_eq!(seen.borrow().len(), 2);
 }

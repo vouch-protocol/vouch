@@ -2476,10 +2476,11 @@ pub fn accept_trust_state_update(
     let mut agreed: Option<(Option<Value>, Option<Value>, Option<Value>)> = None;
     let mut signers: HashSet<String> = HashSet::new();
     for update in updates {
-        let subject = match verify_trust_state_update(update, Keys::Map(&keys).under(rule), now_iso)? {
-            Some(s) => s,
-            None => continue,
-        };
+        let subject =
+            match verify_trust_state_update(update, Keys::Map(&keys).under(rule), now_iso)? {
+                Some(s) => s,
+                None => continue,
+            };
         let triple = (
             subject.get("scope").cloned(),
             subject.get("change").cloned(),
@@ -4576,25 +4577,36 @@ mod tests {
             },
         ];
         let same_domain = vec![upd(sa, &da, &change), upd(sb, &db, &change)];
-        assert!(!accept_trust_state_update(&same_domain, &anchors, 9, 2, None, TNOW, None).unwrap());
+        assert!(
+            !accept_trust_state_update(&same_domain, &anchors, 9, 2, None, TNOW, None).unwrap()
+        );
         let two_domains = vec![upd(sa, &da, &change), upd(sc, &dc, &change)];
         assert!(accept_trust_state_update(&two_domains, &anchors, 9, 2, None, TNOW, None).unwrap());
-        assert!(!accept_trust_state_update(&two_domains, &anchors, 10, 2, None, TNOW, None).unwrap());
+        assert!(
+            !accept_trust_state_update(&two_domains, &anchors, 10, 2, None, TNOW, None).unwrap()
+        );
         let conflict = vec![upd(sa, &da, &change), upd(sc, &dc, &json!({"op": "add"}))];
         assert!(!accept_trust_state_update(&conflict, &anchors, 9, 2, None, TNOW, None).unwrap());
         let mut accepted = HashSet::new();
-        assert!(
-            accept_trust_state_update(&two_domains, &anchors, 9, 2, Some(&mut accepted), TNOW, None)
-                .unwrap()
-        );
+        assert!(accept_trust_state_update(
+            &two_domains,
+            &anchors,
+            9,
+            2,
+            Some(&mut accepted),
+            TNOW,
+            None
+        )
+        .unwrap());
         assert!(!accept_trust_state_update(
             &two_domains,
             &anchors,
             9,
             2,
             Some(&mut accepted),
-            TNOW
-        , None)
+            TNOW,
+            None
+        )
         .unwrap());
     }
 

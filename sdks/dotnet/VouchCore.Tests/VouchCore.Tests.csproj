@@ -67,6 +67,18 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>heartbeat-equivocation-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/heartbeat-vitals/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>heartbeat-vitals-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/heartbeat-vitals/random.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>heartbeat-vitals-random.json</Link>
+    </None>
+    <None Include="../../../test-vectors/heartbeat-agent/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>heartbeat-agent-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/robotics/parity_vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-parity-vector.json</Link>
@@ -138,6 +150,38 @@
     <None Include="../../../test-vectors/bitstring-status-list/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-list-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/wire.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-wire.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/suggest.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-suggest.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/text.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-text.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/counter.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-counter.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/edge.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-edge.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/calls.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-calls.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/job-pass.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-pass.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/session-proof.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-session-proof.json</Link>
     </None>
   </ItemGroup>
 

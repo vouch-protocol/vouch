@@ -85,7 +85,7 @@ func VerifyDelegationChain(
 		"credential":         credential,
 		"now":                nowISO,
 		"clockSkewSeconds":   clockSkewSeconds,
-		"trustedRoots":       roots,
+		"trustedRoot":        roots,
 		"resolvedKeys":       keys,
 		"mldsaKeys":          mldsaKeys,
 		"requirePostQuantum": cfg.requirePQ,

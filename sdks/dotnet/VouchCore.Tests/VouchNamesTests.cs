@@ -125,7 +125,7 @@ public class VouchNamesTests
             Assert.NotNull(key);
             cases.Add(new ChainCase(
                 c.GetProperty("name").GetString()!, credential, key!, c.GetProperty("now").GetString()!,
-                c.GetProperty("trustedRoots").EnumerateArray().Select(r => r.GetString()!).ToList(),
+                c.GetProperty("trustedRoot").EnumerateArray().Select(r => r.GetString()!).ToList(),
                 c.GetProperty("expected").ValueKind == JsonValueKind.Null,
                 !c.TryGetProperty("requirePostQuantum", out JsonElement pq) || pq.GetBoolean()));
         }
@@ -433,7 +433,7 @@ public class VouchNamesTests
         {
             string name = c.GetProperty("name").GetString()!;
             var credentials = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
-            var keys = c.GetProperty("trustedRoots").EnumerateObject()
+            var keys = c.GetProperty("trustedRoot").EnumerateObject()
                 .ToDictionary(r => r.Name, r => AgentIdentity.PublicKeyForIssuer(r.Name)!);
             IReadOnlyDictionary<string, string> held = keys;
             // The shared chains carry the Ed25519 proof alone: the case says so.
@@ -476,7 +476,7 @@ public class VouchNamesTests
         var c = Shared("delegation-chain", "flat.json").GetProperty("fleet").EnumerateArray()
             .First(x => x.GetProperty("name").GetString() == "fleet_valid");
         var credentials = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
-        string root = c.GetProperty("trustedRoots").EnumerateObject().Single().Name;
+        string root = c.GetProperty("trustedRoot").EnumerateObject().Single().Name;
 
         Assert.True(VouchFleet.VerifyDelegatedChain(credentials, new VerifyDelegatedChainOptions { RequirePostQuantum = false, TrustedRoot = root }).Ok);
         string nobody = Outcome(VouchFleet.VerifyDelegatedChain(credentials,

@@ -2809,6 +2809,7 @@ def run_fenced(
     grant_file: Optional[str] = None,
     allow_any_grant_issuer: bool = False,
     notice: Optional[Callable[[str], None]] = None,
+    agent_env: Optional[Mapping[str, str]] = None,
 ) -> int:
     """Run a command inside the fence and return its exit code.
 
@@ -2855,6 +2856,10 @@ def run_fenced(
             workspace's git files that make git run commands, and when kernel
             enforcement is off, partly off, or ended early. Defaults to a
             logged warning.
+        agent_env: Settings put into the agent's environment after the
+            secret ones are removed, for what is the agent's own, such as
+            the key of an identity made for this run alone (``vouch job``
+            does this). Never pass the user's own key here.
 
     Returns:
         The command's exit code, or 128 plus the signal number when a signal
@@ -2931,6 +2936,8 @@ def run_fenced(
             plan, child_env = _make_plan(
                 prepared, policy, argv, environ, abi_kernel, abi_used, launch_cwd, temp_dir
             )
+            if agent_env:
+                child_env.update({str(k): str(v) for k, v in agent_env.items()})
             report_file = _checked_report_path(report_path, prepared)
             audit_file = _checked_report_path(audit_path, prepared)
             if kernel is not None and grant_file is not None and not allow_any_grant_issuer:

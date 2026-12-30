@@ -73,11 +73,11 @@ func digest(data []byte) string {
 
 func f(v float64) *float64 { return &v }
 
-// buildBaseCredentials builds the four base credentials: identity, model
-// provenance, physical scope, and a safety record over a tamper-evident
-// ledger. These satisfy eu-ai-act-high-risk, iso-10218, and
-// eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no motion
-// monitoring) and ul-3300 (no perception integrity).
+// buildBaseCredentials builds the five base credentials: identity, model
+// provenance, physical scope, a safety record over a tamper-evident ledger,
+// and a signed emergency-stop capability. These satisfy eu-ai-act-high-risk,
+// iso-10218, and eu-machinery-2023-1230, but leave gaps in iso-ts-15066 (no
+// motion monitoring) and ul-3300 (no perception integrity).
 func buildBaseCredentials(robot, authority party) ([]map[string]any, error) {
 	rootSeed := make([]byte, ed25519.SeedSize)
 	if _, err := rand.Read(rootSeed); err != nil {
@@ -135,7 +135,14 @@ func buildBaseCredentials(robot, authority party) ([]map[string]any, error) {
 		return nil, err
 	}
 
-	return []map[string]any{identity, provenance, scope, record}, nil
+	killswitch, err := robotics.BuildKillswitchCredential(authority.signer, robotics.BuildKillswitchOptions{
+		Target: robot.did, Reason: "pre-deployment emergency stop drill",
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return []map[string]any{identity, provenance, scope, record, killswitch}, nil
 }
 
 // buildMonitoringCredentials builds the two credentials that close the
@@ -254,7 +261,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("base credential set (identity, provenance, scope, safety record):")
+	fmt.Println("base credential set (identity, provenance, scope, safety record, emergency stop):")
 	reports, err := checkAllProfiles(base)
 	if err != nil {
 		log.Fatal(err)

@@ -215,13 +215,15 @@ pub(crate) fn verify_justification_json(request: &Value) -> Result<Value> {
             ))
         }
     };
-    Ok(match check(&justification, &credential, &key, rule, artifacts)? {
-        Outcome::Ask(refs) => json!({"ask": {"refs": refs}}),
-        Outcome::Done(reason) => {
-            let ok = reason.is_none();
-            json!({"ok": ok, "reason": reason})
-        }
-    })
+    Ok(
+        match check(&justification, &credential, &key, rule, artifacts)? {
+            Outcome::Ask(refs) => json!({"ask": {"refs": refs}}),
+            Outcome::Done(reason) => {
+                let ok = reason.is_none();
+                json!({"ok": ok, "reason": reason})
+            }
+        },
+    )
 }
 
 #[cfg(test)]

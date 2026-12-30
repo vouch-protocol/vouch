@@ -104,7 +104,10 @@ type PinnedKey struct {
 
 // Tier is one freshness tier.
 type Tier struct {
-	RequireSession bool
+	// RequireSession is the tier's requireSession, or nil when it is not
+	// written: the guard then asks for a live pass whenever the policy names
+	// a vitals service, even one added in code after the file was read.
+	RequireSession *bool
 	TrustThreshold float64
 	// StatusMaxAge is in seconds: the written value, else the tier's
 	// default. "0s" is exactly zero.
@@ -187,13 +190,23 @@ type Policy struct {
 	ClockSkew               int64
 	MaxPresentationLifetime int64
 	RequirePostQuantum      bool
-	MaxBytes                int64
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner has an
+	// ML-DSA key pinned in trust.keys and the card names that key. The
+	// agent's own call is left as it is.
+	RequirePostQuantumJobCards bool
+	MaxBytes                   int64
 	// DefaultTier and Tiers are the freshness section.
 	DefaultTier string
 	Tiers       map[string]Tier
 	// TrustedVitals and Quorum are the heartbeat section.
 	TrustedVitals []string
 	Quorum        int64
+	// ClientVitals and ClientInterval are heartbeat.client: the vitals
+	// service (its http:// or https:// address) this sidecar sends its own
+	// heartbeats to, and how often, in seconds. Empty: it sends none.
+	ClientVitals   string
+	ClientInterval int64
 }
 
 // DelegatesAccepted reports whether an issuer that is not listed is
@@ -1045,12 +1058,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	p.AllowAnyIssuer = r.boolean(t, "allowAnyIssuer", "/trust", false)
 
 	// credential
-	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requireSuites", "maxBytes", "maxGrantLifetime")
+	c := r.obj(d["credential"], "/credential", "maxLifetime", "maxPresentationLifetime", "clockSkew", "requirePostQuantum", "requirePostQuantumJobCards", "requireSuites", "maxBytes", "maxGrantLifetime")
 	p.MaxLifetime = r.seconds(c, "maxLifetime", "/credential", defaultMaxLT, "maxLifetime")
 	p.MaxPresentationLifetime = r.seconds(c, "maxPresentationLifetime", "/credential", 30*day, "maxPresentationLifetime")
 	p.MaxGrantLifetime = r.seconds(c, "maxGrantLifetime", "/credential", 0, "maxGrantLifetime")
 	p.ClockSkew = r.seconds(c, "clockSkew", "/credential", 30, "clockSkew")
 	p.RequirePostQuantum = r.boolean(c, "requirePostQuantum", "/credential", pqdefault.On())
+	p.RequirePostQuantumJobCards = r.boolean(c, "requirePostQuantumJobCards", "/credential", false)
 	p.RequireSuites = r.suites(c, "requireSuites", "/credential")
 	p.MaxBytes = r.integer(c, "maxBytes", "/credential", 262144, 1024, 4194304)
 
@@ -1110,8 +1124,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 			sealAge = &age
 		}
 		maxAge := r.seconds(tv, "statusMaxAge", tp, defaults.statusMaxAge, "statusMaxAge")
+		var requireSession *bool
+		if _, has := tv["requireSession"]; has {
+			said := r.boolean(tv, "requireSession", tp, true)
+			requireSession = &said
+		}
 		p.Tiers[name] = Tier{
-			RequireSession:   r.boolean(tv, "requireSession", tp, false),
+			RequireSession:   requireSession,
 			TrustThreshold:   threshold,
 			StatusMaxAge:     maxAge,
 			IntentSealMaxAge: sealAge,
@@ -1152,8 +1171,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	cl := r.obj(h["client"], "/heartbeat/client", "vitals", "interval")
 	if url, has := r.str(cl, "vitals", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
 		r.err("/heartbeat/client/vitals", "must be an http:// or https:// URL")
+	} else if has {
+		p.ClientVitals = url
 	}
-	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
+	p.ClientInterval = r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
 	vitalsServices := r.dids(h, "vitals", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
 	p.TrustedVitals, p.Quorum = vitalsServices, quorum

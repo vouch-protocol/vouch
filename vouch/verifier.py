@@ -32,6 +32,7 @@ The order of the checks, the same on every path:
 """
 
 import base64
+import inspect
 import json
 import logging
 import re
@@ -75,6 +76,7 @@ from vouch.delegation.grants import (  # noqa: F401
     binding_fields_problem,
     chain_binding_problem,
 )
+from vouch._renamed import renamed
 
 
 logger = logging.getLogger(__name__)
@@ -345,6 +347,13 @@ def _refusal_of(answer: Dict[str, Any], reason: str) -> VerifyOutcome:
 _ISS_RENAMED = "iss was renamed: use issuer"
 
 
+def _old_passport_name(passport: Any, name: str) -> Any:
+    """Refuse ``iss`` loudly; any other missing name is a plain AttributeError."""
+    if name == "iss":
+        raise TypeError(_ISS_RENAMED)
+    raise AttributeError(f"{type(passport).__name__!r} object has no attribute {name!r}")
+
+
 @dataclass
 class DelegationLink:
     """
@@ -402,10 +411,11 @@ class Passport:
     reputation_score: Optional[int] = None
     delegation_chain: List[DelegationLink] = field(default_factory=list)
 
-    @property
-    def iss(self) -> str:
-        """Renamed. Reading it raises, so an old caller never gets a silent default."""
-        raise TypeError(_ISS_RENAMED)
+    def __getattr__(self, name: str) -> Any:
+        # Only runs when normal lookup fails, so ``iss`` stays out of dir() and
+        # tools that walk an object's members keep working. A direct read of
+        # the old name raises, so an old caller never gets a silent default.
+        return _old_passport_name(self, name)
 
 
 class VerificationError(Exception):
@@ -519,10 +529,11 @@ class CredentialPassport:
         """The intent resource that was signed, if present."""
         return (self.intent or {}).get("resource")
 
-    @property
-    def iss(self) -> str:
-        """Renamed. Reading it raises, so an old caller never gets a silent default."""
-        raise TypeError(_ISS_RENAMED)
+    def __getattr__(self, name: str) -> Any:
+        # Only runs when normal lookup fails, so ``iss`` stays out of dir() and
+        # tools that walk an object's members keep working. A direct read of
+        # the old name raises, so an old caller never gets a silent default.
+        return _old_passport_name(self, name)
 
     @property
     def is_expired(self) -> bool:
@@ -1369,6 +1380,7 @@ class Verifier:
     # limit (memory DoS).
     _key_cache_max: int = 1024
 
+    @renamed(trusted_roots="trusted_root")
     def __init__(
         self,
         trusted_root: Union[None, str, Iterable[str], Mapping[str, Any]] = None,
@@ -1593,6 +1605,7 @@ class Verifier:
         return VerifyOutcome(True, None, None)
 
     @staticmethod
+    @renamed(trusted_roots="trusted_root")
     def verify(
         credential: Union[Dict[str, Any], str],
         public_key: Optional[Union[Ed25519PublicKey, str]] = None,
@@ -1841,6 +1854,7 @@ class Verifier:
         call = functools.partial(self._check, credential, did_log_fetcher=fetcher, **options)
         return await _in_worker(call)
 
+    @renamed(trusted_roots="trusted_root")
     def check_vouch_credential(
         self,
         credential: Union[Dict[str, Any], str],
@@ -2419,7 +2433,7 @@ def _verify_core(
         "maxReplayWindowSeconds": max_replay_window,
     }
     if root_dids is not None:
-        request["trustedRoots"] = root_dids
+        request["trustedRoot"] = root_dids
         if not chain_outside_roots:
             request["chainRequiredOutsideRoots"] = False
     if expected_resource is not None:
@@ -2648,6 +2662,7 @@ def _passport(
 # ---------------------------------------------------------------------------
 
 
+@renamed(trusted_roots="trusted_root")
 def verify(
     credential: Optional[Union[Dict[str, Any], str]] = None,
     public_key: Optional[Union[Ed25519PublicKey, str]] = None,
@@ -2887,7 +2902,10 @@ def verify(
                 too_long = True
 
     if require_post_quantum is None:
-        require_post_quantum = Verifier.verify.__kwdefaults__["require_post_quantum"]
+        # The default of Verifier.verify itself (under the wrapper that
+        # refuses old option names).
+        verify_of = inspect.unwrap(Verifier.verify)
+        require_post_quantum = verify_of.__kwdefaults__["require_post_quantum"]
     # One set of options for every verification below, so none is left out of one.
     given: Dict[str, Any] = dict(
         public_key=public_key,
@@ -3271,8 +3289,12 @@ def _rules_refusal(
         if decision.reason == REASON_UNKNOWN_DID:
             return REASON_POLICY_NO_RULE_FOR_CALLER
         return str(decision.reason)
+    # A tier that does not say whether it needs a live pass asks for one, as
+    # a guard reads it once a vitals service is named: a freshness resolved
+    # for a policy (``FreshnessPolicy.resolved``) says it on every tier, and
+    # only an explicit False lets verify take the call.
     if freshness is not None and _guard_only(
-        freshness.tier(decision.tier or freshness.default_tier)
+        freshness.tier(decision.tier or freshness.default_tier, True)
     ):
         return REASON_POLICY_GUARD_TIER
     return None
@@ -3390,7 +3412,8 @@ def _policy_refusal(policy: Any, intent: Any, issuer: str, as_grant: bool) -> Op
     """:func:`_refusal_under` for a loaded policy, as ``vouch verify
     --policy`` applies it once a credential has verified."""
     rules = policy.rules if policy.rules.present else None
-    return _refusal_under(rules, policy.freshness, policy.target, intent, issuer, as_grant)
+    freshness = policy.freshness.resolved(bool(policy.heartbeat.trusted_vitals))
+    return _refusal_under(rules, freshness, policy.target, intent, issuer, as_grant)
 
 
 def _policy_status_fetch(
@@ -3602,7 +3625,7 @@ def _policy_options(
         # a did:key issuer.
         "issuer_listed": bool(trust.allow_any_issuer or listed),
         "rules": policy.rules if policy.rules.present else None,
-        "freshness": policy.freshness,
+        "freshness": policy.freshness.resolved(bool(policy.heartbeat.trusted_vitals)),
         "target": policy.target,
         # credential.maxGrantLifetime, which vouch.verify checks on every
         # grant the credential carries, and on the credential itself when it
@@ -3617,6 +3640,7 @@ def _policy_options(
 # ---------------------------------------------------------------------------
 
 
+@renamed(trusted_roots="trusted_root")
 def verify_delegation_chain(
     credential: Union[Dict[str, Any], str],
     *,
@@ -3731,7 +3755,7 @@ def verify_delegation_chain(
         "clockSkewSeconds": clock_skew_seconds,
         "requirePostQuantum": bool(require_post_quantum),
         # No roots named trusts nobody: the chain's start is not trusted.
-        "trustedRoots": root_dids or [],
+        "trustedRoot": root_dids or [],
     }
     if max_depth is not None:
         request["maxDepth"] = max_depth

@@ -151,12 +151,11 @@ fn encode_base64url_with_prefix(prefix: [u8; 2], raw: &[u8]) -> String {
 /// The level comes from the key's length (1312, 1952 or 2592 bytes) and is
 /// written in the header.
 pub fn encode_mldsa_public(raw: &[u8]) -> Result<String> {
-    let level = crate::pq::MlDsaLevel::of_public_len(raw.len()).ok_or(
-        CoreError::InvalidKeyLength {
+    let level =
+        crate::pq::MlDsaLevel::of_public_len(raw.len()).ok_or(CoreError::InvalidKeyLength {
             expected: crate::pq::MLDSA44_PUBLIC_LEN,
             got: raw.len(),
-        },
-    )?;
+        })?;
     Ok(encode_base64url_with_prefix(mldsa_pub_prefix(level), raw))
 }
 
@@ -177,8 +176,9 @@ pub fn encode_slhdsa128_public(raw: &[u8]) -> Result<String> {
 /// post-quantum public key (ML-DSA at any level, or SLH-DSA-SHA2-128s).
 fn decode_base64url(body: &str) -> Result<DecodedKey> {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
-    let not_pq =
-        || CoreError::InvalidMultikey("a base64url Multikey must be a post-quantum public key".into());
+    let not_pq = || {
+        CoreError::InvalidMultikey("a base64url Multikey must be a post-quantum public key".into())
+    };
     if body.len() > MAX_BASE64URL_BODY_LEN {
         return Err(not_pq());
     }
@@ -245,7 +245,9 @@ pub fn decode(multikey: &str) -> Result<DecodedKey> {
     let (algorithm, expected_len) = match prefix {
         ED25519_PUB_PREFIX => ("Ed25519", ED25519_PUBLIC_LEN),
         MLDSA44_PUB_PREFIX | MLDSA65_PUB_PREFIX | MLDSA87_PUB_PREFIX | SLHDSA128_PUB_PREFIX => {
-            return Err(CoreError::InvalidMultikey(REASON_PQ_KEY_NOT_BASE64URL.into()))
+            return Err(CoreError::InvalidMultikey(
+                REASON_PQ_KEY_NOT_BASE64URL.into(),
+            ))
         }
         ED25519_PRIV_PREFIX
         | MLDSA44_PRIV_PREFIX
@@ -336,7 +338,11 @@ mod tests {
         assert!(decode(&with_prefix(MLDSA44_PRIV_PREFIX, &[0u8; 2560])).is_err());
         // The codes that were used before the multicodec table assigned
         // mldsa-44-pub (0x1207 public, 0x1208 private) are no longer read.
-        assert!(decode(&with_prefix(varint2(0x1207), &[0u8; crate::pq::MLDSA44_PUBLIC_LEN])).is_err());
+        assert!(decode(&with_prefix(
+            varint2(0x1207),
+            &[0u8; crate::pq::MLDSA44_PUBLIC_LEN]
+        ))
+        .is_err());
         assert!(decode(&with_prefix(varint2(0x1208), &[0u8; 2560])).is_err());
     }
 
@@ -349,7 +355,11 @@ mod tests {
         assert!(decode(&with_prefix(ED25519_PUB_PREFIX, &ed[..31])).is_err());
         assert!(decode(&with_u_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1311])).is_err());
         assert!(decode(&with_u_prefix(MLDSA44_PUB_PREFIX, &[0u8; 1313])).is_err());
-        assert!(decode(&with_u_prefix(MLDSA44_PUB_PREFIX, &[0u8; crate::pq::MLDSA44_PUBLIC_LEN])).is_ok());
+        assert!(decode(&with_u_prefix(
+            MLDSA44_PUB_PREFIX,
+            &[0u8; crate::pq::MLDSA44_PUBLIC_LEN]
+        ))
+        .is_ok());
     }
 
     #[test]
@@ -370,7 +380,10 @@ mod tests {
             for other in MlDsaLevel::ALL.into_iter().filter(|o| *o != level) {
                 // The header of one level on a key of another length.
                 let wrong = with_u_prefix(mldsa_pub_prefix(other), &raw);
-                assert!(decode(&wrong).is_err(), "{other:?} header on a {level:?} key");
+                assert!(
+                    decode(&wrong).is_err(),
+                    "{other:?} header on a {level:?} key"
+                );
             }
         }
         assert!(encode_mldsa_public(&[0u8; 1313]).is_err());

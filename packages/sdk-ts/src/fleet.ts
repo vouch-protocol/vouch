@@ -11,8 +11,6 @@
  * the credential wire format is unchanged.
  */
 
-import * as crypto from 'crypto';
-
 import { capabilityView, inherit, nonExpansion } from './attenuation';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import type { ReplayStore } from './replay';
@@ -33,7 +31,6 @@ import {
   resolveRoots,
   rootMapEntries,
   statusRefusal,
-  verify,
   verifyOnClock,
   type PublicKeyInput,
   type TrustedRoot,

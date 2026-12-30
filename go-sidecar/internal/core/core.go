@@ -821,6 +821,40 @@ func LimitsRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
 }
 
+// JobRules runs one job card rule (vouch_job_rules): {"fn": "job.check" |
+// "job.guard" | "job.takeStep" | "job.storeTake" | "approval.verify" | ...}.
+// A request can hold the owner's seed, so its text is wiped after the call
+// (see callWiped). An error means no.
+func JobRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_job_rules), request)
+}
+
+// JobRulesWithSecret runs one job rule whose request also carries a secret
+// (a seed, as JSON text) under name. The secret is added to the request text
+// by hand, so it never passes through the JSON encoder and its buffers, and
+// that text is wiped after the call. name must be plain ASCII letters.
+func JobRulesWithSecret(request any, name string, secret []byte) ([]byte, error) {
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	if len(b) < 2 || b[0] != '{' || b[len(b)-1] != '}' {
+		return nil, errors.New("a job rule's request is a JSON object")
+	}
+	whole := make([]byte, 0, len(b)+len(name)+len(secret)+4)
+	whole = append(whole, b[:len(b)-1]...)
+	if len(b) > 2 {
+		whole = append(whole, ',')
+	}
+	whole = append(whole, '"')
+	whole = append(whole, name...)
+	whole = append(whole, '"', ':')
+	whole = append(whole, secret...)
+	whole = append(whole, '}')
+	defer clear(whole)
+	return call1raw(C.vouch_fn1(C.vouch_job_rules), whole, true)
+}
+
 // MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |
 // "c2paStep" | "covenantCheck" | ...}. The request text is wiped after the
 // call (see callWiped). An error means no.

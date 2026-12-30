@@ -49,7 +49,7 @@ public final class Vouch {
         Pointer vouch_verify_with_did_webvh_log(String requestJson, PointerByReference err);
         Pointer vouch_verify_credential_request(String requestJson, PointerByReference err);
         Pointer vouch_presented_chain_problem(String credentialsJson, PointerByReference err);
-        Pointer vouch_verify_delegated_chain(String credentialsJson, String trustedRootsJson, String optionsJson, PointerByReference err);
+        Pointer vouch_verify_delegated_chain(String credentialsJson, String trustedRootJson, String optionsJson, PointerByReference err);
         Pointer vouch_fleet_revocation_candidates(String credentialsJson, PointerByReference err);
         Pointer vouch_verify_with_keys(String cred, String edPubB64, String mldsaPubB64, String slhdsaPubB64, String nowIso, long skew, String rootsJson, int requirePq, PointerByReference err);
         Pointer vouch_verify_with_root_keys(String cred, String pubB64, String mldsaPubB64, String nowIso, long skew, String rootKeysJson, String grantMldsaKeysJson, int requirePostQuantum, PointerByReference err);
@@ -272,7 +272,7 @@ public final class Vouch {
         return take(LIB.vouch_verify_with_did_webvh_log(requestJson, err), err);
     }
 
-    /** Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {"credential", "publicKey" (base64 Ed25519), "mldsaPublicKey" (optional; giving it requires the post-quantum proof), "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant signature, never makes a trusted root), "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds", "grantLogErrors"}. Throws on a malformed request. */
+    /** Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {"credential", "publicKey" (base64 Ed25519), "mldsaPublicKey" (optional; giving it requires the post-quantum proof), "now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant signature, never makes a trusted root), "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds", "grantLogErrors"}. Throws on a malformed request. */
     public static String verifyCredentialRequest(String requestJson) {
         PointerByReference err = new PointerByReference();
         return take(LIB.vouch_verify_credential_request(requestJson, err), err);
@@ -358,7 +358,7 @@ public final class Vouch {
                     .append(",\"publicKey\":").append(VouchCredentials.str(options.publicKeyB64))
                     .append(",\"now\":").append(VouchCredentials.str(now))
                     .append(",\"clockSkewSeconds\":").append(options.clockSkewSeconds)
-                    .append(",\"trustedRoots\":").append(textList(keyed ? options.trustedRootKeys.keySet() : options.trustedRootDids))
+                    .append(",\"trustedRoot\":").append(textList(keyed ? options.trustedRootKeys.keySet() : options.trustedRootDids))
                     .append(",\"grantMldsaKeys\":").append(textMap(options.mldsaKeys))
                     .append(",\"requirePostQuantum\":").append(options.requirePostQuantum);
             if (keyed) {

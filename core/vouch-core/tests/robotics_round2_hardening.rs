@@ -54,7 +54,8 @@ fn facade_empty_key_never_trusts_a_did_key_authority() {
     assert_eq!(got, "null");
     // Only the trusted-authority list can name it.
     let trusted = json!([did]).to_string();
-    let got = rj::verify_killswitch_credential(&ks, &[], Some(&trusted), None, NOW, CLASSICAL).unwrap();
+    let got =
+        rj::verify_killswitch_credential(&ks, &[], Some(&trusted), None, NOW, CLASSICAL).unwrap();
     assert_ne!(got, "null");
 }
 
@@ -75,9 +76,15 @@ fn facade_empty_key_access_grant_and_lease_are_refused() {
     )
     .unwrap();
     let req = json!({"grant": grant, "now": NOW}).to_string();
-    assert_eq!(rj::verify_access_grant(&req, &[], NOW, CLASSICAL).unwrap(), "null");
+    assert_eq!(
+        rj::verify_access_grant(&req, &[], NOW, CLASSICAL).unwrap(),
+        "null"
+    );
     let req = json!({"grant": grant, "now": NOW, "trustedOperators": [did]}).to_string();
-    assert_ne!(rj::verify_access_grant(&req, &[], NOW, CLASSICAL).unwrap(), "null");
+    assert_ne!(
+        rj::verify_access_grant(&req, &[], NOW, CLASSICAL).unwrap(),
+        "null"
+    );
 
     let lease = r::build_delegation_lease(
         &seed,
@@ -93,7 +100,8 @@ fn facade_empty_key_access_grant_and_lease_are_refused() {
     )
     .unwrap();
     assert_eq!(
-        rj::verify_delegation_lease(&lease.to_string(), &[], NOW, None, None, ROBOT, CLASSICAL).unwrap(),
+        rj::verify_delegation_lease(&lease.to_string(), &[], NOW, None, None, ROBOT, CLASSICAL)
+            .unwrap(),
         "null"
     );
 }

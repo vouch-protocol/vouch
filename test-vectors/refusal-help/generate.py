@@ -288,7 +288,7 @@ def build():
         assert result.code == code, (name, result.reason, result.code)
         case = {
             "name": name,
-            "trustedRoots": roots,
+            "trustedRoot": roots,
             "requirePostQuantum": False,
             "credentials": credentials,
         }

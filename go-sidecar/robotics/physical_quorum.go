@@ -26,9 +26,9 @@ import (
 
 // Physical-quorum constants.
 const (
-	ActionApprovalType = "PhysicalActionApprovalCredential"
-	Approve            = "approve"
-	Reject             = "reject"
+	ApprovalType = "VouchApproval"
+	Approve      = "approve"
+	Reject       = "reject"
 	// DefaultApprovalSeconds is an approval's life when the builder is given
 	// none: approvals are short-lived.
 	DefaultApprovalSeconds = 300

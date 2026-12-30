@@ -1167,8 +1167,12 @@ describe.skipIf(!openssl)('hostile chains', () => {
     result = timed(reader, [leaf, ...Array.from({ length: 8 }, (_, i) => raw(`I${i + 1}.pem`))]);
     expect(result.reason).toBe('svid_untrusted');
     expect(result.ms).toBeLessThan(500);
-    // A chain longer than any real one is refused outright.
+    // Forty copies: still one search, and quick.
     result = timed(reader, [leaf, ...Array.from({ length: 40 }, () => I.slice())]);
+    expect(result.reason).toBe('svid_untrusted');
+    expect(result.ms).toBeLessThan(500);
+    // More than 64 certificates, the limit in every SDK, is refused outright.
+    result = timed(reader, [leaf, ...Array.from({ length: 64 }, () => I.slice())]);
     expect(result.reason).toBe('svid_malformed');
     expect(result.ms).toBeLessThan(500);
   });
@@ -1232,7 +1236,6 @@ describe.skipIf(!openssl)('hostile chains', () => {
       'the permitted list twice': { tag: 0x30, kids: [{ tag: 0xa0, kids: [tree(uri('example.org'))] }, { tag: 0xa0, kids: [tree(uri('example.org'))] }] },
       'a minimum above zero': permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([1]) })),
       'a maximum': permitted(tree(uri('example.org'), { tag: 0x81, value: Buffer.from([0]) })),
-      'an unknown kind of name': permitted(tree({ tag: 0x89, value: Buffer.from('example.org') })),
     };
     for (const [name, body] of Object.entries(cases)) {
       let reason = 'accepted';
@@ -1243,9 +1246,12 @@ describe.skipIf(!openssl)('hostile chains', () => {
       }
       expect(reason, name).toBe('svid_malformed');
     }
-    // A minimum of zero is allowed.
+    // A critical constraint on a kind of name nobody knows refuses the chain, as in every SDK.
+    const unknown = permitted(tree({ tag: 0x89, value: Buffer.from('example.org') }));
+    expect(() => reader.fromChain([leaf, withNameConstraints(inter, unknown)])).toThrowError(/svid_untrusted/);
+    // A minimum of zero written out is not DER, which leaves a default value out.
     const zero = permitted(tree(uri('example.org'), { tag: 0x80, value: Buffer.from([0]) }));
-    expect(() => reader.fromChain([leaf, withNameConstraints(inter, zero)])).toThrowError(/svid_untrusted/); // the signature no longer matches
+    expect(() => reader.fromChain([leaf, withNameConstraints(inter, zero)])).toThrowError(/svid_malformed/);
   });
 
   test('a BOOLEAN must be exactly one byte long', () => {
@@ -1280,4 +1286,28 @@ describe.skipIf(!openssl)('hostile chains', () => {
       expect(reason([leaf, badInter]), `CA flag of ${value.length} bytes`).toBe('svid_malformed');
     }
   });
+});
+
+describe('the shared certificate vectors', () => {
+  const der = (text: string) => new Uint8Array(Buffer.from(text.replace(/-----[^-]+-----|\s/g, ''), 'base64'));
+
+  const play = (file: string) => {
+    const vector = JSON.parse(fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'spiffe', file), 'utf8'));
+    for (const one of vector.cases) {
+      // A reader of its own: it remembers the intermediates it has seen.
+      const reader = new PeerSpiffe({ bundles: vector.bundles });
+      let got: Record<string, unknown>;
+      try {
+        got = { spiffeId: reader.fromChain(one.chain.map(der), new Date(vector.now)) };
+      } catch (error) {
+        const refusal = error as SpiffeError;
+        got = { spiffeId: null, reason: refusal.reason, ...(refusal.detail === undefined ? {} : { detail: refusal.detail }) };
+      }
+      const want = one.spiffeId ? { spiffeId: one.spiffeId } : { spiffeId: null, reason: one.reason, ...(one.detail ? { detail: one.detail } : {}) };
+      expect(got, one.name).toEqual(want);
+    }
+  };
+
+  test('the peer certificate vectors', () => play('peer-certificates.json'));
+  test('the workload certificate vectors', () => play('svid-certificates.json'));
 });

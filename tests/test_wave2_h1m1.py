@@ -914,7 +914,7 @@ def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
     )
     ok = verify_agent_call(
         call_cred,
-        public_key=replica.get_public_key_multikey(),
+        public_key=replica.signer.get_public_key_multikey(),
         replay_store=False,
         allow_did_resolution=False,
         trusted_root=[parent.did],
@@ -928,7 +928,7 @@ def test_replicas_act_under_one_grant_and_cannot_hand_it_on():
     proof = build_equivocation_proof(parent.did, one, two)
     refused = verify_agent_call(
         call_cred,
-        public_key=replica.get_public_key_multikey(),
+        public_key=replica.signer.get_public_key_multikey(),
         replay_store=False,
         allow_did_resolution=False,
         trusted_root=[parent.did],

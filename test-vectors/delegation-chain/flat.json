@@ -1,5 +1,5 @@
 {
-  "description": "Flat delegation chains. A sub-grant names the grant it was made under in credentialSubject.parentGrantDigest: the digest of that whole grant, proof included, 'u' + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A credential signed under a grant chain carries one delegationChain link per grant, root first. `digests`: grant_digest(grant) must equal `digest`, compared as exact strings. `cases`: the format of vector.json; evaluate verify_delegation_chain at `now` with `trustedRoots` and `requirePostQuantum`. First the verified credential's own binding fields (the full verifiers apply the same rule in their shape check): a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty delegationChain is malformed_delegation; a string digest and no chain is valid by itself. The binding rule runs at the end of the pre-filter, only when every link's parentCredential is an object, link by link: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty embedded chain is malformed_delegation; the first link's grant must carry neither; every later link's grant must carry the digest of the grant before it or (the older nested form) embed a chain JCS-equal to the links before it; otherwise delegation_parent_mismatch. `generated`: build the chain the `generator` entry describes for the case's `form` and `links`; the JCS length of its delegationChain must be `expectedChainBytes` and grant_digest of the credential `expectedCredentialDigest` (the flat_N_links cases are the same construction). `fleet`: credentials presented one by one, root first, to the fleet verifier with `trustedRoots` (DID to Multikey), checked in order before any key is looked up: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty delegationChain is malformed_delegation; credential 0 may carry neither a digest nor a non-empty delegationChain; a later credential with a digest must carry the digest of the credential before it; a later credential with a non-empty delegationChain must end it with a link whose parentCredential is an object JCS-equal to the credential before it; otherwise delegation_parent_mismatch. A credential with neither is read as before. The fleet reads each credential's issuer as the issuer string, the first entry of an issuer list, or an issuer object's string id. `expected` is null when the chain verifies, otherwise the code, and the fleet refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until 2126, so check them at the time of the run.",
+  "description": "Flat delegation chains. A sub-grant names the grant it was made under in credentialSubject.parentGrantDigest: the digest of that whole grant, proof included, 'u' + base64url_nopad(0x12 0x20 || SHA-256(JCS(grant))). A credential signed under a grant chain carries one delegationChain link per grant, root first. `digests`: grant_digest(grant) must equal `digest`, compared as exact strings. `cases`: the format of vector.json; evaluate verify_delegation_chain at `now` with `trustedRoot` and `requirePostQuantum`. First the verified credential's own binding fields (the full verifiers apply the same rule in their shape check): a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty delegationChain is malformed_delegation; a string digest and no chain is valid by itself. The binding rule runs at the end of the pre-filter, only when every link's parentCredential is an object, link by link: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty embedded chain is malformed_delegation; the first link's grant must carry neither; every later link's grant must carry the digest of the grant before it or (the older nested form) embed a chain JCS-equal to the links before it; otherwise delegation_parent_mismatch. `generated`: build the chain the `generator` entry describes for the case's `form` and `links`; the JCS length of its delegationChain must be `expectedChainBytes` and grant_digest of the credential `expectedCredentialDigest` (the flat_N_links cases are the same construction). `fleet`: credentials presented one by one, root first, to the fleet verifier with `trustedRoot` (DID to Multikey), checked in order before any key is looked up: a parentGrantDigest that is not a string, a delegationChain that is not a list, or a digest together with a non-empty delegationChain is malformed_delegation; credential 0 may carry neither a digest nor a non-empty delegationChain; a later credential with a digest must carry the digest of the credential before it; a later credential with a non-empty delegationChain must end it with a link whose parentCredential is an object JCS-equal to the credential before it; otherwise delegation_parent_mismatch. A credential with neither is read as before. The fleet reads each credential's issuer as the issuer string, the first entry of an issuer list, or an issuer object's string id. `expected` is null when the chain verifies, otherwise the code, and the fleet refusal is 'credential {index}: {expected}'. Fleet credentials stay valid until 2126, so check them at the time of the run.",
   "spec": "Specification 9.2 and 9.3 (v1.7): flat delegation chains",
   "version": "1.0",
   "generator": {
@@ -188,7 +188,7 @@
       "note": "the generator's flat construction with links = 1: every sub-grant names its parent by digest and the credential carries one link per grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "credential": {
@@ -283,7 +283,7 @@
       "note": "the generator's flat construction with links = 2: every sub-grant names its parent by digest and the credential carries one link per grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "credential": {
@@ -428,7 +428,7 @@
       "note": "the generator's flat construction with links = 3: every sub-grant names its parent by digest and the credential carries one link per grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "credential": {
@@ -623,7 +623,7 @@
       "note": "the generator's flat construction with links = 5: every sub-grant names its parent by digest and the credential carries one link per grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "credential": {
@@ -918,7 +918,7 @@
       "note": "the generator's flat construction with links = 10: every sub-grant names its parent by digest and the credential carries one link per grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "credential": {
@@ -1463,7 +1463,7 @@
       "note": "the generator's flat construction with links = 20: every sub-grant names its parent by digest and the credential carries one link per grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "credential": {
@@ -2508,7 +2508,7 @@
       "note": "a's sub-grant is in the older nested form and b's names it by digest; the first link is copied from a's embedded chain",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2753,7 +2753,7 @@
       "note": "the same delegate's chain under the second root, presented honestly",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu"
       ],
       "credential": {
@@ -2898,7 +2898,7 @@
       "note": "an empty embedded chain is no chain: the digest binds the grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3044,7 +3044,7 @@
       "note": "the root grant is cut off: a's sub-grant is presented as the first grant, even with a trusted as a root",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
       ],
       "credential": {
@@ -3140,7 +3140,7 @@
       "note": "an older nested sub-grant is presented as the first grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
       ],
       "credential": {
@@ -3286,7 +3286,7 @@
       "note": "a's grant to b names no parent grant (no digest, no embedded chain)",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3430,7 +3430,7 @@
       "note": "a holds grants from two roots; its sub-grant made under the second root's grant is presented under the first root's grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3575,7 +3575,7 @@
       "note": "b's sub-grant carries the digest of the root grant instead of a's grant",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3770,7 +3770,7 @@
       "note": "an older nested sub-grant made under the second root's grant is presented under the first root's grant: its embedded chain is not the links before it",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3965,7 +3965,7 @@
       "note": "the right hash of the root grant, spelled as base58btc ('z'): digests compare as exact strings",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4110,7 +4110,7 @@
       "note": "the right hash of the root grant, spelled as base64url with '=' padding: digests compare as exact strings",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4255,7 +4255,7 @@
       "note": "the right hash of the root grant, spelled as upper-case hex ('F'): digests compare as exact strings",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4400,7 +4400,7 @@
       "note": "the right hash of the root grant, spelled as the bare hash, without 0x12 0x20: digests compare as exact strings",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4545,7 +4545,7 @@
       "note": "the right hash of the root grant, spelled as the same bytes labelled sha3-256 (0x16): digests compare as exact strings",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4690,7 +4690,7 @@
       "note": "parentGrantDigest is null: present, and not a string",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4835,7 +4835,7 @@
       "note": "parentGrantDigest is 5: present, and not a string",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4980,7 +4980,7 @@
       "note": "parentGrantDigest is {}: present, and not a string",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5125,7 +5125,7 @@
       "note": "the grant's delegationChain is null: present, and not a list",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5270,7 +5270,7 @@
       "note": "the grant carries a digest and an embedded chain",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5466,7 +5466,7 @@
       "note": "the root grant is edited after signing: a's sub-grant no longer names it, which the pre-filter sees before any signature is checked",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5614,7 +5614,7 @@
       "note": "a's sub-grant is edited after signing: its binding still holds, its signature does not",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5759,7 +5759,7 @@
       "note": "a link carries no grant: the binding rule is skipped and the link is refused as unsigned, as before",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5867,7 +5867,7 @@
       "note": "a's sub-grant verified on its own: a string digest and no chain is valid by itself (whether it was made under a trusted chain is checked with its grant chain)",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5914,7 +5914,7 @@
       "note": "the verified credential's own parentGrantDigest is null: present, and not a string",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5961,7 +5961,7 @@
       "note": "the verified credential's own parentGrantDigest is 5: present, and not a string",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6008,7 +6008,7 @@
       "note": "b's credential carries a delegationChain and also a parentGrantDigest (the digest of its last grant): never both",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6154,7 +6154,7 @@
       "note": "the root grant caps spending at 20 and a's sub-grant writes no policy: b's action states no amount",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6302,7 +6302,7 @@
       "note": "b's action states 20 under the inherited cap of 20",
       "now": "2026-11-10T12:00:00Z",
       "requirePostQuantum": false,
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6455,7 +6455,7 @@
       "form": "flat",
       "links": 200,
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "expectedChainBytes": 324027,
@@ -6468,7 +6468,7 @@
       "form": "nested",
       "links": 9,
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "expectedChainBytes": 797563,
@@ -6481,7 +6481,7 @@
       "form": "nested",
       "links": 10,
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkSSZoDuvDvQ29w2mwTaJ9GoziAgFYcve7KCqb3LiLziZ"
       ],
       "expectedChainBytes": 1596023,
@@ -6493,7 +6493,7 @@
     {
       "name": "fleet_valid",
       "note": "root grant, a's sub-grant, b's action",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -6713,7 +6713,7 @@
     {
       "name": "fleet_older_nested",
       "note": "a sub-grant without a digest (the older nested form) is read as before",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -7033,7 +7033,7 @@
     {
       "name": "fleet_first_credential_names_a_parent",
       "note": "the root grant is cut off, even with a trusted as a root",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK": "z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
       },
       "requirePostQuantum": false,
@@ -7217,7 +7217,7 @@
     {
       "name": "fleet_digest_mismatch",
       "note": "a's sub-grant was made under another grant from the same root to a",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -7437,7 +7437,7 @@
     {
       "name": "fleet_digest_not_a_string",
       "note": "parentGrantDigest is null",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -7657,7 +7657,7 @@
     {
       "name": "fleet_nested_sub_grant_from_another_root",
       "note": "a holds grants from two trusted roots; its older nested sub-grant made under the second root's grant is presented after the first root's grant: the chain it embeds does not end at credential 0",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
         "did:key:z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu": "z6MkpWr7NYHEvpnKxxC1whi1HLuLMvFaFUJoZiPJpcuevAdu"
       },
@@ -7828,7 +7828,7 @@
     {
       "name": "fleet_nested_sub_grant_first",
       "note": "an older nested sub-grant is presented as credential 0, even with a trusted as a root: it embeds a chain, so it is not a root grant",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN",
         "did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK": "z6MkscJVieQz8knMvRzR3GvBtnJt7iYXHWbcYNSKhDhFsakK"
       },
@@ -7963,7 +7963,7 @@
     {
       "name": "fleet_leaf_embeds_another_chain",
       "note": "b's action was signed under another chain from the same root (a second grant to a and a's sub-grant under it): the last link of the chain it embeds is not credential 1",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -8183,7 +8183,7 @@
     {
       "name": "fleet_digest_and_chain",
       "note": "a's sub-grant carries the digest of credential 0 and also an embedded chain: never both",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -8354,7 +8354,7 @@
     {
       "name": "fleet_chain_not_a_list",
       "note": "a's sub-grant has delegationChain null: present, and not a list",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -8474,7 +8474,7 @@
     {
       "name": "fleet_older_nested_two_hops",
       "note": "two older nested sub-grants: each embeds a chain whose last link carries the credential before it; c's action embeds no chain and is read as before",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,
@@ -8831,7 +8831,7 @@
     {
       "name": "fleet_issuer_object",
       "note": "the root grant's issuer is an object, {\"id\": <root>}: the fleet reads its string id as the issuer, the same as an issuer string",
-      "trustedRoots": {
+      "trustedRoot": {
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN": "z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       },
       "requirePostQuantum": false,

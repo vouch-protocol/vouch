@@ -580,7 +580,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     name: string;
     now: string;
     credential: Obj;
-    trustedRoots: string[];
+    trustedRoot: string[];
   }>;
   const valid = cases.find((c) => c.name === 'valid_two_hop')!;
   const six = cases.find((c) => c.name === 'long_valid_chain_six_links')!;
@@ -617,7 +617,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
   });
 
   it('roots come only from the call: never the environment or a saved file', async () => {
-    const root = valid.trustedRoots[0];
+    const root = valid.trustedRoot[0];
     expect((await verify(valid.credential, undefined, { ...opts(valid), trustedRoot: [root] })).valid).toBe(true);
     process.env.VOUCH_TRUSTED_ROOTS = `did:web:someone.example,${root}`;
     fs.mkdirSync(path.join(home, '.vouch'));
@@ -640,7 +640,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
   });
 
   it('has no fixed depth limit; a caller limit still applies', async () => {
-    const roots = six.trustedRoots;
+    const roots = six.trustedRoot;
     expect((await verify(six.credential, undefined, { ...opts(six), trustedRoot: roots })).valid).toBe(true);
     const capped = await verify(six.credential, undefined, { ...opts(six), trustedRoot: roots, maxDepth: 3 });
     expect(capped.reason).toBe('verifier_budget_exceeded');
@@ -649,9 +649,9 @@ describe('delegation chains: trusted starting points, budget and passport', () =
   it('refuses a chain over 1 MiB before checking signatures', async () => {
     const big = JSON.parse(JSON.stringify(valid.credential));
     big.credentialSubject.delegationChain[0].note = 'a'.repeat(1_100_000);
-    const r = await verify(big, undefined, { ...opts(valid), trustedRoot: valid.trustedRoots });
+    const r = await verify(big, undefined, { ...opts(valid), trustedRoot: valid.trustedRoot });
     expect(r.reason).toBe('verifier_budget_exceeded');
-    expect(await verifyDelegationChain(big, { ...opts(valid), trustedRoot: valid.trustedRoots })).toBe(
+    expect(await verifyDelegationChain(big, { ...opts(valid), trustedRoot: valid.trustedRoot })).toBe(
       'verifier_budget_exceeded'
     );
   });
@@ -660,7 +660,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     for (const chain of [{ a: 1 }, 'x', 7]) {
       const c = JSON.parse(JSON.stringify(valid.credential));
       c.credentialSubject.delegationChain = chain;
-      expect((await verify(c, undefined, { ...opts(valid), trustedRoot: valid.trustedRoots })).valid).toBe(false);
+      expect((await verify(c, undefined, { ...opts(valid), trustedRoot: valid.trustedRoot })).valid).toBe(false);
     }
   });
 
@@ -879,13 +879,13 @@ describe('a delegation chain is checked from its root before the issuer is resol
       name: string;
       now: string;
       credential: Obj;
-      trustedRoots: string[];
+      trustedRoot: string[];
     }>;
     const base = cases.find((c) => c.name === 'forged_grant_signature')!;
     const both = JSON.parse(JSON.stringify(base.credential)) as Obj;
     both.id = 'urn:uuid:00000000-0000-4000-8000-0000000000ff';
     const issuer = both.issuer as string;
-    const options = { now: new Date(base.now), trustedRoot: base.trustedRoots, replayStore: false as const };
+    const options = { now: new Date(base.now), trustedRoot: base.trustedRoot, replayStore: false as const };
     // With the issuer's key handed over, and with the key read from its did:key.
     expect((await Verifier.verify(both, issuer.slice('did:key:'.length), 30, options)).reason).toBe(
       'delegation_signature_invalid'

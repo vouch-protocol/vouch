@@ -42,7 +42,7 @@ fn classic_verify_with_roots(
     roots: &[String],
 ) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(roots),
+        trusted_root: Some(roots),
         ..classic_opts()
     };
     vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
@@ -61,13 +61,12 @@ fn classic_chain(
         now,
         skew,
         &vouch_core::delegation::ChainOptions {
-            trusted_roots: root_dids,
+            trusted_root: root_dids,
             grant_keys: Some(root_keys),
             ..classic_opts()
         },
     )
 }
-
 
 fn cases() -> Vec<Value> {
     let path = concat!(
@@ -80,13 +79,13 @@ fn cases() -> Vec<Value> {
     v["cases"].as_array().expect("cases").clone()
 }
 
-/// The trusted roots the case names (`trustedRoots`); older vectors without
+/// The trusted roots the case names (`trustedRoot`); older vectors without
 /// the field trust the chain's own starting point.
 fn root_of(case: &Value) -> Vec<String> {
-    if let Some(roots) = case.get("trustedRoots").and_then(|r| r.as_array()) {
+    if let Some(roots) = case.get("trustedRoot").and_then(|r| r.as_array()) {
         return roots
             .iter()
-            .map(|r| r.as_str().expect("trustedRoots are strings").to_string())
+            .map(|r| r.as_str().expect("trustedRoot are strings").to_string())
             .collect();
     }
     let chain = &case["credential"]["credentialSubject"]["delegationChain"];
@@ -166,14 +165,12 @@ fn chain_verdicts_match_reference() {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
         let roots = root_of(case);
-        let got =
-            classic_chain(&case["credential"], now, 30, &BTreeMap::new(), Some(&roots));
+        let got = classic_chain(&case["credential"], now, 30, &BTreeMap::new(), Some(&roots));
         let expected = case["expected"].as_str().map(String::from);
         assert_eq!(got, expected, "case {name}");
         // With no trusted starting point named, every chain is refused: a
         // well-formed chain for want of roots, a malformed one as malformed.
-        let no_roots =
-            classic_chain(&case["credential"], now, 30, &BTreeMap::new(), None);
+        let no_roots = classic_chain(&case["credential"], now, 30, &BTreeMap::new(), None);
         if expected.as_deref() == Some("malformed_delegation") {
             assert!(no_roots.is_some(), "case {name} without roots");
         } else {
@@ -226,7 +223,7 @@ fn broken_chain_and_broken_issuer_proof_report_the_chain_reason() {
     let now = case["now"].as_str().unwrap();
     let roots = root_of(&case);
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..classic_opts()
     };
     let (r, reason) = credentials::verify_explained(&cred, &key, now, 30, &opts).unwrap();
@@ -308,7 +305,7 @@ fn post_quantum_grant_cases_match_reference() {
     assert!(cases.len() >= 8);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let roots: Vec<String> = case["trustedRoots"]
+        let roots: Vec<String> = case["trustedRoot"]
             .as_array()
             .unwrap()
             .iter()
@@ -322,7 +319,7 @@ fn post_quantum_grant_cases_match_reference() {
             );
         }
         let opts = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&keys),
             require_pq: case["requirePostQuantum"].as_bool().unwrap(),
             ..Default::default()

@@ -83,6 +83,9 @@ print("=" * 60)
 # A did:key identity kept in memory (nothing is hosted).
 agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# agent's ML-DSA key, for the post-quantum proof each credential carries.
+agent_mldsa_key = agent.signer.public_key_mldsa_multikey()
 
 
 def sign_command(signer, cmd, step):
@@ -105,12 +108,14 @@ for i, cmd in enumerate(commands_executed, 1):
     credential = sign_command(agent, cmd, i)
     signed_audit_log.append(credential)
     print(
-        f"   Step {i}: {cmd['command']} -> signed, proof {credential['proof']['proofValue'][:25]}..."
+        f"   Step {i}: {cmd['command']} -> signed, proofs {' + '.join(p['cryptosuite'] for p in credential['proof'])}"
     )
 
 print("\n   Verify audit trail:\n")
 for credential in signed_audit_log:
-    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+    )
     if is_valid and passport:
         step = passport.intent.get("step")
         ts = passport.intent.get("timestamp", "")[:19]
@@ -132,7 +137,9 @@ injected_credential = sign_command(attacker, injected_command, 3)
 print("\n   Malicious plugin injects: http_post to evil.com")
 
 # The execution layer verifies against the REAL agent's key
-is_valid, passport = vouch.verify(injected_credential, public_key=agent.public_key_jwk)
+is_valid, passport = vouch.verify(
+    injected_credential, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+)
 print("\n   Verify against the agent's trusted key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
@@ -140,7 +147,12 @@ if not is_valid:
     print("   The data exfiltration is blocked before execution.")
 
 # Real commands still pass (replay_store=False: this one was accepted above already)
-is_valid, _ = vouch.verify(signed_audit_log[0], public_key=agent.public_key_jwk, replay_store=False)
+is_valid, _ = vouch.verify(
+    signed_audit_log[0],
+    public_key=agent.public_key_jwk,
+    mldsa_public_key=agent_mldsa_key,
+    replay_store=False,
+)
 print(f"\n   Real command (web_search) still valid? {is_valid}")
 
 print("""

@@ -434,7 +434,7 @@
       "key": "credential.clockSkew",
       "pointer": "/credential/clockSkew",
       "section": "credential",
-      "description": "How much clock drift is allowed when reading validity windows.",
+      "description": "How much clock drift is allowed when reading validity windows. A live pass gets at most 5 seconds, whatever this says.",
       "type": "duration",
       "allowed": "A length of time: digits and one unit, s, m, h or d, such as \"90s\", \"5m\", \"1h\" or \"30d\". Bare numbers are refused.",
       "default": "30s",
@@ -477,6 +477,28 @@
           "message": "must be a boolean"
         }
       ]
+    },
+    {
+      "key": "credential.requirePostQuantumJobCards",
+      "pointer": "/credential/requirePostQuantumJobCards",
+      "section": "credential",
+      "description": "A call under a job card is refused unless the card's owner has an ML-DSA key pinned in trust.keys and the card names that key. The card, its yeses and its stop then carry both signatures under the pinned key. The agent's own calls may stay Ed25519.",
+      "type": "boolean",
+      "allowed": "true or false",
+      "example": true,
+      "snippet": {
+        "version": 1,
+        "credential": {
+          "requirePostQuantumJobCards": true
+        }
+      },
+      "refusals": [
+        {
+          "value": "yes",
+          "message": "must be a boolean"
+        }
+      ],
+      "newIn": "4.5.0"
     },
     {
       "key": "credential.requireSuites",
@@ -1279,7 +1301,7 @@
       "key": "freshness.tiers.<tier>.requireSession",
       "pointer": "/freshness/tiers/<tier>/requireSession",
       "section": "freshness",
-      "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
+      "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service. When heartbeat.vitals names a service, every tier requires this unless it writes false.",
       "type": "boolean",
       "allowed": "true or false",
       "defaults": {
@@ -1794,7 +1816,7 @@
       "key": "heartbeat.client",
       "pointer": "/heartbeat/client",
       "section": "heartbeat",
-      "description": "The agent side: where the agent sends its heartbeats and how often.",
+      "description": "The agent side: where the agent sends its heartbeats and how often. The signing sidecar reads it too, with the vitals service's DID pinned in heartbeat.vitals as its only entry: it then sends its own heartbeats, with facts only (how many requests it signed and when it signed the last). They show the sidecar is running and holds its key. They do not show that the agent behind it behaves.",
       "type": "object",
       "allowed": "",
       "refusals": []

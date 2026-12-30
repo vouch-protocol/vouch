@@ -269,7 +269,7 @@
       },
       "sensitive": {
        "statusMaxAge": "1d",
-       "requireSession": false,
+       "requireSession": true,
        "trustThreshold": 0.75,
        "authority": {
         "enforceEpoch": true,
@@ -279,7 +279,7 @@
       },
       "critical": {
        "statusMaxAge": "1h",
-       "requireSession": false,
+       "requireSession": true,
        "trustThreshold": 0.9,
        "authority": {
         "enforceEpoch": true,
@@ -1993,6 +1993,289 @@
   {
    "name": "a section that is null has its defaults",
    "policy": "{\"version\":1,\"credential\":null}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": true,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": false,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": false,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "vitals": [],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": true,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a vitals service is named, so every tier asks for a live pass",
+   "policy": "{\"version\":1,\"heartbeat\":{\"vitals\":[\"did:web:one.example\"]}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": true,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": true,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": true,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": true,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "vitals": [
+      "did:web:one.example"
+     ],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": true,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "a vitals service is named, and one tier says it needs no live pass",
+   "policy": "{\"version\":1,\"heartbeat\":{\"vitals\":[\"did:web:one.example\"]},\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":false}}}}",
+   "replayStoreEnv": null,
+   "effective": {
+    "version": 1,
+    "trust": {
+     "issuers": [],
+     "keys": {},
+     "roots": [],
+     "acceptDelegates": false,
+     "allowAnyIssuer": false
+    },
+    "credential": {
+     "maxLifetime": "1h",
+     "maxPresentationLifetime": "30d",
+     "clockSkew": "30s",
+     "requirePostQuantum": true,
+     "maxBytes": 262144
+    },
+    "checks": {
+     "revocation": true,
+     "chain": "auto",
+     "requireResource": true
+    },
+    "freshness": {
+     "defaultTier": "routine",
+     "authorityEpochMaxStep": 1,
+     "tiers": {
+      "routine": {
+       "statusMaxAge": "30d",
+       "requireSession": false,
+       "trustThreshold": 0.5,
+       "authority": {
+        "enforceEpoch": false,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "sensitive": {
+       "statusMaxAge": "1d",
+       "requireSession": true,
+       "trustThreshold": 0.75,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": false
+       },
+       "intentSealMaxAge": null
+      },
+      "critical": {
+       "statusMaxAge": "1h",
+       "requireSession": true,
+       "trustThreshold": 0.9,
+       "authority": {
+        "enforceEpoch": true,
+        "requireLiveCosign": true
+       },
+       "intentSealMaxAge": null
+      }
+     }
+    },
+    "network": {
+     "replayStore": "memory",
+     "didResolution": true,
+     "fetchHosts": [],
+     "fetchBudget": "20s",
+     "allowedHosts": [],
+     "allowedOrigins": [],
+     "workers": 8,
+     "maxPending": 64,
+     "maxPendingPerHost": 4
+    },
+    "heartbeat": {
+     "vitals": [
+      "did:web:one.example"
+     ],
+     "quorum": 1,
+     "client": {
+      "interval": "1m"
+     }
+    },
+    "signing": {
+     "defaultValidity": "5m",
+     "maxValidity": "1h",
+     "hybrid": true,
+     "consent": "never",
+     "allowAnyAction": false,
+     "allowGrants": false
+    },
+    "robotics": {
+     "maxInputBytes": 67108864,
+     "maxItems": 1000000
+    }
+   }
+  },
+  {
+   "name": "an empty heartbeat.vitals asks for no live pass",
+   "policy": "{\"version\":1,\"heartbeat\":{\"vitals\":[]}}",
    "replayStoreEnv": null,
    "effective": {
     "version": 1,

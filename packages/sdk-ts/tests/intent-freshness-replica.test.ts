@@ -7,6 +7,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
+import type { VouchCredential } from '../src/vc';
 import {
   AgentIdentity,
   INTENT_TIERS,
@@ -162,19 +163,26 @@ describe('checkIntentFreshness', () => {
 });
 
 describe('issueReplicaIdentity', () => {
+  /** The one grant a replica gets outside any grant of the parent's. */
+  const one = (grant: VouchCredential | VouchCredential[]): VouchCredential => {
+    expect(Array.isArray(grant)).toBe(false);
+    return grant as VouchCredential;
+  };
+
   test('a replica gets its own DID and signs under the replica grant', async () => {
     const parent = await AgentIdentity.create(undefined, { persist: false });
-    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
-    expect(replica.getDid()).not.toBe(parent.did);
-    expect(replica.getDid().startsWith('did:key:')).toBe(true);
+    const { replica, grant: made } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    const grant = one(made);
+    expect(replica.did).not.toBe(parent.did);
+    expect(replica.did.startsWith('did:key:')).toBe(true);
     const intent = (grant.credentialSubject as unknown as { intent: Record<string, unknown> }).intent;
-    expect(intent).toMatchObject({ delegatee: replica.getDid(), replicaOf: parent.did });
+    expect(intent).toMatchObject({ delegatee: replica.did, replicaOf: parent.did });
     const life = Date.parse(grant.validUntil as string) - Date.parse(grant.validFrom as string);
     expect(life).toBe(86400 * 1000);
     const cred = await replica.sign({ intent: { action: 'read', target: 'cal', resource: 'cal/x' }, parentCredential: grant });
     const result = await Verifier.verify(cred as never, undefined, 30, { trustedRoot: [parent.did] });
     expect(result.valid).toBe(true);
-    expect(result.passport?.issuer).toBe(replica.getDid());
+    expect(result.passport?.issuer).toBe(replica.did);
     const stranger = await AgentIdentity.create(undefined, { persist: false });
     const untrusted = await Verifier.verify(cred as never, undefined, 30, { trustedRoot: [stranger.did] });
     expect(untrusted.valid).toBe(false);
@@ -182,7 +190,8 @@ describe('issueReplicaIdentity', () => {
 
   test('a replica cannot pass its authority on', async () => {
     const parent = await AgentIdentity.create(undefined, { persist: false });
-    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    const { replica, grant: made } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    const grant = one(made);
     const helper = await AgentIdentity.create(undefined, { persist: false });
     await expect(
       replica.sign({
@@ -194,7 +203,8 @@ describe('issueReplicaIdentity', () => {
 
   test('a replica cannot reach past the grant', async () => {
     const parent = await AgentIdentity.create(undefined, { persist: false });
-    const { replica, grant } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    const { replica, grant: made } = await issueReplicaIdentity(parent, { action: 'read', target: 'cal', resource: 'cal' });
+    const grant = one(made);
     await expect(
       replica.sign({ intent: { action: 'write', target: 'cal', resource: 'cal/x' }, parentCredential: grant }),
     ).rejects.toThrow();
@@ -203,13 +213,17 @@ describe('issueReplicaIdentity', () => {
   test('a given replica is used, and the parent DID is refused as a replica', async () => {
     const parent = await AgentIdentity.create(undefined, { persist: false });
     const keys = await (await import('../src')).generateIdentity('replica.example.com');
-    const mine = new Signer({ privateKey: keys.privateKeyJwk, did: 'did:web:replica.example.com' });
+    const mine = AgentIdentity.load(keys.privateKeyJwk, 'did:web:replica.example.com');
     const { replica } = await issueReplicaIdentity(parent, { action: 'a', target: 't', resource: 'r', replica: mine, validSeconds: 60 });
     expect(replica).toBe(mine);
-    const same = new Signer({ privateKey: keys.privateKeyJwk, did: parent.did });
-    await expect(issueReplicaIdentity(parent, { action: 'a', target: 't', resource: 'r', replica: same })).rejects.toThrow(
+    await expect(issueReplicaIdentity(parent, { action: 'a', target: 't', resource: 'r', replica: parent })).rejects.toThrow(
       /a DID of its own/,
     );
+    // A replica is an AgentIdentity: a bare Signer is refused.
+    const signer = new Signer({ privateKey: keys.privateKeyJwk, did: 'did:web:replica.example.com' });
+    await expect(
+      issueReplicaIdentity(parent, { action: 'a', target: 't', resource: 'r', replica: signer as never }),
+    ).rejects.toThrow(TypeError);
     await expect(issueReplicaIdentity(parent, { action: '', target: 't', resource: 'r' })).rejects.toThrow(/needs action/);
   });
 });

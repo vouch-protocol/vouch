@@ -52,7 +52,7 @@ public partial class PacingRulesTests
             string did = Text(name);
             try
             {
-                return AgentIdentity.FromBackend(did, LimitShared.Key(Key), Key.SignRaw);
+                return AgentIdentity.FromBackend(did, LimitShared.Key(Key), Key.SignBytes);
             }
             catch (VouchException)
             {

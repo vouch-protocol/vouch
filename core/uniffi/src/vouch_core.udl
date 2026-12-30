@@ -55,12 +55,12 @@ namespace vouch_core {
     // verify with the trusted roots a chain must begin from, the issuer's
     // ML-DSA key, the grant issuers' ML-DSA keys by DID, and the
     // post-quantum rule (true refuses a record without its ML-DSA proof).
-    VerifyResult verify_with_roots(string credential_json, bytes public_key, bytes? mldsa_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, record<string, bytes>? grant_mldsa_keys, boolean require_post_quantum);
+    VerifyResult verify_with_roots(string credential_json, bytes public_key, bytes? mldsa_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_root, record<string, bytes>? grant_mldsa_keys, boolean require_post_quantum);
     // Every proof shape: one eddsa-jcs-2022 proof, or a proof set (Ed25519 and
     // ML-DSA-44, which needs the ML-DSA-44 key). The earlier composite proof
     // is refused.
     [Throws=VouchError]
-    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa_public_key, bytes? slhdsa128_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_roots, boolean require_post_quantum);
+    VerifyResult verify_with_keys(string credential_json, bytes ed25519_public_key, bytes? mldsa_public_key, bytes? slhdsa128_public_key, string now_iso, i64 clock_skew_seconds, sequence<string> trusted_root, boolean require_post_quantum);
     // verify_with_roots as a fleet verifier checks each presented credential:
     // root_keys maps each trusted root DID to its Ed25519 key; the DIDs are the
     // trusted starting points of an embedded chain, and the keys resolve its
@@ -120,7 +120,7 @@ namespace vouch_core {
     // Verify a credential with the issuer's keys, grant keys kept apart from
     // trusted roots. Request JSON {"credential", "publicKey",
     // "mldsaPublicKey", "slhdsa128PublicKey", "now", "clockSkewSeconds",
-    // "trustedRoots", "requirePostQuantum", "grantKeys", "grantMldsaKeys",
+    // "trustedRoot", "requirePostQuantum", "grantKeys", "grantMldsaKeys",
     // "grantSlhdsa128Keys", "grantLogs" or
     // "grantLogsB64", "grantSeenVersionIds", "limits", "logNow"}; JSON
     // {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -135,9 +135,9 @@ namespace vouch_core {
     string presented_chain_problem(sequence<string> credentials);
     // A fleet chain (credentials presented one by one, root first, each its
     // JSON text), checked as the reference vouch.fleet.verify_delegated_chain
-    // checks it. trusted_roots maps each root DID to its Ed25519 key.
+    // checks it. trusted_root maps each root DID to its Ed25519 key.
     [Throws=VouchError]
-    FleetResult verify_delegated_chain(sequence<string> credentials, record<string, bytes> trusted_roots, FleetOptions options);
+    FleetResult verify_delegated_chain(sequence<string> credentials, record<string, bytes> trusted_root, FleetOptions options);
     // The identifiers the fleet revocation check asks about, for callers that
     // decide revocation with a callback.
     sequence<string> fleet_revocation_candidates(sequence<string> credentials);
@@ -767,6 +767,12 @@ namespace vouch_core {
     // entry ({"fn": ...}).
     [Throws=VouchError]
     string limits_rules(string request_json);
+
+    // Job cards: reading a card, the call resource, the guard's job step,
+    // the shared counter and the owner's approval, one JSON rule entry
+    // ({"fn": ...}).
+    [Throws=VouchError]
+    string job_rules(string request_json);
 
     // Media, transport and tools, each one JSON rule entry ({"fn": ...}).
     // media_bytes takes a file or a sound beside its request, and gives a marked

@@ -35,7 +35,7 @@ type hybridVector struct {
 		SeedB64      string `json:"seed_b64"`
 		PublicKeyB64 string `json:"public_key_b64"`
 	} `json:"ed25519"`
-	Mldsa44 struct {
+	MLDSA struct {
 		PublicKeyB64 string `json:"public_key_b64"`
 		SecretKeyB64 string `json:"secret_key_b64"`
 	} `json:"mldsa"`
@@ -110,7 +110,7 @@ func TestCompositeCredentialIsRefused(t *testing.T) {
 	}
 	edPub := ed25519.PublicKey(edPubBytes)
 
-	mlPubBytes, err := base64.StdEncoding.DecodeString(vec.Mldsa44.PublicKeyB64)
+	mlPubBytes, err := base64.StdEncoding.DecodeString(vec.MLDSA.PublicKeyB64)
 	if err != nil {
 		t.Fatalf("decode ML-DSA-44 pub: %v", err)
 	}

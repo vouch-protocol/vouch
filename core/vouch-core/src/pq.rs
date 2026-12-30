@@ -121,15 +121,19 @@ macro_rules! keygen {
 
 macro_rules! parse_keys {
     ($m:ident, $secret:expr, $public:expr) => {{
-        let sk: [u8; $m::SK_LEN] = $secret.try_into().map_err(|_| CoreError::InvalidKeyLength {
-            expected: $m::SK_LEN,
-            got: $secret.len(),
-        })?;
+        let sk: [u8; $m::SK_LEN] = $secret
+            .try_into()
+            .map_err(|_| CoreError::InvalidKeyLength {
+                expected: $m::SK_LEN,
+                got: $secret.len(),
+            })?;
         let sk = Zeroizing::new(sk);
-        let pk: [u8; $m::PK_LEN] = $public.try_into().map_err(|_| CoreError::InvalidKeyLength {
-            expected: $m::PK_LEN,
-            got: $public.len(),
-        })?;
+        let pk: [u8; $m::PK_LEN] = $public
+            .try_into()
+            .map_err(|_| CoreError::InvalidKeyLength {
+                expected: $m::PK_LEN,
+                got: $public.len(),
+            })?;
         $m::PrivateKey::try_from_bytes(*sk)
             .map_err(|e| CoreError::Crypto(format!("bad ml-dsa secret key: {e}")))?;
         $m::PublicKey::try_from_bytes(pk)
@@ -242,10 +246,12 @@ pub const RAW_CONTEXT: &[u8] = b"vouch-raw-v1";
 
 macro_rules! verify_with {
     ($m:ident, $public:expr, $message:expr, $signature:expr, $ctx:expr) => {{
-        let pk: [u8; $m::PK_LEN] = $public.try_into().map_err(|_| CoreError::InvalidKeyLength {
-            expected: $m::PK_LEN,
-            got: $public.len(),
-        })?;
+        let pk: [u8; $m::PK_LEN] = $public
+            .try_into()
+            .map_err(|_| CoreError::InvalidKeyLength {
+                expected: $m::PK_LEN,
+                got: $public.len(),
+            })?;
         let sig: [u8; $m::SIG_LEN] =
             $signature
                 .try_into()

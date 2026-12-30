@@ -34,6 +34,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 from vouch._lifetime import check_valid_seconds
+from vouch._renamed import renamed
 
 
 VC_CONTEXT_V2 = "https://www.w3.org/ns/credentials/v2"
@@ -494,6 +495,7 @@ class Credential:
 
     # -- verification ---------------------------------------------------------
 
+    @renamed(trusted_roots="trusted_root")
     def verify(
         self,
         public_key: Optional[Any] = None,

@@ -30,7 +30,7 @@ def _quiet_logs():
     logging.disable(logging.NOTSET)
 
 
-ACT = {"action_id": "a1", "task": "pick", "speed_mps": 0.1}
+ACT = {"actionId": "a1", "task": "pick", "speedMps": 0.1}
 
 
 def _parties():
@@ -79,7 +79,7 @@ def test_a_member_named_twice_is_refused(first):
     rk, rs, pk, ps = _parties()
     gate = _gate(rk, rs, g.RequestVerifier(trusted_planners={pk.did: ""}, robot_did=rk.did))
     text = json.dumps(g.sign_action_request(ps, robot_did=rk.did, action=ACT))
-    doubled = text.replace('"speed_mps": 0.1', f'"speed_mps": {first}, "speed_mps": 0.1')
+    doubled = text.replace('"speedMps": 0.1', f'"speedMps": {first}, "speedMps": 0.1')
     assert doubled != text
     assert gate.evaluate(doubled).allowed is False
 

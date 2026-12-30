@@ -51,9 +51,24 @@ struct Params {
 impl Params {
     const fn of(level: MlDsaLevel) -> Params {
         match level {
-            MlDsaLevel::L44 => Params { k: 4, l: 4, eta: 2, eta_bits: 3 },
-            MlDsaLevel::L65 => Params { k: 6, l: 5, eta: 4, eta_bits: 4 },
-            MlDsaLevel::L87 => Params { k: 8, l: 7, eta: 2, eta_bits: 3 },
+            MlDsaLevel::L44 => Params {
+                k: 4,
+                l: 4,
+                eta: 2,
+                eta_bits: 3,
+            },
+            MlDsaLevel::L65 => Params {
+                k: 6,
+                l: 5,
+                eta: 4,
+                eta_bits: 4,
+            },
+            MlDsaLevel::L87 => Params {
+                k: 8,
+                l: 7,
+                eta: 2,
+                eta_bits: 3,
+            },
         }
     }
 
@@ -248,7 +263,11 @@ fn derive(p: Params, secret_key: &[u8]) -> Option<(Vec<u8>, Zeroizing<Vec<u8>>)>
     let mut s_polys: Zeroizing<Vec<Poly>> = Zeroizing::new(vec![[0u32; N]; p.l + p.k]);
     let mut fields: Zeroizing<Poly> = Zeroizing::new([0u32; N]);
     for poly in s_polys.iter_mut() {
-        unpack(&secret_key[offset..offset + eta_bytes], p.eta_bits, &mut fields[..]);
+        unpack(
+            &secret_key[offset..offset + eta_bytes],
+            p.eta_bits,
+            &mut fields[..],
+        );
         if fields.iter().any(|&f| f > 2 * p.eta) {
             return None;
         }
@@ -386,10 +405,16 @@ mod tests {
             // One flipped bit in rho, tr, s1, s2 and t0, and in the public key.
             let s_end = 128 + p.eta_bytes() * (p.l + p.k);
             for where_ in [0, 31, 64, 127, 128, s_end - 1, s_end, sk.len() - 1] {
-                assert!(!mldsa_keys_match(&pk, &flip(&sk, where_, 1)), "{level:?} byte {where_}");
+                assert!(
+                    !mldsa_keys_match(&pk, &flip(&sk, where_, 1)),
+                    "{level:?} byte {where_}"
+                );
             }
             for where_ in [0, 32, pk.len() - 1] {
-                assert!(!mldsa_keys_match(&flip(&pk, where_, 1), &sk), "{level:?} pk {where_}");
+                assert!(
+                    !mldsa_keys_match(&flip(&pk, where_, 1), &sk),
+                    "{level:?} pk {where_}"
+                );
             }
             // An s1 field above 2 * eta.
             let mut damaged = sk.clone();

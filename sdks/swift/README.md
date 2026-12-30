@@ -176,6 +176,26 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent proves every minute or so that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent can send with its calls. Heartbeats and live passes are JSON text.
+
+```swift
+import VouchCore
+
+let agent = try AgentIdentity.create()
+let vitals = try Vitals(AgentIdentity.create())   // the service has its own identity
+
+try agent.startHeartbeats(vitals, every: 60) { problem in print(problem) }
+print(agent.livePass ?? "no live pass yet")
+agent.stopHeartbeats()
+```
+
+- To send one heartbeat yourself, write `let beat = try agent.heartbeat(to: vitals.did)` and then `try vitals.check(beat)`. A refusal throws `HeartbeatRefused`, whose message says why.
+- When the vitals service runs somewhere else, give its DID and your own sender: `agent.startHeartbeats(to: did, send: { beat in ... })`. The sender returns the service's answer as JSON.
+- After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
+- An agent cannot be its own vitals service.
+
 ## The caller's workload (new in the next release)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
@@ -187,7 +207,7 @@ let gate = try Guard(
 gate.check(credential, Call("read", resource, peerCertificate: chain))  // DER, leaf first
 ```
 
-On Linux, give `PeerCertificate` a `verify:` function for ECDSA and RSA certificates.
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 `Guard.callResource(argumentsJson, template: "reports/{path}")` gives what a call must name as its resource.
 
 ## Trust data
@@ -362,7 +382,7 @@ let shape = AgentIdentity.checkStructureOnly(credential)
 
 // One signature on any JSON document, and the check.
 let key = try Vouch.generateEd25519()
-let signed = try Vouch.sign(
+let signed = try Vouch.attachProof(
     #"{"note":"shipped","order":7}"#, seed: key.seed,
     verificationMethod: key.didKey + "#key-1", created: "2026-07-01T00:00:00Z")
 let good = try Vouch.verifyProof(signed, publicKey: key.publicKey)
@@ -407,6 +427,51 @@ let answer = hook.authenticate([])  // no credential: 401
 // What to say after a no.
 print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
 ```
+
+### Job cards (new in the next release)
+
+A job card is one grant the owner signs for a whole job. It says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask about first. The guard counts every call in one store, so the whole family shares one set of limits.
+
+```swift
+let owner = try AgentIdentity.create()
+let agent = try AgentIdentity.create()
+let store = try MemoryJobStore()
+
+// The owner reads the card and says yes. Only true signs.
+let card = try owner.jobCard(
+    "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup","arguments":["customer_id"]}]"#,
+    target: "acme-dev",
+    options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
+
+// The guard trusts the owner and gets the same store.
+let policy = try Rules(target: "acme-dev", trustedRoot: owner.did).allow("crm_lookup", resource: "**").policy()
+let gate = try Guard(policy, jobStore: store)
+
+// A call under the card signs the hash of its arguments.
+let cardId = String((VouchCredentials.Credential(card).resource ?? "").dropFirst("job:".count))
+let arguments = #"{"customer_id":"C1"}"#
+let resource = try Job.callResource(cardId: cardId, arguments: arguments)
+let credential = try agent.sign(
+    action: "crm_lookup", target: "acme-dev", resource: resource,
+    options: SignOptions(parentCredential: card))
+let decision = gate.check(credential, Call("crm_lookup", resource, arguments: arguments))
+```
+
+The same in one line each: the agent makes a helper for some of the card's tools, the helper signs one call, and the tool's server checks it.
+
+```swift
+let helper = try agent.helper(["crm_lookup"], options: HelperOptions(parentCredential: card))
+let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
+let decision = gate.checkCall(request)  // run the tool with exactly request's arguments
+```
+
+A helper remembers its chain, so its own `sign`, `signCall` and `helper` need no `parentCredential`. It may do only what its maker may, and only the tools named. Under `vouch job` (which sets `VOUCH_GRANT`) the agent finds its card by itself. A replica made with `issueReplica` is an `AgentIdentity` too, and remembers its grant the same way: under a job card it may make helpers, never another copy.
+
+`MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
+
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `try Guard(policy, jobStore: try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+
+When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 ### More checks on a guard (new in the next release)
 

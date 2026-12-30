@@ -62,20 +62,28 @@ fn call(
         "sparse_merkle_root" => rj::sparse_merkle_root(params, now),
         "build_non_revocation_proof" => rj::build_non_revocation_proof(params, now),
         "verify_non_revocation_proof" => rj::verify_non_revocation_proof(params, now),
-        "verify_conditional_revocation" => rj::verify_conditional_revocation(params, now, classical),
-        "conditional_revocation_active" => rj::conditional_revocation_active(params, now, classical),
+        "verify_conditional_revocation" => {
+            rj::verify_conditional_revocation(params, now, classical)
+        }
+        "conditional_revocation_active" => {
+            rj::conditional_revocation_active(params, now, classical)
+        }
         "verify_non_revocation" => rj::verify_non_revocation(params, now, classical),
         "verify_bundle_trust" => rj::verify_bundle_trust(params, now, classical),
         "verify_custody_transfer" => rj::verify_custody_transfer(params, now, classical),
         "custody_chain_ok" => rj::custody_chain_ok(params, now, classical),
-        "verify_time_quality_attestation" => rj::verify_time_quality_attestation(params, now, classical),
+        "verify_time_quality_attestation" => {
+            rj::verify_time_quality_attestation(params, now, classical)
+        }
         "time_quality_permits" => rj::time_quality_permits(params, now),
         "schedule_problem" => rj::schedule_problem(params, now),
         "verify_autonomy_schedule" => rj::verify_autonomy_schedule(params, now, classical),
         "select_envelope" => rj::select_envelope(params, now),
         "autonomy_permits" => rj::autonomy_permits(params, now),
         "integrity_attestation_hash" => rj::integrity_attestation_hash(params, now),
-        "verify_integrity_risk_attestation" => rj::verify_integrity_risk_attestation(params, now, classical),
+        "verify_integrity_risk_attestation" => {
+            rj::verify_integrity_risk_attestation(params, now, classical)
+        }
         "verify_integrity_chain" => rj::verify_integrity_chain(params, now, classical),
         "integrity_authority_level" => rj::integrity_authority_level(params, now),
         "verify_freshness_token" => rj::verify_freshness_token(params, now, classical),
@@ -98,7 +106,9 @@ fn call(
         "reachable_two_body" => rj::reachable_two_body(params, now),
         "verify_perception_claim" => rj::verify_perception_claim(params, now, classical),
         "cross_check_perception" => rj::cross_check_perception(params, now, classical),
-        "verify_interaction_attestation" => rj::verify_interaction_attestation(params, now, classical),
+        "verify_interaction_attestation" => {
+            rj::verify_interaction_attestation(params, now, classical)
+        }
         "node_standing" => rj::node_standing(params, now, classical),
         "expected_range_m" => rj::expected_range_m(params, now),
         "radial_velocity_mps" => rj::radial_velocity_mps(params, now),

@@ -188,10 +188,7 @@ pub fn rules_at(request: &serde_json::Value, host_now: &str) -> Result<serde_jso
 }
 
 #[inline(never)]
-fn rules_checked(
-    request: &serde_json::Value,
-    host_now: &str,
-) -> Result<serde_json::Value, String> {
+fn rules_checked(request: &serde_json::Value, host_now: &str) -> Result<serde_json::Value, String> {
     use crate::reasoning as r;
     use serde_json::json;
     let e = |err: crate::error::CoreError| err.to_string();
@@ -238,7 +235,8 @@ fn rules_checked(
             .map_err(e)
         }
         "verifyEscrowReceipt" => {
-            let mldsa = crate::hybrid::mldsa_public_of(request, "escrowMldsaPublicKey").map_err(e)?;
+            let mldsa =
+                crate::hybrid::mldsa_public_of(request, "escrowMldsaPublicKey").map_err(e)?;
             let rule = crate::hybrid::RecordRule {
                 require_post_quantum: crate::hybrid::require_post_quantum_of(request).map_err(e)?,
                 mldsa_public: mldsa.as_deref(),
@@ -375,19 +373,19 @@ fn rules_checked(
             let seed = optional_seed(request, "seed")?;
             let mldsa = crate::hybrid::record_signer(request, seed.is_some()).map_err(e)?;
             r::reseal_intent_with(
-            seed.as_deref().map(|s| &s[..]),
-            &req_str(request, "issuerDid")?,
-            &req_str(request, "verificationMethod")?,
-            req_value(request, "intent")?,
-            &req_array(request, "anchors")?,
-            opt_int(request, "commitmentLevel")?,
-            &req_str(request, "now")?,
-            &req_str(request, "credentialId")?,
-            opt_bool(request, "includeReasoning", true)?,
-            Some(&created_of(request, host_now)?),
-            mldsa.as_ref(),
-        )
-        .map_err(e)
+                seed.as_deref().map(|s| &s[..]),
+                &req_str(request, "issuerDid")?,
+                &req_str(request, "verificationMethod")?,
+                req_value(request, "intent")?,
+                &req_array(request, "anchors")?,
+                opt_int(request, "commitmentLevel")?,
+                &req_str(request, "now")?,
+                &req_str(request, "credentialId")?,
+                opt_bool(request, "includeReasoning", true)?,
+                Some(&created_of(request, host_now)?),
+                mldsa.as_ref(),
+            )
+            .map_err(e)
         }
         "sealTimestamp" => Ok(json!({
             "sealedAt": r::seal_timestamp(req_value(request, "credential")?)

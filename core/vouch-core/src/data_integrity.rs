@@ -263,7 +263,11 @@ pub fn verify_proof_current(credential: &Value, raw_public_key: &[u8]) -> Result
     verify_proof_with(credential, raw_public_key, false)
 }
 
-fn verify_proof_with(credential: &Value, raw_public_key: &[u8], allow_legacy: bool) -> Result<bool> {
+fn verify_proof_with(
+    credential: &Value,
+    raw_public_key: &[u8],
+    allow_legacy: bool,
+) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let obj = credential
         .as_object()

@@ -712,7 +712,7 @@ def test_fleet_reads_the_first_entry_of_an_issuer_list(p, chain):
     assert result.reason == "credential 0 failed verification"
     other = _with_issuer(root, chain["g1"], ["did:web:other.example", root.did])
     assert _fleet([other], _roots(root)).reason == (
-        "root issuer 'did:web:other.example' is not in trusted_roots"
+        "root issuer 'did:web:other.example' is not in trusted_root"
     )
 
 

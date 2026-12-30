@@ -509,6 +509,63 @@ ML-DSA-44 and SLH-DSA signing use fresh randomness, so two signatures over one
 message differ. That's why the vectors are checked by verifying, never by
 comparing signature bytes.
 
+## Job cards, yeses and stops
+
+Job cards, yeses and stops carry both signatures by default, two separate
+proofs: the Ed25519 proof first, then the ML-DSA proof. The card names
+the owner's ML-DSA key in `policy.job.mldsaPublicKey`, under the
+Ed25519 proof. `vouch job`, `job_card`, `sign_job_approval` and
+`sign_job_stop` (and their names in the other languages) do this by
+themselves. An owner with an Ed25519 key alone signs everything once, and a
+guard takes that only when it opts out.
+
+A guard checks them with the owner's pinned keys, so put both keys in
+`trust.keys`:
+
+```json
+"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
+```
+
+`vouch job` prints the pin line to copy. The pin is the key: a card that
+names another key is refused with `job_no_card`, and so is a card that lost
+a proof. A yes or a stop like that counts for nothing. The key a card names
+for itself counts only when the guard opts out with
+`"credential": {"requirePostQuantum": false}`.
+The JSON rules that check a card, a yes or a stop on their own take
+`requirePostQuantum` too.
+
+### Helper calls
+
+Helper calls under a card are Ed25519 for now, because helpers are made
+while the job runs and no guard can pin their ML-DSA keys ahead of time.
+The setup, with the owner pinned:
+
+```json
+"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}
+```
+
+The card is still checked with both signatures. Sign the agents' calls with
+`post_quantum=False` on `helper` and `sign_call` (TypeScript
+`postQuantum: false`). The guard's log line says so when it lets such a call
+through.
+
+### What stays Ed25519
+
+Count answers, freezes, live passes, vitals answers and sidecar heartbeats
+stay Ed25519. They last seconds and are checked within seconds.
+Post-quantum signatures protect records that must stay trustworthy for
+years.
+
+### The vitals counter
+
+The vitals counter takes the owners' pins:
+`VitalsCounter(..., owner_keys={did: {"ed25519": ..., "mldsa": ...}})`, or
+`vouch vitals --counter --mldsa-key DID=KEY`. With a pin, the owner's card,
+reads and family codes are checked with both keys.
+
+Every count, request id, yes and stop names the card by its digest, which
+covers both proofs, so a changed or dropped proof is another card.
+
 ## Migration sequence
 
 From 5.0.0 the proof set is the default in Vouch Protocol, in line with NIST

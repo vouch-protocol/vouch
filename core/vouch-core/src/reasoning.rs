@@ -38,8 +38,8 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::hybrid;
 pub use crate::hybrid::RecordRule;
-use crate::pq::MlDsaKeyPair;
 use crate::jcs;
+use crate::pq::MlDsaKeyPair;
 use crate::time::{check_clock_skew, parse_protocol_time_ns, seconds_to_ns};
 
 pub const VC_CONTEXT_V2: &str = "https://www.w3.org/ns/credentials/v2";
@@ -1370,7 +1370,14 @@ mod tests {
         now: &str,
         skew: i64,
     ) -> Result<Option<String>> {
-        check_reasoned_action_with(credential, key, escrow, require_escrow, Some((now, skew)), CLASSIC)
+        check_reasoned_action_with(
+            credential,
+            key,
+            escrow,
+            require_escrow,
+            Some((now, skew)),
+            CLASSIC,
+        )
     }
 
     fn receipt_classic(receipt: &Value, key: &[u8]) -> (bool, Option<Value>) {
@@ -1726,10 +1733,7 @@ mod tests {
         let mut listed = in_a_list["proof"].clone();
         listed["@context"] = json!(["https://example.com/other"]);
         in_a_list["proof"] = Value::Array(vec![listed]);
-        assert_eq!(
-            receipt_classic(&in_a_list, &escrow_pub),
-            (false, None)
-        );
+        assert_eq!(receipt_classic(&in_a_list, &escrow_pub), (false, None));
 
         let opts = SignReasonedActionOptions {
             include_reasoning: true,
@@ -2161,16 +2165,25 @@ mod tests {
         let mut stripped = action.clone();
         let ed = stripped["proof"][0].clone();
         stripped["proof"] = ed;
-        assert_eq!(check(&stripped, with_keys()).as_deref(), Some(REASON_INVALID_PROOF));
+        assert_eq!(
+            check(&stripped, with_keys()).as_deref(),
+            Some(REASON_INVALID_PROOF)
+        );
         let mut only_ml = action.clone();
         only_ml["proof"] = Value::Array(vec![action["proof"][1].clone()]);
-        assert_eq!(check(&only_ml, with_keys()).as_deref(), Some(REASON_INVALID_PROOF));
+        assert_eq!(
+            check(&only_ml, with_keys()).as_deref(),
+            Some(REASON_INVALID_PROOF)
+        );
         // The ML-DSA proof of another credential does not fit this one.
         let mut other_intent = sample_intent();
         other_intent["resource"] = json!("https://bank.example/v1/other");
         let mut swapped = action.clone();
         swapped["credentialSubject"]["intent"] = other_intent;
-        assert_eq!(check(&swapped, with_keys()).as_deref(), Some(REASON_INVALID_PROOF));
+        assert_eq!(
+            check(&swapped, with_keys()).as_deref(),
+            Some(REASON_INVALID_PROOF)
+        );
     }
 
     #[test]
@@ -2196,7 +2209,10 @@ mod tests {
         let digest = digest_of(&pq_action(Some(agent_ml()), None));
         let receipt = pq_receipt(None, &digest);
         let action = pq_action(Some(agent_ml()), Some(receipt));
-        assert_eq!(check(&action, with_keys()).as_deref(), Some(REASON_ESCROW_INVALID));
+        assert_eq!(
+            check(&action, with_keys()).as_deref(),
+            Some(REASON_ESCROW_INVALID)
+        );
     }
 
     #[test]

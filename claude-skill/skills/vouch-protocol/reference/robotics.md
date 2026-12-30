@@ -1747,12 +1747,17 @@ from vouch_ros2 import sign_action_request
 request = sign_action_request(
     planner,                                   # the planner's Signer
     robot_did="did:web:robot-7.example.com",   # the gate's identity.did
-    action={"task": "pick up the cup", "force_n": 20.0, "speed_mps": 0.3,
-            "near_humans": True, "zone": "cell-3"},
+    action={"task": "pick up the cup", "forceN": 20.0, "speedMps": 0.3,
+            "nearHumans": True, "zone": "cell-3"},
     valid_seconds=30,
 )
 publisher.publish(String(data=json.dumps(request)))
 ```
+
+Each action field has one name, in camelCase: `actionId`, `task`, `forceN`,
+`speedMps`, `nearHumans`, `zone` and `timeHm`. A field sent under its old
+snake_case name is refused, for example `speed_mps was renamed: use speedMps`.
+The gate passes the checked fields on to the actuators under the same names.
 
 **Operator grants.** Listing every planner on every robot doesn't scale. So an
 operator (a fleet owner or site supervisor) can vouch for planners instead:

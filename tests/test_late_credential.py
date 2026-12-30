@@ -29,6 +29,8 @@ from vouch.status.list import StatusList, build_status_list_entry
 from vouch.verifier import REASON_REPLAYED, Verifier, remember_once
 
 SKEW = 30
+# A live pass gets at most 5 seconds of the guard's clock allowance.
+LIVE_PASS_SKEW = 5
 LIFE = 300
 INTENT = {"action": "read_events", "target": TARGET, "resource": "calendar/work"}
 CALL = Call(action="read_events", resource="calendar/work")
@@ -469,14 +471,14 @@ def test_a_session_that_ends_while_the_store_or_the_hook_answers_is_refused(slow
     moving = store.check_and_mark_sync if slow == "the store" else then
     clock.at(10)
     assert g._checked(signed(agent, clock), call, then=then).allowed
-    clock.at(60 + SKEW - 1)
-    moving.to, asked = 60 + SKEW + 1, moving.asked
+    clock.at(60 + LIVE_PASS_SKEW - 1)
+    moving.to, asked = 60 + LIVE_PASS_SKEW + 1, moving.asked
     decision = g._checked(signed(agent, clock), call, then=then)
     assert moving.asked > asked
     assert (decision.allowed, decision.reason) == (False, "no live session"), decision
     # The control: the same call in time.
     moving.to = None
-    clock.at(60 + SKEW - 1)
+    clock.at(60 + LIVE_PASS_SKEW - 1)
     assert g._checked(signed(agent, clock), call, then=then).allowed
 
 

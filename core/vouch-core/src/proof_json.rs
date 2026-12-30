@@ -35,8 +35,8 @@ use crate::hybrid::{
     MLDSA44_CRYPTOSUITE_ID as MLDSA44, MLDSA65_CRYPTOSUITE_ID as MLDSA65,
     MLDSA87_CRYPTOSUITE_ID as MLDSA87, SLHDSA128_CRYPTOSUITE_ID as SLHDSA128,
 };
-use crate::pq::MlDsaLevel;
 use crate::multikey;
+use crate::pq::MlDsaLevel;
 
 pub const ED25519_SIGNATURE_SIZE: usize = 64;
 pub const SLHDSA128_SIGNATURE_SIZE: usize = 7856;
@@ -334,7 +334,9 @@ pub fn attach(proof: &Map<String, Value>, signature: &[u8]) -> Result<Value> {
             }
             format!("z{}", bs58::encode(signature).into_string())
         }
-        MLDSA44 | MLDSA65 | MLDSA87 | SLHDSA128 if suite == SLHDSA128 || mldsa_level_of_suite(suite).is_some() => {
+        MLDSA44 | MLDSA65 | MLDSA87 | SLHDSA128
+            if suite == SLHDSA128 || mldsa_level_of_suite(suite).is_some() =>
+        {
             let (size, name) = match mldsa_level_of_suite(suite) {
                 Some(level) => (level.signature_len(), level.name()),
                 None => (SLHDSA128_SIGNATURE_SIZE, "SLH-DSA"),
@@ -566,8 +568,7 @@ pub fn verify_proof_set(
 /// ([`verify_proof_set`]).
 pub fn verify_dual(document: &Value, ed25519: &[u8], mldsa: &[u8]) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); document);
-    Ok(verify_members(document, ed25519, Some(mldsa), None)?
-        .is_some_and(|s| s.eddsa && s.mldsa))
+    Ok(verify_members(document, ed25519, Some(mldsa), None)?.is_some_and(|s| s.eddsa && s.mldsa))
 }
 
 // ---------------------------------------------------------------------------
@@ -743,9 +744,7 @@ pub fn secret_multikey_encode(algorithm: &str, raw: &[u8]) -> Result<zeroize::Ze
             bytes.extend_from_slice(&multikey::ED25519_PRIV_PREFIX);
             true
         }
-        (name, size)
-            if MlDsaLevel::of_name(name).is_some_and(|l| l.secret_len() == size) =>
-        {
+        (name, size) if MlDsaLevel::of_name(name).is_some_and(|l| l.secret_len() == size) => {
             let prefix = match MlDsaLevel::of_name(name) {
                 Some(MlDsaLevel::L65) => multikey::MLDSA65_PRIV_PREFIX,
                 Some(MlDsaLevel::L87) => multikey::MLDSA87_PRIV_PREFIX,
@@ -850,10 +849,26 @@ pub fn secret_multikey_decode(
             ));
         }
         let kinds = [
-            (multikey::SLHDSA128_PRIV_PREFIX, SLHDSA128_ALG, SLHDSA128_SECRET_SIZE),
-            (multikey::MLDSA44_PRIV_PREFIX, "ML-DSA-44", crate::pq::MLDSA44_SECRET_LEN),
-            (multikey::MLDSA65_PRIV_PREFIX, "ML-DSA-65", crate::pq::MLDSA65_SECRET_LEN),
-            (multikey::MLDSA87_PRIV_PREFIX, "ML-DSA-87", crate::pq::MLDSA87_SECRET_LEN),
+            (
+                multikey::SLHDSA128_PRIV_PREFIX,
+                SLHDSA128_ALG,
+                SLHDSA128_SECRET_SIZE,
+            ),
+            (
+                multikey::MLDSA44_PRIV_PREFIX,
+                "ML-DSA-44",
+                crate::pq::MLDSA44_SECRET_LEN,
+            ),
+            (
+                multikey::MLDSA65_PRIV_PREFIX,
+                "ML-DSA-65",
+                crate::pq::MLDSA65_SECRET_LEN,
+            ),
+            (
+                multikey::MLDSA87_PRIV_PREFIX,
+                "ML-DSA-87",
+                crate::pq::MLDSA87_SECRET_LEN,
+            ),
         ];
         let Some((_, algorithm, size)) = kinds
             .into_iter()
@@ -1064,7 +1079,8 @@ pub fn rules_json(request: &Value) -> Result<Value> {
             let base = unsecured_document(document())?;
             data_integrity::add_document_context(&base, &mut proof);
             check_proof_context(&base, &proof)?;
-            let hash = crate::hybrid::Suite::of(suite).map_or(data_integrity::DiHash::Sha256, |s| s.hash());
+            let hash = crate::hybrid::Suite::of(suite)
+                .map_or(data_integrity::DiHash::Sha256, |s| s.hash());
             let signing_input = data_integrity::hash_data_with(&base, &proof, hash)?;
             Ok(json!({"proof": proof, "signingInput": STANDARD.encode(signing_input)}))
         }

@@ -312,8 +312,10 @@ ok('a stripped ML-DSA proof is refused',
   resealedCheck({ ...resealed, proof: resealed.proof[0] }, resealKeys) === 'invalid_proof');
 
 // Trusted roots: a credential without a chain needs none; the strict status check.
-const vrr = JSON.parse(core.verifyWithRoots(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '[]'));
-ok('verifyWithRoots refuses an Ed25519-only credential by default', vrr.valid === false && vrr.chainValid === true);
+const vrr = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '[]'));
+ok('verifyWithKeys refuses an Ed25519-only credential by default', vrr.valid === false && vrr.chainValid === true);
+const vrrOptOut = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '[]', false, null));
+ok('verifyWithKeys with no roots and no chain', vrrOptOut.valid === true && vrrOptOut.chainValid === true);
 const vk = JSON.parse(core.verifyWithKeys(JSON.stringify(hybrid.signed_credential), hybrid.ed25519.public_key_b64, hybrid.mldsa.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', false));
 ok('verifyWithKeys refuses the earlier composite profile', vk.proofValid === false);
 const vkd = JSON.parse(core.verifyWithKeys(signedDual, pub, hybrid.mldsa.public_key_b64, '2026-04-26T10:02:00Z', 30, '[]', true));
@@ -343,8 +345,8 @@ for (const pq of ['false', 0, 1, null]) {
 ok('replayKey is 64 hex characters', /^[0-9a-f]{64}$/.test(core.replayKey('did:web:a.example', 'z3abc')));
 // Trusted roots read like the reference: a bare domain means its did:web, and
 // an IP literal names nobody (refused as a root).
-ok('verifyWithRoots refuses an IP literal root',
-  refuses(() => core.verifyWithRoots(plainCred, pub, '2026-04-26T10:02:00Z', 30, '["127.0.0.1"]')));
+ok('verifyWithKeys refuses an IP literal root',
+  refuses(() => core.verifyWithKeys(plainCred, pub, null, '2026-04-26T10:02:00Z', 30, '["127.0.0.1"]', false, null)));
 
 // Flat delegation chains: every grant names the grant above it by digest, and
 // verifiers check that binding before any key is looked up.
@@ -358,13 +360,13 @@ let flatFailures = 0;
 for (const c of flat.cases) {
   const issuerKey = core.ed25519FromDidKey(c.credential.issuer);
   // The shared chain vectors are Ed25519-only: checked with the opt-out.
-  const r = JSON.parse(core.verifyWithKeys(JSON.stringify(c.credential), issuerKey, null, c.now, 30, JSON.stringify(c.trustedRoots), false));
+  const r = JSON.parse(core.verifyWithKeys(JSON.stringify(c.credential), issuerKey, null, c.now, 30, JSON.stringify(c.trustedRoot), false, null));
   if ((r.chainReason ?? null) !== c.expected || r.valid !== (c.expected === null)) {
     flatFailures++;
     console.log(`    flat case ${c.name}: got ${r.chainReason}, want ${c.expected}`);
   }
 }
-ok(`verifyWithRoots matches all ${flat.cases.length} flat chain cases`, flatFailures === 0);
+ok(`verifyWithKeys matches all ${flat.cases.length} flat chain cases`, flatFailures === 0);
 
 // did:webvh v1.0: every shared parse and log case, exactly (code, text and
 // entry for a refusal; document and metadata for a resolution).
@@ -386,7 +388,7 @@ const webvhCreate = webvh.logs.find((c) => c.name === 'create');
 // A credential from the did:webvh issuer, signed with the key its state lists
 // for assertions (seed 100: the number 100 as 32 big-endian bytes).
 const seed100 = Buffer.from([...new Array(31).fill(0), 100]).toString('base64');
-const webvhCredential = JSON.parse(core.sign(JSON.stringify({
+const webvhCredential = JSON.parse(core.attachProof(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'],
   id: 'urn:uuid:00000000-0000-4000-8000-000000000003',
   type: ['VerifiableCredential', 'VouchCredential'],
@@ -396,7 +398,7 @@ const webvhCredential = JSON.parse(core.sign(JSON.stringify({
   credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'r' } },
 }), seed100, `${webvhCreate.did}#key-1`, '2026-11-30T00:00:00Z'));
 const webvhVerify = (log) => JSON.parse(core.verifyWithDidWebvhLog(JSON.stringify({
-  credential: webvhCredential, issuerLog: log, now: '2026-11-30T00:00:00Z', trustedRoots: [],
+  credential: webvhCredential, issuerLog: log, now: '2026-11-30T00:00:00Z', trustedRoot: [],
   requirePostQuantum: false, // signed with Ed25519 alone
 })));
 ok('verifyWithDidWebvhLog takes the key from the verified log',
@@ -409,7 +411,7 @@ ok('verifyWithDidWebvhLog throws for an issuer that is not did:webvh',
 // The log clock is Date.now(), never the credential's now: a credential
 // checked at a time before the log's first entry still gets its key; logNow
 // fixes the log clock (tests, replays).
-const earlyCredential = JSON.parse(core.sign(JSON.stringify({
+const earlyCredential = JSON.parse(core.attachProof(JSON.stringify({
   ...webvhCredential, proof: undefined, validFrom: '2025-05-31T23:59:00Z', validUntil: '2025-06-01T00:04:00Z',
 }), seed100, `${webvhCreate.did}#key-1`, '2025-06-01T00:00:00Z'));
 const earlyVerify = (extra) => JSON.parse(core.verifyWithDidWebvhLog(JSON.stringify({
@@ -430,12 +432,12 @@ ok('verifyDidWebvhLog: limits cannot be raised past their caps',
 // A did:webvh grant issuer: its key from its log, grant keys kept apart from
 // the trusted roots.
 const leafDid = core.didKeyFromEd25519(pub);
-const webvhGrant = JSON.parse(core.sign(JSON.stringify({
+const webvhGrant = JSON.parse(core.attachProof(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: webvhCreate.did, validFrom: '2026-04-26T09:00:00Z', validUntil: '2026-04-26T12:00:00Z',
   credentialSubject: { id: webvhCreate.did, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a', delegatee: leafDid } },
 }), seed100, `${webvhCreate.did}#key-1`, '2026-04-26T09:00:00Z'));
-const chainedLeaf = core.sign(JSON.stringify({
+const chainedLeaf = core.attachProof(JSON.stringify({
   '@context': ['https://www.w3.org/ns/credentials/v2', 'https://vouch-protocol.com/contexts/v1'], type: ['VerifiableCredential', 'VouchCredential'],
   issuer: leafDid, validFrom: '2026-04-26T10:00:00Z', validUntil: '2026-04-26T10:05:00Z',
   credentialSubject: { id: leafDid, vouchVersion: '1.0', intent: { action: 'read', target: 't', resource: 'https://x/a/b' },
@@ -448,15 +450,15 @@ const general = (extra) => JSON.parse(core.verifyCredentialRequest(JSON.stringif
   requirePostQuantum: false, // the leaf and its grant are Ed25519 only
   ...extra,
 })));
-const fromLog = general({ trustedRoots: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } });
+const fromLog = general({ trustedRoot: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } });
 ok('verifyCredentialRequest takes a did:webvh grant issuer\'s key from its log',
   fromLog.valid === true && fromLog.grantVersionIds[webvhCreate.did] === webvhCreate.expected.latestVersionId);
 ok('verifyCredentialRequest: no log, no key',
-  general({ trustedRoots: [webvhCreate.did] }).chainReason === 'delegation_issuer_key_unresolved');
+  general({ trustedRoot: [webvhCreate.did] }).chainReason === 'delegation_issuer_key_unresolved');
 const root100 = JSON.parse(core.decodeMultikey(JSON.parse(webvhCreate.log.trim()).state.verificationMethod[0].publicKeyMultibase)).raw_b64;
 ok('verifyCredentialRequest: a grant key never makes a trusted root',
-  root100 !== undefined && general({ trustedRoots: [], grantKeys: { [webvhCreate.did]: root100 } }).chainReason === 'untrusted_principal'
-  && general({ trustedRoots: [webvhCreate.did], grantKeys: { [webvhCreate.did]: root100 } }).valid === true);
+  root100 !== undefined && general({ trustedRoot: [], grantKeys: { [webvhCreate.did]: root100 } }).chainReason === 'untrusted_principal'
+  && general({ trustedRoot: [webvhCreate.did], grantKeys: { [webvhCreate.did]: root100 } }).valid === true);
 ok('verifyCredentialRequest throws on a malformed request', refuses(() => core.verifyCredentialRequest('{}')));
 
 // JSON that names a member twice is refused, never read one way or the other.
@@ -475,7 +477,7 @@ ok('validateDelegationChain refuses a chain that comes back to a principal',
 const bareLink = JSON.parse(chainedLeaf);
 delete bareLink.credentialSubject.delegationChain[0].validUntil;
 ok('verifyCredentialRequest refuses a link without validUntil',
-  JSON.parse(core.verifyCredentialRequest(JSON.stringify({ credential: bareLink, publicKey: pub, now: '2026-04-26T10:01:00Z', trustedRoots: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } }))).chainReason === 'malformed_delegation');
+  JSON.parse(core.verifyCredentialRequest(JSON.stringify({ credential: bareLink, publicKey: pub, now: '2026-04-26T10:01:00Z', trustedRoot: [webvhCreate.did], grantLogs: { [webvhCreate.did]: webvhCreate.log } }))).chainReason === 'malformed_delegation');
 // A status list check takes the verifier's required suites.
 ok('statusListRules validate refuses a list without a required suite',
   JSON.parse(core.statusListRules(JSON.stringify({ op: 'validate', list: {}, issuer: 'did:web:a', now: '2026-04-26T10:00:00Z', requireSuites: ['slhdsa128-jcs-2024'] }))).ok === false
@@ -729,7 +731,7 @@ ok(`decodeMultikey matches ${slhVec.multikeyCases.length} SLH-DSA Multikey cases
   try { return (JSON.parse(core.decodeMultikey(c.multikey)).algorithm === 'SLH-DSA-SHA2-128s') === c.valid; } catch { return c.valid === false; }
 }));
 {
-  const made = JSON.parse(core.slhdsa128Generate());
+  const made = JSON.parse(core.generateSlhdsa128());
   const message = Buffer.from('hello').toString('base64');
   const signed = JSON.parse(core.slhdsa128Sign(JSON.stringify({ secretKey: made.secretKey, message })));
   const check = (m) => JSON.parse(core.slhdsa128Verify(JSON.stringify({ publicKey: made.publicKey, message: m, signature: signed.signature }))).valid;
@@ -807,7 +809,7 @@ ok(`verifyDecision matches the post-quantum suite vectors on ${pqDecisionCount} 
 const fleetNow = '2026-12-04T00:00:00Z';
 const fleetBad = [];
 for (const c of flat.fleet) {
-  const roots = Object.fromEntries(Object.keys(c.trustedRoots).map((d) => [d, core.ed25519FromDidKey(d)]));
+  const roots = Object.fromEntries(Object.keys(c.trustedRoot).map((d) => [d, core.ed25519FromDidKey(d)]));
   const creds = JSON.stringify(c.credentials.map((x) => JSON.stringify(x)));
   const r = JSON.parse(core.verifyDelegatedChain(creds, JSON.stringify(roots), JSON.stringify({ nowIso: fleetNow, checkStatus: false, requirePostQuantum: false })));
   const want = c.expected === null ? null : `credential ${c.index}: ${c.expected}`;
@@ -824,23 +826,31 @@ ok('verifyDelegatedChain refuses a bad clock skew', refuses(() =>
   core.verifyDelegatedChain('[]', '{}', JSON.stringify({ nowIso: fleetNow, clockSkewSeconds: 500 }))));
 ok('verifyDelegatedChain refuses a key that is not base64', refuses(() =>
   core.verifyDelegatedChain('[]', '{"did:key:x":"not base64!"}', JSON.stringify({ nowIso: fleetNow }))));
-const vrk = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), pub, '2026-04-26T10:02:00Z', 30, '{}'));
-ok('verifyWithRootKeys refuses an Ed25519-only credential by default', vrk.valid === false && vrk.timeValid === true);
-const vrkWrong = JSON.parse(core.verifyWithRootKeys(JSON.stringify(eddsa.signed_credential), core.ed25519FromDidKey(Object.keys(flat.fleet[0].trustedRoots)[0]), '2026-04-26T10:02:00Z', 30, '{}'));
-ok('verifyWithRootKeys refuses another key', vrkWrong.valid === false);
+const vrk = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '{}'));
+ok('verifyWithKeys with a root key map refuses an Ed25519-only credential by default', vrk.valid === false && vrk.timeValid === true);
+const vrkOptOut = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, '{}', false, null));
+ok('verifyWithKeys with a root key map and no chain', vrkOptOut.valid === true);
+const vrkWrong = JSON.parse(core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), core.ed25519FromDidKey(Object.keys(flat.fleet[0].trustedRoot)[0]), null, '2026-04-26T10:02:00Z', 30, '{}', false, null));
+ok('verifyWithKeys with a root key map refuses another key', vrkWrong.valid === false);
+ok('each call has one name: the old names are gone',
+  ['sign', 'slhdsa128Generate', 'verifyWithRoots', 'verifyWithRootKeys'].every((name) => core[name] === undefined) &&
+  typeof core.attachProof === 'function' && typeof core.generateSlhdsa128 === 'function');
+ok('verifyWithKeys refuses a trusted root that is not a list or a key map',
+  ['"did:web:a.example"', '7', 'null', '{"did:web:a.example": 7}', '["a", 7]', '{"a":"x","a":"y"}'].every((roots) =>
+    refuses(() => core.verifyWithKeys(JSON.stringify(eddsa.signed_credential), pub, null, '2026-04-26T10:02:00Z', 30, roots, false, null))));
 // The root paths take the ML-DSA keys and keep the default rule.
 const ml = hybrid.mldsa.public_key_b64;
-const rootRun = (fn, cred, mlKey, pq) => JSON.parse(fn(cred, pub, '2026-04-26T10:02:00Z', 30, fn === core.verifyWithRoots ? '[]' : '{}', mlKey, undefined, pq));
-for (const [name, fn] of [['verifyWithRoots', core.verifyWithRoots], ['verifyWithRootKeys', core.verifyWithRootKeys]]) {
-  ok(`${name} accepts a proof set with its ML-DSA key`, rootRun(fn, signedDual, ml, undefined).proofValid === true);
-  ok(`${name} refuses a proof set without its ML-DSA key`, rootRun(fn, signedDual, undefined, true).proofValid === false);
-  ok(`${name} takes the Ed25519-only opt-out`, rootRun(fn, JSON.stringify(eddsa.signed_credential), undefined, false).proofValid === true);
-  ok(`${name} refuses an Ed25519-only credential once its ML-DSA key is known`,
-    rootRun(fn, JSON.stringify(eddsa.signed_credential), ml, false).proofValid === false);
-  ok(`${name} refuses a requirePostQuantum that is not true or false`,
-    refuses(() => rootRun(fn, signedDual, ml, 'yes')));
-  ok(`${name} refuses grant keys that are not ML-DSA Multikeys`,
-    refuses(() => fn(signedDual, pub, '2026-04-26T10:02:00Z', 30, fn === core.verifyWithRoots ? '[]' : '{}', ml, '{"did:x":"zabc"}', true)));
+const rootRun = (roots, cred, mlKey, pq, grantMl) => JSON.parse(core.verifyWithKeys(cred, pub, mlKey, '2026-04-26T10:02:00Z', 30, roots, pq, null, grantMl));
+for (const roots of ['[]', '{}']) {
+  ok(`verifyWithKeys(${roots}) accepts a proof set with its ML-DSA key`, rootRun(roots, signedDual, ml, undefined).proofValid === true);
+  ok(`verifyWithKeys(${roots}) refuses a proof set without its ML-DSA key`, rootRun(roots, signedDual, null, true).proofValid === false);
+  ok(`verifyWithKeys(${roots}) takes the Ed25519-only opt-out`, rootRun(roots, JSON.stringify(eddsa.signed_credential), null, false).proofValid === true);
+  ok(`verifyWithKeys(${roots}) refuses an Ed25519-only credential once its ML-DSA key is known`,
+    rootRun(roots, JSON.stringify(eddsa.signed_credential), ml, false).proofValid === false);
+  ok(`verifyWithKeys(${roots}) refuses a requirePostQuantum that is not true or false`,
+    refuses(() => rootRun(roots, signedDual, ml, 'yes')));
+  ok(`verifyWithKeys(${roots}) refuses grant keys that are not ML-DSA Multikeys`,
+    refuses(() => rootRun(roots, signedDual, ml, true, '{"did:x":"zabc"}')));
 }
 const secretShares = core.recoverySplitSecret(Buffer.from('a secret of thirty-two bytes!!!!').toString('base64'), 2, 3);
 const shareList = JSON.parse(secretShares);
@@ -994,7 +1004,7 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   let badChains = 0;
   for (const c of chains) {
     const roots = {};
-    for (const [did, multikey] of Object.entries(c.trustedRoots)) {
+    for (const [did, multikey] of Object.entries(c.trustedRoot)) {
       roots[did] = JSON.parse(core.proofRules(JSON.stringify({ op: 'multikeyDecode', multikey }))).publicKey;
     }
     const got = JSON.parse(core.verifyDelegatedChain(
@@ -1028,7 +1038,7 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
     issuer: copy.did_key, ed25519Seed: copy.seed_b64, intent: what, now, parentCredential: grant })));
   const read42 = { action: 'read', target: 'crm', resource: 'customers/42' };
   const decide = (cred, revokedList) => JSON.parse(core.verifyDecision(JSON.stringify({
-    credential: cred, now, clockSkewSeconds: 30, checkStatus: false, trustedRoots: [parent.did],
+    credential: cred, now, clockSkewSeconds: 30, checkStatus: false, trustedRoot: [parent.did],
     requirePostQuantum: false, // the copies here sign with Ed25519 alone
     ...(revokedList && { revokedList }) })));
   ok('every copy acts under its own grant',
@@ -1053,6 +1063,29 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('a replica grant takes no other member',
     refusal(() => grantFor(copies[0], { parentCredential: grants[1] })) !== null &&
     refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);
+}
+
+// Job cards: the suggester, the card text and the counter give the bytes in
+// the shared vectors (test-vectors/job), as Python and Rust do.
+{
+  const job = (fn, request = {}) => JSON.parse(core.jobRules(JSON.stringify({ fn, ...request })));
+  const suggest = rd('../../test-vectors/job/suggest.json');
+  ok('job: the suggester gives every card in the vector',
+    suggest.cases.every((c) => {
+      const got = job('job.suggest', c.request);
+      return core.canonicalize(JSON.stringify(got.body)) === core.canonicalize(JSON.stringify(c.body)) &&
+        job('job.toText', { body: c.body }).text === c.text;
+    }));
+  const wire = rd('../../test-vectors/job/wire.json');
+  ok('job: the call resource is the one in the vector',
+    wire.callResource.every((c) => job('job.callResource', { cardId: c.cardId, arguments: c.arguments }).resource === c.resource));
+  const counter = rd('../../test-vectors/job/counter.json');
+  const family = job('job.family', { members: counter.end.members });
+  ok('job: the family is the one in the vector',
+    core.canonicalize(JSON.stringify(family)) === core.canonicalize(JSON.stringify(counter.end.family)));
+  const full = counter.steps.find((s) => s.taken.answer === 'full');
+  ok('job: a full line says so in plain words',
+    /Stopped: 20 of 20 customers used/.test(job('job.answer', { check: full.check, taken: full.taken }).detail));
 }
 
 console.log(`\nTOTAL: ${pass} pass, ${fail} fail`);

@@ -116,7 +116,7 @@ public enum Vouch {
                 slhdsa128PublicKey: nil,
                 nowIso: now,
                 clockSkewSeconds: clockSkewSeconds,
-                trustedRoots: [],
+                trustedRoot: [],
                 requirePostQuantum: requirePostQuantum
             )
         }
@@ -138,7 +138,7 @@ public enum Vouch {
             mldsaPublicKey: mldsaPublicKey,
             nowIso: now,
             clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: root.dids,
+            trustedRoot: root.dids,
             grantMldsaKeys: grantMldsaKeys,
             requirePostQuantum: requirePostQuantum
         )
@@ -183,7 +183,7 @@ public enum Vouch {
                 "publicKey": publicKey.base64EncodedString(),
                 "now": at,
                 "clockSkewSeconds": clockSkewSeconds,
-                "trustedRoots": rootKeys.map { Array($0.keys) } ?? (trustedRoot?.dids ?? []),
+                "trustedRoot": rootKeys.map { Array($0.keys) } ?? (trustedRoot?.dids ?? []),
                 "grantMldsaKeys": mldsaKeys.mapValues { $0.base64EncodedString() },
                 "requirePostQuantum": requirePostQuantum,
             ]
@@ -212,7 +212,7 @@ public enum Vouch {
             slhdsa128PublicKey: slhdsa128PublicKey,
             nowIso: at,
             clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: trustedRoot?.dids ?? [],
+            trustedRoot: trustedRoot?.dids ?? [],
             requirePostQuantum: requirePostQuantum
         )
     }
@@ -269,7 +269,7 @@ public enum Vouch {
     /// request that keeps a delegation chain's grant keys apart from its
     /// trusted roots: `{"credential", "publicKey"` (base64 Ed25519),
     /// `"mldsaPublicKey"` (optional; giving it requires the post-quantum
-    /// proof), `"now", "clockSkewSeconds", "trustedRoots",
+    /// proof), `"now", "clockSkewSeconds", "trustedRoot",
     /// "requirePostQuantum", "grantKeys"` (DID to base64 key: resolves a
     /// grant signature, never makes a trusted root), `"grantMldsaKeys",
     /// "grantLogs" or "grantLogsB64"` (DID to a did:webvh grant issuer's

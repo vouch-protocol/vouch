@@ -295,7 +295,7 @@ func TestRevokedListVector(t *testing.T) {
 	var v struct {
 		Credential   json.RawMessage `json:"credential"`
 		Now          json.RawMessage `json:"now"`
-		TrustedRoots json.RawMessage `json:"trustedRoots"`
+		TrustedRoots json.RawMessage `json:"trustedRoot"`
 		ResolvedKeys json.RawMessage `json:"resolvedKeys"`
 		// Absent means required, as the core reads it.
 		RequirePostQuantum *bool `json:"requirePostQuantum"`
@@ -316,7 +316,7 @@ func TestRevokedListVector(t *testing.T) {
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			request := map[string]any{
-				"credential": v.Credential, "now": v.Now, "trustedRoots": v.TrustedRoots,
+				"credential": v.Credential, "now": v.Now, "trustedRoot": v.TrustedRoots,
 				"resolvedKeys": v.ResolvedKeys, "checkStatus": false, "revokedList": c.RevokedList,
 			}
 			if v.RequirePostQuantum != nil {

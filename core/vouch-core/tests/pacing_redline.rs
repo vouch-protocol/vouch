@@ -31,8 +31,8 @@ fn a_fresh_blinding_is_drawn_for_each_threshold_without_one() {
         {"name": "a", "measurement": "m", "comparison": ">", "value": 1, "consequence": "halt"},
         {"name": "b", "measurement": "m", "comparison": ">", "value": 1, "consequence": "halt"},
     ]);
-    let made =
-        rules_json(&json!({"fn": "pacing.redline.commitPolicy", "thresholds": thresholds})).unwrap();
+    let made = rules_json(&json!({"fn": "pacing.redline.commitPolicy", "thresholds": thresholds}))
+        .unwrap();
     let blindings = &made["policy"]["blindings"];
     assert_ne!(blindings["a"], blindings["b"]);
     let root = rules_json(&json!({"fn": "pacing.redline.policyRoot", "policy": made["policy"]}));

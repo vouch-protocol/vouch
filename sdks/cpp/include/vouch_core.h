@@ -108,7 +108,7 @@ char *vouch_verify(const char *credential_json,
 
 /**
  * vouch_verify with the trusted starting points a delegation chain must begin
- * from: trusted_roots_json is a JSON array of root DID strings, for example
+ * from: trusted_root_json is a JSON array of root DID strings, for example
  * ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
  * trusts nobody. A credential without a chain needs none.
  * mldsa_public_b64 is the issuer's ML-DSA public key (base64), or NULL when
@@ -125,7 +125,7 @@ char *vouch_verify_with_roots(const char *credential_json,
                               const char *mldsa_public_b64,
                               const char *now_iso,
                               int64_t clock_skew_seconds,
-                              const char *trusted_roots_json,
+                              const char *trusted_root_json,
                               const char *grant_mldsa_keys_json,
                               int32_t require_post_quantum,
                               char **err_out);
@@ -140,7 +140,7 @@ char *vouch_verify_with_roots(const char *credential_json,
  * required for this credential, a set member with no key is refused, and
  * require_post_quantum non-zero also requires a post-quantum proof of every
  * grant.
- * trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
+ * trusted_root_json is a JSON array of root DIDs ("[]" trusts nobody).
  * Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
  * and replay are the caller's, as for vouch_verify.
  */
@@ -150,7 +150,7 @@ char *vouch_verify_with_keys(const char *credential_json,
                              const char *slhdsa128_public_b64,
                              const char *now_iso,
                              int64_t clock_skew_seconds,
-                             const char *trusted_roots_json,
+                             const char *trusted_root_json,
                              int32_t require_post_quantum,
                              char **err_out);
 
@@ -158,7 +158,7 @@ char *vouch_verify_with_keys(const char *credential_json,
  * Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
  * does: credentials presented one by one, root grant first, leaf action last.
  * credentials_json is a JSON array of strings, each one credential's JSON
- * text. trusted_roots_json is a JSON object of root DID to base64 Ed25519
+ * text. trusted_root_json is a JSON object of root DID to base64 Ed25519
  * key: the first issuer must be there, its DIDs are the trusted starting
  * points of any embedded chain, and its keys resolve later issuers and grants
  * before a did:key is decoded. options_json is a JSON object:
@@ -182,7 +182,7 @@ char *vouch_verify_with_keys(const char *credential_json,
  * returned leaf in your replay store.
  */
 char *vouch_verify_delegated_chain(const char *credentials_json,
-                                   const char *trusted_roots_json,
+                                   const char *trusted_root_json,
                                    const char *options_json,
                                    char **err_out);
 
@@ -290,7 +290,7 @@ char *vouch_create_did_webvh_log(const char *request_json, char **err_out);
  * lists an ML-DSA-44 assertion key requires the post-quantum proof.
  * request_json is {"credential", "issuerLog" or "issuerLogB64",
  * "seenVersionId"} plus the members of vouch_verify_credential_request
- * ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+ * ("now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
  * "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
  * "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
  * the system clock (or logNow), never against the credential's now. Returns
@@ -308,7 +308,7 @@ char *vouch_verify_with_did_webvh_log(const char *request_json, char **err_out);
  * roots. request_json is {"credential", "publicKey" (base64 Ed25519),
  * "mldsaPublicKey" and "slhdsa128PublicKey" (optional, base64; giving
  * one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
- * "trustedRoots" (the DIDs a chain must start from; without it a chain is
+ * "trustedRoot" (the DIDs a chain must start from; without it a chain is
  * refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
  * resolves a grant signature, never makes its DID a trusted root),
  * "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
@@ -2110,7 +2110,7 @@ char *vouch_robotics_validate_safety_summary(const char *params_json,
  * it, with everything the caller fetched in one JSON request:
  * {"credential", "now", "clockSkewSeconds", "publicKey", "mldsaPublicKey",
  * "trustedKeys", "resolvedKeys", "mldsaKeys", "documents", "didLogs",
- * "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoots",
+ * "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoot",
  * "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
  * "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
  * {"valid", "reason", "passport", "replay": {"key", "expiresAt",
@@ -2263,7 +2263,7 @@ char *vouch_attenuation_rules(const char *request_json, char **err_out);
 
 /**
  * The v1.7 attenuation chain validation (see
- * vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+ * vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoot",
  * "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
  */
 char *vouch_validate_delegation_chain(const char *request_json, char **err_out);
@@ -2589,6 +2589,17 @@ char *vouch_identity_store(const char *request_json,
  * it cannot read. A caller treats that as a no.
  */
 char *vouch_limits_rules(const char *request_json, char **err_out);
+
+/**
+ * The job card rules (vouch_core::job::rules_json), one JSON request with
+ * the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
+ * "job.check", "job.takeStep", "job.answer", the counter on disk
+ * ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
+ * "job.storeRead", "job.storeApprove") and the owner's approval
+ * ("approval.build", "approval.verify"). Returns the answer as JSON text;
+ * free it with vouch_string_free.
+ */
+char *vouch_job_rules(const char *request_json, char **err_out);
 
 /**
  * The media rules (vouch_core::media_rules::rules_json), one JSON request

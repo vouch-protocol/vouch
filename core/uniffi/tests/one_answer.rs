@@ -94,7 +94,7 @@ fn structure_and_chain() {
         // The grants carry the Ed25519 proof alone, so the check opts out
         // of the post-quantum proof.
         let request = json!({
-            "credential": call, "now": NOW, "clockSkewSeconds": 30, "trustedRoots": [root],
+            "credential": call, "now": NOW, "clockSkewSeconds": 30, "trustedRoot": [root],
             "requirePostQuantum": false,
         });
         same(

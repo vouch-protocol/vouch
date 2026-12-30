@@ -617,7 +617,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let now = chain[1]["validFrom"].as_str().unwrap_or_default();
     let revoked: Vec<String> = Vec::new(); // the device DIDs you cancelled
     let result = verify_delegated_chain(&chain, &FleetOptions {
-        trusted_roots: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
+        trusted_root: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
         require_action: Some("read"), require_target: None, require_resource: None,
         check_status: false, status_lists: None, max_depth: None,
         mldsa_keys: Some(&mldsa), require_post_quantum: true,

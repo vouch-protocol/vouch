@@ -4002,13 +4002,17 @@ pub fn lease_permits(
 // Physical quorum (Phase 5.12)
 // ---------------------------------------------------------------------------
 
-pub const ACTION_APPROVAL_TYPE: &str = "PhysicalActionApprovalCredential";
-pub const APPROVE: &str = "approve";
-pub const REJECT: &str = "reject";
-/// How long an approval lasts when its builder gives no end.
-pub const DEFAULT_APPROVAL_SECONDS: i64 = 300;
-/// The longest approval lifetime a verifier accepts.
-pub const MAX_APPROVAL_SECONDS: i64 = 900;
+// A physical action is approved with the one approval type every Vouch
+// Protocol approval uses (see crate::approval): it `approves`
+// `action:<action id>` for one robot.
+pub use crate::approval::{
+    APPROVAL_TYPE, APPROVE, DEFAULT_APPROVAL_SECONDS, MAX_APPROVAL_SECONDS, REJECT,
+};
+
+/// What a physical action's approval says it approves.
+pub fn approves_action(action_id: &str) -> String {
+    format!("action:{action_id}")
+}
 
 /// Parameters for [`build_action_approval`]. The approver is the signer; the
 /// approval is over a specific physical action `action_id` that `robot_did`
@@ -4023,8 +4027,8 @@ pub struct BuildActionApproval {
     pub valid_until: Option<String>,
 }
 
-/// Build a signed `PhysicalActionApprovalCredential` by one approver for a
-/// specific physical action.
+/// Build a signed approval (a `VouchApproval`) by one approver for a specific
+/// physical action.
 pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval) -> Result<Value> {
     if params.decision != APPROVE && params.decision != REJECT {
         return Err(CoreError::Json(format!(
@@ -4038,7 +4042,7 @@ pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval)
 
     let mut subject = Map::new();
     subject.insert("id".into(), json!(params.approver_did));
-    subject.insert("actionId".into(), json!(params.action_id));
+    subject.insert("approves".into(), json!(approves_action(&params.action_id)));
     subject.insert("robotDid".into(), json!(params.robot_did));
     subject.insert("decision".into(), json!(params.decision));
 
@@ -4046,7 +4050,7 @@ pub fn build_action_approval(approver_seed: &[u8], params: &BuildActionApproval)
     cred.insert("@context".into(), json!([VC_CONTEXT_V2, VOUCH_CONTEXT_V1]));
     cred.insert(
         "type".into(),
-        json!(["VerifiableCredential", ACTION_APPROVAL_TYPE]),
+        json!(["VerifiableCredential", APPROVAL_TYPE]),
     );
     cred.insert("issuer".into(), json!(params.approver_did));
     cred.insert("validFrom".into(), json!(params.valid_from));
@@ -4141,53 +4145,41 @@ pub fn verify_action_authorization_with(
 
     // The approver set is a named member set: with no key on file, its
     // did:key members verify under their own keys. A freshly minted did:key
-    // is never an approver by itself.
-    let opts = VerifyOptions {
-        trusted_issuers: approver_set,
-        ..VerifyOptions::window(Window::Required)
+    // is never an approver by itself. Each approval goes through the one
+    // approval check (crate::approval::verify).
+    let check = |approval: &Value, at: i128| {
+        crate::approval::verify(approval, keys, approver_set, max_approval_seconds, at)
+            .ok()
+            .filter(|v| v.text("id") == Some(v.issuer.as_str()))
     };
+    let wanted = approves_action(action_id);
     let mut latest: alloc::collections::BTreeMap<String, (i128, bool)> =
         alloc::collections::BTreeMap::new();
     for approval in approvals {
         let mut early = false;
-        let v = match rv::verify_robotics_credential(
-            approval,
-            keys,
-            Some(ACTION_APPROVAL_TYPE),
-            now,
-            opts,
-        ) {
-            Ok(v) if issuer_is_subject(&v) => v,
-            Err(why) if why == "credential window: not_yet_valid" => {
+        let v = match check(approval, now) {
+            Some(v) => v,
+            None => {
                 // A rejection dated slightly ahead of the verifier's clock
                 // still vetoes: re-check everything else at its own start. An
                 // early approval never counts.
                 let at = match rv::time_ns(approval.get("validFrom")) {
-                    Some(t) => t,
-                    None => continue,
+                    Some(t) if t > now => t,
+                    _ => continue,
                 };
-                match rv::verify_robotics_credential(
-                    approval,
-                    keys,
-                    Some(ACTION_APPROVAL_TYPE),
-                    at,
-                    opts,
-                ) {
-                    Ok(v) if issuer_is_subject(&v) => {
+                match check(approval, at) {
+                    Some(v) => {
                         early = true;
                         v
                     }
-                    _ => continue,
+                    None => continue,
                 }
             }
-            _ => continue,
         };
-        if v.subject.get("actionId").and_then(|x| x.as_str()) != Some(action_id)
-            || v.subject.get("robotDid").and_then(|x| x.as_str()) != Some(robot_did)
-        {
+        if v.text("approves") != Some(wanted.as_str()) || v.text("robotDid") != Some(robot_did) {
             continue;
         }
-        let reject = match v.subject.get("decision").and_then(|x| x.as_str()) {
+        let reject = match v.text("decision") {
             Some(APPROVE) => false,
             Some(REJECT) => true,
             _ => continue,
@@ -4195,21 +4187,7 @@ pub fn verify_action_authorization_with(
         if early && !reject {
             continue;
         }
-        if let Some(set) = approver_set {
-            if !set.contains(&v.issuer) {
-                continue;
-            }
-        }
-        let (start, end) = match (
-            rv::time_ns(approval.get("validFrom")),
-            rv::time_ns(approval.get("validUntil")),
-        ) {
-            (Some(a), Some(b)) => (a, b),
-            _ => continue,
-        };
-        if end - start > i128::from(max_approval_seconds) * 1_000_000_000 {
-            continue;
-        }
+        let start = v.from_ns;
         let newer = match latest.get(&v.issuer) {
             None => true,
             Some((t, _)) => start > *t || (start == *t && reject),
@@ -4522,8 +4500,14 @@ pub fn verify_custody_chain(
 ) -> Result<CustodyResult> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers, check);
     let refused = CustodyResult::default();
-    let (ok, last_owner, last_id) =
-        custody_links(transfers, public_keys, robot_did, origin_owner, now_iso, check.rule)?;
+    let (ok, last_owner, last_id) = custody_links(
+        transfers,
+        public_keys,
+        robot_did,
+        origin_owner,
+        now_iso,
+        check.rule,
+    )?;
     if !ok {
         return Ok(refused);
     }
@@ -5038,11 +5022,7 @@ const EU_MACHINERY_REQUIREMENTS: &[ProfileRequirement] = &[
         fields: &["vla.weightsHash", "vla.safetyPolicy"],
         expect_true: &[],
         citation: CITATION_UNVERIFIED_SECONDARY,
-        citation_note: Some(concat!(
-            oj_note!(),
-            " The Annex III subclause for protection against corruption has \
-             not been confirmed and may need to be re-pointed."
-        )),
+        citation_note: Some(oj_note!()),
     },
     ProfileRequirement {
         id: "eu-mr-safe-limits",
@@ -5056,13 +5036,19 @@ const EU_MACHINERY_REQUIREMENTS: &[ProfileRequirement] = &[
     },
     ProfileRequirement {
         id: "eu-mr-records",
-        clause: "Reg (EU) 2023/1230, Annex III 1.2.1",
-        title: "Recording of safety-relevant data",
+        clause: "Reg (EU) 2023/1230, Annex III 1.1.9",
+        title: "Evidence of interventions and safety-relevant records",
         credential: "RobotSafetyRecordCredential",
         fields: &["totalEvents", "logHead"],
         expect_true: &[],
         citation: CITATION_UNVERIFIED_SECONDARY,
-        citation_note: Some(oj_note!()),
+        citation_note: Some(concat!(
+            oj_note!(),
+            " Annex III 1.1.9 requires collecting evidence of legitimate or \
+             illegitimate intervention; Annex III 1.2.1 separately requires a \
+             five-year tracing log of safety software uploads and (for \
+             self-evolving systems) recording of safety-related decision data."
+        )),
     },
 ];
 
@@ -5095,12 +5081,17 @@ const EU_AI_ACT_REQUIREMENTS: &[ProfileRequirement] = &[
         fields: &["physicalScope.maxSpeedNearHumansMps"],
         expect_true: &[],
         citation: CITATION_UNVERIFIED_SECONDARY,
-        citation_note: Some(concat!(
-            oj_note!(),
-            " Art. 14 also requires a means for the overseer to intervene or \
-             stop the system, which an operating-limit scope alone does not \
-             evidence."
-        )),
+        citation_note: Some(oj_note!()),
+    },
+    ProfileRequirement {
+        id: "eu-aia-human-interrupt",
+        clause: "Reg (EU) 2024/1689, Art. 14(4)(e)",
+        title: "Human oversight ability to intervene or interrupt (stop)",
+        credential: "KillSwitchCredential",
+        fields: &["command"],
+        expect_true: &[],
+        citation: CITATION_UNVERIFIED_SECONDARY,
+        citation_note: Some(oj_note!()),
     },
     ProfileRequirement {
         id: "eu-aia-accuracy-robustness",
@@ -5288,6 +5279,15 @@ fn credential_satisfies(credential: &Value, requirement: &ProfileRequirement) ->
         && path_value(subject, "motionDigest.samples")
             .and_then(|v| v.as_u64())
             .is_none_or(|n| n < 1)
+    {
+        return false;
+    }
+    // A stop capability only counts as evidence when `command` is a non-empty
+    // string (not "", whitespace, boolean, or number).
+    if requirement.credential == KILLSWITCH_TYPE
+        && !path_value(subject, "command")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty())
     {
         return false;
     }
@@ -8063,7 +8063,7 @@ pub fn verify_consent_evidence(
                     &v.issuer,
                     now_iso,
                 )?
-                    .is_some();
+                .is_some();
             if !tok_ok {
                 return Ok(None);
             }
@@ -10373,7 +10373,7 @@ mod tests {
         let empty = check_conformance(&[], "eu-ai-act-high-risk").unwrap();
         assert_eq!(empty["conforms"], json!(false));
         assert_eq!(empty["satisfiedCount"], json!(0));
-        assert_eq!(empty["totalCount"], json!(4));
+        assert_eq!(empty["totalCount"], json!(5));
 
         // A safety record with no logHead does not satisfy the record-keeping
         // requirement (a missing field counts as unsatisfied).
@@ -10406,6 +10406,93 @@ mod tests {
             .find(|r| r["id"] == json!("ul3300-operating-limits"))
             .unwrap();
         assert_eq!(limits["satisfied"], json!(false));
+    }
+
+    #[test]
+    fn conformance_p1_killswitch_and_p6_machinery_clause() {
+        // P1: EU AI Act Art. 14(4)(e) requires a KillSwitchCredential with a
+        // non-empty string command, scoped to robot_did when robot_did is given.
+        for bad_command in [
+            json!(""),
+            json!("   "),
+            json!(false),
+            json!(42),
+            json!(null),
+        ] {
+            let bad = vec![json!({
+                "type": ["VerifiableCredential", "KillSwitchCredential"],
+                "credentialSubject": {
+                    "id": "did:web:robot.example.com",
+                    "command": bad_command
+                }
+            })];
+            let report = check_conformance(&bad, "eu-ai-act-high-risk").unwrap();
+            let req = report["requirements"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|r| r["id"] == json!("eu-aia-human-interrupt"))
+                .unwrap();
+            assert_eq!(
+                req["satisfied"],
+                json!(false),
+                "bad command {bad_command} must not satisfy eu-aia-human-interrupt"
+            );
+        }
+
+        let good = vec![json!({
+            "type": ["VerifiableCredential", "KillSwitchCredential"],
+            "credentialSubject": {
+                "id": "did:web:robot.example.com",
+                "command": "emergency_stop"
+            }
+        })];
+        let ok_report = check_conformance_for(
+            &good,
+            "eu-ai-act-high-risk",
+            Some("did:web:robot.example.com"),
+        )
+        .unwrap();
+        let ok_req = ok_report["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!("eu-aia-human-interrupt"))
+            .unwrap();
+        assert_eq!(ok_req["clause"], json!("Reg (EU) 2024/1689, Art. 14(4)(e)"));
+        assert_eq!(ok_req["satisfied"], json!(true));
+
+        // A kill switch targeting another robot must not satisfy robot A.
+        let wrong_robot = check_conformance_for(
+            &good,
+            "eu-ai-act-high-risk",
+            Some("did:web:other.example.com"),
+        )
+        .unwrap();
+        let wrong_req = wrong_robot["requirements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == json!("eu-aia-human-interrupt"))
+            .unwrap();
+        assert_eq!(wrong_req["satisfied"], json!(false));
+
+        // P6: eu-mr-records cites Annex III 1.1.9 (not duplicated on 1.2.1).
+        let mr = check_conformance(&[], "eu-machinery-2023-1230").unwrap();
+        let mr_reqs = mr["requirements"].as_array().unwrap();
+        let mr_records = mr_reqs
+            .iter()
+            .find(|r| r["id"] == json!("eu-mr-records"))
+            .unwrap();
+        assert_eq!(
+            mr_records["clause"],
+            json!("Reg (EU) 2023/1230, Annex III 1.1.9")
+        );
+        let on_121 = mr_reqs
+            .iter()
+            .filter(|r| r["clause"] == json!("Reg (EU) 2023/1230, Annex III 1.2.1"))
+            .count();
+        assert_eq!(on_121, 1);
     }
 
     #[test]
@@ -11020,7 +11107,8 @@ mod tests {
         let origin = vector["custody_origin_actor"].as_str().unwrap();
 
         let (ok, current) =
-            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW, None).unwrap();
+            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW, None)
+                .unwrap();
         assert!(ok, "the Python custody chain must verify in Rust");
         assert_eq!(
             current.as_deref(),
@@ -11490,7 +11578,10 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
-            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(r.ok, "robot chain must verify: {:?}", r.reason);
         assert_eq!(
@@ -11524,7 +11615,10 @@ mod robot_root_identity_tests {
             None,
             NOW,
             30,
-            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("recognized_issuer_not_from_root"));
@@ -11560,7 +11654,10 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
-            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_key_mismatch"));
@@ -11582,7 +11679,10 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
-            &crate::root_of_trust::TrustPostQuantum { require: false, ..Default::default() },
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_root_invalid"));

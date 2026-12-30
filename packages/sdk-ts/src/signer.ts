@@ -636,6 +636,7 @@ export class Signer {
     return credential as unknown as VouchCredential;
   }
 
+
   /** True when this signer holds an SLH-DSA-SHA2-128s key. */
   hasSLHDSA128Key(): boolean {
     return this.slhdsa128SecretKey !== undefined;

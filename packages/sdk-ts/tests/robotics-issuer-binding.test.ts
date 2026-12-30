@@ -25,7 +25,7 @@ import { buildDelegationLease, leasePermits, verifyDelegationLease, verifyLeaseC
 import { isLive, MotionCollector, validateMotionDigest } from '../src/robotics/liveness';
 import { PerceptionLog, buildPerceptionAttestation, hashFrame, verifyPerceptionSegment } from '../src/robotics/perception';
 import { buildWearAttestation, verifyWearAttestation, attenuateForWear } from '../src/robotics/wear';
-import { anyDid, collectVerified, keyFor, strictInt, verifyRoboticsCredential } from '../src/robotics/verify';
+import { anyDid, keyFor, strictInt, verifyRoboticsCredential } from '../src/robotics/verify';
 
 const NOW = new Date('2026-01-01T00:30:00Z');
 

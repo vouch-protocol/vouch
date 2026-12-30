@@ -245,7 +245,8 @@ jobs:
           import json, sys
           summary = json.load(open(sys.argv[1], encoding="utf-8"))
           names = [case["case"] for case in summary["cases"]]
-          assert len(names) == 13 and "grant_revoked" in names, names
+          assert len(names) == 15 and "grant_revoked" in names, names
+          assert "grant_live_before_revoke" in names and "grant_revoked_mid_session" in names, names
           PY
           python3 - "$out/blackbox.jsonl" <<'PY'
           import json, sys
@@ -254,7 +255,13 @@ jobs:
               entries = [json.loads(line) for line in handle if line.strip()]
           events = [entry["event"] for entry in entries]
           allowed, denied = "actuation_allowed", "actuation_denied"
-          expected = ["provenance_recorded", allowed] + [denied] * 5 + [allowed] + [denied] * 6
+          expected = (
+              ["provenance_recorded", allowed]
+              + [denied] * 5
+              + [allowed]
+              + [denied] * 5
+              + [allowed, denied, denied]
+          )
           assert events == expected, events
           assert verify_blackbox_chain(entries) == (True, None)
           print("black box:", len(entries), "entries, chain verifies")

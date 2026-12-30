@@ -148,7 +148,7 @@ fn the_spans_of_the_span_vector() {
             request[*name] = case[*name].clone();
         }
         if case["kind"] == json!("verify") {
-            let asked = ["credential", "trustedRoots", "now", "requirePostQuantum"];
+            let asked = ["credential", "trustedRoot", "now", "requirePostQuantum"];
             let asked = asked.map(|name| (name.to_string(), case[name].clone()));
             let decision = decide_json(&Value::Object(asked.into_iter().collect())).unwrap();
             assert_eq!(decision["valid"], case["valid"], "{case}");

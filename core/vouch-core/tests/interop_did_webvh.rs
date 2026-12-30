@@ -42,7 +42,7 @@ fn classic_verify_with_roots(
     roots: &[String],
 ) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(roots),
+        trusted_root: Some(roots),
         ..classic_opts()
     };
     vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
@@ -61,13 +61,12 @@ fn classic_chain(
         now,
         skew,
         &vouch_core::delegation::ChainOptions {
-            trusted_roots: root_dids,
+            trusted_root: root_dids,
             grant_keys: Some(root_keys),
             ..classic_opts()
         },
     )
 }
-
 
 fn vector() -> Value {
     let path = concat!(
@@ -415,14 +414,7 @@ mod credentials_with_a_log {
         log: &str,
         seen: Option<&str>,
     ) -> vouch_core::credentials::DidWebvhVerifyOutcome {
-        verify_with_did_webvh_log(
-            cred,
-            &logs(cred, log, seen),
-            NOW,
-            0,
-            &classic_opts(),
-        )
-        .unwrap()
+        verify_with_did_webvh_log(cred, &logs(cred, log, seen), NOW, 0, &classic_opts()).unwrap()
     }
 
     fn verify(cred: &Value, log: &str) -> vouch_core::credentials::DidWebvhVerifyOutcome {
@@ -541,8 +533,7 @@ mod credentials_with_a_log {
                 .decode(hybrid["mldsa"][p].as_str().unwrap())
                 .unwrap()
         };
-        let ml =
-            MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
+        let ml = MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
         let cred = credential(did);
         let dual = sign_dual(
             &cred,
@@ -578,9 +569,7 @@ mod credentials_with_a_log {
             let set = LogSet::new(LogClock::System)
                 .unwrap()
                 .with_log(issuer, log.as_bytes().to_vec());
-            assert!(
-                verify_with_did_webvh_log(&cred, &set, NOW, 0, &classic_opts()).is_err()
-            );
+            assert!(verify_with_did_webvh_log(&cred, &set, NOW, 0, &classic_opts()).is_err());
         }
         // A did:webvh issuer whose log is not in the set is the caller's
         // mistake, not a refusal.
@@ -609,7 +598,7 @@ mod credentials_with_a_log {
             "issuerLog": create["log"],
             "now": NOW,
             "clockSkewSeconds": 30,
-            "trustedRoots": [],
+            "trustedRoot": [],
             "requirePostQuantum": false,
         });
         let out = did_webvh::verify_credential_json(&req).unwrap();
@@ -640,8 +629,8 @@ mod credentials_with_a_log {
         for (name, bad) in [
             ("clockSkewSeconds", json!(121)),
             ("requirePostQuantum", json!("yes")),
-            ("trustedRoots", json!("did:web:a")),
-            ("trustedRoots", json!(["did:webvh:{SCID}:example.com"])),
+            ("trustedRoot", json!("did:web:a")),
+            ("trustedRoot", json!(["did:webvh:{SCID}:example.com"])),
             ("seenVersionId", json!("x")),
             ("grantKeys", json!({"did:web:a": "!"})),
             ("grantMldsaKeys", json!({"did:web:a": "!"})),
@@ -696,8 +685,7 @@ mod credentials_with_a_log {
         )
         .unwrap();
         let system = logs(&cred, log, None);
-        let out =
-            verify_with_did_webvh_log(&cred, &system, early, 0, &classic_opts()).unwrap();
+        let out = verify_with_did_webvh_log(&cred, &system, early, 0, &classic_opts()).unwrap();
         assert!(out.result.is_valid(), "{out:?}");
         // A fixed log clock (tests, replays) is used when given.
         let at = |when: &str| {
@@ -707,8 +695,7 @@ mod credentials_with_a_log {
             .unwrap()
             .with_log(did, log.as_bytes().to_vec())
         };
-        let out = verify_with_did_webvh_log(&cred, &at(early), early, 0, &classic_opts())
-            .unwrap();
+        let out = verify_with_did_webvh_log(&cred, &at(early), early, 0, &classic_opts()).unwrap();
         assert!(!out.result.proof_valid);
         assert_eq!(
             out.log.unwrap_err().text,
@@ -854,22 +841,22 @@ mod credentials_with_a_log {
 
         // The root's key comes from its verified log; the log's version is
         // reported to remember.
-        let ok = verify(json!({"trustedRoots": [root], "grantLogs": {root: log}}));
+        let ok = verify(json!({"trustedRoot": [root], "grantLogs": {root: log}}));
         assert_eq!(ok["valid"], true, "{ok}");
         assert_eq!(
             ok["grantVersionIds"],
             json!({root: create["expected"]["latestVersionId"]})
         );
         assert_eq!(ok["grantLogErrors"], json!({}));
-        let b64 = verify(json!({"trustedRoots": [root],
+        let b64 = verify(json!({"trustedRoot": [root],
             "grantLogsB64": {root: STANDARD.encode(log)}}));
         assert_eq!(b64["valid"], true, "{b64}");
 
         // No log, a log that does not verify, a deactivated DID: no key.
-        let none = verify(json!({"trustedRoots": [root]}));
+        let none = verify(json!({"trustedRoot": [root]}));
         assert_eq!(none["chainReason"], "delegation_issuer_key_unresolved");
         let tampered = log.replacen("2026-01-01T00:00:00Z", "2026-01-01T00:00:01Z", 1);
-        let bad = verify(json!({"trustedRoots": [root], "grantLogs": {root: tampered}}));
+        let bad = verify(json!({"trustedRoot": [root], "grantLogs": {root: tampered}}));
         assert_eq!(bad["chainReason"], "delegation_issuer_key_unresolved");
         assert_eq!(bad["grantLogErrors"][root]["code"], "invalidDid");
         assert_eq!(bad["grantVersionIds"], json!({}));
@@ -878,7 +865,7 @@ mod credentials_with_a_log {
         let update = case(&v, "update");
         assert_eq!(update["did"], create["did"]);
         let seen_later = update["expected"]["latestVersionId"].as_str().unwrap();
-        let old = verify(json!({"trustedRoots": [root], "grantLogs": {root: log},
+        let old = verify(json!({"trustedRoot": [root], "grantLogs": {root: log},
             "grantSeenVersionIds": {root: seen_later}}));
         assert_eq!(old["chainReason"], "delegation_issuer_key_unresolved");
         assert_eq!(
@@ -886,12 +873,12 @@ mod credentials_with_a_log {
             "the DID log is older than a version seen before"
         );
         let newer = verify(
-            json!({"trustedRoots": [root], "grantLogs": {root: update["log"]},
+            json!({"trustedRoot": [root], "grantLogs": {root: update["log"]},
             "grantSeenVersionIds": {root: seen_later}}),
         );
         assert_eq!(newer["valid"], true, "{newer}");
         // A fixed log clock before the log's first entry refuses it.
-        let early = verify(json!({"trustedRoots": [root], "grantLogs": {root: log},
+        let early = verify(json!({"trustedRoot": [root], "grantLogs": {root: log},
             "logNow": "2025-06-01T00:00:00Z"}));
         assert_eq!(
             early["grantLogErrors"][root]["text"],
@@ -909,7 +896,7 @@ mod credentials_with_a_log {
         let out = vouch_core::credentials::verify_request_json(&leaf_request(
             &cred2,
             &leaf,
-            json!({"trustedRoots": [root], "grantLogs": {root: log}}),
+            json!({"trustedRoot": [root], "grantLogs": {root: log}}),
         ))
         .unwrap();
         assert_eq!(out["chainReason"], "delegation_issuer_key_unresolved");
@@ -924,7 +911,7 @@ mod credentials_with_a_log {
         let out = vouch_core::credentials::verify_request_json(&leaf_request(
             &cred3,
             &leaf,
-            json!({"trustedRoots": [root], "grantLogs": {root: log}}),
+            json!({"trustedRoot": [root], "grantLogs": {root: log}}),
         ))
         .unwrap();
         assert_eq!(out["chainReason"], "delegation_signature_invalid");
@@ -946,16 +933,16 @@ mod credentials_with_a_log {
         };
         // The grant key resolves the signature, but the chain must still start
         // at a trusted root.
-        let untrusted = verify(json!({"trustedRoots": [], "grantKeys": {root: key}}));
+        let untrusted = verify(json!({"trustedRoot": [], "grantKeys": {root: key}}));
         assert_eq!(untrusted["chainReason"], "untrusted_principal");
         let other =
-            verify(json!({"trustedRoots": ["did:web:example.com"], "grantKeys": {root: key}}));
+            verify(json!({"trustedRoot": ["did:web:example.com"], "grantKeys": {root: key}}));
         assert_eq!(other["chainReason"], "untrusted_principal");
-        let trusted = verify(json!({"trustedRoots": [root], "grantKeys": {root: key}}));
+        let trusted = verify(json!({"trustedRoot": [root], "grantKeys": {root: key}}));
         assert_eq!(trusted["valid"], true, "{trusted}");
         // A log for an untrusted root is never needed.
         let log = create["log"].as_str().unwrap();
-        let skipped = verify(json!({"trustedRoots": [], "grantLogs": {root: log}}));
+        let skipped = verify(json!({"trustedRoot": [], "grantLogs": {root: log}}));
         assert_eq!(skipped["chainReason"], "untrusted_principal");
         assert_eq!(skipped["grantVersionIds"], json!({}));
         // A caller's key for the DID comes before its log for the Ed25519
@@ -963,7 +950,7 @@ mod credentials_with_a_log {
         // log is still read for the post-quantum keys it publishes.
         let wrong =
             STANDARD.encode(vouch_core::keys::Ed25519KeyPair::from_seed(&seed(101)).public_key());
-        let both = verify(json!({"trustedRoots": [root], "grantKeys": {root: wrong},
+        let both = verify(json!({"trustedRoot": [root], "grantKeys": {root: wrong},
             "grantLogs": {root: log}}));
         assert_eq!(both["chainReason"], "delegation_signature_invalid");
         assert!(both["grantVersionIds"].get(root).is_some(), "{both}");
@@ -975,7 +962,7 @@ mod credentials_with_a_log {
             ("grantLogs", json!({"did:key:z6Mk": "x"})),
             ("issuerLog", json!("x")),
         ] {
-            let mut r = leaf_request(&cred, &leaf, json!({"trustedRoots": [root]}));
+            let mut r = leaf_request(&cred, &leaf, json!({"trustedRoot": [root]}));
             r[name] = bad;
             assert!(
                 vouch_core::credentials::verify_request_json(&r).is_err(),
@@ -997,7 +984,7 @@ mod credentials_with_a_log {
             vouch_core::credentials::verify_request_json(&leaf_request(
                 &cred,
                 &leaf,
-                json!({"trustedRoots": [root], "grantLogs": {root: log}}),
+                json!({"trustedRoot": [root], "grantLogs": {root: log}}),
             ))
             .unwrap()
         };
@@ -1021,8 +1008,7 @@ mod credentials_with_a_log {
                 .decode(hybrid["mldsa"][p].as_str().unwrap())
                 .unwrap()
         };
-        let ml =
-            MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
+        let ml = MlDsaKeyPair::from_bytes(&b64("secret_key_b64"), &b64("public_key_b64")).unwrap();
         let dual = |pq_fragment: &str| {
             sign_dual(
                 &grant_body(root, &leaf.0),
@@ -1073,7 +1059,7 @@ mod credentials_with_a_log {
         .unwrap();
         let req = json!({
             "credential": cred, "issuerLog": update["log"], "now": CHAIN_NOW,
-            "clockSkewSeconds": 30, "trustedRoots": [root], "grantLogs": {root: root_log},
+            "clockSkewSeconds": 30, "trustedRoot": [root], "grantLogs": {root: root_log},
             "requirePostQuantum": false,
         });
         let out = did_webvh::verify_credential_json(&req).unwrap();

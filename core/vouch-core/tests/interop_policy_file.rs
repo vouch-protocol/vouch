@@ -221,7 +221,7 @@ fn the_examples_load_with_their_meaning() {
     assert!(payer.mldsa.is_some() && payer.slhdsa128.is_none());
     assert_eq!(b.checks.chain, ChainCheck::Optional);
     let critical = b.freshness.tier("critical");
-    assert!(critical.require_session);
+    assert_eq!(critical.require_session, Some(true));
     assert!(critical.authority_rule().enforce_epoch);
     assert!(!critical.authority_rule().require_live_cosign);
     let vitals = b.heartbeat.vitals_service.as_ref().unwrap();
@@ -292,7 +292,8 @@ fn a_weak_key_and_a_key_of_the_wrong_kind_are_refused() {
         base64::engine::general_purpose::URL_SAFE_NO_PAD
             .encode(bs58::decode(&good[1..]).into_vec().unwrap())
     );
-    const Z_REFUSED: &str = "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft";
+    const Z_REFUSED: &str =
+        "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft";
     for (kind, value, want) in [
         ("ed25519", json!(slh), "is not an Ed25519 Multikey"),
         ("ed25519", json!(null), "is not an Ed25519 Multikey"),

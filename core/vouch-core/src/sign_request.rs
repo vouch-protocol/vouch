@@ -25,8 +25,7 @@ use crate::delegation::KnownGrantKeys;
 use crate::error::Result;
 use crate::grant_chain::{self, py_repr};
 use crate::identity::{
-    bad, bytes_member, decode_b64, fields, given, post_quantum_suites, text, Keys,
-    SLHDSA128_SUITE,
+    bad, bytes_member, decode_b64, fields, given, post_quantum_suites, text, Keys, SLHDSA128_SUITE,
 };
 use crate::issuance::{
     did_key_mismatch, issue_credential_set_with, issue_credential_with, prepare_signing,

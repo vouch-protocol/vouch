@@ -80,7 +80,7 @@ pub struct FleetOptions<'a> {
     /// issuer must be here. Its DIDs are the trusted starting points of any
     /// embedded delegation chain, and its keys resolve later issuers and
     /// embedded grants before a `did:key` is decoded.
-    pub trusted_roots: &'a BTreeMap<String, Vec<u8>>,
+    pub trusted_root: &'a BTreeMap<String, Vec<u8>>,
     /// Revoked identifiers: device DIDs and credential ids. A chain whose
     /// issuer, credential id or delegatee is listed is refused.
     pub revoked: &'a [String],
@@ -230,7 +230,7 @@ fn embedded_grants(cred: &Value) -> Vec<&Value> {
 fn status_ok(cred: &Value, cred_key: &[u8], opts: &FleetOptions) -> bool {
     let mut checked: Vec<(&Value, Option<Vec<u8>>)> = vec![(cred, Some(cred_key.to_vec()))];
     for grant in embedded_grants(cred) {
-        let key = issuer_of(grant).and_then(|i| opts.trusted_roots.get(&i).cloned());
+        let key = issuer_of(grant).and_then(|i| opts.trusted_root.get(&i).cloned());
         checked.push((grant, key));
     }
     for (c, key) in checked {
@@ -273,10 +273,10 @@ fn verification_code(
     input.require_post_quantum = opts.require_post_quantum;
     input.mldsa_keys = opts.mldsa_keys.cloned().unwrap_or_default();
     input.public_key = given.map(entry);
-    input.trusted_roots = Some(decision::TrustedRoots {
-        dids: opts.trusted_roots.keys().cloned().collect(),
+    input.trusted_root = Some(decision::TrustedRoot {
+        dids: opts.trusted_root.keys().cloned().collect(),
         keys: opts
-            .trusted_roots
+            .trusted_root
             .iter()
             .map(|(did, key)| (did.clone(), entry(key)))
             .collect(),
@@ -444,12 +444,12 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     }
     let is_revoked = |id: &str| opts.revoked.iter().any(|r| r == id);
     let is_revoked: &dyn Fn(&str) -> bool = &is_revoked;
-    let root_dids: Vec<String> = opts.trusted_roots.keys().cloned().collect();
+    let root_dids: Vec<String> = opts.trusted_root.keys().cloned().collect();
     // The embedded delegation chain starts at the fleet's root, so the fleet's
     // trusted roots are the chain's trusted starting points.
     let chain_opts = ChainOptions {
-        trusted_roots: Some(&root_dids),
-        grant_keys: Some(opts.trusted_roots),
+        trusted_root: Some(&root_dids),
+        grant_keys: Some(opts.trusted_root),
         mldsa_keys: opts.mldsa_keys,
         require_pq: opts.require_post_quantum,
         max_depth: opts.max_depth,
@@ -467,11 +467,11 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         };
         // The root anchor must be explicitly trusted. Later links resolve
         // their key from the trusted roots if present, otherwise by DID.
-        let given = opts.trusted_roots.get(&issuer);
+        let given = opts.trusted_root.get(&issuer);
         if index == 0 && given.is_none() {
             return FleetResult::refused(
                 format!(
-                    "root issuer {} is not in trusted_roots",
+                    "root issuer {} is not in trusted_root",
                     py_repr_str(&issuer)
                 ),
                 Some("untrusted_principal"),
@@ -566,7 +566,7 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         .map(String::from)
     {
         let key = opts
-            .trusted_roots
+            .trusted_root
             .get(&delegatee)
             .cloned()
             .or_else(|| crate::keys::did_key_to_ed25519(&delegatee).ok());
@@ -741,7 +741,7 @@ mod tests {
         verify_delegated_chain(
             creds,
             &FleetOptions {
-                trusted_roots: roots,
+                trusted_root: roots,
                 revoked,
                 now_iso: NOW,
                 clock_skew_seconds: 30,
@@ -1130,7 +1130,7 @@ mod tests {
                 &BTreeMap::new(),
                 &[]
             )),
-            "root issuer 'did:web:root.example' is not in trusted_roots"
+            "root issuer 'did:web:root.example' is not in trusted_root"
         );
         // The root's key is the map's: a wrong one fails verification.
         let mut wrong = BTreeMap::new();
@@ -1361,7 +1361,7 @@ mod tests {
             verify_delegated_chain(
                 &creds,
                 &FleetOptions {
-                    trusted_roots: &roots,
+                    trusted_root: &roots,
                     revoked: &[],
                     now_iso: NOW,
                     clock_skew_seconds: 30,
@@ -1424,7 +1424,7 @@ mod tests {
         let with_status = sign_vouch_credential(&o, &f.root.seed, &proof(&f.root)).unwrap();
         let creds = [with_status, good];
         let base = FleetOptions {
-            trusted_roots: &roots,
+            trusted_root: &roots,
             revoked: &[],
             now_iso: NOW,
             clock_skew_seconds: 30,

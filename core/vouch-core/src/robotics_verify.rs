@@ -682,9 +682,7 @@ fn proofs_hold(
     let require = rule.is_some_and(|r| r.require);
     let mldsa = rule.and_then(|r| r.mldsa_keys.get(issuer));
     let held = match (set, mldsa) {
-        (None, _) if require || mldsa.is_some() => {
-            return Err(REASON_POST_QUANTUM_MISSING.into())
-        }
+        (None, _) if require || mldsa.is_some() => return Err(REASON_POST_QUANTUM_MISSING.into()),
         (None, _) => data_integrity::verify_proof(credential, key),
         (Some(_), Some(ml)) => crate::hybrid::verify_dual_signed_by(credential, issuer, key, ml),
         (Some(_), None) if require => return Err(REASON_NO_MLDSA_KEY.into()),

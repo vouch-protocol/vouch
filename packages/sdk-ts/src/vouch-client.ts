@@ -135,7 +135,6 @@ function isNode(): boolean {
 }
 
 /** A module built into Node.js, or undefined outside Node.js or when it cannot be loaded. */
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function nodeModule(name: string): any {
   return isNode() ? nodeBuiltin(name) : undefined;
 }
@@ -331,6 +330,7 @@ function pageBase(): string | undefined {
  * takes the host of the page's base.
  */
 function writtenAddress(url: string): string {
+  // eslint-disable-next-line no-control-regex
   const plain = url.replace(/^[\x00-\x20]+/, '');
   if (/^[a-z][a-z0-9+.-]*:/i.test(plain)) return url;
   if (/^[/\\]{2}/.test(plain)) return `http:${plain}`;
@@ -360,6 +360,7 @@ function namesHost(url: string): boolean {
 
 /** `url` as the URL parser reads it: no space or control character at either end, no tab or line break. */
 function asParsed(url: string): string {
+  // eslint-disable-next-line no-control-regex
   return url.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, '').replace(/[\t\n\r]/g, '');
 }
 
@@ -685,7 +686,6 @@ function startTimer(onTimeout: () => void, timeout: number): ReturnType<typeof s
 }
 
 function nodeExchange(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   transport: any,
   at: URL,
   method: string,

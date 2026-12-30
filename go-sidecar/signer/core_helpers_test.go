@@ -32,7 +32,7 @@ func verifyDelegationChainCfg(credential map[string]any, cfg chainConfig) (strin
 		"credential":         credential,
 		"now":                formatProtocolTime(cfg.now),
 		"clockSkewSeconds":   cfg.skew,
-		"trustedRoots":       append([]string{}, cfg.rootDIDs...),
+		"trustedRoot":        append([]string{}, cfg.rootDIDs...),
 		"requirePostQuantum": cfg.requirePQ,
 	}
 	run := func() string {

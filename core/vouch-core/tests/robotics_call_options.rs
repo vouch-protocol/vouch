@@ -224,11 +224,23 @@ fn a_member_list_without_a_trusted_set_is_no_quarantine_quorum() {
         .collect();
     let base = json!({"credentials": distress, "targetDid": target, "threshold": 3, "members": dids, "window": [0, 100]});
     // No keys and no trusted set: the member list alone trusts nobody.
-    assert_eq!(ask("is_quarantined", json!({"params": base, "requirePostQuantum": false})), json!(false));
+    assert_eq!(
+        ask(
+            "is_quarantined",
+            json!({"params": base, "requirePostQuantum": false})
+        ),
+        json!(false)
+    );
     // The same members named as trusted issuers do form the quorum.
     let mut named = base.clone();
     named["trustedIssuers"] = json!(dids);
-    assert_eq!(ask("is_quarantined", json!({"params": named, "requirePostQuantum": false})), json!(true));
+    assert_eq!(
+        ask(
+            "is_quarantined",
+            json!({"params": named, "requirePostQuantum": false})
+        ),
+        json!(true)
+    );
 }
 
 #[test]
@@ -247,10 +259,16 @@ fn a_member_list_without_a_trusted_set_gives_no_standing() {
         })
         .collect();
     let base = json!({"attestations": atts, "nodeDid": node, "currentEpoch": 5, "halfLifeEpochs": 4.0, "memberDids": dids});
-    let unnamed = ask("node_standing", json!({"params": base, "requirePostQuantum": false}));
+    let unnamed = ask(
+        "node_standing",
+        json!({"params": base, "requirePostQuantum": false}),
+    );
     let mut named_req = base.clone();
     named_req["trustedIssuers"] = json!(dids);
-    let named = ask("node_standing", json!({"params": named_req, "requirePostQuantum": false}));
+    let named = ask(
+        "node_standing",
+        json!({"params": named_req, "requirePostQuantum": false}),
+    );
     assert_eq!(unnamed, json!(0.0), "{unnamed}");
     assert!(named.as_f64().unwrap() > 0.0, "{named}");
 }

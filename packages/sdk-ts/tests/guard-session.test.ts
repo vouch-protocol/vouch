@@ -296,7 +296,6 @@ describe('numbers with no JSON form never reach the core as null', () => {
     for (const threshold of [NaN, Infinity, -Infinity]) {
       expect(() => evaluateTrust(doc, threshold)).toThrow();
     }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(() => evaluateTrust(doc, undefined as any)).toThrow(/threshold/);
   });
 

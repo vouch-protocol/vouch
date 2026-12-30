@@ -167,7 +167,7 @@ public partial class GuardVectorTests
                 else if (kind == "verify")
                 {
                     var request = new JsonObject { ["credential"] = one["credential"]!.DeepClone(), ["now"] = one["now"]!.DeepClone() };
-                    if (one["trustedRoots"] is JsonNode roots) request["trustedRoots"] = roots.DeepClone();
+                    if (one["trustedRoot"] is JsonNode roots) request["trustedRoot"] = roots.DeepClone();
                     if (one["requirePostQuantum"] is JsonNode required) request["requirePostQuantum"] = required.DeepClone();
                     string answer = Vouch.VerifyDecision(request.ToJsonString());
                     JsonNode said = JsonNode.Parse(answer)!;

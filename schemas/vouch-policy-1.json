@@ -152,7 +152,7 @@
         },
         "clockSkew": {
           "$ref": "#/$defs/duration",
-          "description": "How much clock drift is allowed when reading validity windows.",
+          "description": "How much clock drift is allowed when reading validity windows. A live pass gets at most 5 seconds, whatever this says.",
           "examples": [
             "1m"
           ]
@@ -163,6 +163,13 @@
           "default": true,
           "examples": [
             false
+          ]
+        },
+        "requirePostQuantumJobCards": {
+          "type": "boolean",
+          "description": "A call under a job card is refused unless the card's owner has an ML-DSA key pinned in trust.keys and the card names that key. The card, its yeses and its stop then carry both signatures under the pinned key. The agent's own calls may stay Ed25519.",
+          "examples": [
+            true
           ]
         },
         "requireSuites": {
@@ -528,7 +535,7 @@
               ]
             }
           },
-          "description": "The agent side: where the agent sends its heartbeats and how often."
+          "description": "The agent side: where the agent sends its heartbeats and how often. The signing sidecar reads it too, with the vitals service's DID pinned in heartbeat.vitals as its only entry: it then sends its own heartbeats, with facts only (how many requests it signed and when it signed the last). They show the sidecar is running and holds its key. They do not show that the agent behind it behaves."
         },
         "vitalsService": {
           "type": "object",
@@ -857,7 +864,7 @@
         },
         "requireSession": {
           "type": "boolean",
-          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
+          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service. When heartbeat.vitals names a service, every tier requires this unless it writes false.",
           "examples": [
             true
           ]

@@ -79,7 +79,7 @@ final class RoboticsVerifyExampleTests: XCTestCase {
             )
             XCTAssertTrue(report.contains("\"profileId\":\"\(pid)\""))
             if pid != "eu-ai-act-high-risk" && pid != "eu-machinery-2023-1230" {
-                // The vector's four-credential set carries no heartbeat motion
+                // The vector's five-credential set carries no heartbeat motion
                 // digest and no perception provenance, so exactly these two
                 // profiles must report the open clause.
                 XCTAssertTrue(report.contains("\"conforms\":false"), "\(pid): \(report)")

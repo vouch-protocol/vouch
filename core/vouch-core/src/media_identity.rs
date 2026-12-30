@@ -666,9 +666,10 @@ pub(crate) fn identity_bind_json(request: &Value) -> Result<Value> {
                 (true, true) => {
                     let secret = bytes_member(members, "mldsaSecretKey")?;
                     let public = bytes_member(members, "mldsaPublicKey")?;
-                    let pair = crate::pq::MlDsaKeyPair::from_bytes(&secret, &public).map_err(
-                        |_| bad("\"mldsaSecretKey\" and \"mldsaPublicKey\" are not one ML-DSA key"),
-                    )?;
+                    let pair =
+                        crate::pq::MlDsaKeyPair::from_bytes(&secret, &public).map_err(|_| {
+                            bad("\"mldsaSecretKey\" and \"mldsaPublicKey\" are not one ML-DSA key")
+                        })?;
                     issuance::issue_credential_set(&issue, &seed[..], Some(&pair), None)?
                 }
             }

@@ -447,14 +447,14 @@ def build_cases() -> List[Dict[str, Any]]:
 
     # -- Trusted roots and delegation -----------------------------------------
     root_cred = b.issue(ROOT)
-    add(_decision("roots.root_signs_itself", root_cred, trustedRoots=[ROOT.did]))
-    add(_decision("roots.outside_no_chain", good, trustedRoots=[ROOT.did]))
+    add(_decision("roots.root_signs_itself", root_cred, trustedRoot=[ROOT.did]))
+    add(_decision("roots.outside_no_chain", good, trustedRoot=[ROOT.did]))
     web_outside = b.issue(b.Party(12, did="did:web:untrusted.example"))
     add(
         _decision(
             "roots.untrusted_did_never_fetched",
             web_outside,
-            trustedRoots=[ROOT.did],
+            trustedRoot=[ROOT.did],
             documents={
                 "did:web:untrusted.example": b.Party(12, did="did:web:untrusted.example").document()
             },
@@ -464,7 +464,7 @@ def build_cases() -> List[Dict[str, Any]]:
         _decision(
             "roots.domain_names_domain",
             web_cred,
-            trustedRoots=["agent.example"],
+            trustedRoot=["agent.example"],
             documents={WEB.did: WEB.document()},
         )
     )
@@ -473,7 +473,7 @@ def build_cases() -> List[Dict[str, Any]]:
         _decision(
             "roots.domain_not_subdomain",
             b.issue(sub),
-            trustedRoots=["agent.example"],
+            trustedRoot=["agent.example"],
             documents={sub.did: sub.document()},
         )
     )
@@ -482,11 +482,11 @@ def build_cases() -> List[Dict[str, Any]]:
         _decision(
             "roots.domain_not_suffix",
             b.issue(look),
-            trustedRoots=["agent.example"],
+            trustedRoot=["agent.example"],
             documents={look.did: look.document()},
         )
     )
-    add(_decision("roots.root_compared_exactly", good, trustedRoots=[AGENT.did + "x"]))
+    add(_decision("roots.root_compared_exactly", good, trustedRoot=[AGENT.did + "x"]))
 
     grant = b.issue(
         ROOT,
@@ -501,17 +501,17 @@ def build_cases() -> List[Dict[str, Any]]:
         credential_id="urn:uuid:00000000-0000-4000-8000-0000000000g1",
     )
     under = b.issue(AGENT, parentCredential=grant, now=b.START)
-    add(_decision("chain.valid_under_grant", under, trustedRoots=[ROOT.did]))
+    add(_decision("chain.valid_under_grant", under, trustedRoot=[ROOT.did]))
     wider = b.edited(
         AGENT, under, lambda c: c["credentialSubject"]["intent"].update(action="write")
     )
-    add(_decision("chain.leaf_broader_than_grant", wider, trustedRoots=[ROOT.did]))
+    add(_decision("chain.leaf_broader_than_grant", wider, trustedRoot=[ROOT.did]))
     outside = b.edited(
         AGENT,
         under,
         lambda c: c["credentialSubject"]["intent"].update(resource="https://other.example/x"),
     )
-    add(_decision("chain.leaf_resource_outside", outside, trustedRoots=[ROOT.did]))
+    add(_decision("chain.leaf_resource_outside", outside, trustedRoot=[ROOT.did]))
 
     def break_link(c):
         link = c["credentialSubject"]["delegationChain"][0]
@@ -519,13 +519,13 @@ def build_cases() -> List[Dict[str, Any]]:
 
     add(
         _decision(
-            "chain.chain_broken_only", b.edited(AGENT, under, break_link), trustedRoots=[ROOT.did]
+            "chain.chain_broken_only", b.edited(AGENT, under, break_link), trustedRoot=[ROOT.did]
         )
     )
     broken_both = copy.deepcopy(under)
     break_link(broken_both)
-    add(_decision("chain.chain_and_proof_broken", broken_both, trustedRoots=[ROOT.did]))
-    add(_decision("chain.grant_from_untrusted_root", under, trustedRoots=[OTHER.did]))
+    add(_decision("chain.chain_and_proof_broken", broken_both, trustedRoot=[ROOT.did]))
+    add(_decision("chain.grant_from_untrusted_root", under, trustedRoot=[OTHER.did]))
 
     # -- Fixed refusal reasons ---------------------------------------------------
     add(
@@ -551,9 +551,7 @@ def build_cases() -> List[Dict[str, Any]]:
             ),
         )
     )
-    add(
-        _decision("reason.marked_root", good, trustedRoots=["did:web:" + MARK.lower() + ".example"])
-    )
+    add(_decision("reason.marked_root", good, trustedRoot=["did:web:" + MARK.lower() + ".example"]))
 
     # -- Structure-only check and the fetch plan ----------------------------------
     add(
@@ -581,7 +579,7 @@ def build_cases() -> List[Dict[str, Any]]:
         {
             "id": "plan.untrusted_web",
             "op": "inputs_needed",
-            "input": {"credential": web_outside, "now": b.NOW, "trustedRoots": [ROOT.did]},
+            "input": {"credential": web_outside, "now": b.NOW, "trustedRoot": [ROOT.did]},
         }
     )
 

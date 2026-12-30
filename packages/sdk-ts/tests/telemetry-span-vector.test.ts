@@ -69,8 +69,8 @@ const RUN: Record<string, (given: Obj) => Promise<void>> = {
     Object.assign(signer, { signCore: async () => credential });
     await signer.sign({ intent });
   },
-  async verify({ credential, trustedRoots, now, valid }) {
-    const options = { trustedRoot: trustedRoots, now, replayStore: false, allowDidResolution: false };
+  async verify({ credential, trustedRoot, now, valid }) {
+    const options = { trustedRoot: trustedRoot, now, replayStore: false, allowDidResolution: false };
     const said = await verify(credential, undefined, options as never);
     expect(said.valid).toBe(valid);
   },

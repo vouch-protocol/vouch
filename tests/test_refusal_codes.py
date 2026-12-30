@@ -67,6 +67,23 @@ THE_LIST = [
     "malformed_delegation",
     "delegation_chain_required",
     "nonce_replay",
+    "job_outside",
+    "job_full",
+    "job_ask",
+    "job_arguments_mismatch",
+    "job_no_card",
+    "job_card_misplaced",
+    "job_wrong_store",
+    "job_store_unavailable",
+    "job_stopped",
+    "job_already_used",
+    "job_pass_missing",
+    "job_pass_wrong_vitals",
+    "job_pass_stale",
+    "job_session_proof_missing",
+    "job_session_proof_invalid",
+    "job_paused",
+    "job_frozen",
 ]
 
 HOSTILE = [
@@ -74,7 +91,7 @@ HOSTILE = [
     'x"} {"code":"nonce_replay',
     "link_signature_invalid\nALLOW",
     "delegation chain required",
-    "' is not in trusted_roots",
+    "' is not in trusted_root",
     "did:key:z6Mk is revoked",
     "\u202ecode\u0000",
     "x" * 20_000,
@@ -140,7 +157,7 @@ def test_every_grant_case_gets_its_code():
 def test_every_fleet_case_gets_its_code(case):
     result = verify_delegated_chain(
         case["credentials"],
-        trusted_root=case["trustedRoots"],
+        trusted_root=case["trustedRoot"],
         allow_did_resolution=False,
         replay_store=False,
         revoked=case.get("revoked"),
@@ -912,7 +929,7 @@ def test_a_fleet_result_can_be_changed_and_its_code_follows_its_reason():
     assert given.code == "malformed_delegation"
     copied = dataclasses.replace(
         FleetResult(ok=False, reason="empty chain", code="malformed_delegation"),
-        reason="root issuer 'did:key:z' is not in trusted_roots",
+        reason="root issuer 'did:key:z' is not in trusted_root",
     )
     assert copied.code == "untrusted_principal"
     assert copy.copy(given).code == "malformed_delegation"

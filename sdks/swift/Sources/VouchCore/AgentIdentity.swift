@@ -32,6 +32,19 @@ public struct AgentIdentity {
     // for a key held elsewhere.
     private var extra: [String: Any] = [:]
     private var backend: ((Data) throws -> Data)?
+    /// True when the Ed25519 key is held elsewhere, so no seed is here.
+    var keyHeldElsewhere: Bool { backend != nil }
+    // The grant chain this identity works under (JSON text of a list, root
+    // first): the one it was made with by ``helper(_:options:)`` or as a
+    // replica, or the card it was first given. Shared by copies of this value.
+    private let heldChainBox = HeldChain()
+    var held: String? {
+        get { heldChainBox.get() }
+        nonmutating set { heldChainBox.set(newValue) }
+    }
+
+    /// Remember `chain` when this identity holds none yet.
+    func keepChain(_ chain: Json) { heldChainBox.keepFirst(chain.text) }
 
     /// The clock the replay mark reads, for tests in this module.
     var markClock: () -> Double {
@@ -45,6 +58,17 @@ public struct AgentIdentity {
             if let refusal = refusal { throw refusal }
             return seed
         }
+    }
+
+    /// The 64-byte Ed25519 signature of `input`: the bytes a heartbeat rule or a
+    /// limit record hands back to sign.
+    public func signBytes(_ input: Data) throws -> Data {
+        if let refusal = refusal { throw refusal }
+        guard let backend = backend else { return try Vouch.sign(seed: seedData, message: input) }
+        guard let signature = try? backend(input), signature.count == 64 else {
+            throw VouchError.Core(message: "the signing backend did not sign")
+        }
+        return signature
     }
 
     private init(did: String, seed: Data, publicKey: Data, defaultExpirySeconds: Int64) {
@@ -420,6 +444,26 @@ public struct AgentIdentity {
         return agent
     }
 
+    /// This identity's Ed25519 seed as hex, for the core to sign the owner's
+    /// yes or stop of a job card.
+    func ownerSeedHex() throws -> String {
+        if let refusal = refusal { throw refusal }
+        if backend != nil {
+            throw VouchError.Core(
+                message: "the key of \(did) is held elsewhere, so this identity cannot sign the owner's yes or stop here")
+        }
+        return seed.map { String(format: "%02x", $0) }.joined()
+    }
+
+    /// The ML-DSA key pair this identity keeps (base64), or nil. With one, a
+    /// job card, its yes and its stop carry two proofs; the core decides by the card.
+    func ownMldsa() -> (secret: String, publicKey: String)? {
+        guard backend == nil, let secret = extra["mldsaSecretKey"] as? String,
+            let publicKey = extra["mldsaPublicKey"] as? String
+        else { return nil }
+        return (secret, publicKey)
+    }
+
     /// Save this identity in the keystore (~/.vouch/keys) or in `keyDir`, locked
     /// with `passphrase`. With none a random lock is made and kept in the OS
     /// vault (the macOS Keychain, Windows DPAPI, systemd-creds or the Secret
@@ -512,7 +556,8 @@ public struct AgentIdentity {
 
     /// Give another agent (`to`, its DID) a permission: this action, at this
     /// service, on this and what is under it. Returns the grant, or under
-    /// VOUCH_GRANT the whole chain, ready to hand on.
+    /// VOUCH_GRANT or the chain this identity was made with the whole chain,
+    /// ready to hand on.
     public func delegate(
         to: String, action: String, target: String, resource: String,
         options: DelegateOptions = DelegateOptions()
@@ -584,6 +629,9 @@ public struct AgentIdentity {
                 throw VouchError.Core(message: "parent_credential is not valid JSON")
             }
             parent = read
+        } else if let held = held {
+            // The chain this identity was made with (helper or replica).
+            parent = try JSONSerialization.jsonObject(with: Data(held.utf8))
         } else {
             let found = try AgentIdentity.store(["fn": "grant", "did": did])["parentCredential"]
             if let found = found, !(found is NSNull) { parent = found }
@@ -651,6 +699,53 @@ public struct AgentIdentity {
         }
     }
 
+    /// The whole chain this identity works under, root first, as a JSON list:
+    /// the one given, else the one it was made with, else the one VOUCH_GRANT
+    /// names. Throws when there is none.
+    func heldChain(_ given: String?) throws -> Json {
+        if let refusal = refusal { throw refusal }
+        var found: Json?
+        if let given = given, !given.isEmpty {
+            guard let read = try? JsonReader.read(given) else {
+                throw VouchError.Core(message: "parent_credential is not valid JSON")
+            }
+            found = read
+        } else if let held = held {
+            found = try JsonReader.read(held)
+        } else {
+            let answer = try JsonReader.read(
+                identityStore(
+                    requestJson: Json.object([Json.Member("fn", .string("grant")), Json.Member("did", .string(did))])
+                        .text))
+            if let refused = answer["refusal"]?.string { throw VouchError.Core(message: refused) }
+            found = answer["parentCredential"]
+        }
+        switch found {
+        case .array(let grants)? where !grants.isEmpty && grants.allSatisfy({ $0.members != nil }):
+            return .array(grants)
+        case let grant? where grant.members != nil:
+            return .array([grant])
+        default:
+            throw VouchError.Core(
+                message: "this agent holds no job card. Give the card the owner signed for it once, as "
+                    + "parentCredential, or run it under: vouch job")
+        }
+    }
+
+    /// `chain` (a JSON list, root first) with `grant` added at its end, as the
+    /// core's grant chain rule makes it: JSON text of the list.
+    static func chained(_ chain: Json, _ grant: String) throws -> String {
+        let answer = try JsonReader.read(
+            grantChainRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("grantChain")), Json.Member("parent", chain),
+                    Json.Member("grant", try JsonReader.read(grant)),
+                ]).text))
+        if let error = answer["error"]?.string { throw VouchError.Core(message: error) }
+        guard let whole = answer["ok"], case .array = whole else { throw VouchError.Core(message: "the chain was not made") }
+        return whole.text
+    }
+
     // Sign `what` (the core's S) with this identity alone: never under a
     // grant, not even the one VOUCH_GRANT names. A replica grant is made so.
     func signAlone(_ what: [String: Any], postQuantum: Bool) throws -> String {
@@ -685,6 +780,51 @@ public struct AgentIdentity {
         let answer = try signedByCore(sign, postQuantum: postQuantum)
         guard let made = answer["credential"] else { throw VouchError.Core(message: "nothing was signed") }
         return try AgentIdentity.jsonValue(made)
+    }
+
+    // Sign `intent` as a root grant: with this identity's key alone, never under
+    // a grant, not even the one VOUCH_GRANT names. A job card is made so.
+    func signRoot(intent: Json, now: String, validFrom: String, validSeconds: Json) throws -> String {
+        if let refusal = refusal { throw refusal }
+        var request = [
+            Json.Member("issuer", .string(did)), Json.Member("intent", intent), Json.Member("now", .string(now)),
+            Json.Member("validFrom", .string(validFrom)), Json.Member("validSeconds", validSeconds),
+        ]
+        guard let backend = backend else {
+            request.append(Json.Member("ed25519Seed", .string(seed.base64EncodedString())))
+            // Two proofs exactly when the card names the key. Only the ML-DSA key
+            // is given, so the proofs are Ed25519 then ML-DSA-44.
+            if intent["policy"]?["job"]?["mldsaPublicKey"] != nil, let own = ownMldsa() {
+                request.append(Json.Member("postQuantum", .bool(true)))
+                request.append(Json.Member("mldsaSecretKey", .string(own.secret)))
+                request.append(Json.Member("mldsaPublicKey", .string(own.publicKey)))
+            }
+            return try VouchCore.issueCredential(requestJson: Json.object(request).text)
+        }
+        request.append(Json.Member("prepare", .bool(true)))
+        let prepared = try JsonReader.read(try VouchCore.issueCredential(requestJson: Json.object(request).text))
+        guard let unsigned = prepared["credential"], let proof = prepared["proof"],
+            let input = prepared["signingInput"]?.string.flatMap({ Data(base64Encoded: $0) })
+        else { throw VouchError.Core(message: "the core gave nothing to sign") }
+        let signature: Data
+        do {
+            signature = try backend(input)
+        } catch {
+            throw VouchError.Core(message: "the signing backend did not sign")
+        }
+        let attached = try JsonReader.read(
+            try identityRules(
+                requestJson: Json.object([
+                    Json.Member("fn", .string("attach")),
+                    Json.Member("prepared", .object([Json.Member("credential", unsigned), Json.Member("proof", proof)])),
+                    Json.Member("publicKey", .string(publicKey.base64EncodedString())),
+                    Json.Member("signature", .string(signature.base64EncodedString())),
+                ]).text))
+        if let refused = attached["refusal"]?.string { throw VouchError.Core(message: refused) }
+        guard let credential = attached["credential"], credential.members != nil else {
+            throw VouchError.Core(message: "the signing backend did not sign")
+        }
+        return credential.text
     }
 
     /// Call `tool` on a guarded MCP server: sign exactly what the server
@@ -823,13 +963,6 @@ extension AgentIdentity: RecordSigner {
         else { return nil }
         return (secret, publicKey)
     }
-
-    /// The 64-byte Ed25519 signature of `input`.
-    public func signBytes(_ input: Data) throws -> Data {
-        if let refusal = refusal { throw refusal }
-        if let backend = backend { return try backend(input) }
-        return try Vouch.sign(seed: try seedData, message: input)
-    }
 }
 
 /// What ``AgentIdentity/sign(action:target:resource:options:)`` can also say.
@@ -840,8 +973,9 @@ public struct SignOptions {
     public var validSeconds: Int64?
     /// This agent's own score, from 0 to 100.
     public var reputationScore: Int?
-    /// The grant or grant chain you sign under, as JSON. Left out, it is the one
-    /// VOUCH_GRANT names, if any.
+    /// The grant or grant chain you sign under, as JSON. Left out, it is the
+    /// chain this identity was made with (``AgentIdentity/helper(_:options:)`` or a
+    /// replica), else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
     /// A proof for each post-quantum key the identity holds, next to the
     /// Ed25519 proof. True when left out. False signs with the Ed25519 key
@@ -866,7 +1000,8 @@ public struct DelegateOptions {
     public var maxSpend: Double?
     public var validSeconds: Int64?
     public var reputationScore: Int?
-    /// The grant you hold, to pass on part of it.
+    /// The grant you hold, to pass on part of it. Left out, it is the chain
+    /// this identity was made with, else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
     /// Sign the grant with the post-quantum keys too. True when left out.
     /// False signs with the Ed25519 key alone.
@@ -1035,6 +1170,31 @@ private struct CoreAnswer: Decodable {
 
 /// The verifier state a ``AgentIdentity`` keeps: trusted issuers and accepted
 /// credentials (replay key to keep-until, epoch seconds).
+/// The grant chain a ``AgentIdentity`` works under, shared by copies of it.
+final class HeldChain {
+    private let lock = NSLock()
+    private var text: String?
+
+    func get() -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return text
+    }
+
+    func set(_ value: String?) {
+        lock.lock()
+        defer { lock.unlock() }
+        text = value
+    }
+
+    /// Keep `value` when nothing is held yet. A chain already held is kept.
+    func keepFirst(_ value: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        if text == nil { text = value }
+    }
+}
+
 final class VerifierState {
     let lock = NSLock()
     var trusted: [String: Data] = [:]

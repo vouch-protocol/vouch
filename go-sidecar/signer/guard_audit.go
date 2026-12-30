@@ -183,6 +183,36 @@ func (g *Guard) recorded(decision GuardDecision, call auditCall) GuardDecision {
 	return refused
 }
 
+// auditReady is false when the policy requires an entry and none could be
+// written to the trail now (the core's "ready"). It never panics.
+func (g *Guard) auditReady() (ready bool) {
+	r := g.recording
+	if r == nil || !r.required {
+		return true
+	}
+	defer func() {
+		if recover() != nil {
+			ready = false
+		}
+	}()
+	raw, err := core.GuardAudit(map[string]any{"fn": "ready", "path": r.path})
+	if err != nil {
+		return false
+	}
+	var answer struct {
+		Ready bool `json:"ready"`
+	}
+	return json.Unmarshal(raw, &answer) == nil && answer.Ready
+}
+
+// auditNotReady is the refusal of a call whose required entry cannot be
+// written now.
+func (g *Guard) auditNotReady(shown string) GuardDecision {
+	d := guardDeny(GuardReasonAuditNotWritten, "")
+	d.Issuer, d.Note = shown, "audit_not_written"
+	return d
+}
+
 // record writes one entry, and says whether it was written.
 func (g *Guard) record(r *recording, decision GuardDecision, call auditCall) (written bool) {
 	defer func() {

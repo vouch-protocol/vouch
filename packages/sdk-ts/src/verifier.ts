@@ -91,10 +91,6 @@ export type TrustedRoot = string | string[] | Record<string, PublicKeyInput>;
 
 /** Every vouchVersion this codebase has issued. */
 export const SUPPORTED_VOUCH_VERSIONS: readonly string[] = ['1.0'];
-/** The Verifiable Credentials 2.0 context, which comes first in @context. */
-const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
-/** The types every Vouch Credential carries. */
-const REQUIRED_TYPES = ['VerifiableCredential', 'VouchCredential'];
 /** Largest encoded delegation chain (compact JSON, UTF-8) a verifier looks at. */
 export const MAX_CHAIN_BYTES = 1024 * 1024;
 
@@ -1513,7 +1509,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     maxReplayWindowSeconds: maxWindow ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
   };
   if (rootDids !== null) {
-    request.trustedRoots = rootDids;
+    request.trustedRoot = rootDids;
     if (options.chainRequiredOutsideRoots === false) request.chainRequiredOutsideRoots = false;
   }
   if (options.expectedResource !== undefined) request.expectedResource = options.expectedResource;
@@ -1815,7 +1811,7 @@ export async function verifyDelegationChain(
     clockSkewSeconds: skew,
     requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
   };
-  if (rootDids !== null) request.trustedRoots = rootDids;
+  if (rootDids !== null) request.trustedRoot = rootDids;
   if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
   const run = (linksOnly: boolean): string | null => {
     const answer = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, { ...request, linksOnly });

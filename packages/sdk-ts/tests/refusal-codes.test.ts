@@ -62,7 +62,7 @@ const CASES = JSON.parse(readFileSync(join(FOLDER, 'cases.json'), 'utf8')) as {
 const FLEET = JSON.parse(readFileSync(join(FOLDER, 'fleet-codes.json'), 'utf8')) as {
   cases: Array<{
     name: string;
-    trustedRoots: Record<string, string>;
+    trustedRoot: Record<string, string>;
     requirePostQuantum: boolean;
     credentials: Obj[];
     revoked?: string[];
@@ -89,7 +89,7 @@ const SENT = [
 describe('the shared cases', () => {
   test('the list is the shared one, in its order', () => {
     expect([...REFUSAL_CODES]).toEqual(CASES.refusalCodes);
-    expect(new Set(CASES.refusalCodes).size).toBe(12);
+    expect(new Set(CASES.refusalCodes).size).toBe(29);
   });
 
   test('every reason and detail case gives exactly the shared code', () => {
@@ -98,7 +98,7 @@ describe('the shared cases', () => {
       .filter((c) => (codeFor(c.reason, c.detail) ?? null) !== c.code)
       .map((c) => `${JSON.stringify(c.reason)} ${JSON.stringify(c.detail)} (${c.why})`);
     expect(wrong).toEqual([]);
-    expect(new Set(CASES.reasons.map((c) => c.code).filter((c) => c !== null)).size).toBe(12);
+    expect(new Set(CASES.reasons.map((c) => c.code).filter((c) => c !== null)).size).toBe(29);
   });
 
   test('every case of a reason that refuses a grant gives exactly the shared code', () => {
@@ -110,7 +110,7 @@ describe('the shared cases', () => {
   for (const c of FLEET.cases) {
     test(`fleet chain: ${c.name}`, async () => {
       const result = await verifyDelegatedChain(c.credentials, {
-        trustedRoot: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         revoked: c.revoked,
         replayStore: false,
         requirePostQuantum: c.requirePostQuantum,

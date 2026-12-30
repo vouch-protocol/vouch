@@ -3491,7 +3491,7 @@ def test_a_reload_between_reading_the_key_and_the_did_never_signs_the_mix(monkey
     old, new = generate_identity(domain="a.example"), generate_identity(domain="b.example")
     monkeypatch.setenv("VOUCH_KEY", old.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", old.did)
-    read, reads, keys = source.load_private_key, [], []
+    read, reads, keys = source.load_keys, [], []
 
     def reload_after_the_first_read(*args, **kwargs):
         key = read(*args, **kwargs)
@@ -3507,7 +3507,7 @@ def test_a_reload_between_reading_the_key_and_the_did_never_signs_the_mix(monkey
         keys.append(autosign._public_x(self.get_public_key_jwk()))
         return sign(self, *args, **kwargs)
 
-    monkeypatch.setattr(source, "load_private_key", reload_after_the_first_read)
+    monkeypatch.setattr(source, "load_keys", reload_after_the_first_read)
     monkeypatch.setattr(Signer, "sign", recording)
     autosign.reset_default_signer()
     assert vouch.signed(_payer([]))("bob") == "paid bob"

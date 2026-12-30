@@ -65,6 +65,11 @@ const (
 	GuardDetailGrantNotYetValid = "a delegating grant is not valid yet"
 	GuardDetailGrantWindow      = "validity window reaches outside the delegating grant's"
 	GuardDetailLifetime         = "validity window is longer than this server accepts"
+	GuardDetailPassMissing      = "no live pass came with the call"
+	GuardDetailPassExpired      = "the live pass has expired"
+	GuardDetailPassNotYet       = "the live pass is not valid yet"
+	GuardDetailPassOther        = "the live pass is not for this identity"
+	GuardDetailPassFailed       = "the live pass did not verify"
 	GuardDetailGrantLifetime    = "a grant in the chain lasts longer than this server accepts"
 	GuardDetailStoreUnavailable = "replay store unavailable"
 	GuardDetailGrant            = "a delegation grant is not a call credential"
@@ -123,7 +128,11 @@ type GuardKey struct {
 
 // GuardTier is one freshness tier.
 type GuardTier struct {
-	RequireSession bool
+	// RequireSession says whether a call on this tier must carry a live
+	// pass. nil means: yes when the policy names a vitals service
+	// (TrustedVitals), as in every SDK. Point it at false for a tier that
+	// takes calls with no live pass.
+	RequireSession *bool
 	TrustThreshold float64
 	// StatusMaxAge is the oldest status list (by its validFrom) the tier
 	// accepts, in seconds; nil means the tier's default (routine 30 days,
@@ -245,8 +254,13 @@ type GuardPolicy struct {
 	// Bool(false) accepts Ed25519 alone (a pinned post-quantum key still
 	// requires its proof).
 	RequirePostQuantum *bool
-	RequireSuites      []string // credential.requireSuites
-	MaxBytes           int64    // default 256 KiB
+	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
+	// call under a job card is refused unless the card's owner is in Keys
+	// with an ML-DSA key and the card names that key. RequirePostQuantum,
+	// on by default, asks the same of every card.
+	RequirePostQuantumJobCards bool
+	RequireSuites              []string // credential.requireSuites
+	MaxBytes                   int64    // default 256 KiB
 	// FetchHosts is network.fetchHosts: when it lists any host, a DID
 	// document is looked up, and a status list fetched, only from a listed
 	// host (lower case, with its port when it has one; a name with no port
@@ -317,6 +331,10 @@ type GuardCall struct {
 	// SpiffeBinding is a VouchSpiffeBinding that came with the call. Used
 	// only by a peer check that accepts presented bindings.
 	SpiffeBinding any
+	// SessionProof is the session proof that came beside the call: the call
+	// credential signed again by the session key its job pass names. A call
+	// under a card counted at a vitals service needs it.
+	SessionProof any
 	// Amount is what this call really spends, read by the tool from its own
 	// arguments. When set, the credential's intent.amount must equal it, so
 	// an agent cannot state a small amount and spend a large one. A finite
@@ -332,6 +350,10 @@ type GuardCall struct {
 	// Transport is how the call came, for the trace span: "mcp", "http",
 	// "function", "hasura", "a2a" or "openai". "" is "function".
 	Transport string
+	// Arguments are the call's arguments, without the credential. A call
+	// under a job card signs their hash, and the card's lines are checked and
+	// counted on them. CheckToolCall sets them.
+	Arguments map[string]any
 
 	// then runs on a call that is otherwise allowed, before the credential is
 	// marked used: a decision it returns is the answer instead.
@@ -342,6 +364,9 @@ type GuardCall struct {
 	logResource, logArgs string
 	// resourceError says why no resource could be made of the call's arguments.
 	resourceError string
+	// jobResource is the job call resource the credential claims for exactly
+	// these arguments, or "".
+	jobResource string
 }
 
 // PeerCheck is an extra check on who is calling, run after the credential
@@ -507,8 +532,11 @@ func WithGuardPeerCheck(check PeerCheck) GuardOption {
 	return func(g *Guard) { g.peer = check }
 }
 
-// WithGuardLog sends the one line per decision to log (default: the standard
-// logger). A nil function turns logging off.
+// WithGuardLog sends the one line per decision to log, every line. A nil
+// function turns logging off. By default the lines go to the standard
+// logger, where the same refusal again (the same caller, action, resource and words)
+// prints in full five times and is then counted: one line says how many, 10
+// seconds later, and when you call Close.
 func WithGuardLog(logf func(line string, decision GuardDecision)) GuardOption {
 	return func(g *Guard) { g.logf = logf; g.logSet = true }
 }
@@ -535,6 +563,10 @@ type Guard struct {
 
 	escrowKey ed25519.PublicKey
 	lastPulse func(issuer string) string
+	// identity is the guard's own key (WithGuardIdentity), and reporter
+	// sends its reports of tries to the vitals service.
+	identity  *AgentIdentity
+	reporter  *tryReporter
 	epochs    GuardEpochSource
 	authority AuthoritySource
 
@@ -549,6 +581,13 @@ type Guard struct {
 	// How many fenceNotes holds, so rules of an embedder's own that return a
 	// new note for every call cannot grow it without end.
 	fenceNoteCount atomic.Int64
+
+	// jobs counts the calls under a job card (WithGuardJobStore), nil for none.
+	jobs JobStore
+
+	// denyLines are the refused lines for the default log, said once each,
+	// then counted.
+	denyLines *repeatedLines
 
 	// audit is the setting WithAudit gave, nil for the policy's.
 	audit *Audit
@@ -648,11 +687,11 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		}
 	}
 	for name, tier := range p.Tiers {
-		if tier.RequireSession && len(p.TrustedVitals) == 0 {
+		if tier.RequireSession != nil && *tier.RequireSession && len(p.TrustedVitals) == 0 {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
 	}
-	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
+	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now, denyLines: newRepeatedLines()}
 	for _, opt := range opts {
 		opt(g)
 	}
@@ -678,6 +717,14 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			g.epochs = sourceEpochs{g.authority}
 		}
 	}
+	if g.identity != nil {
+		reporter, err := newTryReporter(g.identity, g.jobs, g.now)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", ErrGuardPolicy, err)
+		}
+		g.reporter = reporter
+	}
+	g.sayNoLivePass()
 	if isNilStore(g.store) {
 		if p.ReplayStore != "" && p.ReplayStore != "memory" {
 			// Never echo the value: a Redis URL can carry a password.
@@ -692,6 +739,54 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+// requiresSession says whether a call on the tier must carry a live pass:
+// what the tier says, else yes when the policy names a vitals service.
+func (t GuardTier) requiresSession(p GuardPolicy) bool {
+	if t.RequireSession == nil {
+		return len(p.TrustedVitals) > 0
+	}
+	return *t.RequireSession
+}
+
+// sayNoLivePass names, once at start-up, the tiers that take calls with no
+// live pass although the policy names a vitals service: through the guard's
+// log, or the standard log when the guard's log is off, as Python and
+// TypeScript always say it.
+func (g *Guard) sayNoLivePass() {
+	p := g.policy
+	if len(p.TrustedVitals) == 0 {
+		return
+	}
+	var open []string
+	for _, name := range []string{"routine", "sensitive", "critical"} {
+		if settings, _ := p.tierSettings(name); !settings.requiresSession(p) {
+			open = append(open, name)
+		}
+	}
+	if len(open) == 0 {
+		return
+	}
+	line := "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass, " +
+		`because the policy says "requireSession": false: ` + strings.Join(open, ", ")
+	if g.logf != nil {
+		func() {
+			defer func() { _ = recover() }()
+			g.logf(line, GuardDecision{})
+		}()
+		return
+	}
+	log.Print(line)
+}
+
+// Close says, through the standard log, how many times each refusal came
+// that was counted and not said yet. Call it when the program stops: Go runs
+// nothing of its own at exit. The guard still decides calls after Close.
+func (g *Guard) Close() {
+	if g.denyLines != nil {
+		g.denyLines.flush()
+	}
 }
 
 // Check decides one call. It never panics and logs exactly one line.
@@ -725,7 +820,63 @@ func guardDeny(reason, detail string) GuardDecision {
 	return GuardDecision{Reason: reason, Detail: detail}
 }
 
+// passGone are the refusals for a job pass that is gone or out of date:
+// after a stop the vitals service gives no new pass, so a helper's call
+// ends up here.
+var passGone = map[string]bool{"job_pass_missing": true, "job_pass_stale": true, "job_session_proof_missing": true}
+
 func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
+	d := g.decideCall(raw, call)
+	if d.Allowed {
+		return d
+	}
+	code := d.Code
+	if code == "" {
+		code, _ = help.CodeFor(d.Reason, d.Detail)
+	}
+	if passGone[code] {
+		d = g.stoppedInstead(raw, d)
+	}
+	if g.reporter != nil && !d.Allowed {
+		said := d.Code
+		if said == "" {
+			said, _ = help.CodeFor(d.Reason, d.Detail)
+		}
+		if _, text, _ := g.parse(raw); text != nil {
+			g.reporter.note(text, call, said)
+		}
+	}
+	return d
+}
+
+// stoppedInstead: a call refused for a job pass that is gone, or out of
+// date, when the job was stopped or the caller paused. That is the reason,
+// so the guard says so, the same way every time. The vitals counter's
+// signed look decides; nothing is counted, and any other answer keeps the
+// refusal as it was.
+func (g *Guard) stoppedInstead(raw any, d GuardDecision) GuardDecision {
+	counter, ok := g.jobs.(signedCallCounter)
+	if !ok {
+		return d
+	}
+	credential, text, _ := g.parse(raw)
+	if credential == nil || text == nil {
+		return d
+	}
+	said := counter.lastLook(json.RawMessage(text), jobTime(g.now()))
+	if said != "stopped" && said != "paused" {
+		return d
+	}
+	answer, err := jobRule("job.answer", map[string]any{"check": map[string]any{}, "taken": map[string]any{"answer": said}})
+	if err != nil {
+		return d
+	}
+	out := jobRefusal(map[string]any{"decision": answer})
+	out.Issuer = d.Issuer
+	return out
+}
+
+func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	p := g.policy
 	target := call.Target
 	if target == "" {
@@ -862,8 +1013,8 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 
 	// 8. Freshness for the tier: a live pass when the tier needs one
 	// (or one came), and its decayed trust, decided by the core.
-	if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
-		return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}
+	if reason, note, detail := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+		return GuardDecision{Reason: reason, Detail: detail, Note: note, Issuer: shown, Passport: passport}
 	}
 	// The source is asked once: the check after the look-ups reuses its answer.
 	authority := &authorityAnswer{}
@@ -941,8 +1092,8 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 			return d, true
 		}
 		if call.LivePass != nil {
-			if reason, note := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed); reason != "" {
-				return GuardDecision{Reason: reason, Note: note, Issuer: shown, Passport: passport}, true
+			if reason, note, detail := g.sessionRefusal(tier, call, passport.Issuer, issuerKey, listed, credential); reason != "" {
+				return GuardDecision{Reason: reason, Detail: detail, Note: note, Issuer: shown, Passport: passport}, true
 			}
 		}
 		if reason, note := g.authorityRefusal(tier, call, passport, issuerKey, listed, authority); reason != "" {
@@ -960,24 +1111,97 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		return d
 	}
 
+	// The job step: the card's lines, after the guard's own rules (they stay
+	// the ceiling). The core keeps its order: check, mark, late checks, take,
+	// answer.
+	spend := !call.Presentation
+	jobDone := map[string]any{}
+	var job map[string]any
+	if maybeJob(credential, call.Resource) {
+		job = g.jobStep(text, call, target, spend, jobDone)
+		if job["next"] == "done" {
+			if job["job"] != true {
+				job = nil
+			} else if !jobAllows(job) {
+				d := jobRefusal(job)
+				d.Issuer, d.Passport = shown, passport
+				return d
+			}
+		}
+	}
+
+	// The last check runs once, before the mark and, for a call under a job
+	// card, before any job store is asked: a call it refuses uses no slot, no
+	// request and no yes.
 	if call.then != nil {
 		if d := call.then(GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}); d != nil {
 			return *d
 		}
 	}
 
+	if job != nil {
+		// A call under a job card: the core says what comes next. A call
+		// counted at a vitals service gets a last look there once the core
+		// says yes, as the guard's last step.
+		var counted map[string]any
+	steps:
+		for round := 0; round < 4; round++ {
+			switch job["next"] {
+			case "done":
+				if !jobAllows(job) {
+					d := jobRefusal(job)
+					d.Issuer, d.Passport = shown, passport
+					return d
+				}
+				if counted != nil {
+					if d := g.jobLastLook(text, counted); d != nil {
+						d.Issuer, d.Passport = shown, passport
+						return *d
+					}
+				}
+				if call.Amount == nil && call.AmountFunc == nil {
+					g.sayUncounted(call.Action, credential)
+				}
+				return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+			case "mark":
+				// A call the trail cannot record is refused before its
+				// credential is used up, so it can be sent again.
+				if !g.auditReady() {
+					return g.auditNotReady(shown)
+				}
+				if d, refused := g.markUsed(passport, ended, shown); refused {
+					return d
+				}
+				jobDone["marked"] = true
+			case "late":
+				if d, refused := late(); refused {
+					return d
+				}
+				jobDone["late"] = true
+			case "take":
+				// An entry the policy requires must be writable before a slot
+				// or a yes is taken: a call refused for want of one takes
+				// nothing.
+				if !g.auditReady() {
+					return g.auditNotReady(shown)
+				}
+				jobDone["taken"] = g.jobTake(job, call, text)
+				counted, _ = job["check"].(map[string]any)
+			default:
+				break steps
+			}
+			job = g.jobStep(text, call, target, spend, jobDone)
+		}
+		d := GuardDecision{Reason: jobReason("job_store_unavailable"), Detail: "the job steps did not end", Code: "job_store_unavailable"}
+		d.Issuer, d.Passport = shown, passport
+		return d
+	}
+
 	// 9. Mark it used, last. A store keeps a key until its credential ends, so
 	// its answer counts only up to then.
-	if !call.Presentation {
-		if refusal := rememberOnce(passport, g.store, g.skew, g.now); refusal != "" {
-			switch refusal {
-			case ErrCredentialAlreadyUsed.Error():
-				return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}
-			case reasonExpired:
-				return ended
-			default:
-				return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}
-			}
+	if spend {
+		if d, refused := g.markUsed(passport, ended, shown); refused {
+			return d
 		}
 		if d, refused := late(); refused {
 			return d
@@ -989,6 +1213,22 @@ func (g *Guard) decide(raw any, call GuardCall) GuardDecision {
 		g.sayUncounted(call.Action, credential)
 	}
 	return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+}
+
+// markUsed marks the credential used in the replay store: the refusal when
+// it was used already, ended, or the store could not say.
+func (g *Guard) markUsed(passport *CredentialPassport, ended GuardDecision, shown string) (GuardDecision, bool) {
+	refusal := rememberOnce(passport, g.store, g.skew, g.now)
+	switch refusal {
+	case "":
+		return GuardDecision{}, false
+	case ErrCredentialAlreadyUsed.Error():
+		return GuardDecision{Reason: GuardReasonAlreadyUsed, Issuer: shown, Passport: passport}, true
+	case reasonExpired:
+		return ended, true
+	default:
+		return GuardDecision{Reason: GuardReasonDidNotVerify, Detail: GuardDetailStoreUnavailable, Note: refusal, Issuer: shown, Passport: passport}, true
+	}
 }
 
 // sayUncounted tells the owner, once for each action, that a grant caps what a
@@ -1370,6 +1610,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		if (reason == ReasonReplicaChainTooLong || outcome.Cause == ReasonReplicaChainTooLong) && d.Reason == GuardReasonDidNotVerify {
+			d.Detail = GuardDetailReplica
+		}
 		// The exact code stays with the decision, for this server and its log.
 		d.Code = outcome.Code
 		// The help says which check failed when the verifier's answer shows it
@@ -1654,15 +1897,22 @@ func guardVerifyRefusal(reason string) GuardDecision {
 	return guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 }
 
+// GuardDetailReplica is the detail when a copy of an agent (a replica)
+// handed on what it may not: anything at all without a job card, another
+// replica grant under one.
+const GuardDetailReplica = "a copy of an agent cannot hand this on: ask the agent it was copied from"
+
 // sessionRefusal is step 8's session part, decided by the core
-// (vouch_guard_session_refusal): ("", "") when the call may go on.
-// verifiedKey is the key the credential was checked with.
-func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading) (string, string) {
+// (vouch_guard_session_refusal): ("", "", "") when the call may go on. The
+// third value is the detail the caller is told, when the core gives one (a
+// live pass that is missing, expired, not yet valid, for someone else, or
+// did not verify). verifiedKey is the key the credential was checked with.
+func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verifiedKey ed25519.PublicKey, listed revokedReading, credential map[string]any) (string, string, string) {
 	// As VerifyLivePass: a live pass read with json.Unmarshal that holds a
 	// whole float outside the 64-bit range has no exact reading, so the
 	// signature would be checked over another number than its text holds.
 	if call.LivePass != nil && core.CheckExactJSON(call.LivePass) != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError", GuardDetailPassFailed
 	}
 	p := g.policy
 	settings, _ := p.tierSettings(tier)
@@ -1679,7 +1929,7 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 		issuerKey = text
 	}
 	request := map[string]any{
-		"requireSession":   settings.RequireSession,
+		"requireSession":   settings.requiresSession(p),
 		"trustThreshold":   settings.TrustThreshold,
 		"livePass":         call.LivePass,
 		"issuer":           issuer,
@@ -1693,23 +1943,36 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 		// A vitals service this server revoked does not count.
 		request["revokedList"] = listed.text
 	}
+	// A call under a card counted at a vitals service needs that card's job
+	// pass and a proof by the session key the pass names. A card the core
+	// cannot read gives no context here: the job step refuses that call.
+	if credential != nil && maybeJob(credential, call.Resource) {
+		if context, err := jobRule("job.passContext", map[string]any{"credential": credential}); err == nil {
+			if job, ok := context["job"].(map[string]any); ok {
+				request["job"] = job
+				request["sessionProof"] = call.SessionProof
+				request["call"] = credential
+			}
+		}
+	}
 	answer, err := core.GuardSessionRefusal(request)
 	if err != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError", GuardDetailPassFailed
 	}
 	var out struct {
 		Refusal *struct {
 			Reason string `json:"reason"`
 			Note   string `json:"note"`
+			Detail string `json:"detail"`
 		} `json:"refusal"`
 	}
 	if err := core.Into(answer, &out); err != nil {
-		return GuardReasonNoSession, "live_pass_malformed:ValueError"
+		return GuardReasonNoSession, "live_pass_malformed:ValueError", GuardDetailPassFailed
 	}
 	if out.Refusal == nil {
-		return "", ""
+		return "", "", ""
 	}
-	return out.Refusal.Reason, out.Refusal.Note
+	return out.Refusal.Reason, out.Refusal.Note, out.Refusal.Detail
 }
 
 // guardSealTier is the consequence tier number a freshness tier's seal
@@ -1838,7 +2101,12 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		if call.logArgs != "" {
 			resource = call.logArgs
 		}
-		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), resource, detail), " ")
+		action := shown.Digest(call.Action)
+		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, action, resource, detail), " ")
+		if g.logf == nil {
+			g.denyLines.say(issuer, action, resource, detail, line)
+			return
+		}
 	}
 	if g.logf != nil {
 		func() {

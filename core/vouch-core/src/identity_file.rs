@@ -65,7 +65,8 @@ const MLDSA_SECRET_LENS: [usize; 3] = [
 
 /// The ML-DSA level a row's algorithm names.
 fn mldsa_named(alg: Option<&J>) -> Option<crate::pq::MlDsaLevel> {
-    alg.and_then(J::text).and_then(crate::pq::MlDsaLevel::of_name)
+    alg.and_then(J::text)
+        .and_then(crate::pq::MlDsaLevel::of_name)
 }
 
 /// The ML-DSA algorithm name of a public key, by its length.
@@ -1639,9 +1640,14 @@ fn seal_with(
 ) -> Result<Zeroizing<String>> {
     let fail = || CoreError::Crypto("the identity could not be locked".into());
     let rows: Vec<(&str, &str, Vec<u8>, &[u8])> = [
-        keys.mldsa
-            .as_ref()
-            .map(|(public, secret)| (mldsa_name_of(public), MLDSA_SLOT, public.clone(), &secret[..])),
+        keys.mldsa.as_ref().map(|(public, secret)| {
+            (
+                mldsa_name_of(public),
+                MLDSA_SLOT,
+                public.clone(),
+                &secret[..],
+            )
+        }),
         keys.slhdsa128
             .as_ref()
             .map(|(public, secret)| (SLHDSA128, SLHDSA128_SLOT, public.clone(), &secret[..])),

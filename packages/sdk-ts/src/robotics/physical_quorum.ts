@@ -22,7 +22,7 @@ import { defined, isoSeconds, nowArg, plainKeyMap, rcall, signedBuild, wrapAs } 
 import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { issuerSet } from './verify';
 
-export const ACTION_APPROVAL_TYPE = 'PhysicalActionApprovalCredential';
+export const APPROVAL_TYPE = 'VouchApproval';
 export const APPROVE = 'approve';
 export const REJECT = 'reject';
 /** An approval's life when the builder is given none: approvals are short-lived. */

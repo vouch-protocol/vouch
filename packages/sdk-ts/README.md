@@ -330,6 +330,29 @@ The answer a caller gets (`refusalPayload`, `refusalResponse`) has a `code` when
 
 For HTTP, `checkRequest(guard, request, { action })` takes a web-standard `Request`, reads the `Vouch-Credential` header, binds POST, PUT and PATCH bodies (and a DELETE body) by default, with a resource of `METHOD url#sha256:<hex>` (`bindBody: false` gives `METHOD url`). With `resource: 'reports/{name}'` and `params` (the route's path parameters: `c.req.param()` in Hono, `req.params` in Express) a grant for `reports` covers the route. `amount: 'total'` holds a spending cap in the caller's grant to what the request spends. It reads `total` from `params`, else from the JSON body (from the query, for a GET). If the handler of a POST reads it from the query, write `amount: 'query:total'`. `refusalResponse(decision, action)` gives the matching 401, 403, 413 or 503. `requireAll(guard, handlers)` guards a list with one replay store. For MCP servers use `@vouch-protocol-official/mcp-guard` (`guardServer`, `McpServer`). A guard throws when it is built with a policy that cannot protect anything, and the policy file's sections are described in the main README.
 
+### Job cards (new in the next release)
+
+You give your agent one job. A job card says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```ts
+import { AgentIdentity, Guard, MemoryJobStore, callMcpTool } from '@vouch-protocol-official/sdk';
+
+const store = new MemoryJobStore();
+const card = await owner.jobCard('Look up 20 customers', {
+  to: agent.did, tools: [{ name: 'crm_lookup', arguments: ['customer_id'] }], target: 'acme-dev', store,
+  approve: (screen) => { console.log(screen); return true; },
+});
+const guard = new Guard(policy, { jobStore: store }); // the same store
+
+// The agent calls the tool under the card. Each call signs its own arguments.
+await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
+```
+
+- `callMcpTool` signs a call under a card for you. To sign one by hand, use `jobCallResource(cardId, arguments)` as the resource.
+- `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
+- `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
+- When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
 ### Stop an agent from code (new in 4.5.0)
 
 Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own code, the same way `vouch revoke` does it in the terminal:

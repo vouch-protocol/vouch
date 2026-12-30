@@ -92,6 +92,22 @@ class GuardTest {
     }
 
     @Test
+    void thePassportRefusesTheOldIssuerName() {
+        Decision d = guard(FakeCore.mark("k", LATER)).check("{}", READ);
+        Map<String, Object> passport = d.passport();
+        for (Runnable read : new Runnable[] {
+            () -> passport.get("iss"),
+            () -> passport.containsKey("iss"),
+            () -> passport.getOrDefault("iss", "x"),
+        }) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, read::run);
+            assertEquals("iss was renamed: use issuer", e.getMessage());
+        }
+        assertThrows(UnsupportedOperationException.class, () -> passport.put("issuer", "did:key:zB"));
+        assertEquals("did:key:zA", passport.get("issuer"));
+    }
+
+    @Test
     void theStepRequestHoldsWhatTheCoreNeeds() {
         FakeCore core = FakeCore.with(FakeCore.mark("k", LATER));
         guard(core, quiet().fetchStatusList(url -> null).escrowKey("z6Mk")).check("a \"text\"\u0000\ud83d\ude00",

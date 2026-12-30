@@ -24,7 +24,7 @@ fn lists_refuse_what_the_vector_says() {
         let got = decide_json(&json!({
             "credential": v["credential"],
             "now": v["now"],
-            "trustedRoots": v["trustedRoots"],
+            "trustedRoot": v["trustedRoot"],
             "resolvedKeys": v["resolvedKeys"],
             "checkStatus": false,
             "requirePostQuantum": v["requirePostQuantum"],

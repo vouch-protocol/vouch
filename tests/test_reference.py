@@ -251,6 +251,15 @@ def test_every_cli_example_parses(path, command):
             pytest.skip("the media-server extra is not installed")
         parser.parse_args(argv[2:])
         return
+    if argv[0] == "job":
+        # vouch job takes its agent's command after "--" off before argparse
+        # reads the rest, as cli.main does.
+        from vouch.cli._job import split_command, take_words
+
+        argv, command = split_command(argv)
+        args, rest = gen_cli.vouch_parser().parse_known_args(argv)
+        assert take_words(args, rest, command) == []
+        return
     gen_cli.vouch_parser().parse_args(argv)
 
 

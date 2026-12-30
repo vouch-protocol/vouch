@@ -179,15 +179,18 @@ running and still itself. The agent sends the pass with each call.
 | TypeScript | `await agent.heartbeat({ to: vitals.did })` | `await new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, { every: 60 })` |
 | Go | `agent.Heartbeat(v.DID())` | `v, _ := signer.NewVitals(identity)`, then `v.Check(heartbeat)` | `agent.StartHeartbeats(v, time.Minute, nil)` |
 | Rust | `agent.heartbeat(vitals.did())` | `Vitals::new(identity)?`, then `vitals.check(&heartbeat)` | `agent.start_heartbeats(&Arc::new(vitals), Duration::from_secs(60))` |
+| C++ (`vouch_heartbeat.hpp`) | `agent.heartbeat(vitals.did())` | `vouch::Vitals vitals(identity)`, then `vitals.check(heartbeat)` | `agent.start_heartbeats(vitals, 60)` |
+| .NET | `agent.Heartbeat(vitals.Did)` | `new Vitals(identity).Check(heartbeat)` | `agent.StartHeartbeats(vitals, every: 60)` |
+| Java | `agent.heartbeat(vitals.did())` | `new Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, 60, System.err::println)` |
+| Swift | `agent.heartbeat(to: vitals.did)` | `Vitals(identity).check(heartbeat)` | `agent.startHeartbeats(vitals, every: 60)` |
 
-A refusal says why in plain words, the same in all four. A vitals
+A refusal says why in plain words, the same in all eight. A vitals
 service never gives a pass to a heartbeat from its own DID or key
 (`subject_is_vitals`), so an agent cannot vouch for itself.
 `HeartbeatSession` gives the step-by-step form, and `CanaryChain` the chain of
 secrets that links one heartbeat to the next. The timer resends a refused
 heartbeat and starts a new session after a lapse. A broken canary chain is
 reported to you instead, because it means a second copy of the key is running.
-The same classes for C++, .NET, Java and Swift are planned.
 
 ## Signed media, envelopes and tool checks
 
@@ -291,7 +294,7 @@ A guard in Rust, C++, .NET, Java and Swift can read the caller's SPIFFE ID from 
 
 - The certificate must hold exactly one `spiffe://` URI, chain to the authority of the trust domain that URI names, and be inside its validity window.
 - When a certificate is involved, a SPIFFE ID your code passes in does not count.
-- Ed25519 certificates work everywhere. ECDSA and RSA certificates (SPIRE's default is ECDSA) work as they are in .NET, Java and Swift on Apple platforms. In Rust, C++ and Swift on Linux, give a function that checks those signatures (`verify_with` in Rust, the second argument in C++, `verify:` in Swift). Without one, such a certificate is refused.
+- A workload certificate, and each authority above it, may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. These work as they are in every SDK, and SPIRE's default is among them. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused, and the refusal names it.
 
 The same five languages also work out what a call must name as its resource, from its arguments and an optional template such as `"reports/{path}"`: `sdk::call_resource`, `vouch::call_resource`, `Guard.CallResource` and `Guard.callResource`.
 

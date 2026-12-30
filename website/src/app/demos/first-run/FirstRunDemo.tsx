@@ -30,7 +30,7 @@ const DENY = 'rgb(var(--color-burgundy))';
 type Core = {
   generateEd25519: () => string;
   issueCredential: (requestJson: string) => string;
-  sign: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
+  attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
   verifyDecision: (requestJson: string) => string;
 };
 
@@ -109,7 +109,7 @@ function check(core: Core, credential: unknown, trusted: string[], at: Date): Ve
     clockSkewSeconds: SKEW_SECONDS,
     checkStatus: false,
   };
-  if (trusted.length > 0) request.trustedRoots = trusted;
+  if (trusted.length > 0) request.trustedRoot = trusted;
   try {
     const decision = JSON.parse(core.verifyDecision(JSON.stringify(request))) as {
       valid: boolean;
@@ -291,7 +291,7 @@ function FirstRun() {
     const other = JSON.parse(core.generateEd25519()) as Identity;
     const { proof, ...unsigned } = credential;
     const copy = { ...unsigned, id: `urn:uuid:${uuid()}` };
-    const signed = core.sign(JSON.stringify(copy), other.seed_b64, proof.verificationMethod, iso(new Date()));
+    const signed = core.attachProof(JSON.stringify(copy), other.seed_b64, proof.verificationMethod, iso(new Date()));
     setForged({ signer: other.did_key, verdict: check(core, JSON.parse(signed), [agent.did_key], new Date()) });
   });
 

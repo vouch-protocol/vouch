@@ -83,6 +83,26 @@
     "meaning": "The call's tier needs a live session (requireSession), and no valid LivePass came with it.",
     "fix": "Keep a heartbeat session with a trusted vitals service and send its LivePass in the Vouch-Live-Pass header."
   },
+  "no live pass came with the call": {
+    "meaning": "A detail of no live session: the call's tier needs a live session, and the call came with no LivePass.",
+    "fix": "Keep the heartbeat running and send its newest LivePass with each call."
+  },
+  "the live pass has expired": {
+    "meaning": "A detail of no live session: the LivePass came, but its time is over.",
+    "fix": "Keep the heartbeat going, so the agent always holds a fresh LivePass, and send the newest one."
+  },
+  "the live pass is not valid yet": {
+    "meaning": "A detail of no live session: the LivePass starts later than this server's clock.",
+    "fix": "Check the clocks of the vitals service and of this server."
+  },
+  "the live pass is not for this identity": {
+    "meaning": "A detail of no live session: the LivePass names another agent, or no agent.",
+    "fix": "Send the LivePass the vitals service gave this agent."
+  },
+  "the live pass did not verify": {
+    "meaning": "A detail of no live session: a signature on the LivePass does not hold, or it is from a vitals service this server does not trust or revoked, too few trusted services signed it, or it cannot be read. The exact cause is in the guard's own log.",
+    "fix": "Send the LivePass unchanged, as a vitals service this server trusts issued it."
+  },
   "trust below threshold": {
     "meaning": "The live pass's trust, after it decays with time, is below the tier's trustThreshold.",
     "fix": "Send a fresher LivePass, or lower freshness.tiers.<tier>.trustThreshold if the tier allows it."
@@ -186,6 +206,34 @@
   "no issuer": {
     "meaning": "The credential names no issuer.",
     "fix": "Send a credential made by a signer: it always names its issuer."
+  },
+  "no live pass came with the call": {
+    "meaning": "The rule needs a live session, and no live pass came with the call.",
+    "fix": "Start heartbeats (agent.start_heartbeats) and send agent.live_pass with each call, or agent.job_pass for a card counted at a vitals service."
+  },
+  "the live pass has expired": {
+    "meaning": "The live pass that came with the call has run out. Live passes last only a few seconds.",
+    "fix": "Send the newest live pass: keep heartbeats running and read agent.live_pass right before each call."
+  },
+  "the live pass is not valid yet": {
+    "meaning": "The live pass starts later than now. The clocks of the agent, the vitals service and this server may differ.",
+    "fix": "Set the clocks right on each machine (NTP), then send the newest live pass."
+  },
+  "the live pass is not for this identity": {
+    "meaning": "The live pass names another agent than the one that signed the call.",
+    "fix": "Send the live pass of the agent that signs the call. Each helper sends its own."
+  },
+  "the live pass did not verify": {
+    "meaning": "The live pass is not one a trusted vitals service signed, or it was changed on the way.",
+    "fix": "Send the live pass unchanged, from a vitals service this server trusts (heartbeat.vitals)."
+  },
+  "a copy of an agent cannot hand this on: ask the agent it was copied from": {
+    "meaning": "A copy of an agent (a replica) tried to pass its permission on. A copy may do the work, and under a job card it may make ordinary helpers, but it never makes a copy of itself.",
+    "fix": "Ask the agent it was copied from to make the helper or the copy."
+  },
+  "a signed call holds a tool name, its arguments and a credential, and nothing else": {
+    "meaning": "What came to check_call is not a signed call: it misses one of action, arguments and credential, or holds something more.",
+    "fix": "Send exactly what sign_call (signCall) gave back, unchanged."
   },
   "intent.resource does not match these arguments": {
     "meaning": "The credential's resource is not the resource these call arguments make.",
@@ -423,6 +471,10 @@
     "meaning": "A link's binding to its grant does not match the grant: the grant was changed or swapped.",
     "fix": "Rebuild the chain from the grants as issued."
   },
+  "job_card_misplaced": {
+    "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",
+    "fix": "Delegate under the job card the owner signed, exactly as it was given, and leave the card part out of each grant below it."
+  },
   "delegation_no_delegatee": {
     "meaning": "A grant in the chain names no delegatee, so it hands authority to no one.",
     "fix": "Issue grants with a delegatee (vouch delegate --to)."
@@ -442,6 +494,10 @@
   "scope_exceeds_parent:<value>": {
     "meaning": "A step in the chain asks for more than the grant above it gives. The part after the colon says which: the action, the resource, the target, the time window or another limit.",
     "fix": "Narrow that step to fit inside the grant above it."
+  },
+  "currency_mismatch": {
+    "meaning": "The money limit is in one currency, and this amount names another currency or none.",
+    "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR."
   },
   "delegation_parent_mismatch": {
     "meaning": "A grant in a grant chain does not name the grant above it (its parent grant digest is wrong or missing).",
@@ -724,8 +780,8 @@
     "fix": "Check the clocks of this machine and of the SPIRE server, then fetch the SVID again."
   },
   "svid_untrusted": {
-    "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it.",
-    "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it."
+    "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it. Or a certificate on the way uses a key or signature that is not accepted, and the detail names it (for example an Ed25519 key or a SHA-1 signature).",
+    "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it. When the detail names a key or signature, issue the certificates again with ECDSA P-256 or P-384 (SHA-256 or SHA-384), RSA of 2048 to 16384 bits (SHA-256, SHA-384 or SHA-512), or ML-DSA-44, ML-DSA-65 or ML-DSA-87."
   },
   "svid_unavailable": {
     "meaning": "The Workload API gave no SVID: the socket is not reachable, or it has nothing for this workload.",
@@ -830,6 +886,10 @@
   "grant_status_invalid": {
     "meaning": "The grant's status list was found, but it is not signed by the grant's issuer or cannot be read.",
     "fix": "Sync the status list the operator signed into request.status_list_dir, or let the gate fetch it."
+  },
+  "grant_status_unreachable": {
+    "meaning": "The grant's status list could not be reached and request.fail_closed_on_unreachable_status is true.",
+    "fix": "Sync the operator's status list into request.status_list_dir, restore network access to the status list URL, or set request.fail_closed_on_unreachable_status to false to rely on short grant lifetimes while offline."
   },
   "outside_grant": {
     "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",

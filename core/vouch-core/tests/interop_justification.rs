@@ -30,7 +30,8 @@ fn signing_takes_only_a_justification_for_the_same_action() {
     let v = vector();
     let (seed, key) = (bytes(&v["seed_b64"]), bytes(&v["public_key_b64"]));
     let mldsa_public = bytes(&v["mldsa_public_key_b64"]);
-    let mldsa = MlDsaKeyPair::from_bytes(&bytes(&v["mldsa_secret_key_b64"]), &mldsa_public).unwrap();
+    let mldsa =
+        MlDsaKeyPair::from_bytes(&bytes(&v["mldsa_secret_key_b64"]), &mldsa_public).unwrap();
     let rule = ReasonedActionRule {
         mldsa_public: Some(&mldsa_public),
         ..Default::default()
@@ -52,7 +53,8 @@ fn signing_takes_only_a_justification_for_the_same_action() {
         match case["expected_reason"].as_str() {
             None => {
                 let credential = signed.unwrap();
-                let checked = check_reasoned_action_with(&credential, &key, None, false, None, rule);
+                let checked =
+                    check_reasoned_action_with(&credential, &key, None, false, None, rule);
                 assert_eq!(checked.unwrap(), None, "{name}");
                 // Without the ML-DSA key the default check refuses it.
                 assert!(check_reasoned_action(&credential, &key, None, false).is_some());

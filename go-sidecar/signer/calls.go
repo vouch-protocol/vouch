@@ -179,6 +179,9 @@ func (a *AgentIdentity) grantUnder(given []map[string]any) ([]map[string]any, st
 	if len(given) > 0 {
 		return given, " under the grant", false, nil
 	}
+	if held := a.heldOwn(); held != nil {
+		return held, " under the grant", false, nil
+	}
 	chain, err := a.grantFor(nil, nil)
 	if err != nil {
 		return nil, "", false, err

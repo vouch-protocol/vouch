@@ -18,7 +18,7 @@ assert len({copy.did for copy, _ in copies}) == 3  # three different identities
 # Each one also signs with a post-quantum key. A did:key names only its Ed25519
 # key, so the verifier is given the others.
 mldsa_keys = {agent.did: agent.signer.public_key_mldsa_multikey()}
-mldsa_keys.update({copy.did: copy.public_key_mldsa_multikey() for copy, _ in copies})
+mldsa_keys.update({copy.did: copy.signer.public_key_mldsa_multikey() for copy, _ in copies})
 
 
 def read(n, revoked=None):

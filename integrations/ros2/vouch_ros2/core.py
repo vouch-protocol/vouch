@@ -406,11 +406,11 @@ class ProposedAction:
         Return the payload to republish.
 
         It holds every field the gate checked, at the top level, under its
-        snake_case name and with the value it checked. Every other key the planner
+        camelCase name (``speedMps``) and with the value it checked. Every other key the planner
         sent goes, unchanged, under one ``extra`` object.
 
         So the top level holds only checked values. A key that looks like a
-        checked field (``SPEED_MPS``, ``speed``, ``limits.speed_mps``, a
+        checked field (``SPEEDMPS``, ``speed``, ``limits.speedMps``, a
         look-alike Unicode spelling) can only ever appear inside ``extra``,
         which actuators must not read limits from. Keys starting with
         ``vouch`` (any case) are dropped: only the gate sets those.
@@ -421,7 +421,7 @@ class ProposedAction:
             if name == 'near_humans' and not self.near_humans_given:
                 continue
             if value is not None and not (name in ('action_id', 'task') and value == ''):
-                out[name] = value
+                out[_camel(name)] = value
         extra = {
             key: value
             for key, value in self.raw.items()
@@ -504,13 +504,14 @@ def parse_action(payload: Any) -> ProposedAction:
     Parse a proposed-action payload into a :class:`ProposedAction`.
 
     Accepts a JSON string (what the node receives on a ``std_msgs/String``
-    topic) or an already-decoded mapping. Each field may be spelt in
-    snake_case or camelCase, but never both at once: a payload that carries
-    ``speed_mps`` and ``speedMps`` is refused, so the value the gate checks is
-    the only one an actuator can see. An empty string is refused too, and so
-    is a number that is not finite (NaN, infinity) or a ``near_humans`` that is
-    not a JSON boolean. Keys the gate does not read are kept in ``raw`` and
-    pass through to the actuators.
+    topic) or an already-decoded mapping. Each field has one name, in
+    camelCase: ``actionId``, ``task``, ``forceN``, ``speedMps``,
+    ``nearHumans``, ``zone`` and ``timeHm``. A field sent under its old
+    snake_case name (``speed_mps``) is refused with the name to use, so the
+    value the gate checks is the only one an actuator can see. An empty string
+    is refused too, and so is a number that is not finite (NaN, infinity) or a
+    ``nearHumans`` that is not a JSON boolean. Keys the gate does not read are
+    kept in ``raw`` and pass through to the actuators.
     """
     if isinstance(payload, (bytes, bytearray)):
         payload = bytes(payload).decode('utf-8', errors='replace')
@@ -528,32 +529,30 @@ def parse_action(payload: Any) -> ProposedAction:
             f'proposed action must be a JSON object, got {type(payload).__name__}'
         )
 
+    refuse_old_field_names(payload)
+
     def _value(key: str) -> Tuple[bool, Any]:
-        camel = _camel(key)
-        if camel != key and key in payload and camel in payload:
-            raise ActionGateError(
-                f'field {key!r} is given twice, as {key!r} and {camel!r}; send one spelling'
-            )
-        name = key if key in payload else camel
+        name = _camel(key)
         if name not in payload:
             return False, None
         value = payload[name]
         if isinstance(value, str) and value.strip() == '':
-            raise ActionGateError(f'field {key!r} is an empty string')
+            raise ActionGateError(f'field {name!r} is an empty string')
         return value is not None, value
 
     def _num(key: str) -> Optional[float]:
         given, value = _value(key)
         if not given:
             return None
+        name = _camel(key)
         if isinstance(value, bool):
-            raise ActionGateError(f'field {key!r} is not a number: {value!r}')
+            raise ActionGateError(f'field {name!r} is not a number: {value!r}')
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
-            raise ActionGateError(f'field {key!r} is not a number: {value!r}') from exc
+            raise ActionGateError(f'field {name!r} is not a number: {value!r}') from exc
         if not math.isfinite(number):
-            raise ActionGateError(f'field {key!r} is not a finite number: {value!r}')
+            raise ActionGateError(f'field {name!r} is not a finite number: {value!r}')
         return number
 
     def _str(key: str) -> Optional[str]:
@@ -562,7 +561,7 @@ def parse_action(payload: Any) -> ProposedAction:
 
     given_near, near = _value('near_humans')
     if given_near and type(near) is not bool:
-        raise ActionGateError(f"field 'near_humans' is not true or false: {near!r}")
+        raise ActionGateError(f"field 'nearHumans' is not true or false: {near!r}")
 
     return ProposedAction(
         action_id=_str('action_id') or '',
@@ -620,6 +619,20 @@ def _camel(snake: str) -> str:
 
 
 _CAMEL_FIELDS = frozenset(_camel(name) for name in ACTION_FIELDS)
+
+
+def refuse_old_field_names(action: Dict[str, Any]) -> None:
+    """
+    Refuse an action field sent under its old snake_case name.
+
+    Each field has one name, in camelCase. ``speed_mps`` is refused with
+    ``speed_mps was renamed: use speedMps``, never read and never passed on.
+    """
+    for name in ACTION_FIELDS:
+        camel = _camel(name)
+        if camel != name and name in action:
+            raise ActionGateError(f'{name} was renamed: use {camel}')
+
 
 #: The action field each scope dimension reads. An action that leaves out a
 #: field a scope limits is refused (``field_missing``), never let through.
@@ -781,6 +794,7 @@ def sign_action_request(
     """
     if not isinstance(action, dict):
         raise ActionGateError('the action to sign must be a JSON object')
+    refuse_old_field_names(action)
     intent = {
         'action': REQUEST_ACTION,
         'target': robot_did,
@@ -914,6 +928,7 @@ class RequestVerifier:
         max_grant_valid_seconds: int = DEFAULT_MAX_GRANT_SECONDS,
         robot_scope: Optional[Dict[str, Any]] = None,
         status_source: Optional[StatusListSource] = None,
+        fail_closed_on_unreachable_status: bool = False,
         replay_store_path: str = '',
         post_quantum_keys: Optional[Dict[str, Any]] = None,
     ) -> None:
@@ -968,6 +983,7 @@ class RequestVerifier:
             self.not_before = started.replace(microsecond=0)
         self.robot_scope = dict(robot_scope) if robot_scope else None
         self.status_source = status_source if status_source is not None else StatusListSource()
+        self.fail_closed_on_unreachable_status = bool(fail_closed_on_unreachable_status)
         self._now = now
 
     def _moment(self) -> datetime:
@@ -1240,6 +1256,7 @@ class RequestVerifier:
                 lists,  # type: ignore[arg-type]
                 self._key_for,
                 clock_skew_seconds=self.clock_skew_seconds,
+                fail_closed_on_unreachable=self.fail_closed_on_unreachable_status,
             )
             outcomes.append(status)
             if refusal:

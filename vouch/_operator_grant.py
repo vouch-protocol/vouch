@@ -251,6 +251,24 @@ def intent_copy(intent: Any) -> Optional[Dict[str, Any]]:
     return meant if isinstance(meant, dict) else None
 
 
+def in_grant_currency(parent: Any, intent: Any) -> Any:
+    """``intent`` as a signer signs it under ``parent`` (a grant or a grant
+    chain), from the Rust core: an ``amount``, or a sub-grant's ``policy``,
+    with no ``currency`` gets the currency the grants' policy names. The
+    intent as it is when there is no parent or nothing to add.
+
+    Grants the core cannot read add nothing here: signing under them is
+    refused anyway, in the signing checks' own words."""
+    from vouch._corecall import CoreError, call
+
+    if parent is None or not isinstance(intent, dict):
+        return intent
+    try:
+        return call("intent_in_grant_currency", {"parentCredential": parent, "intent": intent})
+    except (CoreError, TypeError, ValueError, RecursionError):
+        return intent  # compared as it is, so a credential that differs is refused
+
+
 def _bound_same(made: Any, meant: Any) -> bool:
     """Whether the credential's intent, or a value in it, is the one signed.
     Both are plain JSON values: a bool is only ever the same bool, two whole
@@ -471,6 +489,8 @@ def check_credential(
     if starts > ends or ends < now_ns or starts > now_ns + _SKEW_NS:
         raise NoCredentialError(NOT_NOW)
     bound = ours["credentialSubject"].get("intent")
+    # The signer adds the grants' currency to an amount that names none.
+    meant = in_grant_currency(parent, meant)
     if not (isinstance(bound, dict) and isinstance(meant, dict) and _bound_same(bound, meant)):
         raise NoCredentialError(OTHER_CALL)
     if parent is not None and not _under(ours, meant, parent):
@@ -564,10 +584,16 @@ class Under(NamedTuple):
             )
 
     def grant(
-        self, signer: Signer, intent: Dict[str, Any], **options: Any
+        self,
+        signer: Signer,
+        intent: Dict[str, Any],
+        suites: Optional[Sequence[str]] = None,
+        **options: Any,
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Sign the grant ``intent`` describes. Under ``VOUCH_GRANT`` the caller
-        never held the grant above it, so the whole chain comes back."""
+        never held the grant above it, so the whole chain comes back.
+        ``suites``: the post-quantum proofs to add next to the Ed25519 one, as
+        for :meth:`sign`."""
         from vouch.delegation.grants import grant_chain, grant_resource_problem, is_grant_intent
 
         if self.path is not None and not is_grant_intent(intent):
@@ -576,7 +602,7 @@ class Under(NamedTuple):
         if problem is not None:
             raise ValueError(problem)
         try:
-            made = self._signed(signer, intent, options)
+            made = self._signed(signer, intent, options, suites=suites)
             return made if self.path is None else grant_chain(self.parent, made)
         except ValueError as e:
             self.refuse(e)

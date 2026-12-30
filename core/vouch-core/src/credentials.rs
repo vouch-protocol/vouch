@@ -637,18 +637,18 @@ pub fn verify(
 }
 
 /// [`verify`] with the trusted starting points for a delegation chain: the
-/// chain's first grant must be issued by one of `trusted_roots`. With an empty
+/// chain's first grant must be issued by one of `trusted_root`. With an empty
 /// list a credential carrying a chain is refused.
 pub fn verify_with_roots(
     credential: &Value,
     raw_public_key: &[u8],
     now_iso: &str,
     clock_skew_seconds: i64,
-    trusted_roots: &[String],
+    trusted_root: &[String],
 ) -> Result<VerifyResult> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions {
-        trusted_roots: Some(trusted_roots),
+        trusted_root: Some(trusted_root),
         ..Default::default()
     };
     Ok(verify_explained(
@@ -805,7 +805,7 @@ fn verify_with_selected_keys(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
     check_clock_skew(clock_skew_seconds)?;
-    if let Some(roots) = opts.trusted_roots {
+    if let Some(roots) = opts.trusted_root {
         for r in roots {
             crate::did_web::normalize_root(r)?;
         }
@@ -1032,7 +1032,7 @@ pub fn verify_request_json(request: &Value) -> Result<Value> {
 ///
 /// The request is `{"credential", "publicKey", "mldsaPublicKey",
 /// "slhdsa128PublicKey"}` plus the chain and log members every verify request
-/// shares (`now`, `clockSkewSeconds`, `trustedRoots`, `requirePostQuantum`,
+/// shares (`now`, `clockSkewSeconds`, `trustedRoot`, `requirePostQuantum`,
 /// `grantKeys`, `grantMldsaKeys`, `grantSlhdsa128Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
 /// `limits`, `logNow`; see [`crate::did_webvh::verify_credential_json`]):
 ///
@@ -1102,7 +1102,7 @@ pub fn verify_request_json_with_clock(
     };
     let request = read_chain_request(obj, clock)?;
     let chain = crate::delegation::ChainOptions {
-        trusted_roots: request.roots.as_deref(),
+        trusted_root: request.roots.as_deref(),
         grant_keys: request.grant_keys.as_ref(),
         mldsa_keys: request.grant_mldsa_keys.as_ref(),
         slhdsa_keys: request.grant_slhdsa_keys.as_ref(),
@@ -1258,7 +1258,7 @@ mod tests {
         roots: &[String],
     ) -> Result<VerifyResult> {
         let opts = crate::delegation::ChainOptions {
-            trusted_roots: Some(roots),
+            trusted_root: Some(roots),
             ..classical()
         };
         super::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
@@ -1378,7 +1378,7 @@ mod tests {
         };
         let roots = ["did:web:root.example".to_string()];
         let with_roots = crate::delegation::ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             ..classical()
         };
         let none = classical();
@@ -1668,18 +1668,46 @@ mod tests {
         assert!(defaults.require_pq, "post-quantum is the default");
         for c in [&stripped, &dual] {
             assert!(!super::verify(c, &pk(), NOW, 30).unwrap().is_valid());
-            assert!(!super::verify_with_roots(c, &pk(), NOW, 30, &roots).unwrap().is_valid());
-            assert!(!super::verify_explained(c, &pk(), NOW, 30, &defaults).unwrap().0.is_valid());
-            assert!(!super::verify_with_keys(c, &pk(), None, NOW, 30, &defaults).unwrap().0.is_valid());
+            assert!(!super::verify_with_roots(c, &pk(), NOW, 30, &roots)
+                .unwrap()
+                .is_valid());
+            assert!(!super::verify_explained(c, &pk(), NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid());
+            assert!(!super::verify_with_keys(c, &pk(), None, NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid());
         }
         let mlk = ml.public_key();
         // The untouched credential verifies once its ML-DSA key is known.
-        assert!(super::verify_with_keys(&dual, &pk(), Some(&mlk), NOW, 30, &defaults).unwrap().0.is_valid());
+        assert!(
+            super::verify_with_keys(&dual, &pk(), Some(&mlk), NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid()
+        );
         // The stripped one never does while the ML-DSA key is known.
-        assert!(!super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &defaults).unwrap().0.is_valid());
-        assert!(!super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &classical()).unwrap().0.is_valid());
+        assert!(
+            !super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &defaults)
+                .unwrap()
+                .0
+                .is_valid()
+        );
+        assert!(
+            !super::verify_with_keys(&stripped, &pk(), Some(&mlk), NOW, 30, &classical())
+                .unwrap()
+                .0
+                .is_valid()
+        );
         // With the opt-out and no ML-DSA key it is the classical credential it is.
-        assert!(super::verify_with_keys(&stripped, &pk(), None, NOW, 30, &classical()).unwrap().0.is_valid());
+        assert!(
+            super::verify_with_keys(&stripped, &pk(), None, NOW, 30, &classical())
+                .unwrap()
+                .0
+                .is_valid()
+        );
     }
 
     #[test]
@@ -1723,7 +1751,7 @@ mod tests {
         // Every trusted root must be a DID or a domain name.
         let bad_roots = vec!["127.0.0.1".to_string()];
         let with_bad = ChainOptions {
-            trusted_roots: Some(&bad_roots),
+            trusted_root: Some(&bad_roots),
             ..classical()
         };
         assert!(verify_with_keys(&single, &pk(), None, NOW, 30, &with_bad).is_err());

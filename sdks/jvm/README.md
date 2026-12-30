@@ -142,6 +142,51 @@ The guard also takes a revocation registry, authority epochs, SPIFFE bindings an
 
 `Telemetry.enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
+## Job cards (new in the next release)
+
+You give your agent one job. A job card says what it, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```java
+import com.vouchprotocol.core.*;
+
+AgentIdentity owner = AgentIdentity.create((String) null);
+AgentIdentity agent = AgentIdentity.create((String) null);
+MemoryJobStore store = new MemoryJobStore();
+
+String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
+        .to(agent.did())
+        .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+        .target("acme-dev")
+        .store(store)
+        .approve((screen, body) -> { System.out.println(screen); return true; }));   // only true signs
+
+Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     // the same store
+```
+
+- `approve` gets the card's screen and its body. Without `approve` nothing is signed, and a "no" signs nothing either.
+- `MemoryJobStore` counts in this process. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`) that every guard on the computer shares. Both are a `JobStore`.
+- The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
+- A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
+- Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
+- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+- When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
+Helpers and calls take one line each. The agent makes a helper for some of the card's tools, the helper signs a call, and the tool's server checks it:
+
+```java
+AgentIdentity helper = agent.helper(List.of("crm_lookup"),
+        new AgentIdentity.HelperOptions().parentCredential(card));      // once; helpers remember their card
+String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
+Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
+```
+
+- A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
+- The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
+- A live pass or anything else that came with the call goes in `gate.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`.
+- Under `vouch job` the agent finds its card by itself (`VOUCH_GRANT`), so `agent.helper(List.of("crm_lookup"))` is enough.
+- `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
+- `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -185,6 +230,25 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 - With `required()`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## Heartbeats (Java)
+
+An agent proves every interval that it is still running and still itself. A vitals service answers with a short-lived live pass the agent sends with each call.
+
+```java
+AgentIdentity agent = AgentIdentity.create((String) null);
+Vitals vitals = new Vitals(AgentIdentity.create((String) null));    // runs apart from the agent
+
+// One heartbeat at a time
+String livePass = vitals.check(agent.heartbeat(vitals.did()));
+
+// Or on a timer, every 60 seconds
+agent.startHeartbeats(vitals, 60, problem -> System.err.println(problem));
+String latest = agent.livePass();    // null when there is no valid pass
+agent.stopHeartbeats();
+```
+
+`check` throws `HeartbeatRefused` when the service says no; its message says why. A vitals service never gives a live pass to a heartbeat from its own DID or key. For a service somewhere else, call `agent.startHeartbeats(did, send)` with your own function that sends the heartbeat and gives back the answer, both as JSON. `HeartbeatSession` and `CanaryChain` are there when you want to run the steps yourself.
+
 ## The caller's workload (new in the next release)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
@@ -195,6 +259,8 @@ Guard gate = new Guard(policy, new Guard.Options()
         .peerCertificate(new PeerCertificate(Map.of("example.org", caPem))));
 gate.check(credential, new Call("read", resource).peerCertificate(chain));  // DER, leaf first
 ```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 
 `Guard.callResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
 

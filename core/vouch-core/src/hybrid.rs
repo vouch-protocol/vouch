@@ -199,7 +199,8 @@ pub fn names_undefined_suite(proof: &Value) -> bool {
     if MLDSA87_ON {
         return false;
     }
-    let undefined = |p: &Value| p.get("cryptosuite").and_then(Value::as_str) == Some(MLDSA87_CRYPTOSUITE_ID);
+    let undefined =
+        |p: &Value| p.get("cryptosuite").and_then(Value::as_str) == Some(MLDSA87_CRYPTOSUITE_ID);
     match proof {
         Value::Array(items) => items.iter().any(undefined),
         other => undefined(other),
@@ -423,7 +424,12 @@ pub(crate) fn build_proof_set_with(
     // base64url-nopad Multibase value ("u"). The classical eddsa-jcs-2022 suite
     // is specified separately and keeps base58btc ("z").
     if let Some(ml) = mldsa {
-        proofs.push(mldsa_member(&base, ml.key, ml.verification_method, created)?);
+        proofs.push(mldsa_member(
+            &base,
+            ml.key,
+            ml.verification_method,
+            created,
+        )?);
     }
     if let Some(slh) = slhdsa {
         let mut proof = unsigned_proof(SLHDSA128_CRYPTOSUITE_ID, slh.verification_method, created);
@@ -791,10 +797,15 @@ pub fn verify_dual(credential: &Value, ed25519_public: &[u8], mldsa_public: &[u8
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     // Both members of the set must be present, so a credential cannot drop the
     // post-quantum proof and still be accepted as a proof set.
-    Ok(
-        verify_members(credential, None, ed25519_public, Some(mldsa_public), None, false)?
-            .is_some_and(|seen| seen.eddsa && seen.mldsa),
-    )
+    Ok(verify_members(
+        credential,
+        None,
+        ed25519_public,
+        Some(mldsa_public),
+        None,
+        false,
+    )?
+    .is_some_and(|seen| seen.eddsa && seen.mldsa))
 }
 
 /// [`verify_dual`] for a record signed by `signer`, a DID named by the caller
@@ -896,9 +907,11 @@ pub fn sign_record(
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     match mldsa {
-        None => {
-            data_integrity::sign(credential, ed25519_seed, &BuildProofOptions::new(verification_method, created))
-        }
+        None => data_integrity::sign(
+            credential,
+            ed25519_seed,
+            &BuildProofOptions::new(verification_method, created),
+        ),
         Some(key) => {
             let ml_vm = crate::issuance::mldsa_verification_method(verification_method);
             sign_set(
@@ -942,14 +955,18 @@ pub fn record_signer(request: &Value, signs: bool) -> Result<Option<MlDsaKeyPair
                 .decode(text)
                 .map(|b| Some(zeroize::Zeroizing::new(b)))
                 .map_err(|_| CoreError::Json(format!("{name} must be standard base64"))),
-            Some(_) => Err(CoreError::Json(format!("{name} must be standard base64 text"))),
+            Some(_) => Err(CoreError::Json(format!(
+                "{name} must be standard base64 text"
+            ))),
         }
     };
     let pair = match (read("mldsaSecretKey")?, read("mldsaPublicKey")?) {
         (None, None) => None,
-        (Some(secret), Some(public)) => Some(MlDsaKeyPair::from_bytes(&secret, &public).map_err(
-            |_| CoreError::Json("mldsaSecretKey and mldsaPublicKey are not one ML-DSA key".into()),
-        )?),
+        (Some(secret), Some(public)) => {
+            Some(MlDsaKeyPair::from_bytes(&secret, &public).map_err(|_| {
+                CoreError::Json("mldsaSecretKey and mldsaPublicKey are not one ML-DSA key".into())
+            })?)
+        }
         _ => {
             return Err(CoreError::Json(
                 "give mldsaSecretKey and mldsaPublicKey together".into(),
@@ -990,11 +1007,13 @@ pub fn mldsa_public_of(request: &Value, name: &str) -> Result<Option<Vec<u8>>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     match request.get(name) {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => crate::decision::mldsa_key_from_json(v).map(Some).ok_or_else(|| {
-            CoreError::Json(format!(
-                "{name} must be an ML-DSA Multikey (\"u\", base64url)"
-            ))
-        }),
+        Some(v) => crate::decision::mldsa_key_from_json(v)
+            .map(Some)
+            .ok_or_else(|| {
+                CoreError::Json(format!(
+                    "{name} must be an ML-DSA Multikey (\"u\", base64url)"
+                ))
+            }),
     }
 }
 

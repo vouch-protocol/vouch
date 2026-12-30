@@ -1069,16 +1069,18 @@ int main() {
         "\"credentialSubject\":{\"id\":\"did:web:r\",\"physicalScope\":{\"maxForceN\":80.0,"
         "\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"]}}},"
         "{\"type\":[\"VerifiableCredential\",\"RobotSafetyRecordCredential\"],"
-        "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}}"
+        "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}},"
+        "{\"type\":[\"VerifiableCredential\",\"KillSwitchCredential\"],"
+        "\"credentialSubject\":{\"id\":\"did:web:r\",\"command\":\"emergency_stop\"}}"
         "]";
 
     std::string report = vouch::robotics::check_conformance(credentials, "eu-ai-act-high-risk");
     check(report.find("\"conforms\":true") != std::string::npos, "profile conforms");
-    check(report.find("\"totalCount\":4") != std::string::npos, "four requirements counted");
+    check(report.find("\"totalCount\":5") != std::string::npos, "five requirements counted");
     // CONFORMS says the evidence covers the clauses this profile maps, which
     // is weaker than compliance with the regulation. Every report states how
     // well-sourced its clause references are.
-    check(report.find("\"unverified-secondary\":4") != std::string::npos,
+    check(report.find("\"unverified-secondary\":5") != std::string::npos,
           "clause-citation provenance reported");
 
     // A heartbeat that reports an envelope breach is not evidence of having

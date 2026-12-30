@@ -41,6 +41,7 @@ from vouch import timefmt
 from vouch.keys import KeyPair, generate_identity
 from vouch.signer import Signer
 from vouch.verifier import Verifier, CredentialPassport, _status_refusal, remember_once
+from vouch._renamed import renamed
 
 __all__ = [
     "ROOT_OF_TRUST_TYPE",
@@ -288,6 +289,7 @@ def build_agent_identity_credential(
 # ---------------------------------------------------------------------------
 
 
+@renamed(trusted_roots="pinned_keys")
 def verify_identity_chain(
     identity_credential: Dict[str, Any],
     recognized_issuer_credential: Dict[str, Any],

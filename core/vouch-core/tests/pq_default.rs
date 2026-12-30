@@ -97,7 +97,11 @@ fn suite_of(proof: &Value) -> &str {
 #[test]
 fn a_new_identity_signs_both_proofs_by_default() {
     let keys = create(None);
-    assert_eq!(raw(&keys, "mldsaPublicKey").len(), 1312, "ML-DSA-44 by default");
+    assert_eq!(
+        raw(&keys, "mldsaPublicKey").len(),
+        1312,
+        "ML-DSA-44 by default"
+    );
     let credential = sign(&keys, None);
     let suites: Vec<String> = proofs(&credential)
         .iter()
@@ -180,7 +184,15 @@ fn proofs_swapped_between_two_credentials_are_refused() {
         assert!(!decide(&c, &keys, Some(ml_multikey(&keys)), json!({})).0);
     }
     // Both proofs of the other credential on this one's body.
-    assert!(!decide(&with_proof(&one, json!(p2)), &keys, Some(ml_multikey(&keys)), json!({})).0);
+    assert!(
+        !decide(
+            &with_proof(&one, json!(p2)),
+            &keys,
+            Some(ml_multikey(&keys)),
+            json!({})
+        )
+        .0
+    );
 }
 
 #[test]
@@ -205,11 +217,15 @@ fn a_tampered_byte_is_refused() {
     assert!(!decide(&body, &keys, ml.clone(), json!({})).0);
     for index in 0..2 {
         let mut c = credential.clone();
-        let pv = c["proof"][index]["proofValue"].as_str().unwrap().to_string();
+        let pv = c["proof"][index]["proofValue"]
+            .as_str()
+            .unwrap()
+            .to_string();
         // Change one character in the middle of the signature.
         let mid = pv.len() / 2;
         let swap = if &pv[mid..mid + 1] == "A" { "B" } else { "A" };
-        c["proof"][index]["proofValue"] = json!(format!("{}{}{}", &pv[..mid], swap, &pv[mid + 1..]));
+        c["proof"][index]["proofValue"] =
+            json!(format!("{}{}{}", &pv[..mid], swap, &pv[mid + 1..]));
         assert!(!decide(&c, &keys, ml.clone(), json!({})).0, "proof {index}");
         assert!(!decide(&c, &keys, ml.clone(), opt_out()).0, "proof {index}");
     }
@@ -329,5 +345,13 @@ fn ml_dsa_87_signs_and_verifies_with_the_draft_feature() {
     let cnsa = json!({"requireSuites": ["mldsa87-jcs-2024"]});
     assert!(decide(&credential, &keys, ml, cnsa.clone()).0);
     let keys44 = create(None);
-    assert!(!decide(&sign(&keys44, None), &keys44, Some(ml_multikey(&keys44)), cnsa).0);
+    assert!(
+        !decide(
+            &sign(&keys44, None),
+            &keys44,
+            Some(ml_multikey(&keys44)),
+            cnsa
+        )
+        .0
+    );
 }

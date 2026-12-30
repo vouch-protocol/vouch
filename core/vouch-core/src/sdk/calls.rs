@@ -418,8 +418,13 @@ impl SignedTool<'_> {
         if let Some(why) = answer["refusal"].as_str() {
             return Err(not_sent(why));
         }
-        let credential = issue(self.agent, &answer["sign"], parent, self.options.post_quantum)
-            .map_err(|e| cannot(format!("it cannot be signed{under} ({e})")))?;
+        let credential = issue(
+            self.agent,
+            &answer["sign"],
+            parent,
+            self.options.post_quantum,
+        )
+        .map_err(|e| cannot(format!("it cannot be signed{under} ({e})")))?;
         if let Some(on_signed) = self.options.on_signed {
             on_signed(&credential);
         }

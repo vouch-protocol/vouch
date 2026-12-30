@@ -162,7 +162,7 @@ fn fetch_plan_names_only_what_the_decision_needs() {
     assert!(plan["statusLists"].as_array().unwrap().is_empty());
     // No trusted roots: refused before any fetch.
     let mut untrusted = revoked;
-    untrusted.as_object_mut().unwrap().remove("trustedRoots");
+    untrusted.as_object_mut().unwrap().remove("trustedRoot");
     let plan = fetch_plan_json(&with_phase(untrusted, "documents")).unwrap();
     assert!(plan["refusal"]
         .as_str()

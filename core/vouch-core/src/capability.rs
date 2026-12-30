@@ -574,7 +574,7 @@ pub struct CapabilityCheck<'a> {
     /// caveats read.
     pub context: &'a Map<String, Value>,
     /// The trusted starting points, as DIDs ([`crate::did_web::normalize_root`]).
-    pub trusted_roots: &'a [String],
+    pub trusted_root: &'a [String],
     /// The most caveats the verifier will check, when it sets a limit.
     pub max_caveats: Option<i128>,
     /// The verifier's clock, a protocol time.
@@ -673,7 +673,7 @@ pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Ve
     }
 
     // From the link fields alone, before any key is asked for.
-    if check.trusted_roots.is_empty() {
+    if check.trusted_root.is_empty() {
         return no(REASON_UNTRUSTED_START);
     }
     for (i, link) in chain.iter().enumerate() {
@@ -688,7 +688,7 @@ pub fn verify_capability(check: &CapabilityCheck, answers: Answers) -> Result<Ve
         }
     }
     let root = chain[0]["issuer"].as_str().unwrap_or_default();
-    if !check.trusted_roots.iter().any(|r| r == root) {
+    if !check.trusted_root.iter().any(|r| r == root) {
         return no(REASON_UNROOTED);
     }
 
@@ -1093,7 +1093,7 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
         None | Some(Value::Null) => 30,
         Some(v) => time::clock_skew_from_json(v)?,
     };
-    let trusted_roots = trusted_starts(r)?;
+    let trusted_root = trusted_starts(r)?;
     let max_caveats = match r.get("maxCaveats") {
         None | Some(Value::Null) => None,
         Some(Value::Number(n)) => {
@@ -1123,7 +1123,7 @@ pub(crate) fn verify_capability_json(request: &Value) -> Result<Value> {
     let check = CapabilityCheck {
         chain: &chain,
         context: &context,
-        trusted_roots: &trusted_roots,
+        trusted_root: &trusted_root,
         max_caveats,
         now: &now,
         clock_skew_seconds,

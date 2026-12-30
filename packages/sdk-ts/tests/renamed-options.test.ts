@@ -6,7 +6,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   AgentIdentity,
+  Guard,
+  MemoryReplayStore,
   Rules,
+  policyFromObject,
   SidecarClient,
   Verifier,
   signAiSdkTools,
@@ -81,5 +84,36 @@ describe('renamed result fields are refused when read', () => {
     expect(Object.keys(copy)).toEqual(Object.keys(refused));
     expect(JSON.stringify(copy)).toBe(JSON.stringify(refused));
     expect((copy as never as { error?: unknown }).error).toBeUndefined();
+  });
+});
+
+describe('the passport issuer has one name', () => {
+  it('reading passport.iss throws, from verify and from a guard decision', async () => {
+    const was = /iss was renamed: use issuer/;
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const signed = await agent.sign({ intent: { action: 'read', target: 'api', resource: 'files/x' } });
+    const verified = await verify(signed, agent.publicKeyJwk);
+    expect(verified.valid).toBe(true);
+    expect(verified.passport!.issuer).toBe(agent.did);
+    expect(() => (verified.passport as never as { iss: unknown }).iss).toThrow(was);
+    expect(Object.keys(verified.passport!)).not.toContain('iss');
+
+    const guard = new Guard(
+      policyFromObject(
+        {
+          version: 1,
+          target: 'api',
+          trust: { issuers: [agent.did] },
+          checks: { revocation: false },
+          rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
+        },
+        { env: {} },
+      ),
+      { replayStore: new MemoryReplayStore() },
+    );
+    const decision = await guard.check(signed, { action: 'read', resource: 'files/x' });
+    expect(decision.allowed).toBe(true);
+    expect(decision.passport!.issuer).toBe(agent.did);
+    expect(() => (decision.passport as never as { iss: unknown }).iss).toThrow(was);
   });
 });

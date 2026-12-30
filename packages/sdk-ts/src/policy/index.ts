@@ -93,7 +93,11 @@ export interface AuthorityRule {
 export interface TierPolicy {
   name: string;
   statusMaxAge: number;
-  requireSession: boolean;
+  /**
+   * Whether a call on this tier must carry a live pass. Left out, it must when the policy
+   * names a vitals service; only `false` turns that off.
+   */
+  requireSession?: boolean;
   trustThreshold: number;
   /** As written in the policy; undefined means the tier's defaults. */
   authority?: AuthorityRule;
@@ -109,6 +113,14 @@ export interface Policy {
     maxPresentationLifetime: number;
     clockSkew: number;
     requirePostQuantum: boolean;
+    /**
+     * `requirePostQuantumJobCards`: a call under a job card is refused
+     * unless the card's owner has an ML-DSA key pinned in `trust.keys`
+     * and the card names that key. The card, its yeses and its stop then
+     * carry both signatures under the pinned key. The agent's own call is
+     * left as it is.
+     */
+    requirePostQuantumJobCards: boolean;
     /**
      * The cryptosuites a credential's proofs must include (requireSuites),
      * in the order written. Empty: no such rule.
@@ -215,7 +227,7 @@ const TIER_DEFAULTS: Record<string, [number, number, boolean, boolean, number | 
 /** The defaults of one tier. */
 export function defaultTier(name: string): TierPolicy {
   const [age, threshold, , , seal] = TIER_DEFAULTS[name] ?? TIER_DEFAULTS.critical;
-  return { name, statusMaxAge: age, requireSession: false, trustThreshold: threshold, intentSealMaxAge: seal };
+  return { name, statusMaxAge: age, trustThreshold: threshold, intentSealMaxAge: seal };
 }
 
 /** The authority checks a tier applies (written, else its defaults). */
@@ -228,7 +240,12 @@ export function authorityRule(tier: TierPolicy): AuthorityRule {
 /** The settings of tier `name` (an unknown name is the strictest). */
 export function tierOf(policy: Policy, name: string | undefined): TierPolicy {
   const key = name && (TIERS as readonly string[]).includes(name) ? name : 'critical';
-  return policy.freshness.tiers.get(key) ?? defaultTier(key);
+  // A tier the policy does not hold, or one built in code that does not say, asks for a live
+  // pass when the policy names a vitals service, as a loaded policy's tiers do. Only an
+  // explicit `requireSession: false` turns that off.
+  const tier = policy.freshness.tiers.get(key) ?? defaultTier(key);
+  if (tier.requireSession !== undefined) return tier;
+  return { ...tier, requireSession: policy.heartbeat.vitals.length > 0 };
 }
 
 /** Whether delegates (unlisted issuers with a chain from a root) are accepted. */
@@ -892,12 +909,13 @@ export function policyFromObject(
   };
 
   // credential
-  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
+  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requirePostQuantumJobCards', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
   const credential = {
     maxLifetime: r.seconds(c, 'maxLifetime', '/credential', DEFAULT_MAX_LIFETIME, 'maxLifetime'),
     maxPresentationLifetime: r.seconds(c, 'maxPresentationLifetime', '/credential', DEFAULT_MAX_PRESENTATION_LIFETIME, 'maxPresentationLifetime'),
     clockSkew: r.seconds(c, 'clockSkew', '/credential', 30, 'clockSkew'),
     requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', POST_QUANTUM_DEFAULTS.verify),
+    requirePostQuantumJobCards: r.bool(c, 'requirePostQuantumJobCards', '/credential', false),
     requireSuites: r.suites(c, 'requireSuites', '/credential'),
     maxBytes: r.int(c, 'maxBytes', '/credential', DEFAULT_MAX_BYTES, 1024, 4194304),
     maxGrantLifetime: own(c, 'maxGrantLifetime') ? r.seconds(c, 'maxGrantLifetime', '/credential', 0, 'maxGrantLifetime') : undefined,
@@ -950,7 +968,10 @@ export function policyFromObject(
     tiers.set(name, {
       name,
       statusMaxAge: r.seconds(tv, 'statusMaxAge', tp, base.statusMaxAge, 'statusMaxAge'),
-      requireSession: r.bool(tv, 'requireSession', tp, false),
+      // Not written: left out, so the tier asks for a live pass whenever the
+      // policy names a vitals service, even one added in code after the file
+      // was read.
+      requireSession: own(tv, 'requireSession') ? r.bool(tv, 'requireSession', tp, true) : undefined,
       trustThreshold: threshold,
       authority,
       intentSealMaxAge: seal,
@@ -1199,7 +1220,7 @@ type YamlParse = (text: string) => unknown;
 
 function defaultYamlParse(): YamlParse | undefined {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const yaml = require('yaml');
     return (text: string) => {
       const doc = yaml.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });

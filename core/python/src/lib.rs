@@ -178,6 +178,7 @@ fn entry(name: &str) -> Option<Entry> {
         // its signing input. A request with a key goes to issue_credential.
         "issue_credential_prepare" => issue_prepare,
         "delegation_links" => vouch_core::issuance::delegation_links_json,
+        "intent_in_grant_currency" => vouch_core::issuance::intent_in_grant_currency_json,
         "check_parent_grants" => vouch_core::issuance::check_parent_grants_json,
         "grant_chain_rules" => vouch_core::grant_chain::rules_json,
         "revoked_list_file" => vouch_core::revoked_file::rules_json,
@@ -348,6 +349,7 @@ fn call_secret(py: Python<'_>, name: &str, request: String) -> PyResult<Py<PyStr
         "transport_rules" => vouch_core::transport_rules::rules_json_text,
         "media_rules" => vouch_core::media_rules::rules_json_text,
         "limits_rules" => vouch_core::limits::rules_json_text,
+        "job_rules" => vouch_core::job::rules_json_text,
         "identity_rules" => vouch_core::identity::rules_json_text,
         // The OS vault that keeps the lock of a saved identity (vaultPut,
         // vaultGet, vaultForget). The answer of vaultPut and vaultGet is the
@@ -553,7 +555,7 @@ fn mldsa_level(level: u32) -> PyResult<vouch_core::pq::MlDsaLevel> {
 }
 
 /// The v1.7 attenuation chain validation on a JSON request text ({"chain",
-/// "trustedRoots", "revokedIndices", "budget", "nowIso",
+/// "trustedRoot", "revokedIndices", "budget", "nowIso",
 /// "clockSkewSeconds"}). Never fails: a malformed request is a
 /// malformed_delegation verdict.
 #[pyfunction]

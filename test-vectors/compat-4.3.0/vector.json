@@ -249,7 +249,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ]
    },
@@ -350,7 +350,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "requirePostQuantum": false
@@ -500,7 +500,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ]
    },
@@ -651,7 +651,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "requirePostQuantum": false
@@ -758,7 +758,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -898,7 +898,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -1037,7 +1037,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -1177,7 +1177,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -1316,7 +1316,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -1469,7 +1469,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -1629,7 +1629,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ]
    },
@@ -1744,7 +1744,7 @@
      "validUntil": "2026-12-18T23:36:09Z"
     },
     "now": "2026-12-18T23:32:09Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "requirePostQuantum": false
@@ -1869,7 +1869,7 @@
     "mldsaKeys": {
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt": "ukCRf2pz3OjXzeBNTmgcTrFBQ_IoUsEH5s2qxcbetaZjyFqbTI88R3YnSseEBtrJzeOuYGJNloKntPw6DYh-rT4O6-7cH7gmrlJUCPtPuQaF5vWF0CLgwFSTRgtCG5GqT7OrRd6aUTxjZy5jerfCK4mRJ7U4yuJmW_Tc_NKwb1Y4s_10KFZFdfgpNbNP3G8p_w3hhBR5O36UzDidHd2FtVxE6nMiIWJ-htcK1NDc6fXoq1pXqrIYBfpMcTSAB-1Gq6JSg51xy8eL6305is52GTE5Jej4sl-Kb_JZG-u0oawLeO-ytNgEueeSc0_DWt9kDgLiGvLqKuxEE46QMN6s0M79vFQMi0xFBIwO3iJGK_UEsGAM_v2pKjTYcLHSbMcF4Wcp6Gid4zRn1zWbPq7Caf0oXQbT25LJFBogKdeH6A2q3IxPbt7bimctD45oK9bwmAHE23oGQCyh0R-Xu-VC5SAFluyATCwujHtNkosrTAmdSjUH0tMkCjcEKe8DwjHOJmR9lbRu9l2NTAID9Qvv9H438StbvJ90_P4KLixiIV3M6IUijF6zwxSDx7SczBiLzBOm6mQp52ZyQaQIw-28jZYOidWTTi_OHpYouqhfBoPKUIgNDHQAwbEa_Zyi46ucJwv5D1R5kCE6Ya88I1Sfsrb7lDazjmXpfIVsCsICwbT8W99Yr7CbvLwHMW1zyhtgwegzWZxfaJqdU1SyBNbcP3rmXI8WOyBNe0rC0Kbhlf3X_KTEzbOnbpUPbx0PEZb8j1WD72AXhkeEvr-hpEb5MR3KaAx5c0UCWabPcf7eXu15tsSHdNOPXmFlq0LRaN1VXcrztkLOzDYpiBeK__id7Vf6p3P3dsJ_Gs3BYJ3MhMQkPG5ndg4ypT0nyu1-TDQzu_x8BeyPS-Z5YHS_LLcqsfPpdYKT7oAb-psHuT2DNAx0KLMJGNfsndSHywTeZuiftLhzra8EJI_B2hjUFLd34i9G2TzaNmjNaKnEqwiy0bTbRObgRkH6tCqx7hpDF7n44lomqrCU3heBqX6a0KseJA0UqoRxGsFEJQ8oq91q0qT9v3BWTAH0eZxdU6ywkumWvtxCjR6IuzTASPWN9T-ILCshEPGP18W1MMm6UwEGQwUhRZeT5EKewN3L9cMuG7BCckOQX1GE2yyhWCUKp2WdWCiyy9qtlIEf6FdYbK_j468h93VLMvCc9C0bXrszV6ogKVNa2foPJY4JlkBbxv3AEedKFSV0HUfFc6wmM9z74PuERaYtV1aXxpOZ81lv--ZtstUd6e2nZbQb2gHOGiMcOyUZIzk6PoxS2Mp8tET_2X7mDvTkXR_ESZTXWNip9fgWhsvcISHxt1AWLL6irAZ9egpKEwAaOkWQp_f_cyeO2oDTvuSOc2g0xmGdtEm-BdcHfY5by7OZHUSA9A6r05cvDoUxcgaIUk-GdlLQ0Q9n3VfvVvtazDLgYcwi9Skl6ekwfv8V13UUET8Ag8tYP4omKspwUUiUDY2v988yqgeZZ3qoqYDCRnrQ5p31R1xGljPptOS5Om2TX3ut993jzw2JmFot--tW7A53e9gU4FNm_J-k9Q5SlRRO25-DTP2bDpGkkAEy-B2ue5H7QnMWVr4yZezqUzsPSZ6ABtLDRHj4RGbAwFrXK31FAKbEgBBOMhk5-PBPZKMajY3hiS4mg-kraItatpgn1w8-pyLCdn0ot5wW6iKGpa90inmuP4AVUFcZpio9DBa84WFJDePpPBcvFOLWI"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -2038,7 +2038,7 @@
     "mldsaKeys": {
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt": "ukCRf2pz3OjXzeBNTmgcTrFBQ_IoUsEH5s2qxcbetaZjyFqbTI88R3YnSseEBtrJzeOuYGJNloKntPw6DYh-rT4O6-7cH7gmrlJUCPtPuQaF5vWF0CLgwFSTRgtCG5GqT7OrRd6aUTxjZy5jerfCK4mRJ7U4yuJmW_Tc_NKwb1Y4s_10KFZFdfgpNbNP3G8p_w3hhBR5O36UzDidHd2FtVxE6nMiIWJ-htcK1NDc6fXoq1pXqrIYBfpMcTSAB-1Gq6JSg51xy8eL6305is52GTE5Jej4sl-Kb_JZG-u0oawLeO-ytNgEueeSc0_DWt9kDgLiGvLqKuxEE46QMN6s0M79vFQMi0xFBIwO3iJGK_UEsGAM_v2pKjTYcLHSbMcF4Wcp6Gid4zRn1zWbPq7Caf0oXQbT25LJFBogKdeH6A2q3IxPbt7bimctD45oK9bwmAHE23oGQCyh0R-Xu-VC5SAFluyATCwujHtNkosrTAmdSjUH0tMkCjcEKe8DwjHOJmR9lbRu9l2NTAID9Qvv9H438StbvJ90_P4KLixiIV3M6IUijF6zwxSDx7SczBiLzBOm6mQp52ZyQaQIw-28jZYOidWTTi_OHpYouqhfBoPKUIgNDHQAwbEa_Zyi46ucJwv5D1R5kCE6Ya88I1Sfsrb7lDazjmXpfIVsCsICwbT8W99Yr7CbvLwHMW1zyhtgwegzWZxfaJqdU1SyBNbcP3rmXI8WOyBNe0rC0Kbhlf3X_KTEzbOnbpUPbx0PEZb8j1WD72AXhkeEvr-hpEb5MR3KaAx5c0UCWabPcf7eXu15tsSHdNOPXmFlq0LRaN1VXcrztkLOzDYpiBeK__id7Vf6p3P3dsJ_Gs3BYJ3MhMQkPG5ndg4ypT0nyu1-TDQzu_x8BeyPS-Z5YHS_LLcqsfPpdYKT7oAb-psHuT2DNAx0KLMJGNfsndSHywTeZuiftLhzra8EJI_B2hjUFLd34i9G2TzaNmjNaKnEqwiy0bTbRObgRkH6tCqx7hpDF7n44lomqrCU3heBqX6a0KseJA0UqoRxGsFEJQ8oq91q0qT9v3BWTAH0eZxdU6ywkumWvtxCjR6IuzTASPWN9T-ILCshEPGP18W1MMm6UwEGQwUhRZeT5EKewN3L9cMuG7BCckOQX1GE2yyhWCUKp2WdWCiyy9qtlIEf6FdYbK_j468h93VLMvCc9C0bXrszV6ogKVNa2foPJY4JlkBbxv3AEedKFSV0HUfFc6wmM9z74PuERaYtV1aXxpOZ81lv--ZtstUd6e2nZbQb2gHOGiMcOyUZIzk6PoxS2Mp8tET_2X7mDvTkXR_ESZTXWNip9fgWhsvcISHxt1AWLL6irAZ9egpKEwAaOkWQp_f_cyeO2oDTvuSOc2g0xmGdtEm-BdcHfY5by7OZHUSA9A6r05cvDoUxcgaIUk-GdlLQ0Q9n3VfvVvtazDLgYcwi9Skl6ekwfv8V13UUET8Ag8tYP4omKspwUUiUDY2v988yqgeZZ3qoqYDCRnrQ5p31R1xGljPptOS5Om2TX3ut993jzw2JmFot--tW7A53e9gU4FNm_J-k9Q5SlRRO25-DTP2bDpGkkAEy-B2ue5H7QnMWVr4yZezqUzsPSZ6ABtLDRHj4RGbAwFrXK31FAKbEgBBOMhk5-PBPZKMajY3hiS4mg-kraItatpgn1w8-pyLCdn0ot5wW6iKGpa90inmuP4AVUFcZpio9DBa84WFJDePpPBcvFOLWI"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -2186,7 +2186,7 @@
     "mldsaKeys": {
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt": "ukCRf2pz3OjXzeBNTmgcTrFBQ_IoUsEH5s2qxcbetaZjyFqbTI88R3YnSseEBtrJzeOuYGJNloKntPw6DYh-rT4O6-7cH7gmrlJUCPtPuQaF5vWF0CLgwFSTRgtCG5GqT7OrRd6aUTxjZy5jerfCK4mRJ7U4yuJmW_Tc_NKwb1Y4s_10KFZFdfgpNbNP3G8p_w3hhBR5O36UzDidHd2FtVxE6nMiIWJ-htcK1NDc6fXoq1pXqrIYBfpMcTSAB-1Gq6JSg51xy8eL6305is52GTE5Jej4sl-Kb_JZG-u0oawLeO-ytNgEueeSc0_DWt9kDgLiGvLqKuxEE46QMN6s0M79vFQMi0xFBIwO3iJGK_UEsGAM_v2pKjTYcLHSbMcF4Wcp6Gid4zRn1zWbPq7Caf0oXQbT25LJFBogKdeH6A2q3IxPbt7bimctD45oK9bwmAHE23oGQCyh0R-Xu-VC5SAFluyATCwujHtNkosrTAmdSjUH0tMkCjcEKe8DwjHOJmR9lbRu9l2NTAID9Qvv9H438StbvJ90_P4KLixiIV3M6IUijF6zwxSDx7SczBiLzBOm6mQp52ZyQaQIw-28jZYOidWTTi_OHpYouqhfBoPKUIgNDHQAwbEa_Zyi46ucJwv5D1R5kCE6Ya88I1Sfsrb7lDazjmXpfIVsCsICwbT8W99Yr7CbvLwHMW1zyhtgwegzWZxfaJqdU1SyBNbcP3rmXI8WOyBNe0rC0Kbhlf3X_KTEzbOnbpUPbx0PEZb8j1WD72AXhkeEvr-hpEb5MR3KaAx5c0UCWabPcf7eXu15tsSHdNOPXmFlq0LRaN1VXcrztkLOzDYpiBeK__id7Vf6p3P3dsJ_Gs3BYJ3MhMQkPG5ndg4ypT0nyu1-TDQzu_x8BeyPS-Z5YHS_LLcqsfPpdYKT7oAb-psHuT2DNAx0KLMJGNfsndSHywTeZuiftLhzra8EJI_B2hjUFLd34i9G2TzaNmjNaKnEqwiy0bTbRObgRkH6tCqx7hpDF7n44lomqrCU3heBqX6a0KseJA0UqoRxGsFEJQ8oq91q0qT9v3BWTAH0eZxdU6ywkumWvtxCjR6IuzTASPWN9T-ILCshEPGP18W1MMm6UwEGQwUhRZeT5EKewN3L9cMuG7BCckOQX1GE2yyhWCUKp2WdWCiyy9qtlIEf6FdYbK_j468h93VLMvCc9C0bXrszV6ogKVNa2foPJY4JlkBbxv3AEedKFSV0HUfFc6wmM9z74PuERaYtV1aXxpOZ81lv--ZtstUd6e2nZbQb2gHOGiMcOyUZIzk6PoxS2Mp8tET_2X7mDvTkXR_ESZTXWNip9fgWhsvcISHxt1AWLL6irAZ9egpKEwAaOkWQp_f_cyeO2oDTvuSOc2g0xmGdtEm-BdcHfY5by7OZHUSA9A6r05cvDoUxcgaIUk-GdlLQ0Q9n3VfvVvtazDLgYcwi9Skl6ekwfv8V13UUET8Ag8tYP4omKspwUUiUDY2v988yqgeZZ3qoqYDCRnrQ5p31R1xGljPptOS5Om2TX3ut993jzw2JmFot--tW7A53e9gU4FNm_J-k9Q5SlRRO25-DTP2bDpGkkAEy-B2ue5H7QnMWVr4yZezqUzsPSZ6ABtLDRHj4RGbAwFrXK31FAKbEgBBOMhk5-PBPZKMajY3hiS4mg-kraItatpgn1w8-pyLCdn0ot5wW6iKGpa90inmuP4AVUFcZpio9DBa84WFJDePpPBcvFOLWI"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ]
    },
@@ -2310,7 +2310,7 @@
     "mldsaKeys": {
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt": "ukCRf2pz3OjXzeBNTmgcTrFBQ_IoUsEH5s2qxcbetaZjyFqbTI88R3YnSseEBtrJzeOuYGJNloKntPw6DYh-rT4O6-7cH7gmrlJUCPtPuQaF5vWF0CLgwFSTRgtCG5GqT7OrRd6aUTxjZy5jerfCK4mRJ7U4yuJmW_Tc_NKwb1Y4s_10KFZFdfgpNbNP3G8p_w3hhBR5O36UzDidHd2FtVxE6nMiIWJ-htcK1NDc6fXoq1pXqrIYBfpMcTSAB-1Gq6JSg51xy8eL6305is52GTE5Jej4sl-Kb_JZG-u0oawLeO-ytNgEueeSc0_DWt9kDgLiGvLqKuxEE46QMN6s0M79vFQMi0xFBIwO3iJGK_UEsGAM_v2pKjTYcLHSbMcF4Wcp6Gid4zRn1zWbPq7Caf0oXQbT25LJFBogKdeH6A2q3IxPbt7bimctD45oK9bwmAHE23oGQCyh0R-Xu-VC5SAFluyATCwujHtNkosrTAmdSjUH0tMkCjcEKe8DwjHOJmR9lbRu9l2NTAID9Qvv9H438StbvJ90_P4KLixiIV3M6IUijF6zwxSDx7SczBiLzBOm6mQp52ZyQaQIw-28jZYOidWTTi_OHpYouqhfBoPKUIgNDHQAwbEa_Zyi46ucJwv5D1R5kCE6Ya88I1Sfsrb7lDazjmXpfIVsCsICwbT8W99Yr7CbvLwHMW1zyhtgwegzWZxfaJqdU1SyBNbcP3rmXI8WOyBNe0rC0Kbhlf3X_KTEzbOnbpUPbx0PEZb8j1WD72AXhkeEvr-hpEb5MR3KaAx5c0UCWabPcf7eXu15tsSHdNOPXmFlq0LRaN1VXcrztkLOzDYpiBeK__id7Vf6p3P3dsJ_Gs3BYJ3MhMQkPG5ndg4ypT0nyu1-TDQzu_x8BeyPS-Z5YHS_LLcqsfPpdYKT7oAb-psHuT2DNAx0KLMJGNfsndSHywTeZuiftLhzra8EJI_B2hjUFLd34i9G2TzaNmjNaKnEqwiy0bTbRObgRkH6tCqx7hpDF7n44lomqrCU3heBqX6a0KseJA0UqoRxGsFEJQ8oq91q0qT9v3BWTAH0eZxdU6ywkumWvtxCjR6IuzTASPWN9T-ILCshEPGP18W1MMm6UwEGQwUhRZeT5EKewN3L9cMuG7BCckOQX1GE2yyhWCUKp2WdWCiyy9qtlIEf6FdYbK_j468h93VLMvCc9C0bXrszV6ogKVNa2foPJY4JlkBbxv3AEedKFSV0HUfFc6wmM9z74PuERaYtV1aXxpOZ81lv--ZtstUd6e2nZbQb2gHOGiMcOyUZIzk6PoxS2Mp8tET_2X7mDvTkXR_ESZTXWNip9fgWhsvcISHxt1AWLL6irAZ9egpKEwAaOkWQp_f_cyeO2oDTvuSOc2g0xmGdtEm-BdcHfY5by7OZHUSA9A6r05cvDoUxcgaIUk-GdlLQ0Q9n3VfvVvtazDLgYcwi9Skl6ekwfv8V13UUET8Ag8tYP4omKspwUUiUDY2v988yqgeZZ3qoqYDCRnrQ5p31R1xGljPptOS5Om2TX3ut993jzw2JmFot--tW7A53e9gU4FNm_J-k9Q5SlRRO25-DTP2bDpGkkAEy-B2ue5H7QnMWVr4yZezqUzsPSZ6ABtLDRHj4RGbAwFrXK31FAKbEgBBOMhk5-PBPZKMajY3hiS4mg-kraItatpgn1w8-pyLCdn0ot5wW6iKGpa90inmuP4AVUFcZpio9DBa84WFJDePpPBcvFOLWI"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -2466,7 +2466,7 @@
     "mldsaKeys": {
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt": "ukCRf2pz3OjXzeBNTmgcTrFBQ_IoUsEH5s2qxcbetaZjyFqbTI88R3YnSseEBtrJzeOuYGJNloKntPw6DYh-rT4O6-7cH7gmrlJUCPtPuQaF5vWF0CLgwFSTRgtCG5GqT7OrRd6aUTxjZy5jerfCK4mRJ7U4yuJmW_Tc_NKwb1Y4s_10KFZFdfgpNbNP3G8p_w3hhBR5O36UzDidHd2FtVxE6nMiIWJ-htcK1NDc6fXoq1pXqrIYBfpMcTSAB-1Gq6JSg51xy8eL6305is52GTE5Jej4sl-Kb_JZG-u0oawLeO-ytNgEueeSc0_DWt9kDgLiGvLqKuxEE46QMN6s0M79vFQMi0xFBIwO3iJGK_UEsGAM_v2pKjTYcLHSbMcF4Wcp6Gid4zRn1zWbPq7Caf0oXQbT25LJFBogKdeH6A2q3IxPbt7bimctD45oK9bwmAHE23oGQCyh0R-Xu-VC5SAFluyATCwujHtNkosrTAmdSjUH0tMkCjcEKe8DwjHOJmR9lbRu9l2NTAID9Qvv9H438StbvJ90_P4KLixiIV3M6IUijF6zwxSDx7SczBiLzBOm6mQp52ZyQaQIw-28jZYOidWTTi_OHpYouqhfBoPKUIgNDHQAwbEa_Zyi46ucJwv5D1R5kCE6Ya88I1Sfsrb7lDazjmXpfIVsCsICwbT8W99Yr7CbvLwHMW1zyhtgwegzWZxfaJqdU1SyBNbcP3rmXI8WOyBNe0rC0Kbhlf3X_KTEzbOnbpUPbx0PEZb8j1WD72AXhkeEvr-hpEb5MR3KaAx5c0UCWabPcf7eXu15tsSHdNOPXmFlq0LRaN1VXcrztkLOzDYpiBeK__id7Vf6p3P3dsJ_Gs3BYJ3MhMQkPG5ndg4ypT0nyu1-TDQzu_x8BeyPS-Z5YHS_LLcqsfPpdYKT7oAb-psHuT2DNAx0KLMJGNfsndSHywTeZuiftLhzra8EJI_B2hjUFLd34i9G2TzaNmjNaKnEqwiy0bTbRObgRkH6tCqx7hpDF7n44lomqrCU3heBqX6a0KseJA0UqoRxGsFEJQ8oq91q0qT9v3BWTAH0eZxdU6ywkumWvtxCjR6IuzTASPWN9T-ILCshEPGP18W1MMm6UwEGQwUhRZeT5EKewN3L9cMuG7BCckOQX1GE2yyhWCUKp2WdWCiyy9qtlIEf6FdYbK_j468h93VLMvCc9C0bXrszV6ogKVNa2foPJY4JlkBbxv3AEedKFSV0HUfFc6wmM9z74PuERaYtV1aXxpOZ81lv--ZtstUd6e2nZbQb2gHOGiMcOyUZIzk6PoxS2Mp8tET_2X7mDvTkXR_ESZTXWNip9fgWhsvcISHxt1AWLL6irAZ9egpKEwAaOkWQp_f_cyeO2oDTvuSOc2g0xmGdtEm-BdcHfY5by7OZHUSA9A6r05cvDoUxcgaIUk-GdlLQ0Q9n3VfvVvtazDLgYcwi9Skl6ekwfv8V13UUET8Ag8tYP4omKspwUUiUDY2v988yqgeZZ3qoqYDCRnrQ5p31R1xGljPptOS5Om2TX3ut993jzw2JmFot--tW7A53e9gU4FNm_J-k9Q5SlRRO25-DTP2bDpGkkAEy-B2ue5H7QnMWVr4yZezqUzsPSZ6ABtLDRHj4RGbAwFrXK31FAKbEgBBOMhk5-PBPZKMajY3hiS4mg-kraItatpgn1w8-pyLCdn0ot5wW6iKGpa90inmuP4AVUFcZpio9DBa84WFJDePpPBcvFOLWI"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkgkscMr4xyFcJe3Lz7ztbtyP3MZeJGRQuCRXv2MoJj4Yt"
     ],
     "statusLists": {
@@ -2619,7 +2619,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -2740,7 +2740,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "requirePostQuantum": false
@@ -2874,7 +2874,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -3009,7 +3009,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "requirePostQuantum": false
@@ -3158,7 +3158,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -3351,7 +3351,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -3523,7 +3523,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -3671,7 +3671,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -3851,7 +3851,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -4141,7 +4141,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ]
    },
@@ -4242,7 +4242,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "requirePostQuantum": false
@@ -4392,7 +4392,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ]
    },
@@ -4543,7 +4543,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "requirePostQuantum": false
@@ -4650,7 +4650,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -4790,7 +4790,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -4929,7 +4929,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -5069,7 +5069,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -5208,7 +5208,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -5361,7 +5361,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -5521,7 +5521,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ]
    },
@@ -5636,7 +5636,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "requirePostQuantum": false
@@ -5761,7 +5761,7 @@
     "mldsaKeys": {
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE": "ukCR0Z_LVwspkNz_U4tpHGM4gD2V8mKT26fWgRmQlMDiFKuUu2-fAORm9E6wX21LTh3h0UfEJxR_Y8MO3kk04AZmT2a_MEq8m3OMtw2BFwC3bGuDL8Kg2vvQWXFVEfzHexcSZrWhlkHdFB0A5nxOg-Yyx68x005fj6vnPhHvXVVrsKlEZg7Gz4gg9cys43n7JlOzbdWNbS9jQ5-fdeBmDax7kzD33XIYKtltxc3YKSYVfH177pNwVLsqdN9wC_P55PTdrtsfnXKm7lSTc9hKZa543buF-Z4GDoNzdyvS9nB_yS7RpFgiFM18-olEtQsGCc95HnHIvhYB6sT_hGqlGMeAm6JOjK6P-DCm6-4UZGW3Sb1w_n95TuPDGvJ4kCL0Gxn-yme9Tc13joy6j-Vj9oNzPrbg5a7M3oXFwYBXDkV-rrSDNopMxzwS4XjPmRi4HWdGN5HNKJN4MFO5wzuAXw0EEb1AAwSYHMs7ErTqFsKElB6DSozEjmu_2qDEvyBkSxExOWSg-SCwzlp0-AzIhzGQRwa6UqBRNcpQVf0XFabQOHnPvjACDDnLOi4dLhhWWMYrLNJUgTcGOrWKCAh5Iweq3PnNoTXB-dzN4GqNf5h4B-QDjwDkSaTCLVJvuyNZo1BZzBljKMnub0V79ws2JJ-KeicYaOeoWaN0ggzHugaoa_jg3321tUqnaqcEiKgP047jPfyVNVpHcOE5mLiwOkdPIAfB7HiZIE0bO8gY59WR-JnqFlY3tjwqbE9y_eUkXFljpu23P2IfEFFzo62vlp7PMbDmUUJPdlaQUbAitnETY3GfBbR2meOQNSODIfzM3frlqbUcWw5myLDz_cR0VcGi6q-Fm7n4Z3xkA_lR9axxCIGT4Tv6A-0yE2VpWUphnXUFZi-UEhU80HWDc5FaFKORCLRixRuM3CllTWS2cDpTKN5d3SaWyILInd8eUWenKetsOQAEN26ulVP87guEbIJGiKGWAoEVB3DoQFLvQQlIxTXyVFuTJI1W03n9sIvpRa0g85D47on98FxbjZl5ZXT3FzyzcfMjst7Ulc58f8UvDz-bjFsCZvVTMWK6wD4NPiyKoANayQidIJNN_IIrCvK4Mlctz9XIxkfysqHOxNPUwSVZUq9UCTS4pp387snmxaRa0mmL3cL_u6-WxIiR4bZ_Qw0suu1nfMo7MZekk5zI7bmQP2Q0gIha8gPChwo0LHEgD_5jDGmPebMCKt7D42ABLenWdljtq3Og4BjEkFFUD6GyIcCvg0iFlmfhOnjWIiTD0-_jrU915twlVqo311FMVdCl7QBV0Jsn1oMwuiaKGrSqFwiBGOSmzU7rKQ8BcFuz2OO7de1EAGRkl1NYle5_Xxa4QS2ju2HMyLNtExHzOBAnfMaUJse9k3fWrHQYegQQP7DPXzgMRve-x9DkaSW_rb4SAkzF1x_1snp42wADA3qtgmbxFk3sXzw7TZcWYEGm6ogGONz0HKxQVOYzMJmROcd4Gag0hkG3QP5eGsdk7z5HPJ5X5vREk1vXPy-oXxDNJmWTdbMgESJmp1Oqx4B6bkAlGV54kygTSBWVcHK06s5O8s75fbeKlXLg9GN8gwtpAXgshTjGhT4O8_0_GppmkG46hW-kasnOAyxGo_tVY0KFHeGF_xIv1g1rDiI7x66SPb-auMk0DTtU6_4Xu40K5xnVMR1ChFZlI-Cbn8eymD4Jeh2URvL1eqU4hyeVBDMQRSmKQ03BdSxuRakmsFL6R"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -5930,7 +5930,7 @@
     "mldsaKeys": {
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE": "ukCR0Z_LVwspkNz_U4tpHGM4gD2V8mKT26fWgRmQlMDiFKuUu2-fAORm9E6wX21LTh3h0UfEJxR_Y8MO3kk04AZmT2a_MEq8m3OMtw2BFwC3bGuDL8Kg2vvQWXFVEfzHexcSZrWhlkHdFB0A5nxOg-Yyx68x005fj6vnPhHvXVVrsKlEZg7Gz4gg9cys43n7JlOzbdWNbS9jQ5-fdeBmDax7kzD33XIYKtltxc3YKSYVfH177pNwVLsqdN9wC_P55PTdrtsfnXKm7lSTc9hKZa543buF-Z4GDoNzdyvS9nB_yS7RpFgiFM18-olEtQsGCc95HnHIvhYB6sT_hGqlGMeAm6JOjK6P-DCm6-4UZGW3Sb1w_n95TuPDGvJ4kCL0Gxn-yme9Tc13joy6j-Vj9oNzPrbg5a7M3oXFwYBXDkV-rrSDNopMxzwS4XjPmRi4HWdGN5HNKJN4MFO5wzuAXw0EEb1AAwSYHMs7ErTqFsKElB6DSozEjmu_2qDEvyBkSxExOWSg-SCwzlp0-AzIhzGQRwa6UqBRNcpQVf0XFabQOHnPvjACDDnLOi4dLhhWWMYrLNJUgTcGOrWKCAh5Iweq3PnNoTXB-dzN4GqNf5h4B-QDjwDkSaTCLVJvuyNZo1BZzBljKMnub0V79ws2JJ-KeicYaOeoWaN0ggzHugaoa_jg3321tUqnaqcEiKgP047jPfyVNVpHcOE5mLiwOkdPIAfB7HiZIE0bO8gY59WR-JnqFlY3tjwqbE9y_eUkXFljpu23P2IfEFFzo62vlp7PMbDmUUJPdlaQUbAitnETY3GfBbR2meOQNSODIfzM3frlqbUcWw5myLDz_cR0VcGi6q-Fm7n4Z3xkA_lR9axxCIGT4Tv6A-0yE2VpWUphnXUFZi-UEhU80HWDc5FaFKORCLRixRuM3CllTWS2cDpTKN5d3SaWyILInd8eUWenKetsOQAEN26ulVP87guEbIJGiKGWAoEVB3DoQFLvQQlIxTXyVFuTJI1W03n9sIvpRa0g85D47on98FxbjZl5ZXT3FzyzcfMjst7Ulc58f8UvDz-bjFsCZvVTMWK6wD4NPiyKoANayQidIJNN_IIrCvK4Mlctz9XIxkfysqHOxNPUwSVZUq9UCTS4pp387snmxaRa0mmL3cL_u6-WxIiR4bZ_Qw0suu1nfMo7MZekk5zI7bmQP2Q0gIha8gPChwo0LHEgD_5jDGmPebMCKt7D42ABLenWdljtq3Og4BjEkFFUD6GyIcCvg0iFlmfhOnjWIiTD0-_jrU915twlVqo311FMVdCl7QBV0Jsn1oMwuiaKGrSqFwiBGOSmzU7rKQ8BcFuz2OO7de1EAGRkl1NYle5_Xxa4QS2ju2HMyLNtExHzOBAnfMaUJse9k3fWrHQYegQQP7DPXzgMRve-x9DkaSW_rb4SAkzF1x_1snp42wADA3qtgmbxFk3sXzw7TZcWYEGm6ogGONz0HKxQVOYzMJmROcd4Gag0hkG3QP5eGsdk7z5HPJ5X5vREk1vXPy-oXxDNJmWTdbMgESJmp1Oqx4B6bkAlGV54kygTSBWVcHK06s5O8s75fbeKlXLg9GN8gwtpAXgshTjGhT4O8_0_GppmkG46hW-kasnOAyxGo_tVY0KFHeGF_xIv1g1rDiI7x66SPb-auMk0DTtU6_4Xu40K5xnVMR1ChFZlI-Cbn8eymD4Jeh2URvL1eqU4hyeVBDMQRSmKQ03BdSxuRakmsFL6R"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -6078,7 +6078,7 @@
     "mldsaKeys": {
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE": "ukCR0Z_LVwspkNz_U4tpHGM4gD2V8mKT26fWgRmQlMDiFKuUu2-fAORm9E6wX21LTh3h0UfEJxR_Y8MO3kk04AZmT2a_MEq8m3OMtw2BFwC3bGuDL8Kg2vvQWXFVEfzHexcSZrWhlkHdFB0A5nxOg-Yyx68x005fj6vnPhHvXVVrsKlEZg7Gz4gg9cys43n7JlOzbdWNbS9jQ5-fdeBmDax7kzD33XIYKtltxc3YKSYVfH177pNwVLsqdN9wC_P55PTdrtsfnXKm7lSTc9hKZa543buF-Z4GDoNzdyvS9nB_yS7RpFgiFM18-olEtQsGCc95HnHIvhYB6sT_hGqlGMeAm6JOjK6P-DCm6-4UZGW3Sb1w_n95TuPDGvJ4kCL0Gxn-yme9Tc13joy6j-Vj9oNzPrbg5a7M3oXFwYBXDkV-rrSDNopMxzwS4XjPmRi4HWdGN5HNKJN4MFO5wzuAXw0EEb1AAwSYHMs7ErTqFsKElB6DSozEjmu_2qDEvyBkSxExOWSg-SCwzlp0-AzIhzGQRwa6UqBRNcpQVf0XFabQOHnPvjACDDnLOi4dLhhWWMYrLNJUgTcGOrWKCAh5Iweq3PnNoTXB-dzN4GqNf5h4B-QDjwDkSaTCLVJvuyNZo1BZzBljKMnub0V79ws2JJ-KeicYaOeoWaN0ggzHugaoa_jg3321tUqnaqcEiKgP047jPfyVNVpHcOE5mLiwOkdPIAfB7HiZIE0bO8gY59WR-JnqFlY3tjwqbE9y_eUkXFljpu23P2IfEFFzo62vlp7PMbDmUUJPdlaQUbAitnETY3GfBbR2meOQNSODIfzM3frlqbUcWw5myLDz_cR0VcGi6q-Fm7n4Z3xkA_lR9axxCIGT4Tv6A-0yE2VpWUphnXUFZi-UEhU80HWDc5FaFKORCLRixRuM3CllTWS2cDpTKN5d3SaWyILInd8eUWenKetsOQAEN26ulVP87guEbIJGiKGWAoEVB3DoQFLvQQlIxTXyVFuTJI1W03n9sIvpRa0g85D47on98FxbjZl5ZXT3FzyzcfMjst7Ulc58f8UvDz-bjFsCZvVTMWK6wD4NPiyKoANayQidIJNN_IIrCvK4Mlctz9XIxkfysqHOxNPUwSVZUq9UCTS4pp387snmxaRa0mmL3cL_u6-WxIiR4bZ_Qw0suu1nfMo7MZekk5zI7bmQP2Q0gIha8gPChwo0LHEgD_5jDGmPebMCKt7D42ABLenWdljtq3Og4BjEkFFUD6GyIcCvg0iFlmfhOnjWIiTD0-_jrU915twlVqo311FMVdCl7QBV0Jsn1oMwuiaKGrSqFwiBGOSmzU7rKQ8BcFuz2OO7de1EAGRkl1NYle5_Xxa4QS2ju2HMyLNtExHzOBAnfMaUJse9k3fWrHQYegQQP7DPXzgMRve-x9DkaSW_rb4SAkzF1x_1snp42wADA3qtgmbxFk3sXzw7TZcWYEGm6ogGONz0HKxQVOYzMJmROcd4Gag0hkG3QP5eGsdk7z5HPJ5X5vREk1vXPy-oXxDNJmWTdbMgESJmp1Oqx4B6bkAlGV54kygTSBWVcHK06s5O8s75fbeKlXLg9GN8gwtpAXgshTjGhT4O8_0_GppmkG46hW-kasnOAyxGo_tVY0KFHeGF_xIv1g1rDiI7x66SPb-auMk0DTtU6_4Xu40K5xnVMR1ChFZlI-Cbn8eymD4Jeh2URvL1eqU4hyeVBDMQRSmKQ03BdSxuRakmsFL6R"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ]
    },
@@ -6202,7 +6202,7 @@
     "mldsaKeys": {
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE": "ukCR0Z_LVwspkNz_U4tpHGM4gD2V8mKT26fWgRmQlMDiFKuUu2-fAORm9E6wX21LTh3h0UfEJxR_Y8MO3kk04AZmT2a_MEq8m3OMtw2BFwC3bGuDL8Kg2vvQWXFVEfzHexcSZrWhlkHdFB0A5nxOg-Yyx68x005fj6vnPhHvXVVrsKlEZg7Gz4gg9cys43n7JlOzbdWNbS9jQ5-fdeBmDax7kzD33XIYKtltxc3YKSYVfH177pNwVLsqdN9wC_P55PTdrtsfnXKm7lSTc9hKZa543buF-Z4GDoNzdyvS9nB_yS7RpFgiFM18-olEtQsGCc95HnHIvhYB6sT_hGqlGMeAm6JOjK6P-DCm6-4UZGW3Sb1w_n95TuPDGvJ4kCL0Gxn-yme9Tc13joy6j-Vj9oNzPrbg5a7M3oXFwYBXDkV-rrSDNopMxzwS4XjPmRi4HWdGN5HNKJN4MFO5wzuAXw0EEb1AAwSYHMs7ErTqFsKElB6DSozEjmu_2qDEvyBkSxExOWSg-SCwzlp0-AzIhzGQRwa6UqBRNcpQVf0XFabQOHnPvjACDDnLOi4dLhhWWMYrLNJUgTcGOrWKCAh5Iweq3PnNoTXB-dzN4GqNf5h4B-QDjwDkSaTCLVJvuyNZo1BZzBljKMnub0V79ws2JJ-KeicYaOeoWaN0ggzHugaoa_jg3321tUqnaqcEiKgP047jPfyVNVpHcOE5mLiwOkdPIAfB7HiZIE0bO8gY59WR-JnqFlY3tjwqbE9y_eUkXFljpu23P2IfEFFzo62vlp7PMbDmUUJPdlaQUbAitnETY3GfBbR2meOQNSODIfzM3frlqbUcWw5myLDz_cR0VcGi6q-Fm7n4Z3xkA_lR9axxCIGT4Tv6A-0yE2VpWUphnXUFZi-UEhU80HWDc5FaFKORCLRixRuM3CllTWS2cDpTKN5d3SaWyILInd8eUWenKetsOQAEN26ulVP87guEbIJGiKGWAoEVB3DoQFLvQQlIxTXyVFuTJI1W03n9sIvpRa0g85D47on98FxbjZl5ZXT3FzyzcfMjst7Ulc58f8UvDz-bjFsCZvVTMWK6wD4NPiyKoANayQidIJNN_IIrCvK4Mlctz9XIxkfysqHOxNPUwSVZUq9UCTS4pp387snmxaRa0mmL3cL_u6-WxIiR4bZ_Qw0suu1nfMo7MZekk5zI7bmQP2Q0gIha8gPChwo0LHEgD_5jDGmPebMCKt7D42ABLenWdljtq3Og4BjEkFFUD6GyIcCvg0iFlmfhOnjWIiTD0-_jrU915twlVqo311FMVdCl7QBV0Jsn1oMwuiaKGrSqFwiBGOSmzU7rKQ8BcFuz2OO7de1EAGRkl1NYle5_Xxa4QS2ju2HMyLNtExHzOBAnfMaUJse9k3fWrHQYegQQP7DPXzgMRve-x9DkaSW_rb4SAkzF1x_1snp42wADA3qtgmbxFk3sXzw7TZcWYEGm6ogGONz0HKxQVOYzMJmROcd4Gag0hkG3QP5eGsdk7z5HPJ5X5vREk1vXPy-oXxDNJmWTdbMgESJmp1Oqx4B6bkAlGV54kygTSBWVcHK06s5O8s75fbeKlXLg9GN8gwtpAXgshTjGhT4O8_0_GppmkG46hW-kasnOAyxGo_tVY0KFHeGF_xIv1g1rDiI7x66SPb-auMk0DTtU6_4Xu40K5xnVMR1ChFZlI-Cbn8eymD4Jeh2URvL1eqU4hyeVBDMQRSmKQ03BdSxuRakmsFL6R"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -6358,7 +6358,7 @@
     "mldsaKeys": {
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE": "ukCR0Z_LVwspkNz_U4tpHGM4gD2V8mKT26fWgRmQlMDiFKuUu2-fAORm9E6wX21LTh3h0UfEJxR_Y8MO3kk04AZmT2a_MEq8m3OMtw2BFwC3bGuDL8Kg2vvQWXFVEfzHexcSZrWhlkHdFB0A5nxOg-Yyx68x005fj6vnPhHvXVVrsKlEZg7Gz4gg9cys43n7JlOzbdWNbS9jQ5-fdeBmDax7kzD33XIYKtltxc3YKSYVfH177pNwVLsqdN9wC_P55PTdrtsfnXKm7lSTc9hKZa543buF-Z4GDoNzdyvS9nB_yS7RpFgiFM18-olEtQsGCc95HnHIvhYB6sT_hGqlGMeAm6JOjK6P-DCm6-4UZGW3Sb1w_n95TuPDGvJ4kCL0Gxn-yme9Tc13joy6j-Vj9oNzPrbg5a7M3oXFwYBXDkV-rrSDNopMxzwS4XjPmRi4HWdGN5HNKJN4MFO5wzuAXw0EEb1AAwSYHMs7ErTqFsKElB6DSozEjmu_2qDEvyBkSxExOWSg-SCwzlp0-AzIhzGQRwa6UqBRNcpQVf0XFabQOHnPvjACDDnLOi4dLhhWWMYrLNJUgTcGOrWKCAh5Iweq3PnNoTXB-dzN4GqNf5h4B-QDjwDkSaTCLVJvuyNZo1BZzBljKMnub0V79ws2JJ-KeicYaOeoWaN0ggzHugaoa_jg3321tUqnaqcEiKgP047jPfyVNVpHcOE5mLiwOkdPIAfB7HiZIE0bO8gY59WR-JnqFlY3tjwqbE9y_eUkXFljpu23P2IfEFFzo62vlp7PMbDmUUJPdlaQUbAitnETY3GfBbR2meOQNSODIfzM3frlqbUcWw5myLDz_cR0VcGi6q-Fm7n4Z3xkA_lR9axxCIGT4Tv6A-0yE2VpWUphnXUFZi-UEhU80HWDc5FaFKORCLRixRuM3CllTWS2cDpTKN5d3SaWyILInd8eUWenKetsOQAEN26ulVP87guEbIJGiKGWAoEVB3DoQFLvQQlIxTXyVFuTJI1W03n9sIvpRa0g85D47on98FxbjZl5ZXT3FzyzcfMjst7Ulc58f8UvDz-bjFsCZvVTMWK6wD4NPiyKoANayQidIJNN_IIrCvK4Mlctz9XIxkfysqHOxNPUwSVZUq9UCTS4pp387snmxaRa0mmL3cL_u6-WxIiR4bZ_Qw0suu1nfMo7MZekk5zI7bmQP2Q0gIha8gPChwo0LHEgD_5jDGmPebMCKt7D42ABLenWdljtq3Og4BjEkFFUD6GyIcCvg0iFlmfhOnjWIiTD0-_jrU915twlVqo311FMVdCl7QBV0Jsn1oMwuiaKGrSqFwiBGOSmzU7rKQ8BcFuz2OO7de1EAGRkl1NYle5_Xxa4QS2ju2HMyLNtExHzOBAnfMaUJse9k3fWrHQYegQQP7DPXzgMRve-x9DkaSW_rb4SAkzF1x_1snp42wADA3qtgmbxFk3sXzw7TZcWYEGm6ogGONz0HKxQVOYzMJmROcd4Gag0hkG3QP5eGsdk7z5HPJ5X5vREk1vXPy-oXxDNJmWTdbMgESJmp1Oqx4B6bkAlGV54kygTSBWVcHK06s5O8s75fbeKlXLg9GN8gwtpAXgshTjGhT4O8_0_GppmkG46hW-kasnOAyxGo_tVY0KFHeGF_xIv1g1rDiI7x66SPb-auMk0DTtU6_4Xu40K5xnVMR1ChFZlI-Cbn8eymD4Jeh2URvL1eqU4hyeVBDMQRSmKQ03BdSxuRakmsFL6R"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkmyU9r3zaaKH8pYrEDR1CCEa8pBCWf8ZjAKTaZecqdfEE"
     ],
     "statusLists": {
@@ -6511,7 +6511,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -6632,7 +6632,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "requirePostQuantum": false
@@ -6766,7 +6766,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -6901,7 +6901,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "requirePostQuantum": false
@@ -7050,7 +7050,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -7243,7 +7243,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -7415,7 +7415,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -7563,7 +7563,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -7743,7 +7743,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -8033,7 +8033,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ]
    },
@@ -8134,7 +8134,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "requirePostQuantum": false
@@ -8284,7 +8284,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ]
    },
@@ -8435,7 +8435,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "requirePostQuantum": false
@@ -8542,7 +8542,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -8682,7 +8682,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -8821,7 +8821,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -8961,7 +8961,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -9100,7 +9100,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -9253,7 +9253,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -9413,7 +9413,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ]
    },
@@ -9528,7 +9528,7 @@
      }
     },
     "now": "2026-12-18T23:26:31Z",
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "requirePostQuantum": false
@@ -9653,7 +9653,7 @@
     "mldsaKeys": {
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd": "ukCTI5mHMamReCwVzjRnjStXsOnkWA4-5gjvvurUzOVZ3SnnrqYACE-H4l2OeNmo379NFoZNJioDhXNfCj2ZY9UyAKXGiJ51venl1TasD2MrBHXoIBJa4hkN5X_dkXjSsc_JJQRnpXiLhX8iMQM-T1hLRQPK-o4burZ4RtnS84_UA7UOJBm4bVVB2zavgcz_XU56KGcgABjXFfB9NlGS1N5pklKuWQSMz8ow7g4hLZT_CC2OV2V9Pxd6JYKcMkLThgjgPj6oWjKwDh2jamRQLJEATTqLBWHkVBwW8xTzse6eLXiqmUhQPcHDz7M71cJzCLGJqmTGYMReZsGXr_rKogBIofyuQFOKAHJPFbdUQhSsB5I1avOa1_SsI2YGFzDPKWUi22LfRfmqz1RBKAy50hH7IRYO3hrEgwQsAbeOiiPSdouwhz-npbA6CCvKPujQe5JU8T_Vhw7lWjl5sCVS7W8FW58U9VuHra93m4GO2kZbZ1s8b2yUXH63bxuHNTvv8vpeVldMLRoKO3_25GRnARWBoUe1HCsjRJaOi3oIpHBN3-L_sow62Hndfmiz6tOyCH99D5bXvpESbqb27TcEOlu98AfuZgf1MKWibxSeczbiWvv-co1QqjoKhtNyEwp-lEanN1bXkwCqjzzBpfKo2znOdhFugG6ifDV5j-Y2A0XOZaZ-KMLXIgPqjOLx7al_jMek_3f5YZSaLbGV49-idFDDIRC1iHiitFpaDAy3M-GhEyUwYpwkl02II_OZN8keW-XNsyXUdJMaYHT4L_8JPzi0Da5O-uFC36eN5seAxm0yjLbFG60EcK71yRdTrvOydwN3aT6WdAJeVzUaeGHAAd9u9v8_dBZpVUnlG7c7a6MGkLgMXDrVqpWzP4dgLS4XdD5xZQC0SRtrhGrZZTWkclf4DBkd2ES3z4rOOjA4U-y337SzhBrx3ljRFy8AMNxAtGiS6F-zfBJv2OgRwfo-z0UYhiFdu4umXyrvAXKhJl50QfOUSLAXzjCvIX_vrJsVivFJaC9Uc6xJbi7E_zzDaxkxCU-LbVl42M9VnyW6qb2aWDCM8hRDhYdIBGHtV6Vv4E9IQmQzspEjSLPzDxIlWMyDU2BMtJVcHoYL4Oggi0sq1RX060Cmb6HccRzXORi6kOnO3vCaUoPoS8IdJ4gbes40ohTx9ODC8SQuiwKxvgDfp0VPa_YZSrHy-Alg5ft3mwM0eVjvtBkxIxQqjEOAKnq8sVKUCRww63WdL8wBCWQQbMZLCra3vVLyDzgY6b9KXBoNHMxISNIEE9Z6_L9S1VBeq9_XQtXrySoJxkCF3nuiB1bBpK6zqmKYHLpCzuRIbjrLR4SiJhboMuYURAha2YQInCBcfGuUtx2MOOsxG1A6_i4lvlejZnGyWwO9GGi5QSsXByDxaOvM7jnQCgI581tJlGbr9LmS6C1Zqlx-5DS7waeomXtjeko1mDNfw0dztsq8trWm6oIhvcZiSsMNyoZl7U-pe3JHtTSv39t2PIfNYj7txHAzJXhIKnThMqWZk8ka8I_FOB1dmg7JdFCrBxdYZ87dl6to4HF8mvLUmwatzU3YiXgZiY4RumfnDICDI1pYTkWKp4AMHRCiB-QiimdJhvzAKzTSZRThJuXNQCeUS7CRhJeGbX60ctRDfAlU4XHmbLq7ut95w66mbaNxTuv_SyTTs0usjdD4ylZy7zO2PZN536fIK3JMzF70zPKGFmQYMyMQeT6MX2fOm7sKVbARh"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -9822,7 +9822,7 @@
     "mldsaKeys": {
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd": "ukCTI5mHMamReCwVzjRnjStXsOnkWA4-5gjvvurUzOVZ3SnnrqYACE-H4l2OeNmo379NFoZNJioDhXNfCj2ZY9UyAKXGiJ51venl1TasD2MrBHXoIBJa4hkN5X_dkXjSsc_JJQRnpXiLhX8iMQM-T1hLRQPK-o4burZ4RtnS84_UA7UOJBm4bVVB2zavgcz_XU56KGcgABjXFfB9NlGS1N5pklKuWQSMz8ow7g4hLZT_CC2OV2V9Pxd6JYKcMkLThgjgPj6oWjKwDh2jamRQLJEATTqLBWHkVBwW8xTzse6eLXiqmUhQPcHDz7M71cJzCLGJqmTGYMReZsGXr_rKogBIofyuQFOKAHJPFbdUQhSsB5I1avOa1_SsI2YGFzDPKWUi22LfRfmqz1RBKAy50hH7IRYO3hrEgwQsAbeOiiPSdouwhz-npbA6CCvKPujQe5JU8T_Vhw7lWjl5sCVS7W8FW58U9VuHra93m4GO2kZbZ1s8b2yUXH63bxuHNTvv8vpeVldMLRoKO3_25GRnARWBoUe1HCsjRJaOi3oIpHBN3-L_sow62Hndfmiz6tOyCH99D5bXvpESbqb27TcEOlu98AfuZgf1MKWibxSeczbiWvv-co1QqjoKhtNyEwp-lEanN1bXkwCqjzzBpfKo2znOdhFugG6ifDV5j-Y2A0XOZaZ-KMLXIgPqjOLx7al_jMek_3f5YZSaLbGV49-idFDDIRC1iHiitFpaDAy3M-GhEyUwYpwkl02II_OZN8keW-XNsyXUdJMaYHT4L_8JPzi0Da5O-uFC36eN5seAxm0yjLbFG60EcK71yRdTrvOydwN3aT6WdAJeVzUaeGHAAd9u9v8_dBZpVUnlG7c7a6MGkLgMXDrVqpWzP4dgLS4XdD5xZQC0SRtrhGrZZTWkclf4DBkd2ES3z4rOOjA4U-y337SzhBrx3ljRFy8AMNxAtGiS6F-zfBJv2OgRwfo-z0UYhiFdu4umXyrvAXKhJl50QfOUSLAXzjCvIX_vrJsVivFJaC9Uc6xJbi7E_zzDaxkxCU-LbVl42M9VnyW6qb2aWDCM8hRDhYdIBGHtV6Vv4E9IQmQzspEjSLPzDxIlWMyDU2BMtJVcHoYL4Oggi0sq1RX060Cmb6HccRzXORi6kOnO3vCaUoPoS8IdJ4gbes40ohTx9ODC8SQuiwKxvgDfp0VPa_YZSrHy-Alg5ft3mwM0eVjvtBkxIxQqjEOAKnq8sVKUCRww63WdL8wBCWQQbMZLCra3vVLyDzgY6b9KXBoNHMxISNIEE9Z6_L9S1VBeq9_XQtXrySoJxkCF3nuiB1bBpK6zqmKYHLpCzuRIbjrLR4SiJhboMuYURAha2YQInCBcfGuUtx2MOOsxG1A6_i4lvlejZnGyWwO9GGi5QSsXByDxaOvM7jnQCgI581tJlGbr9LmS6C1Zqlx-5DS7waeomXtjeko1mDNfw0dztsq8trWm6oIhvcZiSsMNyoZl7U-pe3JHtTSv39t2PIfNYj7txHAzJXhIKnThMqWZk8ka8I_FOB1dmg7JdFCrBxdYZ87dl6to4HF8mvLUmwatzU3YiXgZiY4RumfnDICDI1pYTkWKp4AMHRCiB-QiimdJhvzAKzTSZRThJuXNQCeUS7CRhJeGbX60ctRDfAlU4XHmbLq7ut95w66mbaNxTuv_SyTTs0usjdD4ylZy7zO2PZN536fIK3JMzF70zPKGFmQYMyMQeT6MX2fOm7sKVbARh"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -9970,7 +9970,7 @@
     "mldsaKeys": {
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd": "ukCTI5mHMamReCwVzjRnjStXsOnkWA4-5gjvvurUzOVZ3SnnrqYACE-H4l2OeNmo379NFoZNJioDhXNfCj2ZY9UyAKXGiJ51venl1TasD2MrBHXoIBJa4hkN5X_dkXjSsc_JJQRnpXiLhX8iMQM-T1hLRQPK-o4burZ4RtnS84_UA7UOJBm4bVVB2zavgcz_XU56KGcgABjXFfB9NlGS1N5pklKuWQSMz8ow7g4hLZT_CC2OV2V9Pxd6JYKcMkLThgjgPj6oWjKwDh2jamRQLJEATTqLBWHkVBwW8xTzse6eLXiqmUhQPcHDz7M71cJzCLGJqmTGYMReZsGXr_rKogBIofyuQFOKAHJPFbdUQhSsB5I1avOa1_SsI2YGFzDPKWUi22LfRfmqz1RBKAy50hH7IRYO3hrEgwQsAbeOiiPSdouwhz-npbA6CCvKPujQe5JU8T_Vhw7lWjl5sCVS7W8FW58U9VuHra93m4GO2kZbZ1s8b2yUXH63bxuHNTvv8vpeVldMLRoKO3_25GRnARWBoUe1HCsjRJaOi3oIpHBN3-L_sow62Hndfmiz6tOyCH99D5bXvpESbqb27TcEOlu98AfuZgf1MKWibxSeczbiWvv-co1QqjoKhtNyEwp-lEanN1bXkwCqjzzBpfKo2znOdhFugG6ifDV5j-Y2A0XOZaZ-KMLXIgPqjOLx7al_jMek_3f5YZSaLbGV49-idFDDIRC1iHiitFpaDAy3M-GhEyUwYpwkl02II_OZN8keW-XNsyXUdJMaYHT4L_8JPzi0Da5O-uFC36eN5seAxm0yjLbFG60EcK71yRdTrvOydwN3aT6WdAJeVzUaeGHAAd9u9v8_dBZpVUnlG7c7a6MGkLgMXDrVqpWzP4dgLS4XdD5xZQC0SRtrhGrZZTWkclf4DBkd2ES3z4rOOjA4U-y337SzhBrx3ljRFy8AMNxAtGiS6F-zfBJv2OgRwfo-z0UYhiFdu4umXyrvAXKhJl50QfOUSLAXzjCvIX_vrJsVivFJaC9Uc6xJbi7E_zzDaxkxCU-LbVl42M9VnyW6qb2aWDCM8hRDhYdIBGHtV6Vv4E9IQmQzspEjSLPzDxIlWMyDU2BMtJVcHoYL4Oggi0sq1RX060Cmb6HccRzXORi6kOnO3vCaUoPoS8IdJ4gbes40ohTx9ODC8SQuiwKxvgDfp0VPa_YZSrHy-Alg5ft3mwM0eVjvtBkxIxQqjEOAKnq8sVKUCRww63WdL8wBCWQQbMZLCra3vVLyDzgY6b9KXBoNHMxISNIEE9Z6_L9S1VBeq9_XQtXrySoJxkCF3nuiB1bBpK6zqmKYHLpCzuRIbjrLR4SiJhboMuYURAha2YQInCBcfGuUtx2MOOsxG1A6_i4lvlejZnGyWwO9GGi5QSsXByDxaOvM7jnQCgI581tJlGbr9LmS6C1Zqlx-5DS7waeomXtjeko1mDNfw0dztsq8trWm6oIhvcZiSsMNyoZl7U-pe3JHtTSv39t2PIfNYj7txHAzJXhIKnThMqWZk8ka8I_FOB1dmg7JdFCrBxdYZ87dl6to4HF8mvLUmwatzU3YiXgZiY4RumfnDICDI1pYTkWKp4AMHRCiB-QiimdJhvzAKzTSZRThJuXNQCeUS7CRhJeGbX60ctRDfAlU4XHmbLq7ut95w66mbaNxTuv_SyTTs0usjdD4ylZy7zO2PZN536fIK3JMzF70zPKGFmQYMyMQeT6MX2fOm7sKVbARh"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ]
    },
@@ -10094,7 +10094,7 @@
     "mldsaKeys": {
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd": "ukCTI5mHMamReCwVzjRnjStXsOnkWA4-5gjvvurUzOVZ3SnnrqYACE-H4l2OeNmo379NFoZNJioDhXNfCj2ZY9UyAKXGiJ51venl1TasD2MrBHXoIBJa4hkN5X_dkXjSsc_JJQRnpXiLhX8iMQM-T1hLRQPK-o4burZ4RtnS84_UA7UOJBm4bVVB2zavgcz_XU56KGcgABjXFfB9NlGS1N5pklKuWQSMz8ow7g4hLZT_CC2OV2V9Pxd6JYKcMkLThgjgPj6oWjKwDh2jamRQLJEATTqLBWHkVBwW8xTzse6eLXiqmUhQPcHDz7M71cJzCLGJqmTGYMReZsGXr_rKogBIofyuQFOKAHJPFbdUQhSsB5I1avOa1_SsI2YGFzDPKWUi22LfRfmqz1RBKAy50hH7IRYO3hrEgwQsAbeOiiPSdouwhz-npbA6CCvKPujQe5JU8T_Vhw7lWjl5sCVS7W8FW58U9VuHra93m4GO2kZbZ1s8b2yUXH63bxuHNTvv8vpeVldMLRoKO3_25GRnARWBoUe1HCsjRJaOi3oIpHBN3-L_sow62Hndfmiz6tOyCH99D5bXvpESbqb27TcEOlu98AfuZgf1MKWibxSeczbiWvv-co1QqjoKhtNyEwp-lEanN1bXkwCqjzzBpfKo2znOdhFugG6ifDV5j-Y2A0XOZaZ-KMLXIgPqjOLx7al_jMek_3f5YZSaLbGV49-idFDDIRC1iHiitFpaDAy3M-GhEyUwYpwkl02II_OZN8keW-XNsyXUdJMaYHT4L_8JPzi0Da5O-uFC36eN5seAxm0yjLbFG60EcK71yRdTrvOydwN3aT6WdAJeVzUaeGHAAd9u9v8_dBZpVUnlG7c7a6MGkLgMXDrVqpWzP4dgLS4XdD5xZQC0SRtrhGrZZTWkclf4DBkd2ES3z4rOOjA4U-y337SzhBrx3ljRFy8AMNxAtGiS6F-zfBJv2OgRwfo-z0UYhiFdu4umXyrvAXKhJl50QfOUSLAXzjCvIX_vrJsVivFJaC9Uc6xJbi7E_zzDaxkxCU-LbVl42M9VnyW6qb2aWDCM8hRDhYdIBGHtV6Vv4E9IQmQzspEjSLPzDxIlWMyDU2BMtJVcHoYL4Oggi0sq1RX060Cmb6HccRzXORi6kOnO3vCaUoPoS8IdJ4gbes40ohTx9ODC8SQuiwKxvgDfp0VPa_YZSrHy-Alg5ft3mwM0eVjvtBkxIxQqjEOAKnq8sVKUCRww63WdL8wBCWQQbMZLCra3vVLyDzgY6b9KXBoNHMxISNIEE9Z6_L9S1VBeq9_XQtXrySoJxkCF3nuiB1bBpK6zqmKYHLpCzuRIbjrLR4SiJhboMuYURAha2YQInCBcfGuUtx2MOOsxG1A6_i4lvlejZnGyWwO9GGi5QSsXByDxaOvM7jnQCgI581tJlGbr9LmS6C1Zqlx-5DS7waeomXtjeko1mDNfw0dztsq8trWm6oIhvcZiSsMNyoZl7U-pe3JHtTSv39t2PIfNYj7txHAzJXhIKnThMqWZk8ka8I_FOB1dmg7JdFCrBxdYZ87dl6to4HF8mvLUmwatzU3YiXgZiY4RumfnDICDI1pYTkWKp4AMHRCiB-QiimdJhvzAKzTSZRThJuXNQCeUS7CRhJeGbX60ctRDfAlU4XHmbLq7ut95w66mbaNxTuv_SyTTs0usjdD4ylZy7zO2PZN536fIK3JMzF70zPKGFmQYMyMQeT6MX2fOm7sKVbARh"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -10250,7 +10250,7 @@
     "mldsaKeys": {
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd": "ukCTI5mHMamReCwVzjRnjStXsOnkWA4-5gjvvurUzOVZ3SnnrqYACE-H4l2OeNmo379NFoZNJioDhXNfCj2ZY9UyAKXGiJ51venl1TasD2MrBHXoIBJa4hkN5X_dkXjSsc_JJQRnpXiLhX8iMQM-T1hLRQPK-o4burZ4RtnS84_UA7UOJBm4bVVB2zavgcz_XU56KGcgABjXFfB9NlGS1N5pklKuWQSMz8ow7g4hLZT_CC2OV2V9Pxd6JYKcMkLThgjgPj6oWjKwDh2jamRQLJEATTqLBWHkVBwW8xTzse6eLXiqmUhQPcHDz7M71cJzCLGJqmTGYMReZsGXr_rKogBIofyuQFOKAHJPFbdUQhSsB5I1avOa1_SsI2YGFzDPKWUi22LfRfmqz1RBKAy50hH7IRYO3hrEgwQsAbeOiiPSdouwhz-npbA6CCvKPujQe5JU8T_Vhw7lWjl5sCVS7W8FW58U9VuHra93m4GO2kZbZ1s8b2yUXH63bxuHNTvv8vpeVldMLRoKO3_25GRnARWBoUe1HCsjRJaOi3oIpHBN3-L_sow62Hndfmiz6tOyCH99D5bXvpESbqb27TcEOlu98AfuZgf1MKWibxSeczbiWvv-co1QqjoKhtNyEwp-lEanN1bXkwCqjzzBpfKo2znOdhFugG6ifDV5j-Y2A0XOZaZ-KMLXIgPqjOLx7al_jMek_3f5YZSaLbGV49-idFDDIRC1iHiitFpaDAy3M-GhEyUwYpwkl02II_OZN8keW-XNsyXUdJMaYHT4L_8JPzi0Da5O-uFC36eN5seAxm0yjLbFG60EcK71yRdTrvOydwN3aT6WdAJeVzUaeGHAAd9u9v8_dBZpVUnlG7c7a6MGkLgMXDrVqpWzP4dgLS4XdD5xZQC0SRtrhGrZZTWkclf4DBkd2ES3z4rOOjA4U-y337SzhBrx3ljRFy8AMNxAtGiS6F-zfBJv2OgRwfo-z0UYhiFdu4umXyrvAXKhJl50QfOUSLAXzjCvIX_vrJsVivFJaC9Uc6xJbi7E_zzDaxkxCU-LbVl42M9VnyW6qb2aWDCM8hRDhYdIBGHtV6Vv4E9IQmQzspEjSLPzDxIlWMyDU2BMtJVcHoYL4Oggi0sq1RX060Cmb6HccRzXORi6kOnO3vCaUoPoS8IdJ4gbes40ohTx9ODC8SQuiwKxvgDfp0VPa_YZSrHy-Alg5ft3mwM0eVjvtBkxIxQqjEOAKnq8sVKUCRww63WdL8wBCWQQbMZLCra3vVLyDzgY6b9KXBoNHMxISNIEE9Z6_L9S1VBeq9_XQtXrySoJxkCF3nuiB1bBpK6zqmKYHLpCzuRIbjrLR4SiJhboMuYURAha2YQInCBcfGuUtx2MOOsxG1A6_i4lvlejZnGyWwO9GGi5QSsXByDxaOvM7jnQCgI581tJlGbr9LmS6C1Zqlx-5DS7waeomXtjeko1mDNfw0dztsq8trWm6oIhvcZiSsMNyoZl7U-pe3JHtTSv39t2PIfNYj7txHAzJXhIKnThMqWZk8ka8I_FOB1dmg7JdFCrBxdYZ87dl6to4HF8mvLUmwatzU3YiXgZiY4RumfnDICDI1pYTkWKp4AMHRCiB-QiimdJhvzAKzTSZRThJuXNQCeUS7CRhJeGbX60ctRDfAlU4XHmbLq7ut95w66mbaNxTuv_SyTTs0usjdD4ylZy7zO2PZN536fIK3JMzF70zPKGFmQYMyMQeT6MX2fOm7sKVbARh"
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:key:z6MkpvLgXv3C5m5kVBxdm2fKNFA31UYXyvLnFX8jJdRXwUfd"
     ],
     "statusLists": {
@@ -10403,7 +10403,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -10524,7 +10524,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "requirePostQuantum": false
@@ -10658,7 +10658,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -10793,7 +10793,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "requirePostQuantum": false
@@ -10942,7 +10942,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -11135,7 +11135,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -11307,7 +11307,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ]
    },
@@ -11455,7 +11455,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {
@@ -11635,7 +11635,7 @@
       ]
      }
     },
-    "trustedRoots": [
+    "trustedRoot": [
      "did:web:company.example"
     ],
     "statusLists": {

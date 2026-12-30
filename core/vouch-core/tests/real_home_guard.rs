@@ -81,7 +81,9 @@ fn no_test_reaches_the_real_home_folder() {
             continue;
         };
         let store = code.contains("identity_store") && STORE_PATHS.iter().any(|p| code.contains(p));
-        let uses = store || HOME_PATHS.iter().any(|p| code.contains(p)) || saves_to_the_default_folder(&code);
+        let uses = store
+            || HOME_PATHS.iter().any(|p| code.contains(p))
+            || saves_to_the_default_folder(&code);
         if !uses {
             continue;
         }
@@ -95,7 +97,10 @@ fn no_test_reaches_the_real_home_folder() {
         "these tests run a path that reads the home folder without a temp HOME or \
          VOUCH_DIR (or their own env): {reaching:#?}"
     );
-    assert!(seen > 0, "the scan found no test that uses the saved identity");
+    assert!(
+        seen > 0,
+        "the scan found no test that uses the saved identity"
+    );
 }
 
 #[cfg(feature = "identity-store")]

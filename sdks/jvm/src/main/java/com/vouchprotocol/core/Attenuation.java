@@ -12,7 +12,7 @@ public final class Attenuation {
     /** What a chain is checked against. */
     public static final class Options {
         /** Null: the caller anchors trust elsewhere. Empty: nobody. */
-        public List<String> trustedRoots;
+        public List<String> trustedRoot;
         public List<Long> revokedIndices;
         public Long maxDepth;
         public Long maxCumulativeTtlSeconds;
@@ -61,7 +61,7 @@ public final class Attenuation {
             links.add(read);
         }
         Map<String, Object> request = map("chain", links);
-        if (options.trustedRoots != null) request.put("trustedRoots", options.trustedRoots);
+        if (options.trustedRoot != null) request.put("trustedRoot", options.trustedRoot);
         if (options.revokedIndices != null && !options.revokedIndices.isEmpty()) {
             request.put("revokedIndices", options.revokedIndices);
         }

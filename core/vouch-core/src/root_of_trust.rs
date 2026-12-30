@@ -558,7 +558,7 @@ pub fn verify_identity_chain(
     // the pinned root (the other SDKs start it at the roots their caller pins).
     let roots = [trusted_root.to_string()];
     let chain = crate::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         mldsa_keys: Some(&post_quantum.mldsa_keys),
         require_pq: post_quantum.require,
         ..Default::default()
@@ -567,7 +567,10 @@ pub fn verify_identity_chain(
         crate::credentials::verify_with_keys_required(
             action_cred,
             &key,
-            post_quantum.mldsa_keys.get(&action_issuer).map(Vec::as_slice),
+            post_quantum
+                .mldsa_keys
+                .get(&action_issuer)
+                .map(Vec::as_slice),
             post_quantum.require,
             now_iso,
             clock_skew_seconds,
@@ -704,12 +707,10 @@ fn verify_trust_credential(
     let (proof, set) = match obj.get("proof") {
         Some(Value::Object(p)) => (p, None),
         Some(Value::Array(items)) => match crate::hybrid::set_members(items) {
-            Some(m) if m.slhdsa128.is_none() && m.mldsa.is_some() => {
-                match m.eddsa.as_object() {
-                    Some(p) => (p, Some(m)),
-                    None => return reason("proof_malformed"),
-                }
-            }
+            Some(m) if m.slhdsa128.is_none() && m.mldsa.is_some() => match m.eddsa.as_object() {
+                Some(p) => (p, Some(m)),
+                None => return reason("proof_malformed"),
+            },
             _ => return reason("proof_malformed"),
         },
         _ => return reason("no_proof"),
@@ -1264,11 +1265,7 @@ fn sign_json(request: &Value) -> Result<Value> {
     let post_quantum = match request.get("postQuantum") {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => *b,
-        Some(_) => {
-            return Err(CoreError::Json(
-                "postQuantum must be true or false".into(),
-            ))
-        }
+        Some(_) => return Err(CoreError::Json("postQuantum must be true or false".into())),
     };
     let credential = match request.get("credential") {
         Some(c @ Value::Object(o)) if !o.contains_key("proof") => c,

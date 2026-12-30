@@ -335,7 +335,7 @@ func ValidateChain(chain []interface{}, trustedRoots []string, revoked []int, bu
 	}
 	request := map[string]interface{}{"chain": chain, "nowIso": nowIso, "clockSkewSeconds": skew}
 	if trustedRoots != nil {
-		request["trustedRoots"] = trustedRoots
+		request["trustedRoot"] = trustedRoots
 	}
 	if revoked != nil {
 		request["revokedIndices"] = revoked
@@ -356,7 +356,7 @@ func ValidateChain(chain []interface{}, trustedRoots []string, revoked []int, bu
 
 // ValidateChainJSON is ValidateChain as JSON text in and out.
 //
-// Request: {"chain": [...], "trustedRoots"?: [str], "revokedIndices"?: [int],
+// Request: {"chain": [...], "trustedRoot"?: [str], "revokedIndices"?: [int],
 // "budget"?: {"maxDepth"?: int, "maxCumulativeTtlSeconds"?: int}, "nowIso":
 // str, "clockSkewSeconds"?: int}. An option that is present must be well
 // formed (null included); NaN and Infinity are not JSON.

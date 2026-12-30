@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,audit,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,audit,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,job,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -1245,7 +1245,7 @@
       "path": "revoke",
       "summary": "Stop an agent, or one grant, at this server, or list what is stopped",
       "description": "",
-      "usage": "vouch revoke [-h] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
+      "usage": "vouch revoke [-h] [--vitals URL] [--vitals-did DID] [--undo] [--list [FILE]] [--new-list] [--refresh] [--policy FILE] [what]",
       "group": false,
       "source": "python",
       "options": [
@@ -1253,10 +1253,36 @@
           "name": "what",
           "flags": [],
           "positional": true,
-          "help": "The agent's DID, or the file its grant is in. With nothing, show the list",
+          "help": "The agent's DID, the file its grant is in, a job card file, or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
           "required": false,
           "repeatable": false,
           "takesValue": true
+        },
+        {
+          "name": "--vitals URL",
+          "flags": [
+            "--vitals"
+          ],
+          "positional": false,
+          "help": "With a job card file: also stop the job at the vitals service that counts it for its servers (vouch vitals --counter)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with a job card file when the job's guards run on several servers and count at one vitals service. The stop is signed with your key and sent there, and every server refuses the job's calls from the next one on.",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "--vitals-did DID",
+          "flags": [
+            "--vitals-did"
+          ],
+          "positional": false,
+          "help": "With --vitals, when the card does not name its vitals service: the did:key `vouch vitals` prints when it starts. Its answers must be signed by this DID",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--undo",
@@ -1328,6 +1354,11 @@
         {
           "command": "vouch revoke grant.json",
           "says": "Take back one grant, and every grant made from it.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke robot-card.stop.json",
+          "says": "On a device that counts a job on its own: stop the job there with the owner's signed stop file.",
           "runs": false
         },
         {
@@ -3044,6 +3075,253 @@
       ]
     },
     {
+      "path": "job",
+      "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
+      "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its card file>.",
+      "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "prompt",
+          "flags": [],
+          "positional": true,
+          "help": "What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; resume DID PAUSE_ID; inbox; or: watch <card file>",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--limits FILE",
+          "flags": [
+            "--limits"
+          ],
+          "positional": false,
+          "help": "Your own limits for the job, as job card YAML (free, limited, ask_first). Without it, the prompt gives a draft card for you to check",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it for most jobs: write the job's limits yourself, as job card YAML (free, limited, ask_first), and the card is made from them alone. It lasts one hour unless you add ends_in. Without it, the prompt and --tools give a draft card for you to check: word rules, no model, and it does not understand the prompt."
+        },
+        {
+          "name": "--tools FILE",
+          "flags": [
+            "--tools"
+          ],
+          "positional": false,
+          "help": "The agent's tools, as a JSON list",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label."
+        },
+        {
+          "name": "--contacts FILE",
+          "flags": [
+            "--contacts"
+          ],
+          "positional": false,
+          "help": "Your contacts, as a JSON list of {name, values}",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{\"name\": \"Asha\", \"values\": {\"email\": \"asha@acme.com\"}}]."
+        },
+        {
+          "name": "--workspace DIR",
+          "flags": [
+            "--workspace"
+          ],
+          "positional": false,
+          "help": "The folder file tools stay inside, and where the agent runs (default: here)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there."
+        },
+        {
+          "name": "--ro PATH",
+          "flags": [
+            "--ro"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may read",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent must read a folder outside its workspace, such as data it works on."
+        },
+        {
+          "name": "--rx PATH",
+          "flags": [
+            "--rx"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may read and run (an interpreter or toolchain)",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment."
+        },
+        {
+          "name": "--rw PATH",
+          "flags": [
+            "--rw"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may change",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent must change files outside its workspace. Keep it rare: the fence only protects what you leave out."
+        },
+        {
+          "name": "--target TARGET",
+          "flags": [
+            "--target"
+          ],
+          "positional": false,
+          "help": "The guard's target name (default: default)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "default",
+          "useWhen": "Give the name your guard uses as its target. A call signed for one target is not taken at another."
+        },
+        {
+          "name": "--job ID",
+          "flags": [
+            "--job"
+          ],
+          "positional": false,
+          "help": "The job (st_...), for approve, --export and the view",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve, --export or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one."
+        },
+        {
+          "name": "--export N",
+          "flags": [
+            "--export"
+          ],
+          "positional": false,
+          "help": "Write waiting request N to a file, to carry to the owner (a device on its own)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on a device that counts on its own, with no link to the owner, when a call waits for the owner's yes. It writes request N to a file and prints the command the owner runs on it."
+        },
+        {
+          "name": "--import FILE",
+          "flags": [
+            "--import"
+          ],
+          "positional": false,
+          "help": "Keep the owner's yes from a file at this counter, so that call goes through once",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on the device when the owner's yes file comes back. The yes is checked, then kept, and the agent's next try of that exact call goes through, once."
+        },
+        {
+          "name": "--file FILE",
+          "flags": [
+            "--file"
+          ],
+          "positional": false,
+          "help": "With approve: sign your yes to a request file, as a file, with no connection",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve when a request came as a file, such as from a drone with no link. You see the exact call, and your yes is written as a file to carry back. A yes for a device lasts until the card ends, and only that device can use it."
+        },
+        {
+          "name": "--vitals URL",
+          "flags": [
+            "--vitals"
+          ],
+          "positional": false,
+          "help": "With approve, unfreeze, pause, resume, inbox or watch: the vitals service that counts the job for its servers (vouch vitals --counter); give --card too, except for watch. Default for watch: http://127.0.0.1:8088",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve when the job's guards run on several servers and count at one vitals service. Your yes is kept there and used once, at whichever server the call comes to. Give --card too. Use it with watch to follow the job's family at that vitals service."
+        },
+        {
+          "name": "--once",
+          "flags": [
+            "--once"
+          ],
+          "positional": false,
+          "help": "With watch: print the family once and stop, instead of following it live",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with watch to print the job's family once and stop, for a script or a log, instead of following it live."
+        },
+        {
+          "name": "--card FILE",
+          "flags": [
+            "--card"
+          ],
+          "positional": false,
+          "help": "With --vitals: the job's card file",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve --vitals: the card file of the job, so the request is read and your yes is signed for that card."
+        },
+        {
+          "name": "--vitals-did DID",
+          "flags": [
+            "--vitals-did"
+          ],
+          "positional": false,
+          "help": "With --vitals, when the card does not name its vitals service: the did:key `vouch vitals` prints when it starts. Its answers must be signed by this DID",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with --vitals when the card does not name its vitals service. Give the did:key that vouch vitals prints when it starts. Only answers signed by that DID are believed, so a program in between cannot answer for it."
+        },
+        {
+          "name": "--unlocked-owner-key",
+          "flags": [
+            "--unlocked-owner-key"
+          ],
+          "positional": false,
+          "help": "Sign with your key even though it is not locked with a passphrase",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key has no passphrase, and you accept the risk: the agent runs as you and could read that key. The card then says so."
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch job \"Fix the login bug and email Asha when done\" --tools tools.json -- python agent.py",
+          "says": "Turn the prompt into a job card, show it, and run the agent under it on Yes.",
+          "runs": false
+        },
+        {
+          "command": "vouch job",
+          "says": "Show the jobs on this computer, their counts and waiting requests.",
+          "runs": false
+        },
+        {
+          "command": "vouch job approve 7",
+          "says": "Say yes to request 7, once, for that exact call.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke ~/.vouch/jobs/st_.../card.json",
+          "says": "Stop a job: every call under its card is refused.",
+          "runs": false
+        }
+      ],
+      "newIn": "4.5.0"
+    },
+    {
       "path": "connect",
       "summary": "Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
       "description": "Stand between an AI assistant (Codex, Claude Code, any MCP client) and a protected MCP server (such as one for your files or GitHub), and sign each tool call on the way. In a terminal it connects, shows what each tool's calls are signed for, saves that, and prints the line that adds it to your AI assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the saved connections.",
@@ -3771,7 +4049,7 @@
       "path": "vitals",
       "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
       "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--mldsa-key DID=KEY] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -3927,6 +4205,30 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it when a lapsed session should stay closed until POST /reset clears it, also after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions fill the room for agents you did not list, new ones are turned away: send POST /reset {\"unlisted_lapsed\": true}, or list your agents in heartbeat.vitalsService.agents."
+        },
+        {
+          "name": "--counter",
+          "flags": [
+            "--counter"
+          ],
+          "positional": false,
+          "help": "Count job card calls for guards on other servers (POST /count), in one store kept in the data folder, so the whole family of agents shares one set of limits. The store id it prints at start goes in the card's countedAt.store. Only cards signed by a --trusted-authority are counted. Listening beyond this machine needs VOUCH_VITALS_COUNT_TOKEN, which each guard sends as a bearer token",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when the guards of one job run on different servers: each one counts the job card's limits here, so the whole family of agents shares one set. Start one vitals service for each job, and put the store id it prints in the card."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "With --counter: the ML-DSA public key of a --trusted-authority that owns job cards counted here (repeat for several). A did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Without it, the key the card names is used",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses and stops signed with that very key count here. Give the key vouch whoami --mldsa-key prints for the owner."
         },
         {
           "name": "--data-dir DATA_DIR",

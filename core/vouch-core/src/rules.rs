@@ -1225,6 +1225,31 @@ impl RuleSet {
             .map_or(&[], |&at| self.blocks[at].1.as_slice())
     }
 
+    /// The tiers of the entries that allow `action` on `target` for `did`
+    /// (`None`: only the `"*"` block), on any resource. `target` `None`
+    /// matches any target. An entry with no tier gives `None` in the list.
+    /// Empty: no entry allows the action at all. The job card suggester
+    /// reads this as the owner's standing rules.
+    pub fn action_tiers(
+        &self,
+        did: Option<&str>,
+        action: &str,
+        target: Option<&str>,
+    ) -> Vec<Option<String>> {
+        let own = match did {
+            Some(d) if d != ANY => self.entries(d),
+            _ => &[],
+        };
+        own.iter()
+            .chain(self.entries(ANY))
+            .filter(|rule| {
+                (rule.action == ANY || rule.action == action)
+                    && target.map_or(true, |t| rule.target == ANY || rule.target == t)
+            })
+            .map(|rule| rule.tier.clone())
+            .collect()
+    }
+
     /// The rules as they are written in a policy, with every default filled in.
     pub fn to_json(&self) -> Value {
         let entry = |rule: &Rule| {

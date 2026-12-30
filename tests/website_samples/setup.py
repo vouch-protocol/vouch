@@ -235,3 +235,15 @@ _add(
 )
 _add("sign_tools", "from vouch.integrations.langchain import sign_tools")
 _add("request", "class request:\n    headers = {}")
+_add(
+    "crm_lookup",
+    "def crm_lookup(customer_id: str) -> str:\n    return 'found ' + customer_id",
+)
+_add("send_email", "def send_email(to: str, body: str) -> str:\n    return 'sent'")
+_add("show_and_ask", "def show_and_ask(screen):\n    return True")
+_add(
+    "card",
+    "card = owner.job_card('Look up 20 customers and email Asha', to=agent.did, "
+    "tools=[crm_lookup, send_email], target='acme-dev', approve=lambda screen, body: True)",
+    ["owner", "agent", "crm_lookup", "send_email"],
+)

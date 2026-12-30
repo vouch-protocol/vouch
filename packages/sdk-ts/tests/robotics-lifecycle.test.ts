@@ -274,10 +274,6 @@ describe('key rotation round-trip and history', () => {
       robotDid: ROBOT,
       newKeyMultibase: k2.multikey,
     });
-    const publicKeys: Record<string, crypto.KeyObject> = {
-      [k0.multikey]: k0.pub,
-      [k1.multikey]: k1.pub,
-    };
     const res = verifyKeyHistory([r1, r2], k0.multikey);
     expect(res.ok).toBe(true);
     expect(res.currentKey).toBe(k2.multikey);
@@ -297,11 +293,6 @@ describe('key rotation round-trip and history', () => {
       robotDid: ROBOT,
       newKeyMultibase: k0.multikey,
     });
-    const publicKeys: Record<string, crypto.KeyObject> = {
-      [k0.multikey]: k0.pub,
-      [k1.multikey]: k1.pub,
-      [k2.multikey]: k2.pub,
-    };
     const res = verifyKeyHistory([r1, r2], k0.multikey);
     expect(res.ok).toBe(false);
   });

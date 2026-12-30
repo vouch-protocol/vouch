@@ -314,15 +314,11 @@ impl Rules {
     /// Who you trust to start a chain: one DID, or a list. They may call, and
     /// so may everyone they gave a permission to.
     pub fn trusted_root(self, dids: impl Into<DidList>) -> Self {
-        const TWICE: &str =
-            "name the trusted root once, as trusted_root or trusted_roots, not both";
-        self.trust("roots", dids.into(), TWICE)
-    }
-
-    /// Another spelling of [`trusted_root`](Self::trusted_root). Use one of
-    /// the two.
-    pub fn trusted_roots(self, dids: impl Into<DidList>) -> Self {
-        self.trusted_root(dids)
+        self.trust(
+            "roots",
+            dids.into(),
+            "name the trusted root once, as one list",
+        )
     }
 
     /// Who may call on their own, without a grant: one DID, or a list.
@@ -735,15 +731,12 @@ mod tests {
 
     #[test]
     fn the_trusted_root_is_named_once() {
-        let want = "name the trusted root once, as trusted_root or trusted_roots, not both";
-        let one = || Rules::new("crm").trusted_root("did:web:a.example");
-        for twice in [
-            one().trusted_roots("did:web:b.example"),
-            one().trusted_root("did:web:b.example"),
-        ] {
-            assert_eq!(twice.clone().allow("a", "b").unwrap_err().to_string(), want);
-            assert_eq!(Policy::try_from(twice).unwrap_err().to_string(), want);
-        }
+        let want = "name the trusted root once, as one list";
+        let twice = Rules::new("crm")
+            .trusted_root("did:web:a.example")
+            .trusted_root("did:web:b.example");
+        assert_eq!(twice.clone().allow("a", "b").unwrap_err().to_string(), want);
+        assert_eq!(Policy::try_from(twice).unwrap_err().to_string(), want);
         let twice = Rules::new("crm")
             .issuers("did:web:a.example")
             .issuers("did:web:b.example");
@@ -753,7 +746,7 @@ mod tests {
     #[test]
     fn one_did_or_a_list_makes_the_same_policy() {
         let one = Rules::new("crm").trusted_root("did:web:a.example");
-        let list = Rules::new("crm").trusted_roots(["did:web:a.example"]);
+        let list = Rules::new("crm").trusted_root(["did:web:a.example"]);
         assert_eq!(one.document, list.document);
         assert_eq!(
             list.issuers(vec!["did:web:c.example".to_string()]).document,

@@ -188,6 +188,26 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 - When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass, which the agent sends with each call. Include `vouch_heartbeat.hpp` and build with `-pthread`.
+
+```cpp
+#include "vouch_heartbeat.hpp"
+
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+vouch::Vitals vitals(vouch::AgentIdentity::create());
+
+std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
+
+// Or keep a fresh pass on a timer, then read agent.live_pass().
+agent.stop_heartbeats();
+agent.start_heartbeats(vitals, 60);
+agent.stop_heartbeats();
+```
+
+A refusal is a `vouch::HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK. A vitals service never gives a pass to a heartbeat from its own DID or key. `vouch::HeartbeatSession` is the step-by-step form, and `vouch::CanaryChain` the chain of secrets that links one heartbeat to the next. To reach a vitals service on another machine, give `start_heartbeats` its DID and your own function that sends the heartbeat and returns the answer.
+
 ## The caller's workload (new in the next release)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
@@ -202,7 +222,7 @@ options.peer_certificate = std::make_shared<vouch::PeerCertificate>(
 call.peer_certificate = chain;  // DER or PEM, leaf first, from your TLS layer
 ```
 
-`verify` is your function that checks ECDSA and RSA signatures. Leave it out for Ed25519 certificates only.
+Leave `verify` out: the core checks the signatures. Give it only to check them with your own TLS library. Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
 `vouch::call_resource(arguments_json, "reports/{path}")` gives what a call must name as its resource.
 
 ## Trust data
@@ -1087,3 +1107,46 @@ Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`)
 Also new in the next release: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 
 The rest of the pacing profile is there too (new in the next release): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
+
+## Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits. Include `vouch_job.hpp`.
+
+```cpp
+auto store = std::make_shared<vouch::job::MemoryJobStore>();  // or vouch::job::FileJobStore(id, "", true)
+vouch::JobCardOptions options;
+options.to = agent.did();
+options.tools_json = R"([{"name": "crm_lookup", "arguments": ["customer_id"]}])";
+options.target = "acme-dev";
+options.store = store;
+options.approve = [](const std::string& screen, const std::string&) { std::cout << screen; return true; };
+const std::string card = owner.job_card("Look up 20 customers", options);
+
+vouch::GuardOptions guard_options;
+guard_options.job_store = store;
+vouch::Guard guard(vouch::Policy::load("vouch-policy.json"), guard_options);
+```
+
+Helpers and calls take one line each. The agent makes a helper for exactly the tools it needs, the helper signs a call, and the tool's server checks it:
+
+```cpp
+vouch::HelperOptions under;
+under.parent_credential = card;  // only once, and only when VOUCH_GRANT does not name the card
+vouch::AgentIdentity helper = agent.helper({"crm_lookup"}, under);
+std::string request = helper.sign_call("crm_lookup", R"({"customer_id": "C1"})");
+
+vouch::Decision decision = guard.check_call(request);  // never throws
+// On a yes, run the tool with exactly the request's "arguments".
+```
+
+Give the card once: after `helper` or `sign_call` worked with `parent_credential`, the agent keeps the card, and later calls need none. A helper is made only under a job card. When the server needs a live session, pass the live pass with the call: `vouch::CheckCallOptions with; with.live_pass = pass_json; guard.check_call(request, with);`. For a card counted at a vitals service, that is the job pass, with the session proof in `with.session_proof`.
+
+A helper remembers its whole chain, so its own `sign`, `sign_call` and `helper` need no parent credential, and a helper of a helper counts against the same card. A helper may do only what its maker may. A call that is off the card, or outside the helper's grant, is not signed: the error says which tools it may use. A copy of an agent (`issue_replica`) gives back the copy as a `vouch::AgentIdentity` with its grant, `auto [copy, grant] = agent.issue_replica("read", "crm", "customers");`, and the copy remembers its grant too.
+
+You can also sign each call yourself under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and give the guard the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
+
+A card counted at a vitals service needs two things with each call: that card's job pass (`Call::live_pass`) and a session proof (`Call::session_proof`), made with `vouch::job::session_proof(signed_call, session_seed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `vouch::job::SESSION_PROOF_META_KEY`. `session_key_of`, `session_proof_problem` and `job_pass_context`, all in `vouch::job`, help the service and the caller check them.
+
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
+
+When the owner's key has an ML-DSA part, as `AgentIdentity::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.

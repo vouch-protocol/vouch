@@ -20,7 +20,6 @@ import * as path from 'path';
 import {
   Guard,
   MemoryReplayStore,
-  PROOF_SET_SUITES,
   REASON_REQUIRED_SUITE_MISSING,
   SLHDSA128_CRYPTOSUITE_ID,
   Signer,

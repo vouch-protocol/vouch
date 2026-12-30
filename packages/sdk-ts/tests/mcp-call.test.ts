@@ -401,3 +401,17 @@ describe('a mistake in the call itself', () => {
     await refused(stand, call(stand, 'read', { id: 1 }), 'cannot sign the rounds');
   });
 });
+
+describe('a call under a job card', () => {
+  it('signs the job call resource of its own arguments, so the guard can count it', async () => {
+    const { MemoryJobStore, issueJobCard, jobCallResource } = await import('../src/job');
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const store = new MemoryJobStore();
+    const body = { title: 'Look up customers', endsIn: 3600, lines: [{ action: 'read', different: 'id', max: 2 }] };
+    const card = await issueJobCard(owner, agent.did, body, { storeId: store.storeId, target: TARGET });
+    const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
+    const stand = new Stand([tool('read', { resource: 'customers/{id}' }, ['id'], ['id'])]);
+    await call(stand, 'read', { id: 'C1' }, { target: TARGET, parentCredential: card });
+    expect(signed(stand).resource).toBe(jobCallResource(cardId, { id: 'C1' }));
+  });
+});

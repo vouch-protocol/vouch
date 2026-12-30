@@ -26,8 +26,13 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	keys := p.PinnedKeys()
 	tiers := map[string]signer.GuardTier{}
 	for name, t := range p.Tiers {
+		var requireSession *bool
+		if t.RequireSession != nil {
+			said := *t.RequireSession
+			requireSession = &said
+		}
 		gt := signer.GuardTier{
-			RequireSession: t.RequireSession,
+			RequireSession: requireSession,
 			TrustThreshold: t.TrustThreshold,
 			StatusMaxAge:   signer.Seconds(t.StatusMaxAge),
 		}
@@ -44,28 +49,29 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	}
 	rules := p.Rules
 	out := signer.GuardPolicy{
-		Target:                  p.Target,
-		Issuers:                 append([]string(nil), p.Issuers...),
-		Keys:                    keys,
-		Roots:                   append([]string(nil), p.Roots...),
-		DelegatesAccepted:       p.DelegatesAccepted(),
-		AllowAnyIssuer:          p.AllowAnyIssuer,
-		ChainRequired:           p.Chain == "required",
-		Revocation:              p.Revocation,
-		MaxLifetime:             p.MaxLifetime,
-		MaxPresentationLifetime: p.MaxPresentationLifetime,
-		MaxGrantLifetime:        p.MaxGrantLifetime,
-		ClockSkew:               signer.Seconds(p.ClockSkew),
-		RequirePostQuantum:      signer.Bool(p.RequirePostQuantum),
-		RequireSuites:           append([]string(nil), p.RequireSuites...),
-		FetchHosts:              append([]string(nil), p.Network.FetchHosts...),
-		NoDIDResolution:         !p.Network.DIDResolution,
-		FetchBudget:             p.Network.FetchBudget,
-		MaxBytes:                p.MaxBytes,
-		DefaultTier:             p.DefaultTier,
-		Tiers:                   tiers,
-		TrustedVitals:           append([]string(nil), p.TrustedVitals...),
-		Quorum:                  p.Quorum,
+		Target:                     p.Target,
+		Issuers:                    append([]string(nil), p.Issuers...),
+		Keys:                       keys,
+		Roots:                      append([]string(nil), p.Roots...),
+		DelegatesAccepted:          p.DelegatesAccepted(),
+		AllowAnyIssuer:             p.AllowAnyIssuer,
+		ChainRequired:              p.Chain == "required",
+		Revocation:                 p.Revocation,
+		MaxLifetime:                p.MaxLifetime,
+		MaxPresentationLifetime:    p.MaxPresentationLifetime,
+		MaxGrantLifetime:           p.MaxGrantLifetime,
+		ClockSkew:                  signer.Seconds(p.ClockSkew),
+		RequirePostQuantum:         signer.Bool(p.RequirePostQuantum),
+		RequirePostQuantumJobCards: p.RequirePostQuantumJobCards,
+		RequireSuites:              append([]string(nil), p.RequireSuites...),
+		FetchHosts:                 append([]string(nil), p.Network.FetchHosts...),
+		NoDIDResolution:            !p.Network.DIDResolution,
+		FetchBudget:                p.Network.FetchBudget,
+		MaxBytes:                   p.MaxBytes,
+		DefaultTier:                p.DefaultTier,
+		Tiers:                      tiers,
+		TrustedVitals:              append([]string(nil), p.TrustedVitals...),
+		Quorum:                     p.Quorum,
 		Rules: func(did, action, target, resource string) (bool, string, string, string) {
 			if rules == nil {
 				return false, ReasonUnknownDID, "", ""

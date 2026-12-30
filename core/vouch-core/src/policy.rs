@@ -76,6 +76,12 @@ pub struct CredentialPolicy {
     pub max_presentation_lifetime: u64,
     pub clock_skew: u64,
     pub require_post_quantum: bool,
+    /// `requirePostQuantumJobCards`: a call under a job card is refused
+    /// unless the card's owner has an ML-DSA key pinned in `trust.keys`
+    /// and the card names that key. The card, its yeses and its stop then
+    /// carry both proofs under the pinned keys. The agent's own call is left
+    /// as it is.
+    pub require_post_quantum_job_cards: bool,
     /// The signatures a credential must carry, in the order written. Empty: no
     /// such rule.
     pub require_suites: Vec<String>,
@@ -119,6 +125,7 @@ impl Default for CredentialPolicy {
             max_presentation_lifetime: 30 * DAY,
             clock_skew: 30,
             require_post_quantum: true,
+            require_post_quantum_job_cards: false,
             require_suites: Vec::new(),
             max_bytes: 262_144,
             max_grant_lifetime: None,
@@ -167,7 +174,11 @@ pub struct AuthorityRule {
 #[derive(Debug, Clone)]
 pub struct TierPolicy {
     pub status_max_age: u64,
-    pub require_session: bool,
+    /// Whether a call on this tier must carry a live pass. `None` (not said,
+    /// as in a policy built in code) asks for one when the policy names a
+    /// vitals service; only `Some(false)` turns that off. See
+    /// [`Self::requires_session`].
+    pub require_session: Option<bool>,
     pub trust_threshold: f64,
     /// `None` when the policy does not write them: see [`Self::authority_rule`].
     pub authority: Option<AuthorityRule>,
@@ -179,7 +190,7 @@ impl TierPolicy {
     fn of(status_max_age: u64, trust_threshold: f64, epoch: bool, cosign: bool) -> Self {
         TierPolicy {
             status_max_age,
-            require_session: false,
+            require_session: None,
             trust_threshold,
             authority: None,
             intent_seal_max_age: None,
@@ -193,6 +204,12 @@ impl TierPolicy {
     /// The authority checks that hold: the written ones, else the tier's own.
     pub fn authority_rule(&self) -> AuthorityRule {
         self.authority.unwrap_or(self.default_authority)
+    }
+
+    /// Whether a call on this tier must carry a live pass, under a policy
+    /// that does (`vitals`) or does not name a vitals service.
+    pub fn requires_session(&self, vitals: bool) -> bool {
+        self.require_session.unwrap_or(vitals)
     }
 }
 
@@ -449,6 +466,9 @@ impl Policy {
             "clockSkew": human(credential.clock_skew),
             "requirePostQuantum": credential.require_post_quantum,
         });
+        if credential.require_post_quantum_job_cards {
+            section["requirePostQuantumJobCards"] = json!(true);
+        }
         if !credential.require_suites.is_empty() {
             section["requireSuites"] = json!(credential.require_suites);
         }
@@ -473,15 +493,16 @@ impl Policy {
             out.insert("rules".into(), self.rules.to_json());
         }
         let freshness = &self.freshness;
+        let vitals = !self.heartbeat.trusted_vitals.is_empty();
         out.insert(
             "freshness".into(),
             json!({
                 "defaultTier": freshness.default_tier,
                 "authorityEpochMaxStep": freshness.authority_epoch_max_step,
                 "tiers": {
-                    "routine": freshness.routine.to_json(),
-                    "sensitive": freshness.sensitive.to_json(),
-                    "critical": freshness.critical.to_json(),
+                    "routine": freshness.routine.to_json(vitals),
+                    "sensitive": freshness.sensitive.to_json(vitals),
+                    "critical": freshness.critical.to_json(vitals),
                 },
             }),
         );
@@ -589,11 +610,11 @@ impl ChainCheck {
 }
 
 impl TierPolicy {
-    fn to_json(&self) -> Value {
+    fn to_json(&self, vitals: bool) -> Value {
         let rule = self.authority_rule();
         json!({
             "statusMaxAge": human(self.status_max_age),
-            "requireSession": self.require_session,
+            "requireSession": self.requires_session(vitals),
             "trustThreshold": self.trust_threshold,
             "authority": {
                 "enforceEpoch": rule.enforce_epoch,
@@ -1327,6 +1348,7 @@ impl<'s> Reader<'s> {
                 "maxPresentationLifetime",
                 "clockSkew",
                 "requirePostQuantum",
+                "requirePostQuantumJobCards",
                 "requireSuites",
                 "maxBytes",
                 "maxGrantLifetime",
@@ -1347,6 +1369,12 @@ impl<'s> Reader<'s> {
             ),
             clock_skew: self.seconds(s, "clockSkew", at, d.clock_skew, (0, 120)),
             require_post_quantum: self.boolean(s, "requirePostQuantum", at, d.require_post_quantum),
+            require_post_quantum_job_cards: self.boolean(
+                s,
+                "requirePostQuantumJobCards",
+                at,
+                d.require_post_quantum_job_cards,
+            ),
             require_suites: without_repeats(self.texts(
                 s,
                 "requireSuites",
@@ -1477,7 +1505,11 @@ impl<'s> Reader<'s> {
                 base.status_max_age,
                 (0, 366 * DAY),
             ),
-            require_session: self.boolean(s, "requireSession", &at, base.require_session),
+            // Not written: None, so the tier asks for a live pass whenever the
+            // policy names a vitals service, even one added in code after the
+            // file was read.
+            require_session: member(s, "requireSession")
+                .map(|_| self.boolean(s, "requireSession", &at, true)),
             trust_threshold,
             authority,
             intent_seal_max_age,

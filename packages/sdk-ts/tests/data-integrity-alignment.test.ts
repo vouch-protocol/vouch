@@ -35,7 +35,7 @@ import {
   MLDSA44_CRYPTOSUITE_ID,
 } from '../src/data-integrity-hybrid';
 import { canonicalize } from '../src/jcs';
-import { b58decode, b58encode } from '../src/multikey';
+import { b58decode } from '../src/multikey';
 
 (ed25519 as { hashes: { sha512?: (m: Uint8Array) => Uint8Array } }).hashes.sha512 = sha512;
 

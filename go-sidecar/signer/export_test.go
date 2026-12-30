@@ -43,3 +43,20 @@ var ShownResource = shownResource
 
 // MLDSATestKey is a fresh ML-DSA-44 private key for a test signer.
 func MLDSATestKey(t testing.TB) sign.PrivateKey { return testMLDSAKey(t) }
+
+// CheckWithLastCheck is Check with the last check a governor gives the guard
+// (InputLevels, TaskGrantGuard): it sees the would-be yes and may refuse.
+func CheckWithLastCheck(g *Guard, credential any, call GuardCall, last func(GuardDecision) *GuardDecision) GuardDecision {
+	call.then = last
+	return g.Check(credential, call)
+}
+
+// GuardDenyLines points the guard's default log at write, and gives back the
+// function that says every count not said yet.
+func GuardDenyLines(g *Guard, write func(string)) (flush func()) {
+	g.denyLines.write = write
+	return g.denyLines.flush
+}
+
+// RealPQDefaults is realPQDefaults for the tests in package signer_test.
+var RealPQDefaults = realPQDefaults

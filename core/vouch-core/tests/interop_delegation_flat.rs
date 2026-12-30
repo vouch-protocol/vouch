@@ -55,7 +55,7 @@ fn classic_verify_with_roots(
     roots: &[String],
 ) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(roots),
+        trusted_root: Some(roots),
         ..classic_opts()
     };
     vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
@@ -74,13 +74,12 @@ fn classic_chain(
         now,
         skew,
         &vouch_core::delegation::ChainOptions {
-            trusted_roots: root_dids,
+            trusted_root: root_dids,
             grant_keys: Some(root_keys),
             ..classic_opts()
         },
     )
 }
-
 
 fn vector() -> Value {
     let path = concat!(
@@ -133,7 +132,7 @@ fn flat_chain_verdicts_match_reference() {
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
-        let roots = strings(&case["trustedRoots"]);
+        let roots = strings(&case["trustedRoot"]);
         let cred = &case["credential"];
         let expected = case["expected"].as_str().map(String::from);
         assert_eq!(
@@ -179,7 +178,7 @@ fn flat_chain_verdicts_match_reference() {
             Some("delegation_parent_mismatch" | "malformed_delegation")
         ) {
             let opts = delegation::ChainOptions {
-                trusted_roots: Some(&roots),
+                trusted_root: Some(&roots),
                 ..classic_opts()
             };
             let (r, reason) =
@@ -188,14 +187,8 @@ fn flat_chain_verdicts_match_reference() {
             assert_eq!(reason, expected, "case {name} full verify reason");
         }
         if own.is_some() {
-            let (r, reason) = credentials::verify_explained(
-                cred,
-                &key,
-                now,
-                30,
-                &classic_opts(),
-            )
-            .unwrap();
+            let (r, reason) =
+                credentials::verify_explained(cred, &key, now, 30, &classic_opts()).unwrap();
             assert!(
                 r.proof_valid && r.time_valid && !r.chain_valid,
                 "case {name}"
@@ -217,7 +210,7 @@ fn presented_chains_match_reference() {
         fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: roots,
+                trusted_root: roots,
                 revoked: &[],
                 now_iso: "2026-11-10T12:00:00Z",
                 clock_skew_seconds: 30,
@@ -266,7 +259,7 @@ fn presented_chains_match_reference() {
         assert_eq!(got, expected, "fleet {name}");
 
         let mut roots = BTreeMap::new();
-        for (did, mk) in case["trustedRoots"].as_object().unwrap() {
+        for (did, mk) in case["trustedRoot"].as_object().unwrap() {
             roots.insert(
                 did.clone(),
                 multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,
@@ -275,7 +268,7 @@ fn presented_chains_match_reference() {
         let result = fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: &roots,
+                trusted_root: &roots,
                 revoked: &[],
                 now_iso: "2026-11-10T12:00:00Z",
                 clock_skew_seconds: 30,
@@ -318,7 +311,7 @@ fn presented_chains_match_reference() {
                 let refused = fleet::verify_delegated_chain(
                     creds,
                     &fleet::FleetOptions {
-                        trusted_roots: &none,
+                        trusted_root: &none,
                         revoked: &[],
                         now_iso: "2026-11-10T12:00:00Z",
                         clock_skew_seconds: 30,
@@ -511,7 +504,7 @@ fn generated_chains_match_reference() {
             g["expectedCredentialDigest"].as_str().unwrap(),
             "{name} credential digest"
         );
-        let roots = strings(&g["trustedRoots"]);
+        let roots = strings(&g["trustedRoot"]);
         assert_eq!(
             classic_chain(
                 &cred,

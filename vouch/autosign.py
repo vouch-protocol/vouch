@@ -80,6 +80,7 @@ from vouch.keys import (
     passphrase_from_env,
 )
 from vouch.signer import ParentCredential, Signer
+from vouch._renamed import renamed
 
 logger = logging.getLogger(__name__)
 
@@ -774,7 +775,7 @@ def _signer_from_keystore(
 def _build_default_signer(look: _Look) -> Optional[Signer]:
     """The signer a look finds. When there is none, ``look.problem`` says why."""
     from vouch.keys.source import KeySourceError, check_private_half, did_key_for, key_place
-    from vouch.keys.source import key_spec, load_private_key
+    from vouch.keys.source import key_spec, load_keys
 
     # 2. VOUCH_KEY: where the key is.
     try:
@@ -802,7 +803,9 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
         return None
     if spec is not None:
         try:
-            private_key, file_did = load_private_key(spec, passphrase_from_env())
+            # The key file's post-quantum keys come with it, so the default
+            # (both signatures) works for an identity copied by its key file.
+            private_key, file_did, mldsa_pair, slhdsa_pair = load_keys(spec, passphrase_from_env())
         except KeySourceError as e:
             look.refuse(str(e))
             return None
@@ -813,7 +816,12 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
             look.refuse(str(e))
             return None
         try:
-            signer = Signer(private_key=private_key, did=did)
+            signer = Signer(
+                private_key=private_key,
+                did=did,
+                mldsa_keypair=mldsa_pair,
+                slhdsa128_keypair=slhdsa_pair,
+            )
         except ValueError as e:
             # Never fall back to another identity: the environment names the
             # one to sign as (for example a did:key of a different key).
@@ -906,6 +914,7 @@ def _post_quantum_of(settings: Dict[str, Any]) -> Dict[str, bool]:
     return {} if chosen is None else {"post_quantum": bool(chosen)}
 
 
+@renamed(parent="parent_credential")
 def sign_intent(
     action: str,
     *,
@@ -1019,6 +1028,81 @@ def _sign_under(
     return credential
 
 
+def _job_card_id(parent: Optional[ParentCredential]) -> Optional[str]:
+    """The card id when the grant a call is signed under is a job card or a
+    grant under one (its resource is ``job:<card id>``), else None."""
+    from vouch.job._rules import card_id_of
+
+    granted = _parent_intent(parent).get("resource")
+    if not isinstance(granted, str) or "/" in granted:
+        return None
+    return card_id_of(granted)
+
+
+def _job_call(
+    card_id: str,
+    parent: Optional[ParentCredential],
+    action: str,
+    target: str,
+    arguments: Mapping[str, Any],
+) -> str:
+    """The resource of a call under a job card. When the whole chain is at
+    hand, the core's job step runs first, so a call the card does not allow
+    is never signed.
+
+    Raises:
+      ValueError: the call is off the card, or its arguments cannot be hashed.
+    """
+    resource, refusal = job_call_checked(card_id, parent, action, target, arguments)
+    if refusal is not None:
+        raise ValueError(f"{refusal.get('reason')}: {refusal.get('detail')}")
+    return resource
+
+
+def job_call_checked(
+    card_id: str,
+    parent: Optional[ParentCredential],
+    action: str,
+    target: str,
+    arguments: Mapping[str, Any],
+) -> Tuple[str, Optional[Dict[str, Any]]]:
+    """``(the resource of a call under a job card, None)``, or ``("", the
+    core's refusal)`` when the card is at hand and does not allow the call.
+
+    Raises:
+      ValueError: the arguments cannot be hashed (the core's words).
+    """
+    from vouch.job import _rules as job_rules
+
+    resource = job_rules.call_resource(card_id, arguments)
+    chain = list(parent) if isinstance(parent, (list, tuple)) else [parent]
+    if chain and job_rules.job_of(chain[0]) is not None:
+        made = {
+            "issuer": "did:example:signer",
+            "credentialSubject": {
+                "intent": {"action": action, "target": target, "resource": resource},
+                "delegationChain": [{"parentCredential": g} for g in chain],
+            },
+        }
+        try:
+            checked = job_rules.check(
+                made,
+                action=action,
+                target=target,
+                resource=resource,
+                arguments=arguments,
+                store_id=None,
+                chain=chain,
+            )
+        except ValueError as e:
+            # The guard's words for a card it cannot read.
+            detail = f"the job card could not be checked: {e}"
+            return "", {"code": "job_outside", "reason": "outside the job card", "detail": detail}
+        if checked.get("kind") == "refused":
+            return "", dict(checked.get("refusal") or {})
+    return resource, None
+
+
 def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     """The granted intent inside a delegation grant credential (the last
     grant of a grant chain), or {} (also for something that is not shaped like a
@@ -1030,6 +1114,7 @@ def _parent_intent(parent: Optional[ParentCredential]) -> Dict[str, Any]:
     return intent if isinstance(intent, dict) else {}
 
 
+@renamed(parent="parent_credential")
 def delegate(
     *,
     action: str,
@@ -1544,7 +1629,8 @@ def _resource_hint(parent: Optional[ParentCredential], arguments: Mapping[str, A
     """For a refusal under a grant of a tool that does not say what it acts on:
     what to write, from the granted resource and the call's own arguments."""
     granted = _parent_intent(parent).get("resource")
-    if parent is None:
+    if parent is None or _job_card_id(parent) is not None:
+        # Under a job card the resource is always the card's: no hint fits.
         return ""
     example = "'invoices/{invoice_id}'"
     plain = [n for kind in (str, int) for n, v in arguments.items() if isinstance(v, kind)]
@@ -1595,6 +1681,7 @@ def _set_injected(
     return args, kwargs
 
 
+@renamed(parent="parent_credential")
 def signed(
     fn: Optional[Callable] = None,
     *,
@@ -1822,6 +1909,11 @@ def sign_function(
                 or default_target(arguments)
             )
             eff_resource = _intent_field(resource, filled) or default_resource(arguments)
+            card_id = _job_card_id(parent)
+            if card_id is not None:
+                # Under a job card a call signs the hash of its own arguments,
+                # and a call off the card is refused before it is signed.
+                eff_resource = _job_call(card_id, parent, resolved_action, eff_target, arguments)
             spend = call_amount(amount, filled, parent)
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(

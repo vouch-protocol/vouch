@@ -33,6 +33,7 @@
 import { createHash } from 'node:crypto';
 
 import { core, coreJson, coreMessage, ruleCall } from '../core';
+import { vouchDebug } from '../debug';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
@@ -71,11 +72,25 @@ import {
   REASON_RESOURCE_OUTSIDE_SCOPE,
   REASON_UNKNOWN_DID,
   STRICT_FORM,
+  TIERS,
   urlText,
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
-import { REASON_AUDIT_NOT_WRITTEN, record, startRecording, type AuditSetting, type Recording } from './audit';
+import { DETAIL_SIGNED_CALL, jobAnswer, jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
+import { FileJobStore } from '../job-file';
+import { countsSignedCalls } from '../job-vitals';
+import { TryReporter, type TakesReports } from './reports';
+import type { AgentIdentity } from '../agent';
+import type { Signer } from '../signer';
+import {
+  REASON_AUDIT_NOT_WRITTEN,
+  ready as auditReady,
+  record,
+  startRecording,
+  type AuditSetting,
+  type Recording,
+} from './audit';
 import { epochsLeftOut, type EpochSource, grantEpochRefusal, NOTE_AHEAD, sourceEpochs } from './epochs';
 import { MAX_LIST_VALUES, safeFetchBytes, safeFetchJson, type JsonFetcher } from '../safe-fetch';
 import { DID_WEBVH_ACCEPT, type DidLogFetcher } from '../did-webvh';
@@ -179,6 +194,12 @@ export const DETAIL_GRANT_EXPIRED = 'a delegating grant has expired';
 export const DETAIL_GRANT_NOT_YET_VALID = 'a delegating grant is not valid yet';
 export const DETAIL_GRANT_WINDOW = "validity window reaches outside the delegating grant's";
 export const DETAIL_LIFETIME = 'validity window is longer than this server accepts';
+/** Details under "no live session", from the core (live_pass_detail). */
+export const DETAIL_PASS_MISSING = 'no live pass came with the call';
+export const DETAIL_PASS_EXPIRED = 'the live pass has expired';
+export const DETAIL_PASS_NOT_YET = 'the live pass is not valid yet';
+export const DETAIL_PASS_OTHER = 'the live pass is not for this identity';
+export const DETAIL_PASS_FAILED = 'the live pass did not verify';
 export const DETAIL_GRANT_LIFETIME = 'a grant in the chain lasts longer than this server accepts';
 export const DETAIL_STORE_UNAVAILABLE = 'replay store unavailable';
 export const DETAIL_GRANT = 'a delegation grant is not a call credential';
@@ -189,6 +210,16 @@ export const DETAIL_TEMPLATE = 'an argument does not fit the resource template';
 export const DETAIL_STAR_FROM_FUNCTION =
   "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name";
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
+/** A copy of an agent (a replica) handed on what it may not (the core's DETAIL_REPLICA). */
+export const DETAIL_REPLICA = 'a copy of an agent cannot hand this on: ask the agent it was copied from';
+/** The fixed words the core may give under "no live session"; nothing else is taken as a detail. */
+const PASS_DETAILS: ReadonlySet<string> = new Set([
+  DETAIL_PASS_MISSING,
+  DETAIL_PASS_EXPIRED,
+  DETAIL_PASS_NOT_YET,
+  DETAIL_PASS_OTHER,
+  DETAIL_PASS_FAILED,
+]);
 export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
@@ -236,6 +267,11 @@ const FIXED_DETAILS = new Set([
   DETAIL_GRANT_WINDOW,
   DETAIL_LIFETIME,
   DETAIL_GRANT_LIFETIME,
+  DETAIL_PASS_MISSING,
+  DETAIL_PASS_EXPIRED,
+  DETAIL_PASS_NOT_YET,
+  DETAIL_PASS_OTHER,
+  DETAIL_PASS_FAILED,
   DETAIL_STORE_UNAVAILABLE,
   DETAIL_GRANT,
   DETAIL_NOT_CANONICAL,
@@ -250,6 +286,9 @@ const FIXED_DETAILS = new Set([
   DETAIL_REVOKED_AGENT,
   DETAIL_REVOKED_GRANT,
   DETAIL_REVOKED_LIST,
+  DETAIL_REPLICA,
+  ...PASS_DETAILS,
+  DETAIL_SIGNED_CALL,
 ]);
 
 /** The reasons the rules give. A refused line's note may name one of these. */
@@ -328,8 +367,26 @@ export interface Call {
   transport?: string;
   /** Mark the credential used when allowed (false only for published documents). */
   consume?: boolean;
+  /**
+   * The call's arguments (the `credential` key left out), set by an adapter
+   * that has them. A call under a job card signs their hash, and the card's
+   * lines read them.
+   */
+  arguments?: Record<string, unknown>;
+  /**
+   * The same arguments as the caller sent them, before the tool's defaults
+   * were filled in, set by an adapter that fills defaults. A call under a job
+   * card may sign either set; the card's lines then read the set it signed.
+   */
+  argumentsAsSent?: Record<string, unknown>;
   tier?: string;
   livePass?: unknown;
+  /**
+   * The session proof that came beside the call: the call credential signed
+   * again by the session key its job pass names. A call under a card counted
+   * at a vitals service needs it.
+   */
+  sessionProof?: unknown;
   /**
    * The caller's SPIFFE ID, read from its verified mTLS certificate
    * (`peerSpiffeIdFromSocket`). A guard built without `spiffe` does not check it, so it refuses the call.
@@ -433,6 +490,26 @@ export type AuthoritySource = (issuer: string, livePass: unknown) => AuthorityFa
 export interface GuardOptions {
   /** Wins over the policy's network.replayStore (which this package cannot open). */
   replayStore?: ReplayStore;
+  /**
+   * Where calls under a job card are counted, such as a `MemoryJobStore`. Its
+   * `storeId` must be the one the card names. Without one, a guard in Node
+   * counts in the folder store the card names on this computer
+   * (`FileJobStore`, made by `vouch job`), shared by every guard here; where
+   * there is none, every call under a card is refused. When the guards of
+   * one job run on several servers, a `VitalsJobStore`: each call is counted
+   * at the vitals service, and looked at there once more right before the
+   * tool runs.
+   */
+  jobStore?: JobStore;
+  /**
+   * This guard's own identity (a did:key `Agent` or `Signer`). A job card
+   * whose `watchedBy` names it gets a report of each call this guard refuses
+   * as outside the card, sent to the card's vitals service in the background
+   * (`jobStore` must be a `VitalsJobStore`). The vitals service checks each
+   * reported call again, and pauses an agent after three real tries. A report
+   * never holds up or changes an answer.
+   */
+  identity?: AgentIdentity | Signer;
   statusFetch?: JsonFetcher;
   didFetch?: JsonFetcher;
   authoritySource?: AuthoritySource;
@@ -666,11 +743,173 @@ function fenceNotes(rules: RuleSet): Set<string> {
   return out;
 }
 
+/** One answer of the core's `job.guard`. */
+interface JobGuardStep {
+  next: 'mark' | 'late' | 'take' | 'done';
+  job: boolean;
+  store?: 'take' | 'free';
+  storeId?: string | null;
+  check?: Record<string, unknown>;
+  decision?: JobDecision;
+}
+
+/** True when a call may be under a job card: the core is asked then. */
+function maybeJob(credential: Record<string, unknown>, call: Call): boolean {
+  if (typeof call.resource === 'string' && call.resource.startsWith(JOB_RESOURCE_PREFIX)) return true;
+  const links = asObj(credential.credentialSubject)?.delegationChain;
+  if (!Array.isArray(links) || links.length === 0) return false;
+  return jobOf(asObj(links[0])?.parentCredential) !== null;
+}
+
+/** `claimed` when it is a job call resource for exactly these arguments, else undefined. */
+function jobResourceOf(claimed: unknown, args: Record<string, unknown>): string | undefined {
+  if (typeof claimed !== 'string' || !claimed.startsWith(JOB_RESOURCE_PREFIX)) return undefined;
+  const cardId = claimed.slice(JOB_RESOURCE_PREFIX.length).split('/', 1)[0];
+  if (!cardId) return undefined;
+  try {
+    return jobCallResource(cardId, args) === claimed ? claimed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Refusals for a job pass that is gone: after a stop the vitals service
+ * gives no new pass, so a helper's call ends up here. */
+const PASS_GONE = new Set(['job_pass_missing', 'job_pass_stale', 'job_session_proof_missing']);
+
+/** The guard's refusal for the core's job answer, in its words. */
+function jobRefusal(decided: JobDecision | undefined): Decision {
+  const code = typeof decided?.code === 'string' ? decided.code : 'job_outside';
+  const reason = typeof decided?.reason === 'string' ? decided.reason : jobReason(code);
+  const detail = typeof decided?.detail === 'string' ? decided.detail : undefined;
+  return deny(reason, detail, { code: code as RefusalCode });
+}
+
+/** The core's words for a job refusal code. */
+function jobReason(code: string): string {
+  const reasons = jobRule<{ reasons: { code: string; reason: string }[] }>('job.reasons').reasons;
+  return reasons.find((r) => r.code === code)?.reason ?? 'outside the job card';
+}
+
 function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): Decision {
   const { code, helpCase, helpTime, ...rest } = extra;
   const out: Decision = { allowed: false, reason };
   if (detail !== undefined) out.detail = detail;
   return withCode({ ...out, ...rest }, code, helpCase, helpTime);
+}
+
+/**
+ * Refused lines, said in full a few times, then counted.
+ *
+ * One caller that keeps sending the same refused call would fill the log
+ * with lines that say the same thing. A refusal is the same when it has the
+ * same caller, action, resource and words. The first five of one refusal in
+ * a window print in full; the rest are counted, and one line says how many:
+ * `DENY x75  <caller>  <action>  <resource>  <words>`, when 10 seconds have
+ * passed since the window started, and when the program ends. Then a new
+ * window starts, and the next five print in full again. A second caller's
+ * refusals are its own, so they always print. The audit trail still has
+ * every call. With `NODE_DEBUG=vouch`, every line is printed as it happens;
+ * a `log` function of your own gets every line too.
+ */
+class RepeatedLines {
+  /** Milliseconds a window lasts: the time between two count lines of one refusal. */
+  static readonly WINDOW_MS = 10_000;
+  /** The most refusals counted at once; past it, each is said and cleared. */
+  static readonly MOST = 256;
+  /** How many of one refusal print in full in a window before the rest are counted. */
+  static readonly FULL = 5;
+  private readonly groups = new Map<string, { key: string[]; count: number; at: number; said: number }>();
+
+  constructor(
+    private readonly write: (line: string) => void,
+    private readonly now: () => number = Date.now,
+  ) {
+    sayAtExit(this);
+  }
+
+  /** Say `line` the first `FULL` times in a window that this caller is refused this action on this resource for these words, then count it. */
+  say(issuer: string, action: string, resource: string, words: string, line: string): void {
+    if (vouchDebug()) {
+      this.write(line);
+      return;
+    }
+    const now = this.now();
+    const key = [issuer, action, resource, words];
+    const id = key.join('\n');
+    let group = this.groups.get(id);
+    if (group === undefined) {
+      if (this.groups.size >= RepeatedLines.MOST) this.flush(true);
+      group = { key, count: 0, at: now, said: 0 };
+      this.groups.set(id, group);
+    }
+    if (now - group.at >= RepeatedLines.WINDOW_MS) {
+      // The window ended: its count is said, and a new one starts.
+      if (group.count > 0) this.countLine(group);
+      group.count = 0;
+      group.said = 0;
+      group.at = now;
+    }
+    if (group.said < RepeatedLines.FULL) {
+      group.said += 1;
+      this.write(line);
+      return;
+    }
+    group.count += 1;
+  }
+
+  /** Say every count not said yet; `clear`: forget the refusals too. */
+  flush(clear = false): void {
+    const now = this.now();
+    for (const group of this.groups.values()) {
+      if (group.count > 0) {
+        this.countLine(group);
+        group.count = 0;
+        group.said = 0;
+        group.at = now;
+      }
+    }
+    if (clear) this.groups.clear();
+  }
+
+  private countLine(group: { key: string[]; count: number }): void {
+    this.write(`DENY x${group.count}  ${group.key.join('  ')}  (the same refusal again; the audit trail has each call)`);
+  }
+}
+
+/** Every guard's repeated lines, said when the program ends; one exit listener for all. */
+const atExit = new Set<WeakRef<RepeatedLines>>();
+let exitHooked = false;
+
+function sayAtExit(lines: RepeatedLines): void {
+  if (!exitHooked && typeof process !== 'undefined' && typeof process.once === 'function') {
+    exitHooked = true;
+    process.once('exit', () => {
+      for (const ref of atExit) {
+        try {
+          ref.deref()?.flush();
+        } catch {
+          // A count line at exit never matters more.
+        }
+      }
+    });
+  }
+  if (atExit.size >= 1024) for (const ref of atExit) if (ref.deref() === undefined) atExit.delete(ref);
+  atExit.add(new WeakRef(lines));
+}
+
+/** A refusal with its help and its code, from the table (a code from the verifier is the exact one, and is kept). */
+function withHelp(decision: Decision): Decision {
+  const { reason, detail } = decision;
+  return withExtra(decision, {
+    help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
+    code: codeFor(reason, detail),
+  });
+}
+
+/** True for an object of names and values (not a list, not null). */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
@@ -683,6 +922,19 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
   }
   const kept = decision.helpCase !== undefined;
   return withCode(out, decision.code ?? code, kept ? decision.helpCase : helpCase, kept ? decision.helpTime : helpTime);
+}
+
+/** The note of an allowed call under a job card that carries the Ed25519
+ * proof alone, in the core's words (guard::NOTE_JOB_CALL_ED25519_ALONE). */
+export const NOTE_JOB_CALL_ED25519_ALONE = 'the call under the job card is signed with Ed25519 alone';
+
+/** True when the credential carries an ML-DSA proof. */
+function carriesMldsa(credential: unknown): boolean {
+  const proof = (credential as { proof?: unknown } | null)?.proof;
+  const proofs = Array.isArray(proof) ? proof : [proof];
+  return proofs.some(
+    (p) => typeof p === 'object' && p !== null && String((p as { cryptosuite?: unknown }).cryptosuite ?? '').startsWith('mldsa'),
+  );
 }
 
 /**
@@ -718,6 +970,8 @@ export class Guard {
   // could not be written.
   private readonly marked = new WeakMap<Decision, string>();
   private readonly perHost = new Map<string, number>();
+  /** The folder stores of the cards this guard counted for, by store id (a few at most). */
+  private readonly folderStores = new Map<string, FileJobStore>();
   private readonly named: Set<string>;
   /** The log notes that name a rule of this policy with an except. */
   private readonly fenceNotes: Set<string>;
@@ -729,6 +983,12 @@ export class Guard {
   private readonly epochs: EpochSource | undefined;
   /** Where each decision is recorded, or undefined when recording is off. */
   private readonly recording: Recording | undefined;
+  /** Reports this guard's tries under cards that name it, or undefined without an identity. */
+  private readonly reporter: TryReporter | undefined;
+  /** Refused lines to stderr, said once each, then counted. */
+  private readonly denyLines = new RepeatedLines((line) => {
+    console.error(line);
+  });
 
   /**
    * @param given a Policy, a policy file, or a policy as an object. Left out:
@@ -739,6 +999,7 @@ export class Guard {
   constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
     const policy = resolvePolicy(given);
     checkPolicy(policy, options.authoritySource);
+    sayNoLivePass(policy);
     this.epochs = guardEpochs(policy, options);
     this.vitalsServices = vitalsKeys(policy);
     this.policy = policy;
@@ -775,6 +1036,24 @@ export class Guard {
     // Where each decision is recorded. A file named on purpose that cannot be
     // written stops the start.
     this.recording = startRecording(policy, options.audit);
+    if (options.identity !== undefined) {
+      const store = options.jobStore as Partial<TakesReports> | undefined;
+      if (typeof store?.report !== 'function') {
+        throw new PolicyError(
+          'a guard with an identity reports tries to a vitals service: give it jobStore: new VitalsJobStore(url, ...)',
+        );
+      }
+      try {
+        this.reporter = new TryReporter(options.identity, store as TakesReports, () => this.now());
+      } catch (error) {
+        throw new PolicyError((error as Error).message);
+      }
+    }
+  }
+
+  /** Wait until the reports of tries on their way now are sent or given up, for tests and a clean stop. */
+  async reportsSent(): Promise<void> {
+    await this.reporter?.settle();
   }
 
   /**
@@ -853,6 +1132,91 @@ export class Guard {
   }
 
   /**
+   * Decide one call signed with `AgentIdentity.signCall`: `{action,
+   * arguments, credential}`, as an object or as its JSON text. The same
+   * decision as {@link check}. Run the tool with exactly
+   * `request.arguments`: they are the ones the credential signed (their hash
+   * is its resource), and the guard checks them against the job card. Never
+   * throws.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const lead = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * const guard = new Guard(policyFromObject({
+   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
+   * }), { jobStore: store, audit: false });
+   * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
+   * const decision = await guard.checkCall(JSON.stringify(request)); // an object or its JSON text
+   * // What else came with the call goes as a second argument, such as the live pass:
+   * // await guard.checkCall(request, { livePass }), or for a card counted at a vitals service
+   * // await guard.checkCall(request, { livePass: jobPass, sessionProof: proof })
+   * console.log(decision.allowed); // true
+   * ```
+   */
+  async checkCall(
+    request: unknown,
+    more: Omit<Call, 'action' | 'resource' | 'arguments' | 'argumentsAsSent' | 'resourceAsSent'> = {},
+  ): Promise<Decision> {
+    for (const name of ['action', 'resource', 'arguments', 'argumentsAsSent', 'resourceAsSent']) {
+      if (Object.prototype.hasOwnProperty.call(more, name)) {
+        throw new TypeError(`checkCall takes ${name} from the request alone`);
+      }
+    }
+    let signed: unknown = request;
+    let read: { credential?: unknown; call?: { action: string; resource: string; arguments: Record<string, unknown> }; refusal?: { reason?: unknown; detail?: unknown } };
+    try {
+      if (signed instanceof Uint8Array) signed = new TextDecoder('utf-8').decode(signed);
+      if (typeof signed === 'string') {
+        if (signed.length > this.policy.credential.maxBytes * 2) {
+          signed = null;
+        } else {
+          try {
+            signed = JSON.parse(signed);
+          } catch {
+            signed = null;
+          }
+        }
+      }
+      read = jobRule('job.readCall', { request: isPlainObject(signed) ? signed : null });
+    } catch {
+      // A request the core cannot read is refused.
+      read = { refusal: { reason: REASON_NOT_READABLE } };
+    }
+    const asked = read.call;
+    if (read.refusal !== undefined || asked === undefined) {
+      const reason = typeof read.refusal?.reason === 'string' ? read.refusal.reason : REASON_NOT_READABLE;
+      const detail = typeof read.refusal?.detail === 'string' ? read.refusal.detail : undefined;
+      const action = isPlainObject(signed) ? signed.action : undefined;
+      const call: Call = { ...more, action: typeof action === 'string' ? action : '-', resource: '' };
+      return this.refusedEarly(deny(reason, detail), call);
+    }
+    return this.check(read.credential, {
+      ...more,
+      action: asked.action,
+      resource: asked.resource,
+      arguments: asked.arguments,
+    });
+  }
+
+  /**
+   * A refusal given before this guard is asked (a request it cannot read):
+   * recorded in the audit trail and logged as one line, as the guard's own
+   * refusals are.
+   */
+  private refusedEarly(decision: Decision, call: Call): Decision {
+    const recorded = this.recorded(withHelp(decision), call);
+    this.log(recorded, call);
+    return recorded;
+  }
+
+  /**
    * {@link check}, for an adapter that has more to check. One decision is
    * logged: the final one.
    *
@@ -911,13 +1275,14 @@ export class Guard {
     } finally {
       if (hosts !== undefined) this.giveBack(hosts);
     }
-    if (!decision.allowed) {
-      const { reason, detail } = decision;
-      // A code from the verifier is the exact one, and is kept.
-      decision = withExtra(decision, {
-        help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
-        code: codeFor(reason, detail),
-      });
+    if (!decision.allowed && PASS_GONE.has(String(decision.code ?? codeFor(decision.reason, decision.detail)))) {
+      decision = await this.stoppedInstead(credential, decision);
+    }
+    if (!decision.allowed) decision = withHelp(decision);
+    if (this.reporter !== undefined && !decision.allowed) {
+      const parsed = typeof credential === 'string' ? safeParsed(credential, this.policy.credential.maxBytes) : credential;
+      const asObject = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
+      if (asObject !== undefined) this.reporter.note(asObject, call, decision.code);
     }
     const recorded = this.recorded(decision, call);
     const key = this.marked.get(decision);
@@ -1022,6 +1387,18 @@ export class Guard {
       // Signed for the arguments as they were sent: from here on, that is the
       // one text everything is checked against.
       call = { ...call, resource: call.resourceAsSent };
+    } else if (call.arguments !== undefined) {
+      // A call under a job card signs the hash of its arguments, under the
+      // card's resource. Taken only when the hash is of these very arguments
+      // (as sent, or with defaults filled in); the job step checks the card
+      // id against the card, on the set that was signed.
+      const claimedResource = asObj(subject?.intent)?.resource;
+      for (const args of [call.arguments, call.argumentsAsSent]) {
+        if (args !== undefined && jobResourceOf(claimedResource, args) !== undefined) {
+          call = { ...call, resource: claimedResource as string, arguments: args };
+          break;
+        }
+      }
     }
     let refusal =
       intentMismatch(subject?.intent, call, target) ??
@@ -1079,9 +1456,9 @@ export class Guard {
     const pulse: { read?: boolean; value?: string } = {};
     const authority: { facts?: AuthorityFacts } = {};
     const fresh =
-      (await this.freshness(tier, call, passport, issuerKey, listed, authority)) ??
+      (await this.freshness(tier, call, passport, issuerKey, listed, authority, credential)) ??
       this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
-    if (fresh) return deny(fresh[0], undefined, { passport, issuer: shown, note: fresh[1] });
+    if (fresh) return deny(fresh[0], fresh[2], { passport, issuer: shown, note: fresh[1] });
 
     // Grant epochs, on every tier: each grant that records its delegate's
     // epoch (the last one always) holds the epoch this guard knows.
@@ -1163,13 +1540,13 @@ export class Guard {
       if (stopped !== null) return withExtra(verifyRefusal(stopped), { issuer: shown, passport, note: NOTE_LIST_ENDED });
       const again =
         (call.livePass !== undefined && call.livePass !== null
-          ? this.sessionRefusal(tier, call, passport.issuer as string, issuerKey, listed)
+          ? this.sessionRefusal(tier, call, passport.issuer as string, issuerKey, listed, credential)
           : undefined) ??
         (authority.facts !== undefined
           ? this.authorityRefusal(tier, call, passport, issuerKey, listed, authority.facts)
           : undefined) ??
         this.intentRefusal(tier, credential, passport.issuer as string, listed, pulse);
-      if (again) return deny(again[0], undefined, { passport, issuer: shown, note: again[1] });
+      if (again) return deny(again[0], again[2], { passport, issuer: shown, note: again[1] });
       if (bindingUntil !== undefined && dateToNs(this.now()) > bindingUntil) {
         return deny(REASON_UNTRUSTED_ISSUER, DETAIL_BINDING_INVALID, { issuer: shown, passport });
       }
@@ -1178,37 +1555,78 @@ export class Guard {
     refusal = late();
     if (refusal) return refusal;
 
+    // The job step: the card's lines, after the guard's own rules (they stay
+    // the ceiling). The core keeps its order: check, mark, late checks, take,
+    // answer.
+    const jobDone: Record<string, unknown> = {};
+    let job: JobGuardStep | undefined;
+    if (maybeJob(credential, call)) {
+      job = this.jobStep(credential, call, target ?? '', spend, jobDone);
+      if (job.next === 'done') {
+        if (!job.job) job = undefined;
+        else if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
+      }
+    }
+
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+    // Helpers are made while the job runs, so no guard can pin their ML-DSA
+    // keys yet: the decision and the log line say the call is Ed25519 alone.
+    if (job !== undefined && !carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
     let other = extras.then?.(allowed);
     // Awaited only when it must be, so a check that answers at once stays one step.
     if (other instanceof Promise) other = await other;
     if (other) return other;
 
+    if (job !== undefined) {
+      // A call under a job card: the core says what comes next. A call
+      // counted at a vitals service gets a last look there once the core says
+      // yes, as the guard's last step before the tool runs.
+      let counted: JobCheck | undefined;
+      for (let round = 0; round < 4; round++) {
+        if (job.next === 'done') {
+          if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
+          if (counted !== undefined) {
+            const looked = await this.lastLook(credential, counted);
+            if (looked) return withExtra(looked, { issuer: shown, passport });
+          }
+          if (call.amount === undefined) this.sayUncounted(call, credential);
+          return allowed;
+        }
+        if (job.next === 'mark') {
+          const marked = await this.markUsed(credential, allowed, shown, passport);
+          if (marked) return marked;
+          jobDone.marked = true;
+        } else if (job.next === 'late') {
+          refusal = late();
+          if (refusal) return refusal;
+          jobDone.late = true;
+        } else if (job.next === 'take') {
+          // An entry the policy requires must be writable before a slot or a
+          // yes is taken: a call refused for want of one takes nothing, and
+          // its credential may be sent again.
+          if (this.recording?.required && !auditReady(this.recording)) {
+            const key = this.marked.get(allowed);
+            if (key !== undefined) (this.store as { releaseKey?: (key: string) => void }).releaseKey?.(key);
+            return deny(REASON_AUDIT_NOT_WRITTEN, undefined, { issuer: shown, note: 'audit_not_written' });
+          }
+          jobDone.taken = await this.jobTake(job, call, credential);
+          counted = (job.check ?? {}) as JobCheck;
+        } else {
+          break;
+        }
+        job = this.jobStep(credential, call, target ?? '', spend, jobDone);
+      }
+      return withExtra(jobRefusal({ allowed: false, code: 'job_store_unavailable', detail: 'the job steps did not end' }), {
+        issuer: shown,
+        passport,
+      });
+    }
+
     // 9. Mark it used, last. A store keeps a key until its credential ends, so
     // its answer counts only up to then.
     if (spend) {
-      // Every accepted credential is marked, whatever its window, the same
-      // way the Python engine's _mark does: the lifetime cap (step 4) keeps
-      // every window short enough to remember.
-      let first: unknown;
-      try {
-        const nowMs = this.now().getTime();
-        const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, p.credential.clockSkew);
-        first = await this.store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
-        if (first === true) this.marked.set(allowed, replay.key);
-      } catch (error) {
-        return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
-          issuer: shown,
-          passport,
-          note: error instanceof Error ? error.name : typeof error,
-        });
-      }
-      if (first === false || first === null || first === undefined) {
-        return deny(REASON_ALREADY_USED, undefined, { issuer: shown, passport });
-      }
-      if (first !== true) {
-        return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, { issuer: shown, passport, note: typeof first });
-      }
+      const marked = await this.markUsed(credential, allowed, shown, passport);
+      if (marked) return marked;
       refusal = late();
       if (refusal) return refusal;
     }
@@ -1216,6 +1634,160 @@ export class Guard {
     // 10. Allow.
     if (call.amount === undefined) this.sayUncounted(call, credential);
     return allowed;
+  }
+
+  /**
+   * Mark a credential used. Every accepted credential is marked, whatever its
+   * window, the same way the Python engine's _mark does: the lifetime cap
+   * (step 4) keeps every window short enough to remember. The refusal, or
+   * undefined for a first use.
+   */
+  private async markUsed(
+    credential: Record<string, unknown>,
+    allowed: Decision,
+    shown: string | undefined,
+    passport: Record<string, unknown>,
+  ): Promise<Decision | undefined> {
+    let first: unknown;
+    try {
+      const nowMs = this.now().getTime();
+      const replay = replayIdentity(credential, BigInt(nowMs) * 1_000_000n, this.policy.credential.clockSkew);
+      first = await this.store.checkAndMark(replay.key, keepUntilMs(replay, credential), nowMs);
+      if (first === true) this.marked.set(allowed, replay.key);
+    } catch (error) {
+      return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, {
+        issuer: shown,
+        passport,
+        note: error instanceof Error ? error.name : typeof error,
+      });
+    }
+    if (first === false || first === null || first === undefined) {
+      return deny(REASON_ALREADY_USED, undefined, { issuer: shown, passport });
+    }
+    if (first !== true) {
+      return deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, { issuer: shown, passport, note: typeof first });
+    }
+    return undefined;
+  }
+
+  /** The core's next job step for a verified credential (`job.guard`). */
+  private jobStep(
+    credential: Record<string, unknown>,
+    call: Call,
+    target: string,
+    spend: boolean,
+    done: Record<string, unknown>,
+  ): JobGuardStep {
+    try {
+      return jobRule<JobGuardStep>('job.guard', {
+        credential,
+        call: { action: call.action, target, resource: call.resource, arguments: call.arguments ?? {} },
+        storeId: this.options.jobStore?.storeId ?? null,
+        consume: spend,
+        done,
+        // credential.requirePostQuantumJobCards: the owners pinned with an
+        // ML-DSA key, each with that key.
+        ...(this.policy.credential.requirePostQuantumJobCards
+          ? { pinnedOwners: Object.fromEntries([...this.policy.trust.keys].flatMap(([did, k]) => (k.mldsa ? [[did, k.mldsa]] : []))) }
+          : {}),
+      });
+    } catch (error) {
+      const detail = `the job card could not be checked: ${error instanceof Error ? error.message : String(error)}`;
+      return { next: 'done', job: true, decision: { allowed: false, code: 'job_outside', detail } };
+    }
+  }
+
+  /**
+   * Ask the job store what the core said to ask. Without a `jobStore`, the
+   * folder store the card names on this computer (`$VOUCH_DIR/jobs/<store
+   * id>`, the one `vouch job` makes), as every other language does. Where
+   * there is none (a browser, or no such folder) the call is refused, with
+   * nothing counted. The guard keeps one folder store per store id, so on
+   * Windows its folder's access list is asked about once.
+   */
+  private async jobTake(step: JobGuardStep, call: Call, credential: Record<string, unknown>): Promise<JobTaken> {
+    const check = (step.check ?? {}) as JobCheck;
+    let store = this.options.jobStore;
+    if (countsSignedCalls(store)) {
+      // A store on another server (a vitals counter) is handed the signed
+      // call, which it checks again before it counts.
+      try {
+        return await store.count(check, call.arguments ?? {}, jobTime(this.now()), {
+          credential,
+          livePass: call.livePass,
+          sessionProof: call.sessionProof,
+        });
+      } catch {
+        return { answer: 'unavailable' };
+      }
+    }
+    if (store === undefined) {
+      const id = String(step.storeId);
+      try {
+        store = this.folderStores.get(id) ?? new FileJobStore(id);
+      } catch {
+        return { answer: 'unavailable' };
+      }
+      if (this.folderStores.size >= 64) this.folderStores.clear();
+      this.folderStores.set(id, store as FileJobStore);
+    }
+    try {
+      if (step.store === 'free') return store.free(check);
+      return store.take(check, call.arguments ?? {}, jobTime(this.now()));
+    } catch {
+      return { answer: 'unavailable' };
+    }
+  }
+
+  /**
+   * Right before the tool runs, ask a vitals counter whether the job was
+   * stopped, or the caller paused, after this call was counted. A stop, a
+   * pause, or a counter that cannot answer at this moment, refuses the call. The slot or the yes the count
+   * took stays used: a stopped job runs nothing more, and a limit is never
+   * passed. Undefined when the call may run.
+   */
+  private async lastLook(credential: Record<string, unknown>, checked: JobCheck): Promise<Decision | undefined> {
+    const store = this.options.jobStore;
+    if (!countsSignedCalls(store)) return undefined;
+    let said: string;
+    try {
+      said = await store.lastLook(credential, jobTime(this.now()));
+    } catch {
+      said = 'unavailable';
+    }
+    if (said === 'allowed') return undefined;
+    if (said === 'stopped' || said === 'paused') return jobRefusal(jobAnswer(checked, { answer: said }));
+    return jobRefusal({
+      allowed: false,
+      code: 'job_store_unavailable',
+      detail:
+        'The job counter could not be reached right before the tool was to run, so the call was refused. ' +
+        'It was counted already.',
+    });
+  }
+
+  /**
+   * A call refused for a job pass that is gone, or out of date, when the job
+   * was stopped: the stop is the reason, so the guard says so, the same way
+   * every time. The vitals counter's signed look decides; nothing is
+   * counted, and an answer other than `stopped` keeps the refusal as it was.
+   */
+  private async stoppedInstead(credential: unknown, decision: Decision): Promise<Decision> {
+    const store = this.options.jobStore;
+    const signed = asObj(credential);
+    if (!countsSignedCalls(store) || signed === undefined) return decision;
+    let said: string;
+    try {
+      said = await store.lastLook(signed, jobTime(this.now()));
+    } catch {
+      return decision;
+    }
+    if (said !== 'stopped') return decision;
+    const stopped = jobRefusal(jobAnswer({} as JobCheck, { answer: 'stopped' }));
+    const out: Decision = { ...stopped };
+    if (decision.issuer !== undefined) out.issuer = decision.issuer;
+    if (decision.passport !== undefined) out.passport = decision.passport;
+    return out;
   }
 
   /**
@@ -1227,7 +1799,6 @@ export class Guard {
     const chain = asObj(credential.credentialSubject)?.delegationChain;
     if (!Array.isArray(chain) || !chain.some(capsSpending)) return;
     this.uncounted.add(call.action);
-    // eslint-disable-next-line no-console
     console.error(
       `Vouch Protocol: a grant caps what ${printable(call.action) ?? 'a call'} may spend, and this guard is not told ` +
         "what a call spends, so it takes the caller's word. Name the argument that holds it: amount: 'amount'",
@@ -1328,7 +1899,11 @@ export class Guard {
     }
     if (!result.valid || !result.passport) {
       let refusal = verifyRefusal(result.reason);
-      if (result.reason === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
+      // The copy handed on what it may not: say so (see the core's
+      // replica_refusal for what each refusal may name).
+      if (result.reason === REASON_REPLICA_CHAIN_TOO_LONG) {
+        refusal = deny(REASON_DID_NOT_VERIFY, DETAIL_REPLICA, { note: REASON_REPLICA_CHAIN_TOO_LONG });
+      }
       // Which proof a grant or a status list was refused over, for the log only.
       const entry = (listed === '' ? this.revokedList?.problem : undefined) ?? result.revokedEntry;
       let note = entry ? `revoked_list:${entry}` : result.cause;
@@ -1440,25 +2015,35 @@ export class Guard {
     issuer: string,
     verifiedKey: string | undefined,
     listed: string | undefined,
-  ): [string, string] | undefined {
+    credential?: Record<string, unknown>,
+  ): Refused | undefined {
     const p = this.policy;
     const settings = tierOf(p, tier);
+    const request: Record<string, unknown> = {
+      requireSession: settings.requireSession,
+      trustThreshold: settings.trustThreshold,
+      livePass: call.livePass ?? null,
+      issuer,
+      issuerKey: verifiedKey ?? this.issuerKey(issuer) ?? null,
+      vitals: this.vitalsServices,
+      quorum: p.heartbeat.quorum,
+      revokedList: listed,
+      now: this.now().toISOString(),
+      clockSkewSeconds: p.credential.clockSkew,
+    };
+    // A call under a card counted at a vitals service needs that card's job
+    // pass and a proof by the session key the pass names.
+    const job = credential ? jobPassContext(credential) : null;
+    if (job) {
+      request.job = job;
+      request.sessionProof = call.sessionProof ?? null;
+      request.call = credential;
+    }
     try {
-      return askRefusal(core().guardSessionRefusal, {
-        requireSession: settings.requireSession,
-        trustThreshold: settings.trustThreshold,
-        livePass: call.livePass ?? null,
-        issuer,
-        issuerKey: verifiedKey ?? this.issuerKey(issuer) ?? null,
-        vitals: this.vitalsServices,
-        quorum: p.heartbeat.quorum,
-        revokedList: listed,
-        now: this.now().toISOString(),
-        clockSkewSeconds: p.credential.clockSkew,
-      });
+      return askRefusal(core().guardSessionRefusal, request);
     } catch {
       // A vitals service key that cannot be used, or a live pass that cannot be read.
-      return [REASON_NO_SESSION, 'live_pass_malformed:ValueError'];
+      return [REASON_NO_SESSION, 'live_pass_malformed:ValueError', DETAIL_PASS_FAILED];
     }
   }
 
@@ -1474,10 +2059,11 @@ export class Guard {
     verifiedKey: string | undefined,
     listed: string | undefined,
     authority: { facts?: AuthorityFacts },
-  ): Promise<[string, string] | undefined> {
+    credential?: Record<string, unknown>,
+  ): Promise<Refused | undefined> {
     const issuer = passport.issuer as string;
     const livePass = call.livePass ?? null;
-    const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed);
+    const session = this.sessionRefusal(tier, call, issuer, verifiedKey, listed, credential);
     if (session) return session;
     const source = thatCounts(this.options.authoritySource, listed);
     if (!source) return undefined;
@@ -1501,7 +2087,7 @@ export class Guard {
     verifiedKey: string | undefined,
     listed: string | undefined,
     facts: AuthorityFacts,
-  ): [string, string] | undefined {
+  ): Refused | undefined {
     const p = this.policy;
     const settings = tierOf(p, tier);
     const issuer = passport.issuer as string;
@@ -1559,7 +2145,7 @@ export class Guard {
     issuer: string,
     listed: string | undefined,
     pulse: { read?: boolean; value?: string } = {},
-  ): [string, string] | undefined {
+  ): Refused | undefined {
     const maxAge = tierOf(this.policy, tier).intentSealMaxAge;
     if (maxAge === undefined) return undefined;
     const note = (text: string) => (text.length <= 120 ? text : `${text.slice(0, 117)}...`);
@@ -1612,6 +2198,7 @@ export class Guard {
       }
       const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
       if (args !== undefined) parts.push(loggable(args));
+      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE) parts.push(`[${NOTE_JOB_CALL_ED25519_ALONE}]`);
       // What the credential was verified for. A newline in one of these would
       // forge a log line.
       line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();
@@ -1637,8 +2224,13 @@ export class Guard {
         detail += ` code=${decision.code}`;
       }
       const resource = refusedResource(call);
-      line =
-        `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${logDigest(call.action)}  ${resource}  ${detail}`.trimEnd();
+      const action = logDigest(call.action);
+      const who = named ? loggable(issuer) : logDigest(issuer);
+      line = `DENY   ${who}  ${action}  ${resource}  ${detail}`.trimEnd();
+      if (typeof sink !== 'function') {
+        this.denyLines.say(who, action, resource, detail, line);
+        return;
+      }
     }
     if (typeof sink === 'function') {
       try {
@@ -1648,7 +2240,6 @@ export class Guard {
       }
       return;
     }
-    // eslint-disable-next-line no-console
     console.error(line);
   }
 }
@@ -1839,10 +2430,46 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   }
 }
 
-/** A refusal the core gives as `{refusal: null | {reason, note}}`. */
-function askRefusal(fn: (request: string) => string, request: Record<string, unknown>): [string, string] | undefined {
-  const answer = coreJson<{ refusal: { reason: string; note: string } | null }>(fn, request);
-  return answer.refusal ? [answer.refusal.reason, answer.refusal.note] : undefined;
+/**
+ * Name the tiers that take calls with no live pass although the policy names
+ * a vitals service.
+ */
+function sayNoLivePass(policy: Policy): void {
+  if (policy.heartbeat.vitals.length === 0) return;
+  const open = TIERS.filter((name) => !tierOf(policy, name).requireSession);
+  if (open.length === 0) return;
+  console.warn(
+    'Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass, ' +
+      `because the policy says "requireSession": false: ${open.join(', ')}`,
+  );
+}
+
+/**
+ * What the session step needs of a call under a card counted at a vitals
+ * service (`job.passContext`), or null. A card the core cannot read gives
+ * null here: the job step refuses that call.
+ */
+function jobPassContext(credential: Record<string, unknown>): Record<string, unknown> | null {
+  try {
+    return jobRule<{ job: Record<string, unknown> | null }>('job.passContext', { credential }).job;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A refusal the core decided: reason and note, and the detail the caller is
+ * told when the core gives one (a live pass that is missing, expired, not yet
+ * valid, for someone else, or did not verify).
+ */
+type Refused = [reason: string, note: string, detail?: string];
+
+function askRefusal(fn: (request: string) => string, request: Record<string, unknown>): Refused | undefined {
+  const answer = coreJson<{ refusal: { reason: string; note: string; detail?: unknown } | null }>(fn, request);
+  if (!answer.refusal) return undefined;
+  const { reason, note, detail } = answer.refusal;
+  // Only the fixed words the core gives (live_pass_detail).
+  return typeof detail === 'string' && PASS_DETAILS.has(detail) ? [reason, note, detail] : [reason, note];
 }
 
 /** Equivocation keys as the core reads keys: a did:key or a Multikey. */
@@ -1971,7 +2598,7 @@ async function registryRefusal(
   registry: RevocationCheck,
   passport: Record<string, unknown>,
   budget: number,
-): Promise<[string, string] | undefined> {
+): Promise<Refused | undefined> {
   const dids = [passport.issuer as string];
   for (const link of (passport.delegationChain ?? []) as Array<Record<string, unknown>>) {
     for (const did of [link?.issuer, link?.subject]) {
@@ -2217,3 +2844,11 @@ function fetchHosts(credential: Record<string, unknown>, named: Set<string>, pin
 }
 
 export { PolicyError } from '../policy';
+
+function safeParsed(raw: string, maxBytes: number): unknown {
+  try {
+    return parseCredential(raw, maxBytes)[0];
+  } catch {
+    return undefined;
+  }
+}

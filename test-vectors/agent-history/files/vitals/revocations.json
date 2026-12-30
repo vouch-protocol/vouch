@@ -1,14 +1,14 @@
 {
  "revocations": [
   {
-   "did": "did:key:z6Mki5ZxTEh9t5Qj4R7mAQWXkgjN8WoDkF5cmg5PhoEBqHq2",
+   "did": "did:key:z6MkpGRk8DvBsecgdW8R3GULedaoJvtX9o6EjwadwH2yiH63",
    "effective_from": null,
    "reason": "key copied",
    "revoked_at": 1764590400,
-   "revoked_by": "did:key:z6MksbD2qkyJzgENtz3J3u26qGJKf1CbYxwZWHVEvPj79vGs"
+   "revoked_by": "did:key:z6MkiYGT63CnB2Q3pBZ8a1TmywVqvcq1beHo9VZN3efbcVGC"
   },
   {
-   "did": "did:key:z6MknCFSNtXmheTVguCcrPcVSJDBktjX5cN6ACWi3Ro87kLs",
+   "did": "did:key:z6MksbVHiPhqLyqwFXu75X2HQY3eFEPHH7U3PTFy9HevbToa",
    "effective_from": null,
    "reason": "other",
    "revoked_at": 1764590400,

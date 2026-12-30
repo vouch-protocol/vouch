@@ -173,7 +173,7 @@ class VouchFleetTest {
                 creds.add(Json.write(cred));
             }
             Map<String, String> roots = new HashMap<>();
-            for (String did : ((Map<String, Object>) c.get("trustedRoots")).keySet()) {
+            for (String did : ((Map<String, Object>) c.get("trustedRoot")).keySet()) {
                 roots.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
             // The shared chains carry the Ed25519 proof alone: the case says so.
@@ -274,7 +274,7 @@ class VouchFleetTest {
         assertEquals("leaf intent.action != 'write'", policy.reason);
         assertEquals("https://x/a/1", policy.leaf.resource());
         // The root must be trusted, by its exact DID.
-        assertEquals("root issuer 'did:web:root.example' is not in trusted_roots",
+        assertEquals("root issuer 'did:web:root.example' is not in trusted_root",
                 chain(List.of(grant, good), new HashMap<>()).reason);
     }
 

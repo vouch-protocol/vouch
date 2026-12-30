@@ -1926,6 +1926,7 @@ def build_cases() -> List[Dict[str, Any]]:
         ("from a vitals service the policy does not name", live_pass(second, agent.did)),
         ("made by the agent itself", live_pass(agent, agent.did)),
         ("that has ended", live_pass(vitals, agent.did, start=-900, seconds=600)),
+        ("that starts later", live_pass(vitals, agent.did, start=900, seconds=600)),
         ("changed", dict(seen, validUntil=at(86400))),
         ("with no proof", {key: value for key, value in seen.items() if key != "proof"}),
         ("that is text", "live"),
@@ -1944,7 +1945,7 @@ def build_cases() -> List[Dict[str, Any]]:
     add(
         "session: none is needed, and a bad one came",
         8,
-        fresh({}),
+        fresh({"requireSession": False}),
         good,
         dict(plain, livePass=live_pass(second, agent.did)),
     )
@@ -1981,7 +1982,14 @@ def build_cases() -> List[Dict[str, Any]]:
                 ],
             }
         ],
-        freshness={"defaultTier": "sensitive", "tiers": {"critical": {"requireSession": True}}},
+        freshness={
+            "defaultTier": "sensitive",
+            "tiers": {
+                "routine": {"requireSession": False},
+                "sensitive": {"requireSession": False},
+                "critical": {"requireSession": True},
+            },
+        },
         heartbeat={"vitals": [vitals.did]},
     )
     secret = {"action": "read", "resource": "reports/x"}
@@ -2634,7 +2642,8 @@ def build() -> Dict[str, Dict[str, Any]]:
     cases = build_cases()
     given = [case["expect"] for case in cases]
     details_elsewhere = {
-        _engine.DETAIL_OWN_CREDENTIAL: "the MCP guard gives it before it asks for a decision"
+        _engine.DETAIL_OWN_CREDENTIAL: "the MCP guard gives it before it asks for a decision",
+        _engine.DETAIL_SIGNED_CALL: "check_call gives it before it asks for a decision",
     }
     reasons = {one["reason"] for one in given} - {None}
     details = {one["detail"] for one in given}

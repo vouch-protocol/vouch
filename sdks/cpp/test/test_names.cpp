@@ -210,7 +210,7 @@ int main() {
       const std::string name = text_of(c, "name");
       const std::string credential = member(c, "credential");
       const std::string now = text_of(c, "now");
-      const std::string roots_json = member(c, "trustedRoots");
+      const std::string roots_json = member(c, "trustedRoot");
       const std::string key = vouch::detail::public_b64_for_did_key(text_of(credential, "issuer"));
       if (key.empty()) continue;
       std::vector<std::string> roots;

@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 use std::sync::Mutex;
 
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::multikey::encode_mldsa_public;
-use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 use vouch_core::media_identity::COVENANT_TAKEN_OUT;
 use vouch_core::media_rules::{bytes_json, rules_json};
+use vouch_core::multikey::encode_mldsa_public;
+use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
 
 const LABEL: &str = "urn:c2pa:0f6c7c53-1111-4f7a-9a2a-6a7f1f3e9a01";
 const NOW: &str = "2026-12-24T10:00:00Z";
@@ -1354,7 +1354,10 @@ fn the_identity_credential_needs_its_post_quantum_proof_by_default() {
     assert_eq!(proofs[0]["cryptosuite"], json!("eddsa-jcs-2022"));
     assert_eq!(proofs[1]["cryptosuite"], json!("mldsa44-jcs-2024"));
     let own = json!({ did.clone(): encode_mldsa_public(&mldsa_of(&did).1).unwrap() });
-    assert_eq!(verdict(&k, good.clone(), own.clone(), None)["identityVerified"], json!(true));
+    assert_eq!(
+        verdict(&k, good.clone(), own.clone(), None)["identityVerified"],
+        json!(true)
+    );
 
     // No ML-DSA key pinned for a did:key: refused, under the default and the
     // opt-out alike (a proof nobody can check proves nothing).
@@ -1364,7 +1367,10 @@ fn the_identity_credential_needs_its_post_quantum_proof_by_default() {
     }
     // Another identity's ML-DSA key pinned: refused.
     let other = json!({ did.clone(): encode_mldsa_public(&mldsa_of("did:key:other").1).unwrap() });
-    assert_eq!(verdict(&k, good.clone(), other, None)["identityVerified"], json!(false));
+    assert_eq!(
+        verdict(&k, good.clone(), other, None)["identityVerified"],
+        json!(false)
+    );
 
     // The ML-DSA proof stripped off: refused while the key is pinned, even
     // with the opt-out.
@@ -1378,7 +1384,10 @@ fn the_identity_credential_needs_its_post_quantum_proof_by_default() {
     // The Ed25519 proof stripped off (the ML-DSA proof alone): refused.
     let mut alone = good.clone();
     alone["data"]["vouch_credential"]["proof"] = json!([proofs[1].clone()]);
-    assert_eq!(verdict(&k, alone, own.clone(), Some(false))["identityVerified"], json!(false));
+    assert_eq!(
+        verdict(&k, alone, own.clone(), Some(false))["identityVerified"],
+        json!(false)
+    );
 
     // An Ed25519-only identity: refused by default, taken with the opt-out
     // when its ML-DSA key is not known.
@@ -1392,12 +1401,18 @@ fn the_identity_credential_needs_its_post_quantum_proof_by_default() {
     let refused = verdict(&k, classical.clone(), json!({}), None);
     assert_eq!(refused["identityVerified"], json!(false));
     assert!(
-        refused["identityReason"].as_str().unwrap_or_default().contains("post-quantum"),
+        refused["identityReason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("post-quantum"),
         "{refused}"
     );
     let taken = verdict(&k, classical.clone(), json!({}), Some(false));
     assert_eq!(taken["identityVerified"], json!(true), "{taken}");
-    assert_eq!(verdict(&k, classical, own, Some(false))["identityVerified"], json!(false));
+    assert_eq!(
+        verdict(&k, classical, own, Some(false))["identityVerified"],
+        json!(false)
+    );
 }
 
 #[test]

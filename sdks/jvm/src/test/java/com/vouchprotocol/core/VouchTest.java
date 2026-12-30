@@ -551,22 +551,22 @@ class VouchTest {
                 + "\",\"now\":\"2026-04-26T10:01:00Z\",\"clockSkewSeconds\":30,\"requirePostQuantum\":false";
 
         // The root's key comes from its verified log, and its version is reported.
-        String ok = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+        String ok = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"],"
                 + "\"grantLogs\":{\"" + EXAMPLE_DID + "\":" + VouchCredentials.str(log) + "}}");
         assertTrue(ok.contains("\"valid\":true"), ok);
         assertTrue(ok.contains("\"grantVersionIds\":{\"" + EXAMPLE_DID + "\":\"1-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq\"}"), ok);
         // No log: no key.
-        String none = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"]}");
+        String none = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"]}");
         assertTrue(none.contains("\"chainReason\":\"delegation_issuer_key_unresolved\""), none);
         // A grant key resolves the signature but never makes a trusted root.
-        String untrusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[],"
+        String untrusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[],"
                 + "\"grantKeys\":{\"" + EXAMPLE_DID + "\":\"" + PUBLIC_100 + "\"}}");
         assertTrue(untrusted.contains("\"chainReason\":\"untrusted_principal\""), untrusted);
-        String trusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+        String trusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"],"
                 + "\"grantKeys\":{\"" + EXAMPLE_DID + "\":\"" + PUBLIC_100 + "\"}}");
         assertTrue(trusted.contains("\"valid\":true"), trusted);
         // A fixed log clock before the log's first entry refuses the log.
-        String fixed = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+        String fixed = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"],"
                 + "\"grantLogs\":{\"" + EXAMPLE_DID + "\":" + VouchCredentials.str(log) + "},\"logNow\":\"2025-06-01T00:00:00Z\"}");
         assertTrue(fixed.contains("a versionTime is more than five minutes in the future"), fixed);
         assertThrows(RuntimeException.class, () -> Vouch.verifyCredentialRequest("{}"));

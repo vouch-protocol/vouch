@@ -43,6 +43,7 @@ const RULES: &[&str] = &[
     "httpAnswer",
     "fetched",
     "sidecarRequest",
+    "vitalsRequest",
     "nearbyAddresses",
 ];
 
@@ -71,6 +72,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "httpAnswer" => http_answer::http_answer_json(request),
         "fetched" => fetch_rules::fetched_json(request),
         "sidecarRequest" => fetch_rules::sidecar_request_json(request),
+        "vitalsRequest" => fetch_rules::vitals_request_json(request),
         "nearbyAddresses" => fetch_rules::nearby_addresses_json(request),
         _ => unknown_rule(RULES),
     }
@@ -532,7 +534,11 @@ fn add_key_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = fields(request, "the request", &["fn", "keys", "suite"])?;
     let mut keys = Keys::read(m.get("keys").unwrap_or(&Value::Null))?;
-    let wrong = || bad(format!("suite is {MLDSA44_SUITE}, {MLDSA65_SUITE} or {SLHDSA128_SUITE}"));
+    let wrong = || {
+        bad(format!(
+            "suite is {MLDSA44_SUITE}, {MLDSA65_SUITE} or {SLHDSA128_SUITE}"
+        ))
+    };
     let named = text(m, "the request", "suite")?.ok_or_else(wrong)?;
     let level = mldsa_level_of_suite(named)?;
     let (suite, name) = match level {

@@ -12,13 +12,18 @@ Run:  python test-vectors/robotics/generate.py
 import base64
 import json
 import os
+import sys
 from datetime import datetime, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch import Signer
-from vouch.profiles.robotics import (
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
+
+import _classical  # noqa: E402
+
+from vouch import Signer  # noqa: E402
+from vouch.profiles.robotics import (  # noqa: E402
     MotionCollector,
     PerceptionLog,
     SafetyEventLog,
@@ -61,6 +66,10 @@ def b64u(b: bytes) -> str:
 
 
 def main():
+    # The credentials here pin byte-level computations, and carry the Ed25519
+    # proof alone, as every language checks them. The post-quantum identity
+    # below is signed with both proofs on purpose.
+    _classical.apply_here()
     sk = Ed25519PrivateKey.from_private_bytes(ROBOT_SEED)
     pub = sk.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     priv_jwk = json.dumps({"kty": "OKP", "crv": "Ed25519", "d": b64u(ROBOT_SEED), "x": b64u(pub)})
@@ -418,6 +427,15 @@ def main():
         {
             "type": ["VerifiableCredential", "RobotSafetyRecordCredential"],
             "credentialSubject": {"id": ROBOT_DID, "totalEvents": 2, "logHead": "uHEAD"},
+        },
+        {
+            "type": ["VerifiableCredential", "KillSwitchCredential"],
+            "credentialSubject": {
+                "id": ROBOT_DID,
+                "command": "emergency_stop",
+                "reason": "operator stop capability",
+                "issuedBy": "did:web:authority.example.com",
+            },
         },
     ]
     conformance_profile_id = "eu-ai-act-high-risk"

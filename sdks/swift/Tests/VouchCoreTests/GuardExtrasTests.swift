@@ -301,8 +301,8 @@ final class GuardExtrasTests: XCTestCase {
                     delegatee: intent["delegatee"]?.string, credential: credential)
             } else if kind == "verify" {
                 var request = [Json.Member("credential", item["credential"]!), Json.Member("now", item["now"]!)]
-                if let roots = item["trustedRoots"], !roots.isNull {
-                    request.append(Json.Member("trustedRoots", roots))
+                if let roots = item["trustedRoot"], !roots.isNull {
+                    request.append(Json.Member("trustedRoot", roots))
                 }
                 if let pq = item["requirePostQuantum"], !pq.isNull {
                     request.append(Json.Member("requirePostQuantum", pq))

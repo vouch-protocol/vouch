@@ -155,7 +155,7 @@ export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { AgentIdentity } from './agent';
-export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
+export type { AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
 export { Credential } from './credential';
 // Help for refusals and errors: what to do next, in plain words. And the fixed
 // codes for a problem with a chain of grants and for a credential used twice.
@@ -179,6 +179,8 @@ export {
   CREDENTIAL_ARG,
   CREDENTIAL_META_KEY,
   LIVE_PASS_META_KEY,
+  SESSION_PROOF_META_KEY,
+  SESSION_PROOF_HEADER,
   INTENT_META_KEY,
   checkResource,
   resourceProblem,
@@ -326,7 +328,6 @@ export type { KeyShare, GroupPublicKey, GenerateKeyResult, Round1 } from './thre
 
 export type {
   Passport,
-  VerificationResult,
   CredentialPassport,
   VerifyOutcome,
   SignerConfig,
@@ -562,7 +563,7 @@ export type {
   LeasePermitsOptions,
 } from './robotics/lease';
 export {
-  ACTION_APPROVAL_TYPE,
+  APPROVAL_TYPE,
   APPROVE,
   REJECT,
   buildActionApproval,
@@ -797,6 +798,7 @@ export {
   HeartbeatRefused,
   HeartbeatSession,
   Vitals,
+  vitalsAt,
 } from './heartbeat';
 export type { CanaryStep, HeartbeatIdentity, HeartbeatTarget, VitalsOptions } from './heartbeat';
 
@@ -1177,6 +1179,45 @@ export * from './reasoning';
 export * from './media';
 export * from './transport';
 export * from './tools';
+
+// Job cards: one owner-signed grant for a whole job, and its counter. An
+// owner signs one with AgentIdentity.jobCard; everything else is the core's.
+export {
+  MemoryJobStore,
+  checkJobCall,
+  jobAnswer,
+  jobCallDigest,
+  jobPassContext,
+  sessionProof,
+  sessionKeyOf,
+  sessionProofProblem,
+  jobCallResource,
+  jobCardFromText,
+  jobCardText,
+  jobFamily,
+  jobLookAlike,
+  newJobIds,
+  showJobCard,
+  signJobApproval,
+  signJobPause,
+  signJobStop,
+} from './job';
+export { FileJobStore, jobsFolder } from './job-file';
+export { VitalsJobStore, countsSignedCalls, DEFAULT_VITALS_TIMEOUT_MS, MAX_VITALS_ANSWER_BYTES } from './job-vitals';
+export type { LastLook, CountedCall, SignedCallCounter, VitalsJobStoreOptions } from './job-vitals';
+export type {
+  JobCardBody,
+  JobCardLine,
+  JobCheck,
+  JobContact,
+  JobDecision,
+  JobRequest,
+  JobStore,
+  JobStoreState,
+  JobSuggestRequest,
+  JobTaken,
+  JobTool,
+} from './job';
 
 // Limits: the store their running totals are kept in, and budgets.
 export {
