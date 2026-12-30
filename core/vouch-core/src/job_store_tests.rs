@@ -93,24 +93,37 @@ fn twenty_different_customers_then_full_then_repeats_still_allowed() {
 fn hundred_helpers() -> Vec<(Value, Value)> {
     let (_, lead, card) = lead_family();
     // Ten branches, each ten deep: helper (b, d) is under helper (b, d-1).
-    let mut calls = Vec::new();
-    for branch in 0..10u8 {
-        let mut chain = vec![card.clone()];
-        let mut parent = Who {
-            seed: lead.seed,
-            did: lead.did.clone(),
-        };
-        for depth in 0..10u8 {
-            let me = who(10 + branch * 10 + depth);
-            let grant = helper_grant(&parent, &me, &chain, json!(["crm_lookup"]));
-            chain.push(grant);
-            let n = u32::from(branch) * 10 + u32::from(depth);
-            let args = json!({ "customer_id": format!("cust-{n}") });
-            calls.push((call_cred(&me, &chain, "crm_lookup", &args), args));
-            parent = me;
-        }
-    }
-    calls
+    // Each signing checks the chain above it, so the branches are made side
+    // by side; the credentials are the same as made one after another.
+    let branches: Vec<_> = (0..10u8)
+        .map(|branch| {
+            let card = card.clone();
+            let lead_seed = lead.seed;
+            let lead_did = lead.did.clone();
+            std::thread::spawn(move || {
+                let mut chain = vec![card];
+                let mut parent = Who {
+                    seed: lead_seed,
+                    did: lead_did,
+                };
+                let mut calls = Vec::new();
+                for depth in 0..10u8 {
+                    let me = who(10 + branch * 10 + depth);
+                    let grant = helper_grant(&parent, &me, &chain, json!(["crm_lookup"]));
+                    chain.push(grant);
+                    let n = u32::from(branch) * 10 + u32::from(depth);
+                    let args = json!({ "customer_id": format!("cust-{n}") });
+                    calls.push((call_cred(&me, &chain, "crm_lookup", &args), args));
+                    parent = me;
+                }
+                calls
+            })
+        })
+        .collect();
+    branches
+        .into_iter()
+        .flat_map(|branch| branch.join().unwrap())
+        .collect()
 }
 
 fn p99(mut times: Vec<Duration>) -> (Duration, Duration) {
