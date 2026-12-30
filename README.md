@@ -36,6 +36,22 @@
 
 ---
 
+## Swarms of agents: approve the job once
+
+Every helper stays inside it. One prompt becomes a job card you can read in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits.
+
+- One limit for the whole swarm, however many agents it creates.
+- Hit a limit, and only that kind of action stops. The rest carries on.
+- Every copy traces back to its owner.
+
+```bash
+vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py
+```
+
+New in 5.0.0. [How it works](https://vouch-protocol.org/concepts/swarms/), [the guide](https://vouch-protocol.org/help/#job-cards) and [a demo in your browser](https://vouch-protocol.org/demos/job-card/).
+
+---
+
 ## Quick Start
 
 ```bash

@@ -13,6 +13,12 @@ type Benefit = {
   tryIt?: string;
 };
 
+const SWARM_POINTS = [
+  'One limit for the whole swarm, however many agents it creates.',
+  'Hit a limit, and only that kind of action stops. The rest carries on.',
+  'Every copy traces back to its owner.',
+];
+
 const BENEFITS: Benefit[] = [
   {
     problem: 'Something goes wrong. Which agent did it?',
@@ -203,6 +209,38 @@ export default function HomePage() {
             </div>
           </div>
           <SignFirstAction />
+        </div>
+      </section>
+
+      {/* Swarms */}
+      <section className="border-b border-rule bg-parchment-warm" aria-labelledby="swarms-band">
+        <div className="container-wide py-14 md:py-16">
+          <div className="eyebrow mb-4">Swarms of agents</div>
+          <h2
+            id="swarms-band"
+            className="font-serif font-semibold text-ink leading-[1.15] tracking-tight mb-4 max-w-[820px] text-[clamp(1.6rem,3vw,2.2rem)]"
+          >
+            Approve the job once. Every helper stays inside it.
+          </h2>
+          <p className="text-ink-soft text-[1.05rem] leading-relaxed max-w-prose mb-8">
+            One prompt becomes a job card you can read in ten seconds. Your agent and every helper it makes share
+            one set of limits.
+          </p>
+          <ul className="grid gap-x-10 gap-y-6 sm:grid-cols-3 max-w-[960px] mb-8">
+            {SWARM_POINTS.map((point) => (
+              <li key={point} className="border-t border-rule pt-4 font-serif text-ink text-[1.08rem] leading-snug">
+                {point}
+              </li>
+            ))}
+          </ul>
+          <div className="flex flex-wrap gap-x-6 gap-y-3 items-center">
+            <Link href="/demos/job-card/" className="btn-primary">
+              Make a job card &rarr;
+            </Link>
+            <Link href="/concepts/swarms/" className="text-burgundy no-underline border-b border-burgundy">
+              See how it works
+            </Link>
+          </div>
         </div>
       </section>
 

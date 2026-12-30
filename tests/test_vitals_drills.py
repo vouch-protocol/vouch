@@ -38,6 +38,7 @@ from vouch.guard import Call, Guard  # noqa: E402
 from vouch.heartbeat.session import HeartbeatSession  # noqa: E402
 from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
 from vouch.job import MemoryJobStore, sign_stop  # noqa: E402
+from vouch.servers.vitals import count as vitals_count  # noqa: E402
 from vouch.servers.vitals.count import VitalsCounter  # noqa: E402
 from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
@@ -81,7 +82,12 @@ def _lookup(job: Job, guard: Guard, n: int) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def test_three_servers_share_one_limit_and_one_use_of_each_call():
+def test_three_servers_share_one_limit_and_one_use_of_each_call(monkeypatch):
+    # The 100 lookups are one burst sent before the agent hears the line is
+    # full. On a busy machine the burst can take longer than the counter's
+    # grace, and the late ones would then count as tries and pause the agent.
+    # This drill checks the shared count, so the grace covers the burst.
+    monkeypatch.setattr(vitals_count, "TOLD_GRACE", 600)
     job = Job()
     port = free_port()
     with serving_on(job.app, port) as url:

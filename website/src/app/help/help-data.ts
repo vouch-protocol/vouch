@@ -2628,6 +2628,210 @@ Vouch Protocol checks each call that reaches a guard against the limits you set.
 `,
       },
       {
+        id: 'job-cards',
+        title: 'Job cards for swarms of agents',
+        summary:
+          'Approve the job once. Your agent and every helper it makes share one set of limits.',
+        body: `
+This guide helps you give an agent one job and keep it, and every helper it makes, inside that job. Use it when an agent works on its own for a while and may start helpers.
+
+Approve the job once. Every helper stays inside it. One prompt becomes a job card you can read in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. Job cards are new in release 5.0.0.
+
+The [job card demo](/demos/job-card/) runs the whole story in your browser. For the ideas, see [Swarms of agents](/concepts/swarms/).
+
+## The three groups
+
+- **Free to do:** allowed, and not counted. For example, run the tests.
+- **Limited:** allowed up to a number, for the whole family of agents. For example, 20 different customers, or 1 email, only to asha@acme.com.
+- **Ask me first:** each call waits for your yes. For example, deploy, delete or pay.
+
+Anything that is not on the card is refused.
+
+A call that leaves out an argument a line rules on is refused too. The tool would run with its own default for it, which nobody checked. A call with two arguments whose names differ only in letter case is refused as well.
+
+## Start a job from your terminal
+
+Write down the tools your agent has, and the people the job may name:
+
+\`\`\`bash
+echo '[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"send_email","arguments":["to","body"]},{"name":"deploy","arguments":["env"]}]' > tools.json
+echo '[{"name":"Asha","values":{"email":"asha@acme.com"}}]' > contacts.json
+\`\`\`
+
+Then start the job. Everything after \`--\` is the command that runs your agent:
+
+\`\`\`bash
+vouch job "Look up 20 customers and email Asha when done" --tools tools.json --contacts contacts.json --target acme-dev -- python agent.py
+\`\`\`
+
+\`vouch job\` turns your prompt and the tools into a card. No AI model is used, so the same prompt gives the same card every time. It shows you the card, and waits:
+
+\`\`\`text
+JOB CARD    ends in 1 hour
+"Look up 20 customers and email Asha when done"
+
+For:        this agent (did:key:z6Mk...ktH)
+Shared by:  this agent and every helper it creates
+
+LIMITED
+  crm lookup           crm_lookup       20 different customers
+  send email           send_email       1, only to asha@acme.com
+
+ASK ME FIRST
+  deploy               deploy
+
+Everything else is refused.
+Counted at: this computer
+Fence: on (Linux)
+Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, not that code.
+\`\`\`
+
+Say Yes, Change or No. Change opens the card's text in your editor. Only a yes signs the card, with your key. Then \`vouch job\` makes a fresh identity for the agent and starts your command with it and the card, in \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_GRANT\`.
+
+The agent's code stays as it is. \`sign_tools\` signs each call under the card by itself.
+
+## Your key is never the agent's key
+
+You and the agent are two programs, so the agent can never sign as you.
+
+- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts.
+- **On other systems**, your key needs a passphrase, and you type it each time \`vouch job\` signs. A key saved without one is refused. So is a key whose lock is kept in your computer's own vault, which is what \`vouch init\` does by default: the agent runs as you, so it could open the vault too.
+
+To make a key locked with a passphrase, run this in a terminal and choose a passphrase when asked:
+
+\`\`\`bash
+VOUCH_VAULT=none VOUCH_DIR=$HOME/.vouch-owner vouch init
+\`\`\`
+
+Then put the same \`VOUCH_DIR=$HOME/.vouch-owner\` in front of \`vouch job\`. Or pass \`--unlocked-owner-key\`, and the card then says so in plain words.
+
+## The tool side
+
+Each tool sits behind a guard that trusts you and takes calls under a job card:
+
+\`\`\`python
+from vouch import Guard
+from vouch.guard import require
+from vouch.policy import Rules
+
+rules = Rules(target="acme-dev", roots=[owner.did])  # owner.did is your DID
+for action in ("crm_lookup", "send_email", "deploy"):
+    rules = rules.allow(action, resource="job:*/*")
+guard = Guard(rules)
+
+
+@require(guard, action="crm_lookup")
+def crm_lookup(customer_id: str) -> str:
+    ...
+\`\`\`
+
+The guard's own rules still come first. The card can only narrow what they allow. The guard then counts each call at the job's counter on this computer, one folder under \`~/.vouch/jobs/\` that every guard on the computer shares. A call refused for any other reason uses no slot.
+
+To count in one process instead, pass \`job_store=MemoryJobStore()\`. A store in memory forgets everything when its process ends: the counts, the stops and the yeses. A yes you signed before a restart is no yes after it, so the agent asks again. Apply your stop files again when the process starts. The folder store keeps all of this across restarts.
+
+## Helpers
+
+A helper is two lines the agent already has: a fresh identity, and a grant with fewer actions.
+
+\`\`\`python
+helper = AgentIdentity(persist=False)
+grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+\`\`\`
+
+The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each. There is no cap on how many helpers an agent makes.
+
+## When a limit is reached
+
+That one line stops, and the agent is told what to do next:
+
+\`\`\`text
+Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner.
+\`\`\`
+
+Everything else carries on. Looking up a customer the family already looked up takes no new slot.
+
+## Say yes to one thing
+
+See the job, its counts and the requests waiting for you:
+
+\`\`\`bash
+vouch job
+\`\`\`
+
+Say yes to one request:
+
+\`\`\`bash
+vouch job approve 3
+\`\`\`
+
+It shows you the exact call first, and always asks. Your yes covers that one call, by the agent that asked, and lasts at most 15 minutes. The counter checks it again when it is used, so a yes that ran out is no yes.
+
+## Stop the job
+
+\`\`\`bash
+vouch revoke ~/.vouch/jobs/<job>/card.json
+\`\`\`
+
+Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list. Work done before the stop stays done.
+
+## Devices that count on their own
+
+A card can give a robot, a board or a laptop with no network its own share of a limit. For example, 20 customer look-ups split 7, 7 and 6: each device counts its part, and the total never goes past 20. Choose Change, and write the devices and their shares in the card's text, by name. The card's screen then says it plainly: "Drone A may use 4 of the 10 customers, Drone B 6".
+
+When a device needs your yes, the request and your signed yes travel as files. On the device:
+
+\`\`\`bash
+vouch job --export 7
+\`\`\`
+
+On your computer, with no connection needed:
+
+\`\`\`bash
+vouch job approve --file <request file>
+\`\`\`
+
+Back on the device:
+
+\`\`\`bash
+vouch job --import <yes file>
+\`\`\`
+
+The yes works only on that device, and lasts until the card ends.
+
+\`vouch revoke <card file>\` also writes a signed stop file for these devices. Run \`vouch revoke <stop file>\` on a device, and it stops the one card the file names, and no other card. The device checks your signature on the stop first, so a stop file from anyone else stops nothing.
+
+## If you run a service
+
+When the person taps Yes on your own page, sign the card in your code. In Python:
+
+\`\`\`python
+card = owner.job_card(
+    "Look up 20 customers and email Asha",
+    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    approve=lambda screen, body: show_and_ask(screen),
+)
+\`\`\`
+
+In TypeScript, \`AgentIdentity.jobCard\` does the same, with a \`MemoryJobStore\`. Only \`approve\` returning true signs the card. With no terminal and no \`approve\`, nothing is signed, and the message says to run \`vouch job\`.
+
+## Which languages
+
+Job cards work in all eight languages. Owners sign cards with the \`vouch job\` command, or in code with \`job_card\` in Python and C++, \`jobCard\` in TypeScript, Java and Swift, \`JobCard\` in Go and .NET, and \`job::issue\` in Rust. Every guard, in every language, checks and counts calls under a card. The rules themselves live in the Rust core, so every language reads a card the same way.
+
+## What this does not cover
+
+- Bad or unwise work inside the limits. Tests and people must catch it.
+- Anything that skips a guard, such as a password the agent found.
+- Files on the agent's own computer, unless its folder is fenced off.
+- Harm built from small allowed steps. Limits make it smaller. They do not stop it.
+- Whatever happened before the stop.
+- A checker or guard you trusted by mistake.
+- Code the agent writes and runs, such as tests. It runs as you.
+- One signed call shown at two devices that count on their own runs at both. Each device counts it in its own share, so the card's limit still holds.
+- An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.
+`,
+      },
+      {
         id: 'grant-checks',
         title: 'Check grants',
         summary:

@@ -1284,6 +1284,65 @@ For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeS
   },
 
   // =====================================================================
+  // SWARMS
+  // =====================================================================
+  {
+    id: 'swarms',
+    audience: 'Swarms',
+    title: 'Swarms of agents and job cards',
+    items: [
+      {
+        q: 'What if my agent makes 100 helpers?',
+        a: `Each helper gets its own identity and signs its own calls, so you can see which one did what. Each gets the same permission or less, never more.
+
+There is no built-in cap on how many helpers an agent makes, because a cap pushes people to share keys instead.
+
+All 100 share one set of limits from your job card, so 100 helpers can't do more than one agent could.`,
+        helpLinks: [
+          { label: 'Job cards', href: '/help/#job-cards' },
+          { label: 'Swarms of agents, explained', href: '/concepts/swarms/' },
+        ],
+        meta: 'Specification 9.2.1. New in 5.0.0.',
+      },
+      {
+        q: 'Do they share one limit?',
+        a: `Yes. Every call by the agent and any helper counts against the limits on the job card you approved.
+
+"20 different customers" means 20 for the whole family, never 20 each. Looking up the same customer twice uses one slot.`,
+        helpLinks: [{ label: 'Try it: one limit for the whole family', href: '/demos/job-card/' }],
+        meta: 'Specification 9.2.1. New in 5.0.0.',
+      },
+      {
+        q: 'Can I stop them all?',
+        a: `Yes, at a server. Revoke the lead, and every helper under it is refused there at once. Other servers see it within about 5 minutes.
+
+To stop a whole job, revoke its card:
+
+\`\`\`bash
+vouch revoke ~/.vouch/jobs/<job>/card.json
+\`\`\`
+
+Every call under that card is then refused on this computer. Work done before the stop stays done.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'What if a helper is made in secret?',
+        a: `It still works under your job card. A helper can only act through a grant that comes from the card, and that grant carries the card's limits.
+
+So whatever it does counts against the same family limits, and anything off the card is refused. A call made with the lead's own key counts the same way.`,
+        helpLinks: [{ label: 'Job cards', href: '/help/#job-cards' }],
+      },
+      {
+        q: 'What about actions I never asked for?',
+        a: `Anything not on the job card is refused, before your tool does anything, and the guard says why.
+
+Things that cannot be undone, like a deploy, a delete or a payment, wait for your yes. You say yes to that one call, for that one agent, with \`vouch job approve\`.`,
+        helpLinks: [{ label: 'Why was my call refused?', href: '/help/#why-refused' }],
+      },
+    ],
+  },
+
+  // =====================================================================
   // ROBOTICS
   // =====================================================================
   {

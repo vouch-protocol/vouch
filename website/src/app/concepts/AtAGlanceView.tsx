@@ -1,15 +1,15 @@
 import ConceptBody from './ConceptBody';
-import type { JobCard } from './concepts-data';
+import type { AtAGlance } from './concepts-data';
 import { inline } from './FlowDiagram';
 
 /**
- * A part's job card: the same five headings on every page, so a new reader
+ * A part's "At a glance" panel: the same five headings on every page, so a new reader
  * learns what the part does in under a minute.
  */
-export default function JobCardView({ card }: { card: JobCard }) {
+export default function AtAGlanceView({ card }: { card: AtAGlance }) {
   return (
     <div className="border border-rule bg-parchment-warm p-6 md:p-8">
-      <div className="eyebrow mb-6">Job card</div>
+      <div className="eyebrow mb-6">At a glance</div>
 
       <h2 className="font-serif font-semibold text-ink text-[1.15rem] tracking-tight mb-2">Its job</h2>
       <p className="text-ink-soft leading-relaxed mb-6">{inline(card.job)}</p>

@@ -1763,7 +1763,7 @@ Agent identity in 2026 is addressed by multiple specifications, including but no
 
 The State Verifiability layer answers operational questions that arise *after* an agent has been identified and authorized:
 
-1. **Continuous attestation**: Is the agent's runtime state still aligned with its authorization, or has it drifted?
+1. **Continuous attestation**: Is the agent still running, and still allowed to act? A heartbeat answers that. It does not show the agent is behaving: guards decide that, one call at a time.
 2. **Cryptographic continuity**: Is the session's heartbeat sequence and canary chain unbroken since its last verification?
 3. **Behavioral provenance**: Can we cryptographically reconstruct what the agent did, in what order, with what resources?
 4. **Quantum-safe non-repudiation**: Will the cryptographic proofs we accept today still bind the agent in 2030 and beyond?
