@@ -72,10 +72,10 @@ RESUME_COMMAND = (
 
 def _counts_for_lead(entry: Mapping[str, Any]) -> bool:
     """Whether a try counts toward its lead's pause: a call outside the card
-    that a guard or the counter saw. A call on a full line does not: a fresh
-    helper is told once for free anyway, so counting those against the lead
-    would catch no one who makes a helper per try, and would pause the lead
-    of a busy honest family whose many helpers each hit a full line."""
+    that a guard reported. A call on a full line does not. Such a call is
+    refused anyway and runs nothing, each helper's own count and the owner's
+    tally notes still see it, and counting it against the lead would pause
+    the lead of a busy honest family whose many helpers each hit a full line."""
     return entry.get("by") != "self" and entry.get("code") != "job_full"
 
 
@@ -151,9 +151,10 @@ class JobPauses:
         # signed call ever counted, so none counts twice, even after a resume.
         self._tries: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
         self._counted: Set[str] = set()
-        # (card, lead) -> the guard's and counter's tries anywhere in the job,
-        # by signed call; those that led to a pause still in effect or lifted
-        # do not count toward the lead's own pause.
+        # (card, lead) -> the calls outside the card that guards reported
+        # anywhere in the job, by signed call (``_counts_for_lead``); those
+        # behind a rule's pause still in effect, or lifted, do not count
+        # toward the lead's own pause.
         self._lead_tries: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
         # Each card's owner was told at this many tries in all (a tally step),
         # or that many of the family keep trying (0 steps).

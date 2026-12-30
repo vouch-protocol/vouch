@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch.job._rules import now_text, rule
+from vouch.timefmt import parse_protocol_time
 from vouch.job.store import JobStore
 
 logger = logging.getLogger("vouch.vitals")
@@ -62,13 +63,16 @@ PAUSE_AFTER = 3
 MAX_TRIES_KEPT = 10_000
 #: Seconds after an agent is told a line is full during which the calls it
 #: signs on that line are still taken as sent before it heard: in flight, not
-#: tries. A call is judged by when it was signed, so a call signed in time is
-#: never a try, however long it takes to arrive.
+#: tries. A call is judged by when it says it was signed, believed for as long
+#: as the call is valid (SIGNED_TRUST at most), so a call signed in time is
+#: never a try, however long it takes to arrive while it is still valid.
 TOLD_GRACE = 5
-#: How far back the counter believes the time a call says it was signed.
-#: A call that says it was signed longer ago than this is taken as signed
-#: this long ago, so backdating buys an agent at most this many seconds.
-SIGNED_TRUST = 60
+#: The longest the counter believes a call's signed time back from now. It
+#: believes it as far back as the call itself is valid (its validUntil minus
+#: its validFrom, which the check found in force), up to this. Backdating
+#: only buys refused calls on a full line that do not count, and an honest
+#: call is never counted for landing late while it is still valid.
+SIGNED_TRUST = 3600
 #: The most notes one requests read gives the owner (the core's limit).
 MAX_NOTES = 200
 
@@ -892,8 +896,8 @@ class VitalsCounter:
         first = self.pauses.told(card, caller, line, now_text(now))
         # Calls the agent signed before it heard the line is full are honest,
         # however late they arrive: only one signed TOLD_GRACE seconds after
-        # it was told counts. The signed time is believed back to
-        # SIGNED_TRUST seconds before now, and never past now.
+        # it was told counts. The signed time is believed as far back as the
+        # call is valid, at most SIGNED_TRUST seconds, and never past now.
         told = (
             first is not None
             and (_signed_at(credential, now) - _moment_of(first)).total_seconds() > TOLD_GRACE
@@ -1015,18 +1019,19 @@ def _moment_of(text: str) -> datetime:
 
 def _signed_at(credential: Any, now: datetime) -> datetime:
     """When the call says it was signed (its ``validFrom``, which the check
-    already found signed and in force), kept within SIGNED_TRUST seconds
-    before ``now`` and never after it. ``now`` when it says nothing usable."""
-    said = credential.get("validFrom") if isinstance(credential, Mapping) else None
-    if not isinstance(said, str):
+    already found signed and in force), never after ``now`` and believed back
+    from ``now`` for as long as the call is valid (``validUntil`` minus
+    ``validFrom``), at most SIGNED_TRUST seconds. ``now`` when it says
+    nothing usable."""
+    if not isinstance(credential, Mapping):
         return now
     try:
-        moment = datetime.fromisoformat(said.replace("Z", "+00:00"))
+        start = parse_protocol_time(credential.get("validFrom"))
+        end = parse_protocol_time(credential.get("validUntil"))
     except ValueError:
         return now
-    if moment.tzinfo is None:
-        return now
-    return max(now - timedelta(seconds=SIGNED_TRUST), min(moment, now))
+    trust = min(max((end - start).total_seconds(), 0.0), float(SIGNED_TRUST))
+    return max(now - timedelta(seconds=trust), min(start, now))
 
 
 def _full_line(words: Mapping[str, Any], checked: Mapping[str, Any]) -> Optional[str]:

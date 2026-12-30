@@ -6467,9 +6467,10 @@
     {
       "id": "cl-job-report-8",
       "source": "CHANGELOG.md",
-      "text": "So a burst signed before the agent heard \"full\" is never a try, however slowly it lands.",
+      "text": "So a burst signed before the agent heard \"full\" is never a try, however slowly it lands, as long as its calls are still valid (an hour at most).",
       "tests": [
         "tests/test_job_pause.py::test_a_slow_burst_signed_before_the_agent_heard_is_never_tries_grace",
+        "tests/test_job_pause.py::test_calls_signed_before_full_that_land_70_seconds_late_pause_nobody_grace",
         "tests/test_job_pause.py::test_calls_signed_after_the_agent_heard_are_tries_grace",
         "tests/test_job_pause.py::test_a_signed_time_is_believed_only_so_far"
       ],

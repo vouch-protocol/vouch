@@ -517,22 +517,54 @@ def test_a_signed_time_is_believed_only_so_far():
     from vouch.servers.vitals.count import SIGNED_TRUST, _signed_at
 
     now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=timezone.utc)
-    at = _signed_at({"validFrom": "2026-12-30T11:59:50Z"}, now)
-    assert at == now - timedelta(seconds=10)
-    # Backdated: believed back to SIGNED_TRUST seconds only.
-    assert _signed_at({"validFrom": "2026-12-30T10:00:00Z"}, now) == now - timedelta(
+
+    def signed(start: Any, end: Any = "2026-12-30T12:05:00Z") -> Any:
+        return _signed_at({"validFrom": start, "validUntil": end}, now)
+
+    assert signed("2026-12-30T11:59:50Z") == now - timedelta(seconds=10)
+    # Fractions of any length read the same on every Python.
+    assert signed("2026-12-30T11:59:50.5Z") == now - timedelta(seconds=9.5)
+    assert signed("2026-12-30T11:59:50.123456789Z") == now - timedelta(seconds=9.876544)
+    # A call valid for 300 seconds is believed back 300 seconds, however late.
+    assert signed("2026-12-30T11:55:00Z") == now - timedelta(seconds=300)
+    # Backdated with a long life: believed back SIGNED_TRUST seconds at most,
+    # and never further back than the call's own life.
+    assert signed("2026-12-30T08:00:00Z", "2026-12-30T20:00:00Z") == now - timedelta(
         seconds=SIGNED_TRUST
     )
+    assert signed("2026-12-30T11:00:00Z", "2026-12-30T11:00:30Z") == now - timedelta(seconds=30)
     # Never after now, and nothing usable is now.
-    assert _signed_at({"validFrom": "2026-12-30T12:05:00Z"}, now) == now
+    assert signed("2026-12-30T12:05:00Z", "2026-12-30T12:10:00Z") == now
     for said in (
         {},
-        {"validFrom": 7},
-        {"validFrom": "soon"},
-        {"validFrom": "2026-12-30T11:59"},
+        {"validFrom": 7, "validUntil": "2026-12-30T12:05:00Z"},
+        {"validFrom": "soon", "validUntil": "2026-12-30T12:05:00Z"},
+        {"validFrom": "2026-12-30T11:59", "validUntil": "2026-12-30T12:05:00Z"},
+        {"validFrom": "2026-12-30T11:59:50Z"},
         None,
     ):
         assert _signed_at(said, now) == now
+
+
+def test_calls_signed_before_full_that_land_70_seconds_late_pause_nobody_grace(monkeypatch):
+    """Five calls signed before "full": one allowed, one told, three landing
+    70 seconds later, while still valid. Nobody is paused."""
+    job = Job()
+    lead = Member(job.lead, [job.card])
+    shift = [timedelta(0)]
+    real = job.counter._clock
+    monkeypatch.setattr(job.counter, "_clock", lambda: real() + shift[0])
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        monkeypatch.setattr(guard, "_clock", lambda: real() + shift[0])
+        burst = [lead.sign(job, "send_email", to="asha@acme.com") for _ in range(5)]
+        assert check(guard, burst[0], "send_email", to="asha@acme.com").allowed
+        assert check(guard, burst[1], "send_email", to="asha@acme.com").code == "job_full"
+        shift[0] = timedelta(seconds=70)
+        for credential in burst[2:]:
+            assert check(guard, credential, "send_email", to="asha@acme.com").code == "job_full"
+        assert not job.counter.pauses.active()
+        assert run(guard, job, lead).allowed
 
 
 # ---------------------------------------------------------------------------
