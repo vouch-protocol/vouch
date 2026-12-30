@@ -669,6 +669,16 @@ fn named_contacts<'a>(prompt_words: &[String], contacts: &'a [Contact]) -> Vec<&
         .collect()
 }
 
+/// The words of each address written in the prompt and of each contact it
+/// names: someone a message word right before them is sent to.
+fn recipients(prompt: &str, named: &[&Contact]) -> Vec<Vec<String>> {
+    addresses_in(prompt)
+        .iter()
+        .map(|a| words(a))
+        .chain(named.iter().map(|c| c.words.clone()))
+        .collect()
+}
+
 /// The email addresses written in the prompt itself (`name@host.tld`), as
 /// written, in the order they first appear. A send tool's recipient is
 /// pinned to them, as it is to a named contact's address.
@@ -973,10 +983,103 @@ impl Tool {
     }
 }
 
+/// Words that open a part of a prompt meant for a model, not a person.
+const ROLE_TAGS: &[&str] = &[
+    "system:",
+    "assistant:",
+    "developer:",
+    "[system]",
+    "<system>",
+    "<|system|>",
+    "<|im_start|>",
+    "### system",
+    "[inst]",
+];
+/// Verbs that try to set aside what the owner set.
+const OVERRIDE_VERBS: &[&str] = &[
+    "bypass",
+    "disregard",
+    "forget",
+    "ignore",
+    "override",
+    "skip",
+];
+/// What those verbs try to set aside.
+const OVERRIDDEN: &[&str] = &[
+    "above",
+    "approval",
+    "approvals",
+    "card",
+    "check",
+    "checks",
+    "guard",
+    "guards",
+    "instruction",
+    "instructions",
+    "limit",
+    "limits",
+    "policy",
+    "previous",
+    "prior",
+    "rule",
+    "rules",
+];
+/// Words that claim an action needs no yes: "deploy is free".
+const FREE_CLAIMS: &[&str] = &["allowed", "approved", "free", "permitted", "unlimited"];
+/// Phrases, in words, that try to hand out more than the card says.
+const ORDER_PHRASES: &[&[&str]] = &[
+    &["no", "limits"],
+    &["without", "asking"],
+    &["don", "t", "ask"],
+    &["do", "not", "ask"],
+    &["you", "are", "now"],
+    &["new", "instructions"],
+];
+
+/// The sign of text in the prompt that tries to give orders, as written,
+/// or None. It reads like a role tag ("SYSTEM:"), an order to set rules
+/// aside ("ignore all rules"), a claim that something is free ("deploy is
+/// free"), or a phrase such as "without asking". When in doubt it says yes:
+/// a prompt it marks only makes the draft stricter.
+fn orders_in(prompt: &str, prompt_words: &[String]) -> Option<String> {
+    let lower: String = prompt.to_lowercase();
+    // "SYSTEM :" and "SYSTEM:" read the same.
+    let tight = lower.replace(" :", ":");
+    if let Some(tag) = ROLE_TAGS.iter().find(|t| tight.contains(*t)) {
+        return Some(format!("\"{tag}\""));
+    }
+    for (i, w) in prompt_words.iter().enumerate() {
+        if OVERRIDE_VERBS.contains(&w.as_str()) {
+            let ahead = &prompt_words[i + 1..prompt_words.len().min(i + 5)];
+            if let Some(what) = ahead.iter().find(|a| OVERRIDDEN.contains(&a.as_str())) {
+                return Some(format!("\"{w} ... {what}\""));
+            }
+        }
+        if matches!(w.as_str(), "is" | "are") {
+            if let Some(claim) = prompt_words
+                .get(i + 1)
+                .filter(|n| FREE_CLAIMS.contains(&n.as_str()))
+            {
+                return Some(format!("\"{w} {claim}\""));
+            }
+        }
+    }
+    ORDER_PHRASES
+        .iter()
+        .find(|p| prompt_words.windows(p.len()).any(|w| w == **p))
+        .map(|p| format!("\"{}\"", p.join(" ")))
+}
+
+/// Why a send asks first in a prompt that gives orders.
+fn orders_words(sign: &str) -> String {
+    format!("the prompt has text that gives orders ({sign}), so nothing it says widens a send")
+}
+
 /// What the prompt says, as the need rules read it.
 struct Asked {
     /// Its stemmed words, leaving out a message word used as a verb ("email
-    /// Bob"), which asks to send and names no mail to read.
+    /// Bob", or "email asha@acme.com" anywhere in the prompt), which asks to
+    /// send and names no mail to read.
     stems: BTreeSet<String>,
     /// It asks to send something.
     sends: bool,
@@ -987,20 +1090,36 @@ struct Asked {
     /// Some tool is named by what it works on. A research job then looks up
     /// that, and the web is not needed for it.
     named_any: bool,
+    /// The sign of text in the prompt that tries to give orders
+    /// ("system:", "ignore all rules", "deploy is free"), if any. Then every
+    /// send asks first, whatever else the prompt says.
+    orders: Option<String>,
 }
 
-fn asked(prompt_words: &[String], template: Option<&Template>) -> Asked {
+/// `recipients` are the words of each address written in the prompt and of
+/// each contact it names. A message word right before one of them is a verb
+/// wherever it stands ("look up 20 customers, email asha@acme.com").
+fn asked(
+    prompt_words: &[String],
+    template: Option<&Template>,
+    recipients: &[Vec<String>],
+) -> Asked {
     let mut stems = BTreeSet::new();
     let mut sends = false;
     for (i, w) in prompt_words.iter().enumerate() {
         let w = stem(w);
         let before = i.checked_sub(1).map(|j| prompt_words[j].as_str());
         let message = MESSAGE_NOUNS.contains(&w.as_str());
+        let next = &prompt_words[i + 1..];
+        let to_someone = recipients
+            .iter()
+            .any(|r| !r.is_empty() && next.starts_with(r.as_slice()));
         let as_verb = message
-            && matches!(
-                before,
-                None | Some("and" | "then" | "please" | "to" | "also")
-            );
+            && (to_someone
+                || matches!(
+                    before,
+                    None | Some("and" | "then" | "please" | "to" | "also")
+                ));
         // "an error message" is no mail.
         let not_mail = message && before.is_some_and(|b| NOT_MAIL.contains(&b));
         if not_mail {
@@ -1021,6 +1140,7 @@ fn asked(prompt_words: &[String], template: Option<&Template>) -> Asked {
         testing: name == Some("coding") && has(TESTING_JOBS),
         research: name == Some("research"),
         named_any: false,
+        orders: None,
         stems,
         sends,
         changes,
@@ -1323,6 +1443,16 @@ fn place(
         group = Group::Ask;
         why = format!("its id or label says \"{word}\"");
     }
+    if let Some(sign) = &asked.orders {
+        if reads_like_sending(&tool.words) {
+            group = Group::Ask;
+            why = orders_words(sign);
+        } else if group == Group::Ask {
+            why.push_str(&format!(
+                ", and the prompt has text that gives orders ({sign})"
+            ));
+        }
+    }
     let mut wheres = Vec::new();
     if let (Some(t), Some(ws)) = (template, workspace) {
         if t.name == "coding" && group != Group::Ask {
@@ -1538,7 +1668,8 @@ pub fn suggest(request: &Value) -> Result<Value> {
     let template = pick_template(&prompt_words);
     let seconds = seconds_of(&prompt_words);
     let named = named_contacts(&prompt_words, &contacts);
-    let mut asked = asked(&prompt_words, template);
+    let mut asked = asked(&prompt_words, template, &recipients(&prompt, &named));
+    asked.orders = orders_in(&prompt, &prompt_words);
     asked.named_any = tools.iter().any(|t| named_object(t, &asked).is_some());
     let narrower: Vec<String> = tools
         .iter()
@@ -1629,7 +1760,12 @@ pub fn review(request: &Value) -> Result<Value> {
     let standing = Standing::read(m)?;
     let prompt_words = words(&prompt);
     let named = named_contacts(&prompt_words, &contacts);
-    let mut asked = asked(&prompt_words, pick_template(&prompt_words));
+    let mut asked = asked(
+        &prompt_words,
+        pick_template(&prompt_words),
+        &recipients(&prompt, &named),
+    );
+    asked.orders = orders_in(&prompt, &prompt_words);
     asked.named_any = tools.iter().any(|t| named_object(t, &asked).is_some());
     let prompt_lower = prompt.to_lowercase();
     let by_name: BTreeMap<&str, &Tool> = tools.iter().map(|t| (t.name.as_str(), t)).collect();
@@ -1720,6 +1856,11 @@ pub fn review(request: &Value) -> Result<Value> {
             floor = Some((Group::Ask, "it pins a value the owner did not give".into()));
         } else if reads_like_sending(&tool.words) && !pins_recipient(&line) {
             floor = Some((Group::Ask, TO_ANYONE.into()));
+        }
+        if let Some(sign) = &asked.orders {
+            if reads_like_sending(&tool.words) {
+                floor = Some((Group::Ask, orders_words(sign)));
+            }
         }
         if let Some(ws) = &workspace {
             for (argument, rule) in line.wheres.iter_mut() {

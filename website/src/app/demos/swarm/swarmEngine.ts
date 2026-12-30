@@ -297,9 +297,8 @@ export type Pause = {
 /**
  * The vitals service's pauses for one card. This page counts the tries
  * itself, the same way the vitals service does (the core has no counting
- * call): each refusal the core calls a try (job.isTry), an agent alone after
- * PAUSE_AFTER of them,
- * and pauses the whole family when the rule pauses a second agent in another
+ * call): each refusal the core calls a try (job.isTry). It pauses an agent
+ * alone after PAUSE_AFTER of them, and pauses the whole family when the rule pauses a second agent in another
  * branch. The owner's signed word pauses an agent with every helper below
  * it, or lets a pause go. The core says which pause covers a call.
  */
