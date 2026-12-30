@@ -50,9 +50,6 @@
                                 <a class="variable" href="#BehavioralCollector.max_resources">max_resources</a>
                         </li>
                         <li>
-                                <a class="variable" href="#BehavioralCollector.intent_drift_scorer">intent_drift_scorer</a>
-                        </li>
-                        <li>
                                 <a class="function" href="#BehavioralCollector.record_api_call">record_api_call</a>
                         </li>
                         <li>
@@ -60,9 +57,6 @@
                         </li>
                         <li>
                                 <a class="function" href="#BehavioralCollector.record_resource_access">record_resource_access</a>
-                        </li>
-                        <li>
-                                <a class="function" href="#BehavioralCollector.record_drift_sample">record_drift_sample</a>
                         </li>
                         <li>
                                 <a class="function" href="#BehavioralCollector.snapshot_samples">snapshot_samples</a>
@@ -92,25 +86,16 @@
                                 <a class="variable" href="#BehavioralSample.resource">resource</a>
                         </li>
                         <li>
-                                <a class="variable" href="#BehavioralSample.drift">drift</a>
-                        </li>
-                        <li>
                                 <a class="variable" href="#BehavioralSample.timestamp_ns">timestamp_ns</a>
                         </li>
                 </ul>
 
             </li>
             <li>
+                    <a class="variable" href="#DIGEST_MEMBERS">DIGEST_MEMBERS</a>
+            </li>
+            <li>
                     <a class="function" href="#validate_behavioral_digest">validate_behavioral_digest</a>
-            </li>
-            <li>
-                    <a class="function" href="#mean_drift_scorer">mean_drift_scorer</a>
-            </li>
-            <li>
-                    <a class="function" href="#max_drift_scorer">max_drift_scorer</a>
-            </li>
-            <li>
-                    <a class="function" href="#ewma_drift_scorer">ewma_drift_scorer</a>
             </li>
     </ul>
 
@@ -133,8 +118,8 @@
 
 <p>Implements the per-interval signal collection and digest computation
 referenced in Specification §11.3. An agent records signals as it runs
-(API calls, tokens consumed, resources accessed, optional intent-drift
-scores); on each heartbeat the collector produces a <code>behavioralDigest</code>
+(API calls, tokens consumed, resources accessed, the time of the last
+call); on each heartbeat the collector produces a <code>behavioralDigest</code>
 object that is embedded in the heartbeat request.</p>
 
 <p>Schema (Specification §11.3):</p>
@@ -143,13 +128,13 @@ object that is embedded in the heartbeat request.</p>
    "apiCalls": <int>,
    "tokensConsumed": <int>,
    "resourcesAccessed": [<string>],
-   "intentDriftScore": <float in [0, 1]&gt;
+   "resourcesTruncated": true,          (only when the list was cut)
+   "resourcesTotal": <int>,             (only when the list was cut)
+   "lastCallAt": "<RFC 3339 UTC time>"  (only once a call was recorded)
   }</p>
 
-<p>Higher <code>intentDriftScore</code> values indicate the agent's recent activity
-diverges from its declared intent. The reference scoring algorithm
-included here aggregates per-event drift samples; implementers MAY
-substitute their own scorer.</p>
+<p>The digest holds facts only. A vitals service shows them and never decides
+with them. Any other member is refused.</p>
 </div>
 
                 
@@ -205,8 +190,7 @@ substitute their own scorer.</p>
   
   <p>collector.record_api_call("https://api.example.com/orders", tokens=120)
   collector.record_api_call("https://api.example.com/orders", tokens=80)
-  collector.record_resource_access("order:42")
-  collector.record_drift_sample(0.05)</p>
+  collector.record_resource_access("order:42")</p>
   
   <h1 id="heartbeat-time-arrives">... heartbeat time arrives ...</h1>
   
@@ -224,18 +208,17 @@ then carries <code>resourcesTruncated: true</code> and <code>resourcesTotal</cod
 (the number of distinct resources seen) so a reader can tell the
 list is partial. Both are omitted when nothing was cut, so
 untruncated digests are unchanged.</li>
-<li><strong>intent_drift_scorer:</strong>  Optional override for how per-sample drift
-scores aggregate into the digest's <code>intentDriftScore</code>. Defaults
-to the arithmetic mean. Receives the list of recorded sample
-scores and returns a float in [0, 1].</li>
 </ul>
+
+<p>Each recorded call also sets the digest's <code>lastCallAt</code>, the time of the
+latest call in whole seconds (UTC).</p>
 </div>
 
 
                             <div id="BehavioralCollector.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">BehavioralCollector</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">max_resources</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span>,</span><span class="param">	<span class="n">intent_drift_scorer</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]],</span> <span class="nb">float</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">BehavioralCollector</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">max_resources</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">64</span></span>)</span>
 
         
     </div>
@@ -256,23 +239,11 @@ scores and returns a float in [0, 1].</li>
     
 
                             </div>
-                            <div id="BehavioralCollector.intent_drift_scorer" class="classattr">
-                                <div class="attr variable">
-            <span class="name">intent_drift_scorer</span><span class="annotation">: Optional[Callable[[List[float]], float]]</span>        =
-<span class="default_value">None</span>
-
-        
-    </div>
-    <a class="headerlink" href="#BehavioralCollector.intent_drift_scorer"></a>
-    
-    
-
-                            </div>
                             <div id="BehavioralCollector.record_api_call" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">record_api_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tokens</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">drift</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">record_api_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">endpoint</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tokens</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">0</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -287,7 +258,6 @@ scores and returns a float in [0, 1].</li>
 <li><strong>tokens:</strong>  Tokens consumed by this call (LLM input + output).</li>
 <li><strong>resource:</strong>  Optional resource URI accessed. If supplied, is
 recorded in <code>resourcesAccessed</code>.</li>
-<li><strong>drift:</strong>  Optional intent-drift score for this call in [0, 1].</li>
 </ul>
 </div>
 
@@ -319,21 +289,6 @@ recorded in <code>resourcesAccessed</code>.</li>
     <a class="headerlink" href="#BehavioralCollector.record_resource_access"></a>
     
             <div class="docstring"><p>Record a resource access not tied to a specific API call.</p>
-</div>
-
-
-                            </div>
-                            <div id="BehavioralCollector.record_drift_sample" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">record_drift_sample</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">drift</span><span class="p">:</span> <span class="nb">float</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#BehavioralCollector.record_drift_sample"></a>
-    
-            <div class="docstring"><p>Record a standalone intent-drift sample (e.g., from a similarity check).</p>
 </div>
 
 
@@ -400,14 +355,14 @@ next interval starts fresh.</p>
     </div>
     <a class="headerlink" href="#BehavioralSample"></a>
     
-            <div class="docstring"><p>One observed action with its drift score, used for testing and audit.</p>
+            <div class="docstring"><p>One observed action, used for testing and audit.</p>
 </div>
 
 
                             <div id="BehavioralSample.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">BehavioralSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">api_call</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tokens</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">drift</span><span class="p">:</span> <span class="nb">float</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
+        <span class="name">BehavioralSample</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">api_call</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tokens</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">timestamp_ns</span><span class="p">:</span> <span class="nb">int</span></span>)</span>
 
         
     </div>
@@ -449,17 +404,6 @@ next interval starts fresh.</p>
     
 
                             </div>
-                            <div id="BehavioralSample.drift" class="classattr">
-                                <div class="attr variable">
-            <span class="name">drift</span><span class="annotation">: float</span>
-
-        
-    </div>
-    <a class="headerlink" href="#BehavioralSample.drift"></a>
-    
-    
-
-                            </div>
                             <div id="BehavioralSample.timestamp_ns" class="classattr">
                                 <div class="attr variable">
             <span class="name">timestamp_ns</span><span class="annotation">: int</span>
@@ -471,6 +415,19 @@ next interval starts fresh.</p>
     
 
                             </div>
+                </section>
+                <section id="DIGEST_MEMBERS">
+                    <div class="attr variable">
+            <span class="name">DIGEST_MEMBERS</span>        =
+<input id="DIGEST_MEMBERS-view-value" class="view-value-toggle-state" type="checkbox" aria-hidden="true" tabindex="-1">
+            <label class="view-value-button pdoc-button" for="DIGEST_MEMBERS-view-value"></label><span class="default_value">(&#39;apiCalls&#39;, &#39;tokensConsumed&#39;, &#39;resourcesAccessed&#39;, &#39;resourcesTruncated&#39;, &#39;resourcesTotal&#39;, &#39;lastCallAt&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#DIGEST_MEMBERS"></a>
+    
+    
+
                 </section>
                 <section id="validate_behavioral_digest">
                     <div class="attr function">
@@ -487,58 +444,11 @@ next interval starts fresh.</p>
 <p><code>resourcesAccessed</code> may hold at most <code>max_resources</code> entries. If
 <code>resourcesTotal</code> / <code>resourcesTruncated</code> are present they must be
 consistent with the list (a reader should treat a truncated list as
-partial).</p>
+partial). <code>lastCallAt</code>, when present, is a protocol time. Any member
+outside DIGEST_MEMBERS is refused.</p>
 
 <p>Raises BehavioralAttestationError on malformed input. Does NOT
 judge whether the values themselves are suspicious; that is policy.</p>
-</div>
-
-
-                </section>
-                <section id="mean_drift_scorer">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">mean_drift_scorer</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">samples</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#mean_drift_scorer"></a>
-    
-            <div class="docstring"><p>Arithmetic mean of drift samples. The default.</p>
-</div>
-
-
-                </section>
-                <section id="max_drift_scorer">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">max_drift_scorer</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">samples</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="nb">float</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#max_drift_scorer"></a>
-    
-            <div class="docstring"><p>Most cautious aggregator: the maximum sample dominates.</p>
-</div>
-
-
-                </section>
-                <section id="ewma_drift_scorer">
-                    <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">ewma_drift_scorer</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">alpha</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mf">0.3</span></span><span class="return-annotation">) -> <span class="n">Callable</span><span class="p">[[</span><span class="n">List</span><span class="p">[</span><span class="nb">float</span><span class="p">]],</span> <span class="nb">float</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#ewma_drift_scorer"></a>
-    
-            <div class="docstring"><p>Exponentially weighted moving average scorer factory.</p>
-
-<p>Recent samples weigh more heavily. <code>alpha</code> is the smoothing factor
-in (0, 1]; higher values give recent samples more weight.</p>
 </div>
 
 
