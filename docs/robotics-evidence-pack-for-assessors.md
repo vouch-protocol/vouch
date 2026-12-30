@@ -13,7 +13,7 @@ is, what software it runs, what physical limits it is held to, what safety event
 it recorded. Ordinarily those claims reach an assessor as a vendor's PDF: the
 vendor asserts, and you decide how much to trust the assertion.
 
-The evidence pack is the same information as **six digitally signed credentials**,
+The evidence pack is the same information as **seven digitally signed credentials**,
 each independently checkable with public cryptography. You do not have to trust
 the vendor's report, and you do not have to trust Vouch. You re-run the check
 yourself, offline, and get the same answer or you do not.
@@ -23,7 +23,7 @@ The pack is then mapped, clause by clause, onto five regulatory regimes: the
 **EU Machinery Regulation 2023/1230**, and **UL 3300**. The output states, per
 clause, whether the presented evidence satisfies it - or names the exact gap.
 
-## The six credentials, and what each one attests
+## The seven credentials, and what each one attests
 
 | Credential | What it attests | What it cannot tell you |
 |---|---|---|
@@ -31,6 +31,7 @@ clause, whether the presented evidence satisfies it - or names the exact gap.
 | **Model provenance** | The exact vision-language-action model, weights hash, safety policy, and configuration the robot was running. Re-signed on every over-the-air update, forming a chain of what ran when. | Whether the model is *safe* - only which model it was. |
 | **Physical capability scope** | The force, speed, near-human speed, zones, and shift windows the robot is permitted. Signed, so the limit is attributable to whoever set it. | That the robot's actuators physically obey it (see "what it does not prove"). |
 | **Safety record** | A tamper-evident, hash-linked ledger of safety events (incidents, near-misses, overrides, envelope breaches), summarised and signed. | That every real-world event was *recorded* - only that recorded entries were not altered or removed. |
+| **Emergency stop (`KillSwitchCredential`)** | A signed stop command targeting the robot from an authority, evidencing the human-oversight intervention / interrupt path (EU AI Act Art. 14(4)(e)). | That the physical brake or safety relay stops the actuators within its rated stopping distance. |
 | **Heartbeat with motion digest** | Over the last interval the robot's actual peak force, speed, near-human speed and zone breaches stayed inside the declared envelope. | Anything about intervals for which no heartbeat was produced. |
 | **Perception provenance** | The sensor frames the robot acted on, bound by hash to the robot's key and hash-linked in sequence. | That the sensors were not physically spoofed upstream of capture. |
 
@@ -39,7 +40,7 @@ clause, whether the presented evidence satisfies it - or names the exact gap.
 No account, no vendor portal, no network call to us. Everything below runs on
 your own machine against the artifact you were given.
 
-1. **Get the artifact.** The pack is JSON - six credentials plus one signed
+1. **Get the artifact.** The pack is JSON - seven credentials plus one signed
    conformance attestation per regime.
 2. **Install the open-source reference implementation.** `pip install
    vouch-protocol` (or use the TypeScript, Go, Rust, C, Swift, JVM, .NET or C++
@@ -65,9 +66,9 @@ deliberately shows an *incomplete* pack, so you can see the tool reporting gaps
 rather than only successes:
 
 ```text
-base credential set (identity, provenance, scope, safety record):
-  eu-ai-act-high-risk      CONFORMS (4/4)  EU AI Act high-risk systems
-    citations: 4 unverified-secondary
+base credential set (identity, provenance, scope, safety record, emergency stop):
+  eu-ai-act-high-risk      CONFORMS (5/5)  EU AI Act high-risk systems
+    citations: 5 unverified-secondary
   iso-10218                CONFORMS (4/4)  ISO 10218-1/-2 industrial robots
     citations: 4 unverified-secondary
   iso-ts-15066             GAPS     (2/3)  ISO/TS 15066 collaborative robots
@@ -79,9 +80,9 @@ base credential set (identity, provenance, scope, safety record):
     citations: 4 descriptive
     gap: UL 3300, sensing integrity: Integrity of perception used for safe operation
 
-full evidence pack (6 credentials):
-  eu-ai-act-high-risk      CONFORMS (4/4)  EU AI Act high-risk systems
-    citations: 4 unverified-secondary
+full evidence pack (7 credentials):
+  eu-ai-act-high-risk      CONFORMS (5/5)  EU AI Act high-risk systems
+    citations: 5 unverified-secondary
   iso-10218                CONFORMS (4/4)  ISO 10218-1/-2 industrial robots
     citations: 4 unverified-secondary
   iso-ts-15066             CONFORMS (3/3)  ISO/TS 15066 collaborative robots
@@ -92,10 +93,10 @@ full evidence pack (6 credentials):
     citations: 4 descriptive
 
 signed attestations (5 profiles):
-  eu-ai-act-high-risk      verifies=True  reportDigest=u3UyS_2gIlWA89dQ...
+  eu-ai-act-high-risk      verifies=True  reportDigest=uF-qbq9wic4JtFtx...
   iso-10218                verifies=True  reportDigest=uUFYccEpaDKzBw-G...
   iso-ts-15066             verifies=True  reportDigest=uTYVY2iZHmUGszKP...
-  eu-machinery-2023-1230   verifies=True  reportDigest=uZnybk05gi8lUBCE...
+  eu-machinery-2023-1230   verifies=True  reportDigest=uA-YcY7TDl7-tTSJ...
   ul-3300                  verifies=True  reportDigest=u2g1UzA3DItc_6bk...
 ```
 

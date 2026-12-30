@@ -816,6 +816,15 @@ CONFORMANCE_CREDENTIALS = json.dumps(
             "type": ["VerifiableCredential", "RobotSafetyRecordCredential"],
             "credentialSubject": {"id": "did:web:r", "totalEvents": 2, "logHead": "uHEAD"},
         },
+        {
+            "type": ["VerifiableCredential", "KillSwitchCredential"],
+            "credentialSubject": {
+                "id": "did:web:r",
+                "command": "emergency_stop",
+                "reason": "operator stop capability",
+                "issuedBy": "did:web:authority.example.com",
+            },
+        },
     ]
 )
 
@@ -912,7 +921,7 @@ def test_robot_check_conformance_reports_conforms_and_gaps(server_with_identity)
     server, _ = server_with_identity
 
     out = server.robot_check_conformance(CONFORMANCE_CREDENTIALS, "eu-ai-act-high-risk")
-    assert out.startswith("CONFORMS: 4/4")
+    assert out.startswith("CONFORMS: 5/5")
 
     # The same set carries no heartbeat motion digest, so ISO/TS 15066 reports
     # the open monitoring clause.
