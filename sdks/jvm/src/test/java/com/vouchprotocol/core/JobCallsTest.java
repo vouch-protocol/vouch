@@ -81,7 +81,34 @@ class JobCallsTest {
     }
 
     @Test
-    void twentyHelpersSayARepeatedRefusalOnce() {
+    void aRefusalPrintsInFullAgainInEachNewWindow() {
+        List<String> said = new java.util.ArrayList<>();
+        long[] at = {1_000_000};
+        RepeatedLines lines = new RepeatedLines(said::add, () -> at[0]);
+        String a = "DENY   did:key:z6MkA  sha256:a  sha256:r  job limit reached";
+        for (int i = 0; i < 5; i++) {
+            lines.say(a);
+        }
+        // Nothing counted, and the window ends: the next five print in full.
+        at[0] += RepeatedLines.WINDOW_MS;
+        for (int i = 0; i < 6; i++) {
+            lines.say(a);
+        }
+        assertEquals(10, said.size(), said.toString());
+        // Another caller, or another resource, is another refusal.
+        lines.say("DENY   did:key:z6MkB  sha256:a  sha256:r  job limit reached");
+        lines.say("DENY   did:key:z6MkA  sha256:a  sha256:other  job limit reached");
+        assertEquals(12, said.size(), said.toString());
+        lines.flush();
+        assertEquals("DENY x1  did:key:z6MkA  sha256:a  sha256:r  job limit reached"
+                + "  (the same refusal again; the audit trail has each call)", said.get(12));
+        // The count ended that window: the next prints in full again.
+        lines.say(a);
+        assertEquals(a, said.get(13));
+    }
+
+    @Test
+    void oneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows() {
         Family f = new Family();
         Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
                 + f.owner.did() + "\"]},\"checks\":{\"revocation\":false},"
@@ -114,28 +141,30 @@ class JobCallsTest {
             for (int i = 0; i < 20; i++) {
                 helpers.add(f.helper("crm_lookup"));
             }
-            String first = null;
-            int allowed = 0;
-            for (int i = 0; i < helpers.size(); i++) {
-                String request = helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}");
-                first = first == null ? request : first;
-                allowed += guard.checkCall(request).allowed() ? 1 : 0;
+            // The card allows two customers; one helper then asks for a third
+            // eight times: five lines in full, then counted.
+            assertTrue(guard.checkCall(helpers.get(0).signCall("crm_lookup", "{\"customer_id\":\"C0\"}")).allowed());
+            assertTrue(guard.checkCall(helpers.get(1).signCall("crm_lookup", "{\"customer_id\":\"C1\"}")).allowed());
+            for (int i = 0; i < 8; i++) {
+                assertFalse(guard.checkCall(helpers.get(2).signCall("crm_lookup", "{\"customer_id\":\"C2\"}")).allowed());
             }
             // Twenty helpers made in memory say nothing each.
             assertFalse(said.stream().anyMatch(line -> line.contains("minted identity")), said.toString());
-            // The card allows two customers; the other 18 refusals print five lines.
-            assertEquals(2, allowed);
             assertEquals(5, said.stream().filter(line -> line.startsWith("DENY   ")).count(), said.toString());
-            // What the guard says on its own 10 seconds later.
+            String who = said.stream().filter(line -> line.startsWith("DENY   ")).findFirst().get().split("\\s+")[1];
+            // Adversarial: every other helper's refusal is its own, said in full,
+            // even after the first used up its five lines.
+            said.clear();
+            for (int i = 3; i < helpers.size(); i++) {
+                String request = helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}");
+                assertFalse(guard.checkCall(request).allowed());
+            }
+            assertEquals(17, said.stream().filter(line -> line.startsWith("DENY   ")).count(), said.toString());
+            // What the guard says on its own 10 seconds later, with who was refused.
             said.clear();
             guard.denyLines.flush();
             assertEquals(1, said.size(), said.toString());
-            assertTrue(said.get(0).startsWith("DENY x13  "), said.get(0));
-            // Adversarial: another refusal (the first call again) is its own group, said in full.
-            said.clear();
-            assertFalse(guard.checkCall(first).allowed());
-            assertEquals(1, said.size(), said.toString());
-            assertTrue(said.get(0).startsWith("DENY   "), said.get(0));
+            assertTrue(said.get(0).startsWith("DENY x3  " + who + "  "), said.get(0));
             // With the logger at FINE, every line.
             said.clear();
             java.util.logging.Level level = guardLog.getLevel();

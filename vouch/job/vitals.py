@@ -50,7 +50,9 @@ same, for code that runs the tool later.
 from __future__ import annotations
 
 import json
+import math
 import secrets
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -63,6 +65,9 @@ from vouch.job.store import JobStore
 MAX_ANSWER_BYTES = 64 * 1024
 #: How long a guard waits for the vitals service by default, in seconds.
 DEFAULT_TIMEOUT = 2.0
+#: The most seconds of waiting an answer's check counts (the core's
+#: ``MOST_WAITED_SECONDS``): two tries at the longest wait, 30 seconds.
+MOST_WAITED_SECONDS = 120
 #: The action of an owner's signed read of a card's requests.
 READ_ACTION = "read_job_requests"
 #: How long an owner's signed read lasts, in seconds.
@@ -239,6 +244,7 @@ class VitalsJobStore(JobStore):
         try:
             made = rule("job.countRequest", credential=dict(credential), arguments={})
             look = {"credential": dict(credential), "nonce": made["nonce"]}
+            asked = time.monotonic()
             try:
                 reply = self._post("/still-allowed", look)
             except _NoReply:
@@ -246,7 +252,7 @@ class VitalsJobStore(JobStore):
             signed = reply.get("answer")
             if not isinstance(signed, dict):
                 return "unavailable"
-            taken = self._verified("look", look, signed, now)
+            taken = self._verified("look", look, signed, now, asked)
         except (_NoAnswer, ValueError):
             return "unavailable"
         said = taken.get("answer")
@@ -258,6 +264,7 @@ class VitalsJobStore(JobStore):
         had or does not check out. This is how a stop is confirmed."""
         try:
             look = {"card": dict(card), "nonce": secrets.token_hex(16)}
+            asked = time.monotonic()
             try:
                 reply = self._post("/still-allowed", look)
             except _NoReply:
@@ -265,20 +272,33 @@ class VitalsJobStore(JobStore):
             signed = reply.get("answer")
             if not isinstance(signed, dict):
                 return "unavailable"
-            said = self._verified("look", look, signed, now).get("answer")
+            said = self._verified("look", look, signed, now, asked).get("answer")
         except (_NoAnswer, ValueError):
             return "unavailable"
         return said if said in ("allowed", "stopped") else "unavailable"
 
     def _verified(
-        self, kind: str, sent: Mapping[str, Any], signed: Any, now: Optional[str] = None
+        self,
+        kind: str,
+        sent: Mapping[str, Any],
+        signed: Any,
+        now: Optional[str] = None,
+        asked: Optional[float] = None,
     ) -> Dict[str, Any]:
         """What the vitals service said in ``signed``: its answer of ``kind``
         to the very body ``sent``, from this store, fresh. Raises ValueError
         for anything else. Without ``now``, the time is the signers' time
-        (``vouch.timefmt.resolve_now``), the same clock the owner signs by."""
+        (``vouch.timefmt.resolve_now``), the same clock the owner signs by.
+
+        ``asked`` is when the body was sent (``time.monotonic``). An answer
+        that came slowly, but within this store's wait, is checked as fresh
+        when it came: ``now`` plus the seconds waited."""
         from vouch import timefmt
 
+        if now is None:
+            now, waited = now_text(timefmt.resolve_now()), 0
+        else:
+            waited = _seconds_since(asked)
         return dict(
             rule(
                 "job.countVerify",
@@ -287,7 +307,8 @@ class VitalsJobStore(JobStore):
                 kind=kind,
                 request=dict(sent),
                 store=self.store_id,
-                now=now or now_text(timefmt.resolve_now()),
+                now=now,
+                waited=waited,
             )["said"]
         )
 
@@ -561,6 +582,7 @@ class VitalsJobStore(JobStore):
     ) -> Dict[str, Any]:
         """Send the owner's ``body`` and give back what the vitals service
         signed in answer, checked as its answer of ``kind`` to that body."""
+        asked = time.monotonic()
         try:
             reply = self._post(path, body)
         except _NoAnswer as e:
@@ -571,7 +593,7 @@ class VitalsJobStore(JobStore):
             detail = reply.get("detail")
             raise ValueError(f"the vitals service said {said}" + (f": {detail}" if detail else ""))
         try:
-            return self._verified(kind, body, reply.get("answer"), now)
+            return self._verified(kind, body, reply.get("answer"), now, asked)
         except ValueError as e:
             raise NotConfirmed(f"the vitals service's answer does not check out ({e})") from None
 
@@ -598,6 +620,7 @@ class VitalsJobStore(JobStore):
             )
         except ValueError as e:
             raise _NoAnswer(f"the count request could not be made: {e}") from None
+        asked = time.monotonic()
         try:
             reply = self._post("/count", made["request"])
         except _NoReply:
@@ -609,7 +632,7 @@ class VitalsJobStore(JobStore):
             said = reasons[0] if isinstance(reasons, list) and reasons else "no answer"
             raise _NoAnswer(f"the vitals service did not count the call: {said}")
         try:
-            return self._verified("count", made["request"], signed, now)
+            return self._verified("count", made["request"], signed, now, asked)
         except ValueError as e:
             raise _NoAnswer(f"the count answer does not check out: {e}") from None
 
@@ -645,6 +668,14 @@ class VitalsJobStore(JobStore):
         if not isinstance(reply, dict):
             raise _NoAnswer("the vitals service's answer is not an object")
         return reply
+
+
+def _seconds_since(asked: Optional[float]) -> int:
+    """Whole seconds, rounded up, since ``asked`` (``time.monotonic``), at
+    most the two minutes the core takes; 0 without ``asked``."""
+    if asked is None:
+        return 0
+    return min(MOST_WAITED_SECONDS, max(0, math.ceil(time.monotonic() - asked)))
 
 
 class MissingVitalsDid(ValueError):

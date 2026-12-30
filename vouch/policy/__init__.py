@@ -698,14 +698,6 @@ _SLHDSA128_MULTIKEY_RE = re.compile(r"^u[A-Za-z0-9_-]{46}$")
 _REPLAY_RE = re.compile(r"^(memory|(redis|rediss|unix)://.+)$", re.DOTALL)
 
 
-def _names_vitals(document: Mapping[str, Any]) -> bool:
-    """True when the policy's ``heartbeat.vitals`` lists a service. Every
-    tier then asks for a live pass, unless it writes ``requireSession`` false."""
-    heartbeat = document.get("heartbeat")
-    named = heartbeat.get("vitals") if isinstance(heartbeat, dict) else None
-    return isinstance(named, list) and len(named) > 0
-
-
 def _as_a_browser_sends(origin: str) -> str:
     """``origin`` in small letters, and its port as a browser writes it: left
     out when it goes without saying."""
@@ -1038,7 +1030,7 @@ class _Reader:
         credential = self.credential(document.get("credential"))
         checks = self.checks(document.get("checks"))
         rules = self.rules(document, target, target_written="target" in document)
-        freshness = self.freshness(document.get("freshness"), _names_vitals(document))
+        freshness = self.freshness(document.get("freshness"))
         network = self.network(document.get("network"), env)
         heartbeat = self.heartbeat(document.get("heartbeat"))
         signing = self.signing(document.get("signing"))
@@ -1286,7 +1278,7 @@ class _Reader:
             except RuleError as exc:
                 self.err(f"{p}/{k}", str(exc))
 
-    def freshness(self, value: Any, live: bool) -> FreshnessPolicy:
+    def freshness(self, value: Any) -> FreshnessPolicy:
         p = "/freshness"
         s = self.obj(value, p, ("defaultTier", "authorityEpochMaxStep", "tiers"))
         default_tier = s.get("defaultTier", "routine")
@@ -1335,7 +1327,10 @@ class _Reader:
                 status_max_age=self.seconds(
                     t, "statusMaxAge", tp, base.status_max_age, "statusMaxAge"
                 ),
-                require_session=self.boolean(t, "requireSession", tp, live),
+                # Not written: None, so the tier asks for a live pass whenever
+                # the policy names a vitals service, even one added in code
+                # after the file was read.
+                require_session=self.boolean(t, "requireSession", tp, None),
                 trust_threshold=threshold,
                 authority=authority,
                 intent_seal_max_age=seal,

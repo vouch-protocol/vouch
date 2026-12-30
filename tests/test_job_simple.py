@@ -246,23 +246,33 @@ def test_a_full_stop_after_an_address_raises_no_warning_and_a_look_alike_still_d
 # --- C15: fewer log lines ----------------------------------------------------------------
 
 
-def test_twenty_helpers_say_minted_once_and_a_repeated_refusal_once(caplog):
+def test_twenty_helpers_say_minted_once_and_one_helpers_repeated_refusal_is_counted(caplog):
     import vouch.agent as agent_module
 
     _owner, lead, card, guard, _store = _job()
     before = agent_module._minted_count
     with caplog.at_level(logging.WARNING, logger="vouch"):
         helpers = [lead.helper(actions=["send_email"], parent_credential=card) for _ in range(20)]
-        for h in helpers:
+        # One email to Asha is allowed; one helper then asks eight times.
+        for h in [helpers[0]] + [helpers[1]] * 8:
             guard.check_call(h.sign_call("send_email", to="asha@acme.com", body="x"))
     assert agent_module._minted_count == before + 20
     assert "minted identity" not in caplog.text
-    denies = [r for r in caplog.records if "DENY" in r.getMessage()]
-    assert len(denies) == 5, [r.getMessage() for r in denies]
+    denies = [r.getMessage() for r in caplog.records if "DENY" in r.getMessage()]
+    assert len(denies) == 5, denies
+    # Adversarial: every other helper's refusal is its own, said in full,
+    # even after the first used up its five lines.
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="vouch"):
+        for h in helpers[2:]:
+            guard.check_call(h.sign_call("send_email", to="asha@acme.com", body="x"))
+    assert sum("DENY " in r.getMessage() for r in caplog.records) == 18
+    # The count names who was refused.
+    who = denies[0].split()[1]
     caplog.clear()
     with caplog.at_level(logging.WARNING, logger="vouch"):
         guard._deny_lines.flush()
-    assert "DENY x14" in caplog.text
+    assert [r.getMessage().split("  ")[:2] for r in caplog.records] == [["DENY x3", who]]
     # Verbose: every line.
     caplog.clear()
     with caplog.at_level(logging.DEBUG, logger="vouch"):
@@ -462,3 +472,27 @@ def test_a_guard_that_needs_a_live_pass_names_a_missing_one_through_check_call()
     assert decision.reason == "no live session"
     assert decision.detail == "no live pass came with the call"
     assert store.read()["lines"] == []
+
+
+def test_a_refusal_prints_in_full_again_in_each_new_window(caplog, monkeypatch):
+    import vouch.guard._engine as engine
+
+    at = [1000.0]
+    monkeypatch.setattr(engine.time, "monotonic", lambda: at[0])
+    lines = engine.RepeatedLines(logging.getLogger("vouch.test.repeated"))
+    key = ("did:key:z6MkA", "sha256:a", "sha256:r", "job limit reached")
+    with caplog.at_level(logging.WARNING, logger="vouch.test.repeated"):
+        for _ in range(7):
+            lines.say(key, "DENY   %s", "A")
+        assert len(caplog.records) == 5
+        # The window ends: its count is said, and the next five print in full.
+        at[0] += lines.WINDOW
+        for _ in range(5):
+            lines.say(key, "DENY   %s", "A")
+        said = [r.getMessage() for r in caplog.records]
+        assert said[5].startswith("DENY x2  did:key:z6MkA  sha256:a  sha256:r  job limit reached")
+        assert said[6:] == ["DENY   A"] * 5
+        # Another caller, or another resource, is another refusal.
+        lines.say(("did:key:z6MkB",) + key[1:], "DENY   %s", "B")
+        lines.say(key[:2] + ("sha256:other", key[3]), "DENY   %s", "A other")
+        assert [r.getMessage() for r in caplog.records][-2:] == ["DENY   B", "DENY   A other"]

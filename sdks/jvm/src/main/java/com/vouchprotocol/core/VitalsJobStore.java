@@ -115,6 +115,7 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
                     "arguments", argumentsJson == null ? new LinkedHashMap<>() : JsonReader.objectStrict(argumentsJson),
                     "livePass", objectOrNull(livePassJson), "sessionProof", objectOrNull(sessionProofJson));
             Object body = made.get("request");
+            long asked = System.nanoTime();
             Map<String, Object> reply = postOnceMore("/count", body);
             if (!(reply.get("answer") instanceof Map)) {
                 Object reasons = reply.get("reasons");
@@ -122,7 +123,7 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
                         && ((List<?>) reasons).get(0) instanceof String ? (String) ((List<?>) reasons).get(0) : "no answer";
                 return unavailable("the vitals service did not count the call: " + said);
             }
-            return GuardNative.write(verified("count", body, reply.get("answer"), now));
+            return GuardNative.write(verified("count", body, reply.get("answer"), now, asked));
         } catch (RuntimeException e) {
             return unavailable(String.valueOf(e.getMessage()));
         }
@@ -136,9 +137,10 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
             Map<String, Object> look = new LinkedHashMap<>();
             look.put("credential", JsonReader.parseStrict(credentialJson));
             look.put("nonce", made.get("nonce"));
+            long asked = System.nanoTime();
             Map<String, Object> reply = postOnceMore("/still-allowed", look);
             if (!(reply.get("answer") instanceof Map)) return "unavailable";
-            Object answer = verified("look", look, reply.get("answer"), now).get("answer");
+            Object answer = verified("look", look, reply.get("answer"), now, asked).get("answer");
             return "allowed".equals(answer) || "stopped".equals(answer) || "paused".equals(answer)
                     ? (String) answer
                     : "unavailable";
@@ -175,7 +177,7 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
         if (!(reply.get("answer") instanceof Map)) {
             throw new Vouch.VouchException("the vitals service sent no signed answer");
         }
-        Map<String, Object> said = verified("report", body, reply.get("answer"), null);
+        Map<String, Object> said = verified("report", body, reply.get("answer"), null, System.nanoTime());
         if (!"read".equals(said.get("answer"))) {
             throw new Vouch.VouchException("the vitals service did not say it read the report");
         }
@@ -244,11 +246,24 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
         }
     }
 
-    /** The vitals service's answer of {@code kind} to the very body sent, from this store, fresh. Throws for anything else. */
+    /** The most seconds of waiting an answer's check counts (the core's MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds. */
+    private static final long MOST_WAITED_SECONDS = 120;
+
+    /**
+     * The vitals service's answer of {@code kind} to the very body sent, from this store, fresh. Throws for anything else.
+     * With no {@code now}, the time is the time now. {@code asked} is when the body was sent ({@link System#nanoTime}): an
+     * answer that came slowly, but within this store's wait, is checked as fresh when it came, {@code now} plus the seconds
+     * waited.
+     */
     @SuppressWarnings("unchecked")
-    private Map<String, Object> verified(String kind, Object sent, Object signedAnswer, String now) {
+    private Map<String, Object> verified(String kind, Object sent, Object signedAnswer, String now, long asked) {
+        long waited = 0;
+        if (now != null) {
+            long nanos = System.nanoTime() - asked;
+            waited = Math.min(MOST_WAITED_SECONDS, Math.max(0, (nanos + 999_999_999L) / 1_000_000_000L));
+        }
         Object said = Job.ask("job.countVerify", "answer", signedAnswer, "vitals", vitals, "kind", kind, "request", sent,
-                "store", storeId, "now", now != null ? now : Job.time(Instant.now())).get("said");
+                "store", storeId, "now", now != null ? now : Job.time(Instant.now()), "waited", waited).get("said");
         if (!(said instanceof Map)) throw new Vouch.VouchException("the core gave no answer");
         return (Map<String, Object>) said;
     }

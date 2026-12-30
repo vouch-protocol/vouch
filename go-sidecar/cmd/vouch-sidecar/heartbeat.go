@@ -429,8 +429,12 @@ func (b *sidecarBeats) beat(session *signer.HeartbeatSession, retry func() bool,
 		}
 		now := time.Now()
 		b.mu.Lock()
-		b.facts.lastBeat = now
-		b.facts.sent++
+		// Only a heartbeat the vitals service took counts as a beat: a send
+		// that failed, or that it turned down, is a failed try.
+		if sent.Outcome == "pass" {
+			b.facts.lastBeat = now
+			b.facts.sent++
+		}
 		b.facts.sessionID = session.SessionID()
 		if sent.LivePass != nil {
 			b.facts.lastPass = now

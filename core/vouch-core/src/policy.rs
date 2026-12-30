@@ -1142,13 +1142,7 @@ impl<'s> Reader<'s> {
         // then take any name, so they do not say it is missing.
         let default_target = target.as_deref().or(written.map(|_| "refused"));
         let rules = self.rules(member(top, "rules"), default_target);
-        // A policy that names a vitals service asks for a live pass on every
-        // tier, unless the tier writes "requireSession": false.
-        let live = matches!(
-            member(top, "heartbeat"),
-            Some(Json::Object(h)) if matches!(member(h, "vitals"), Some(Json::List(a)) if !a.is_empty())
-        );
-        let freshness = self.freshness(member(top, "freshness"), live);
+        let freshness = self.freshness(member(top, "freshness"));
         let network = self.network(member(top, "network"), replay_store);
         let heartbeat = self.heartbeat(member(top, "heartbeat"));
         let signing = self.signing(member(top, "signing"));
@@ -1417,7 +1411,7 @@ impl<'s> Reader<'s> {
         })
     }
 
-    fn freshness(&mut self, value: Option<&Json>, live: bool) -> FreshnessPolicy {
+    fn freshness(&mut self, value: Option<&Json>) -> FreshnessPolicy {
         let at = "/freshness";
         let s = self.obj(
             value,
@@ -1428,9 +1422,9 @@ impl<'s> Reader<'s> {
         let not_a_tier = format!("must be one of {}", TIERS.join(", "));
         let default_tier = self.word(s, "defaultTier", at, &TIERS, &not_a_tier);
         let tiers = self.obj(member(s, "tiers"), "/freshness/tiers", &TIERS);
-        let routine = self.tier(tiers, "routine", d.routine, live);
-        let sensitive = self.tier(tiers, "sensitive", d.sensitive, live);
-        let critical = self.tier(tiers, "critical", d.critical, live);
+        let routine = self.tier(tiers, "routine", d.routine);
+        let sensitive = self.tier(tiers, "sensitive", d.sensitive);
+        let critical = self.tier(tiers, "critical", d.critical);
         FreshnessPolicy {
             default_tier: default_tier.into(),
             authority_epoch_max_step: self.integer(
@@ -1446,7 +1440,7 @@ impl<'s> Reader<'s> {
         }
     }
 
-    fn tier(&mut self, tiers: &Members, name: &str, base: TierPolicy, live: bool) -> TierPolicy {
+    fn tier(&mut self, tiers: &Members, name: &str, base: TierPolicy) -> TierPolicy {
         let at = format!("/freshness/tiers/{name}");
         let s = self.obj(
             member(tiers, name),
@@ -1487,7 +1481,11 @@ impl<'s> Reader<'s> {
                 base.status_max_age,
                 (0, 366 * DAY),
             ),
-            require_session: Some(self.boolean(s, "requireSession", &at, live)),
+            // Not written: None, so the tier asks for a live pass whenever the
+            // policy names a vitals service, even one added in code after the
+            // file was read.
+            require_session: member(s, "requireSession")
+                .map(|_| self.boolean(s, "requireSession", &at, true)),
             trust_threshold,
             authority,
             intent_seal_max_age,

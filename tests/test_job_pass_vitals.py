@@ -44,6 +44,11 @@ from vouch.servers.vitals.count import VitalsCounter, job_pass_refusal  # noqa: 
 from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
 TARGET = "acme-dev"
+#: How long a test waits for one request to the vitals service, the same
+#: wait the crowd test gives its guards (tests/swarm/attacks/test_crowd.py).
+#: A freeze or an unfreeze is written to disk before the answer, and a busy
+#: machine's disk can take seconds for that.
+WAIT = 20
 ACTIONS = ("read_file", "run_tests", "crm_lookup", "send_email", "deploy")
 
 
@@ -374,7 +379,7 @@ def _copy_session(job: Any, follow: Optional[str] = None) -> Any:
     copy = HeartbeatSession(job.lead, audience=job.vitals.did, job_key=True)
     if follow is not None:
         copy.follow(follow)
-    answer = httpx.post(f"{job.url}/heartbeat", json=copy.build_request().to_dict())
+    answer = httpx.post(f"{job.url}/heartbeat", json=copy.build_request().to_dict(), timeout=WAIT)
     assert answer.status_code == 200, answer.json()
     return copy
 
@@ -601,7 +606,7 @@ def _unfreeze(job: Any, word: Any, card: Any = None) -> Any:
     import httpx
 
     body = {"did": job.lead.did, "card": card or job.card, "word": word}
-    return httpx.post(f"{job.url}/job-unfreeze", json=body)
+    return httpx.post(f"{job.url}/job-unfreeze", json=body, timeout=WAIT)
 
 
 def _freezes_file(job: Any, tmp_path: Any) -> str:
@@ -684,6 +689,67 @@ def test_the_owner_lifts_a_freeze_with_one_call(job: Any, tmp_path: Any) -> None
     assert store.unfreeze(job.owner, job.card, job.lead.did) is True
     assert store.frozen(job.lead.did)["frozen"] is False
     assert store.unfreeze(job.owner, job.card, job.lead.did) is False
+
+
+def test_a_freeze_being_written_holds_up_no_other_request(job: Any, tmp_path: Any) -> None:
+    import threading
+
+    import httpx
+
+    _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    word = _word(job, job.owner)
+    answers: Dict[str, Any] = {}
+
+    def ask(name: str, send: Any) -> None:
+        answers[name] = send()
+
+    # A slow disk: the freeze list is held, as while a freeze is written.
+    with job.coordinator.job_freezes._lock:
+        asks = [
+            threading.Thread(target=ask, args=("unfreeze", lambda: _unfreeze(job, word))),
+            threading.Thread(
+                target=ask,
+                args=(
+                    "freezes",
+                    lambda: httpx.get(f"{job.url}/job-freezes/{job.lead.did}", timeout=WAIT),
+                ),
+            ),
+        ]
+        for one in asks:
+            one.start()
+        time.sleep(0.3)
+        # Both wait for the list in a worker thread; everything else is
+        # answered meanwhile.
+        started = time.monotonic()
+        assert httpx.get(f"{job.url}/healthz", timeout=WAIT).status_code == 200
+        assert time.monotonic() - started < 2
+        assert not answers
+    for one in asks:
+        one.join(WAIT)
+    assert answers["unfreeze"].status_code == 200
+    assert answers["freezes"].status_code == 200
+
+
+def test_a_count_answer_that_came_slowly_within_the_wait_is_used(
+    job: Any, monkeypatch: Any
+) -> None:
+    job.beat(job.lead)
+    counted = job.counter.count
+
+    def slow(body: Any) -> Any:
+        time.sleep(7)
+        return counted(body)
+
+    # Seven seconds: more than the five a guard's clock may be off from the
+    # counter's, and well within the guard's wait.
+    monkeypatch.setattr(job.counter, "count", slow)
+    guard = job.guard()
+    guard._job_store = VitalsJobStore.of(job.url, job.card, timeout=15)
+    started = time.monotonic()
+    decision = job.call(guard, job.lead, "crm_lookup", {"customer_id": "C1"})
+    assert time.monotonic() - started >= 7
+    assert decision.allowed, decision
 
 
 @pytest.mark.parametrize("damage", ["delete", "empty", "edit", "append", "drop_last", "head"])

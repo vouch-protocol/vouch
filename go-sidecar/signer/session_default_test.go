@@ -1,6 +1,9 @@
 package signer
 
 import (
+	"bytes"
+	"log"
+	"os"
 	"strings"
 	"testing"
 )
@@ -31,13 +34,18 @@ func TestATierLeftOutAsksForALivePassWhenVitalsAreNamed(t *testing.T) {
 	g := &Guard{policy: p}
 	WithGuardLog(func(line string, _ GuardDecision) { lines = append(lines, line) })(g)
 	g.sayNoLivePass()
-	if len(lines) != 1 || !strings.HasSuffix(lines[0], "take calls with no live pass: critical") {
+	if len(lines) != 1 || !strings.HasSuffix(lines[0], `take calls with no live pass, because the policy says "requireSession": false: critical`) {
 		t.Fatalf("start-up line: %q", lines)
 	}
+	// With the guard's log off, the line still goes out, through the
+	// standard log, as Python and TypeScript always say it.
 	lines = nil
+	var standard bytes.Buffer
+	log.SetOutput(&standard)
+	defer log.SetOutput(os.Stderr)
 	WithGuardLog(nil)(g)
 	g.sayNoLivePass()
-	if len(lines) != 0 {
-		t.Fatal("a guard with logging off says nothing")
+	if len(lines) != 0 || strings.Count(standard.String(), `"requireSession": false: critical`) != 1 {
+		t.Fatalf("a guard with logging off: guard log %q, standard log %q", lines, standard.String())
 	}
 }

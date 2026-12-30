@@ -419,7 +419,9 @@ func TestSidecarKeepsSigningWhileVitalsIsDownAndBeatsAgainAfter(t *testing.T) {
 	waitFor(t, 10*time.Second, "a few failed tries", func() bool {
 		return beats.health()["failed"].(int64) >= 3
 	})
-	if health := beats.health(); health["lastPassAt"] != nil || health["lastProblem"] == nil {
+	// A send that failed is no beat.
+	if health := beats.health(); health["lastPassAt"] != nil || health["lastProblem"] == nil ||
+		health["lastBeatAt"] != nil || health["sent"].(int64) != 0 {
 		t.Fatalf("health while down: %v", health)
 	}
 
@@ -428,10 +430,19 @@ func TestSidecarKeepsSigningWhileVitalsIsDownAndBeatsAgainAfter(t *testing.T) {
 	waitFor(t, 10*time.Second, "a live pass after vitals came back", func() bool {
 		return beats.health()["lastPassAt"] != nil
 	})
+	if health := beats.health(); health["lastBeatAt"] == nil || health["sent"].(int64) < 1 {
+		t.Fatalf("health after vitals came back: %v", health)
+	}
 	do(t, h, http.MethodPost, "/sign", goodIntent)
-	// Down again in the middle of a session, then back.
+	// Down again in the middle of a session, then back: the beats taken
+	// stay as they were while each send fails.
 	f.down.Store(true)
+	time.Sleep(beatEvery)
+	took := beats.health()["sent"].(int64)
 	time.Sleep(3 * beatEvery)
+	if got := beats.health()["sent"].(int64); got != took {
+		t.Fatalf("beats taken while vitals was down: %d, then %d", took, got)
+	}
 	do(t, h, http.MethodPost, "/sign", goodIntent)
 	f.down.Store(false)
 	waitFor(t, 10*time.Second, "all five signatures reported", func() bool {

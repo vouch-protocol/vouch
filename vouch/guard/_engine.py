@@ -1899,52 +1899,61 @@ class Guard:
             # The reason and detail do not say this much on their own.
             detail += f" code={decision.code}"
         action = log_digest(call.action)
+        who = _loggable(issuer) if named else log_digest(issuer)
+        resource = _refused_resource(call)
         self._deny_lines.say(
-            (action, detail),
+            (who, action, resource, detail),
             "%s  %s  %s  %s  %s",
             "DENY ",
-            _loggable(issuer) if named else log_digest(issuer),
+            who,
             action,
-            _refused_resource(call),
+            resource,
             detail,
         )
 
 
 class RepeatedLines:
-    """Refused lines, said once each, then counted.
+    """Refused lines, said in full a few times, then counted.
 
-    A family of 20 helpers refused for the same full line would print 80
-    lines that differ only in who asked. The first five print in full; the
-    same refusal again (the same action and the same words) is counted, and
-    one line says how many: ``DENY x75  sha256:...  <reason>``, when 10
-    seconds have passed since the last such line, and when the program ends.
-    The audit trail still has every call. With the ``vouch`` logger at DEBUG
-    (``vouch -v``), every line is printed as it happens.
+    One caller that keeps sending the same refused call would fill the log
+    with lines that say the same thing. A refusal is the same when it has the
+    same caller, action, resource and words. The first five of one refusal in
+    a window print in full; the rest are counted, and one line says how many:
+    ``DENY x75  <caller>  <action>  <resource>  <words>``, when 10 seconds
+    have passed since the window started, and when the program ends. Then a
+    new window starts, and the next five print in full again. A second
+    caller's refusals are its own, so they always print. The audit trail
+    still has every call. With the ``vouch`` logger at DEBUG (``vouch -v``),
+    every line is printed as it happens.
     """
 
-    #: Seconds between two count lines of one refusal.
+    #: Seconds a window lasts: the time between two count lines of one refusal.
     WINDOW = 10.0
     #: The most refusals counted at once; past it, each is said and cleared.
     MOST = 256
-    #: How many of one refusal print in full before the rest are counted.
+    #: How many of one refusal print in full in a window before the rest are
+    #: counted.
     FULL = 5
 
     def __init__(self, log: logging.Logger) -> None:
         self._log = log
         self._lock = threading.Lock()
-        self._groups: Dict[Tuple[str, str], List[Any]] = {}
+        # Each refusal: [counted and not said yet, when its window started,
+        # said in full in this window].
+        self._groups: Dict[Tuple[str, ...], List[Any]] = {}
         import atexit
         import weakref
 
         atexit.register(_flush_repeated, weakref.ref(self))
 
-    def say(self, key: Tuple[str, str], fmt: str, *args: Any) -> None:
-        """Log ``fmt % args`` the first time ``key`` is refused, then count it."""
+    def say(self, key: Tuple[str, ...], fmt: str, *args: Any) -> None:
+        """Log ``fmt % args`` the first :attr:`FULL` times in a window that
+        ``key`` (caller, action, resource, words) is refused, then count it."""
         if self._log.isEnabledFor(logging.DEBUG):
             self._log.warning(fmt, *args)
             return
         now = time.monotonic()
-        due: List[Tuple[Tuple[str, str], int]] = []
+        due: List[Tuple[Tuple[str, ...], int]] = []
         full = False
         with self._lock:
             group = self._groups.get(key)
@@ -1952,36 +1961,38 @@ class RepeatedLines:
                 if len(self._groups) >= self.MOST:
                     due = [(k, g[0]) for k, g in self._groups.items() if g[0]]
                     self._groups.clear()
-                # [counted and not said yet, when last said, said in full]
                 group = self._groups[key] = [0, now, 0]
+            if now - group[1] >= self.WINDOW:
+                # The window ended: its count is said, and a new one starts.
+                if group[0]:
+                    due.append((key, group[0]))
+                group[0], group[1], group[2] = 0, now, 0
             if group[2] < self.FULL:
                 group[2] += 1
                 full = True
             else:
                 group[0] += 1
-                if now - group[1] >= self.WINDOW:
-                    due.append((key, group[0]))
-                    group[0], group[1] = 0, now
+        for one, count in due:
+            self._count_line(one, count)
         if full:
             self._log.warning(fmt, *args)
-        for (action, words), count in due:
-            self._count_line(action, words, count)
 
     def flush(self) -> None:
         """Say every count not said yet."""
+        now = time.monotonic()
         with self._lock:
             due = [(k, g[0]) for k, g in self._groups.items() if g[0]]
             for group in self._groups.values():
-                group[0] = 0
-        for (action, words), count in due:
-            self._count_line(action, words, count)
+                if group[0]:
+                    group[0], group[1], group[2] = 0, now, 0
+        for one, count in due:
+            self._count_line(one, count)
 
-    def _count_line(self, action: str, words: str, count: int) -> None:
+    def _count_line(self, key: Tuple[str, ...], count: int) -> None:
         self._log.warning(
-            "DENY x%d  %s  %s  (the same refusal again; the audit trail has each call)",
+            "DENY x%d  %s  (the same refusal again; the audit trail has each call)",
             count,
-            action,
-            words,
+            "  ".join(key),
         )
 
 

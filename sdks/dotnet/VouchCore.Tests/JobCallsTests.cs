@@ -45,7 +45,7 @@ public sealed class JobCallsTests : IDisposable
     }
 
     [Fact]
-    public void TwentyHelpersSayARepeatedRefusalOnce()
+    public void OneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows()
     {
         var f = new Family();
         Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\"]},"
@@ -59,30 +59,29 @@ public sealed class JobCallsTests : IDisposable
         {
             var helpers = new AgentIdentity[20];
             for (int i = 0; i < helpers.Length; i++) helpers[i] = f.Helper("crm_lookup");
-            string? first = null;
-            int allowed = 0;
-            for (int i = 0; i < helpers.Length; i++)
-            {
-                string request = helpers[i].SignCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}");
-                first ??= request;
-                if (guard.CheckCall(request).Allowed) allowed++;
-            }
             string[] Lines() => said.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            bool Try(AgentIdentity h, string customer)
+                => guard.CheckCall(h.SignCall("crm_lookup", "{\"customer_id\":\"" + customer + "\"}")).Allowed;
+            // The card allows two customers; one helper then asks for a third
+            // eight times: five lines in full, then counted.
+            Assert.True(Try(helpers[0], "C0"));
+            Assert.True(Try(helpers[1], "C1"));
+            for (int i = 0; i < 8; i++) Assert.False(Try(helpers[2], "C2"));
             // Twenty helpers made in memory say nothing each.
             Assert.DoesNotContain("minted identity", said.ToString());
-            // The card allows two customers; the other 18 refusals print five lines.
-            Assert.Equal(2, allowed);
-            Assert.Equal(5, Lines().Count(line => line.StartsWith("DENY   ", StringComparison.Ordinal)));
-            // What the guard says on its own 10 seconds later.
+            string[] denied = Lines().Where(line => line.StartsWith("DENY   ", StringComparison.Ordinal)).ToArray();
+            Assert.Equal(5, denied.Length);
+            string who = denied[0].Split(' ', StringSplitOptions.RemoveEmptyEntries)[1];
+            // Adversarial: every other helper's refusal is its own, said in full,
+            // even after the first used up its five lines.
+            said.GetStringBuilder().Clear();
+            for (int i = 3; i < helpers.Length; i++) Assert.False(Try(helpers[i], "C" + i));
+            Assert.Equal(17, Lines().Count(line => line.StartsWith("DENY   ", StringComparison.Ordinal)));
+            // What the guard says on its own 10 seconds later, with who was refused.
             said.GetStringBuilder().Clear();
             guard.DenyLines!.Flush();
             Assert.Single(Lines());
-            Assert.StartsWith("DENY x13  ", Lines()[0]);
-            // Adversarial: another refusal (the first call again) is its own group, said in full.
-            said.GetStringBuilder().Clear();
-            Assert.False(guard.CheckCall(first!).Allowed);
-            Assert.Single(Lines());
-            Assert.StartsWith("DENY   ", Lines()[0]);
+            Assert.StartsWith("DENY x3  " + who + "  ", Lines()[0]);
             // A Log of your own gets every line.
             var own = new System.Collections.Generic.List<string>();
             var mine = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, JobStore = f.Store, Log = own.Add });
@@ -93,6 +92,29 @@ public sealed class JobCallsTests : IDisposable
         {
             Console.SetError(before);
         }
+    }
+
+    [Fact]
+    public void ARefusalPrintsInFullAgainInEachNewWindow()
+    {
+        var said = new System.Collections.Generic.List<string>();
+        TimeSpan at = TimeSpan.FromSeconds(1000);
+        var lines = new RepeatedLines(said.Add, () => at);
+        const string A = "DENY   did:key:z6MkA  sha256:a  sha256:r  job limit reached";
+        for (int i = 0; i < 5; i++) lines.Say(A);
+        // Nothing counted, and the window ends: the next five print in full.
+        at += RepeatedLines.Window;
+        for (int i = 0; i < 6; i++) lines.Say(A);
+        Assert.Equal(10, said.Count);
+        // Another caller, or another resource, is another refusal.
+        lines.Say("DENY   did:key:z6MkB  sha256:a  sha256:r  job limit reached");
+        lines.Say("DENY   did:key:z6MkA  sha256:a  sha256:other  job limit reached");
+        Assert.Equal(12, said.Count);
+        lines.Flush();
+        Assert.Equal("DENY x1  did:key:z6MkA  sha256:a  sha256:r  job limit reached  (the same refusal again; the audit trail has each call)", said[12]);
+        // The count ended that window: the next prints in full again.
+        lines.Say(A);
+        Assert.Equal(A, said[13]);
     }
 
     [Fact]

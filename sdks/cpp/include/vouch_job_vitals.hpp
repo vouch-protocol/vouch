@@ -41,6 +41,7 @@
 #ifndef VOUCH_JOB_VITALS_HPP
 #define VOUCH_JOB_VITALS_HPP
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -93,6 +94,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
       ask.set("sessionProof", object_or_null(session_proof_json));
       const Json made = detail::ask("job.countRequest", std::move(ask));
       const Json& body = made.at("request");
+      const auto asked = std::chrono::steady_clock::now();
       const Json reply = post_once_more("/count", body);
       const Json* signed_answer = reply.find("answer");
       if (signed_answer == nullptr || !signed_answer->is_object()) {
@@ -104,7 +106,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
         }
         return unavailable("the vitals service did not count the call: " + said);
       }
-      return verified("count", body, *signed_answer, now).dump();
+      return verified("count", body, *signed_answer, now, asked).dump();
     } catch (const std::exception& e) {
       return unavailable(e.what());
     }
@@ -123,10 +125,11 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
       Json look = Json::object();
       look.set("credential", detail::parsed(credential_json, "the credential"));
       look.set("nonce", made.at("nonce"));
+      const auto asked = std::chrono::steady_clock::now();
       const Json reply = post_once_more("/still-allowed", look);
       const Json* signed_answer = reply.find("answer");
       if (signed_answer == nullptr || !signed_answer->is_object()) return "unavailable";
-      const Json said = verified("look", look, *signed_answer, now);
+      const Json said = verified("look", look, *signed_answer, now, asked);
       const std::string answer = said.at("answer").as_text_or_empty();
       return answer == "allowed" || answer == "stopped" || answer == "paused" ? answer : "unavailable";
     } catch (...) {
@@ -159,7 +162,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
     if (signed_answer == nullptr || !signed_answer->is_object()) {
       throw VouchError("the vitals service sent no signed answer");
     }
-    const Json said = verified("report", body, *signed_answer, std::string());
+    const Json said = verified("report", body, *signed_answer, std::string(), std::chrono::steady_clock::now());
     if (said.at("answer").as_text_or_empty() != "read") {
       throw VouchError("the vitals service did not say it read the report");
     }
@@ -220,12 +223,25 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
     }
   }
 
+  // The most seconds of waiting an answer's check counts (the core's
+  // MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.
+  static constexpr int64_t kMostWaitedSeconds = 120;
+
   // What the vitals service said in `signed_answer`: its answer of `kind`
   // (count or look) to the very body `sent`, from this store, fresh. Throws
   // for anything else, such as an answer to another route or another body.
+  // With no `now`, the time is the time now. `asked` is when the body was
+  // sent: an answer that came slowly, but within this store's wait, is
+  // checked as fresh when it came, `now` plus the seconds waited.
   detail::Json verified(const char* kind, const detail::Json& sent, const detail::Json& signed_answer,
-                        const std::string& now) const {
+                        const std::string& now, std::chrono::steady_clock::time_point asked) const {
     using detail::Json;
+    int64_t waited = 0;
+    if (!now.empty()) {
+      const auto took = std::chrono::steady_clock::now() - asked;
+      const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(took).count();
+      waited = std::min(kMostWaitedSeconds, std::max<int64_t>(0, (ms + 999) / 1000));
+    }
     Json ask = Json::object();
     ask.set("answer", signed_answer);
     ask.set("vitals", Json::text(vitals_));
@@ -233,6 +249,7 @@ class VitalsJobStore : public JobStore, public SignedCallCounter, public ReportT
     ask.set("request", sent);
     ask.set("store", Json::text(store_id_));
     ask.set("now", Json::text(now.empty() ? detail::protocol_time(std::chrono::system_clock::now()) : now));
+    ask.set("waited", Json::integer(waited));
     return detail::ask("job.countVerify", std::move(ask)).at("said");
   }
 

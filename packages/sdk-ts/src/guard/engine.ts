@@ -798,44 +798,56 @@ function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): D
 }
 
 /**
- * Refused lines, said once each, then counted.
+ * Refused lines, said in full a few times, then counted.
  *
- * A family of 20 helpers refused for the same full line would print 80 lines
- * that differ only in who asked. The first five print in full; the same
- * refusal again (the same action and the same words) is counted, and one
- * line says how many: `DENY x75  sha256:...  <reason>`, when 10 seconds have
- * passed since the last such line, and when the program ends. The audit
- * trail still has every call. With `NODE_DEBUG=vouch`, every line is printed
- * as it happens; a `log` function of your own gets every line too.
+ * One caller that keeps sending the same refused call would fill the log
+ * with lines that say the same thing. A refusal is the same when it has the
+ * same caller, action, resource and words. The first five of one refusal in
+ * a window print in full; the rest are counted, and one line says how many:
+ * `DENY x75  <caller>  <action>  <resource>  <words>`, when 10 seconds have
+ * passed since the window started, and when the program ends. Then a new
+ * window starts, and the next five print in full again. A second caller's
+ * refusals are its own, so they always print. The audit trail still has
+ * every call. With `NODE_DEBUG=vouch`, every line is printed as it happens;
+ * a `log` function of your own gets every line too.
  */
 class RepeatedLines {
-  /** Milliseconds between two count lines of one refusal. */
+  /** Milliseconds a window lasts: the time between two count lines of one refusal. */
   static readonly WINDOW_MS = 10_000;
   /** The most refusals counted at once; past it, each is said and cleared. */
   static readonly MOST = 256;
-  /** How many of one refusal print in full before the rest are counted. */
+  /** How many of one refusal print in full in a window before the rest are counted. */
   static readonly FULL = 5;
-  private readonly groups = new Map<
-    string,
-    { action: string; words: string; count: number; at: number; said: number }
-  >();
+  private readonly groups = new Map<string, { key: string[]; count: number; at: number; said: number }>();
 
-  constructor(private readonly write: (line: string) => void) {
+  constructor(
+    private readonly write: (line: string) => void,
+    private readonly now: () => number = Date.now,
+  ) {
     sayAtExit(this);
   }
 
-  say(action: string, words: string, line: string): void {
+  /** Say `line` the first `FULL` times in a window that this caller is refused this action on this resource for these words, then count it. */
+  say(issuer: string, action: string, resource: string, words: string, line: string): void {
     if (vouchDebug()) {
       this.write(line);
       return;
     }
-    const now = Date.now();
-    const key = `${action}\n${words}`;
-    let group = this.groups.get(key);
+    const now = this.now();
+    const key = [issuer, action, resource, words];
+    const id = key.join('\n');
+    let group = this.groups.get(id);
     if (group === undefined) {
       if (this.groups.size >= RepeatedLines.MOST) this.flush(true);
-      group = { action, words, count: 0, at: now, said: 0 };
-      this.groups.set(key, group);
+      group = { key, count: 0, at: now, said: 0 };
+      this.groups.set(id, group);
+    }
+    if (now - group.at >= RepeatedLines.WINDOW_MS) {
+      // The window ended: its count is said, and a new one starts.
+      if (group.count > 0) this.countLine(group);
+      group.count = 0;
+      group.said = 0;
+      group.at = now;
     }
     if (group.said < RepeatedLines.FULL) {
       group.said += 1;
@@ -843,26 +855,24 @@ class RepeatedLines {
       return;
     }
     group.count += 1;
-    if (now - group.at >= RepeatedLines.WINDOW_MS) {
-      this.countLine(group);
-      group.count = 0;
-      group.at = now;
-    }
   }
 
   /** Say every count not said yet; `clear`: forget the refusals too. */
   flush(clear = false): void {
+    const now = this.now();
     for (const group of this.groups.values()) {
-      if (group.count > 0) this.countLine(group);
-      group.count = 0;
+      if (group.count > 0) {
+        this.countLine(group);
+        group.count = 0;
+        group.said = 0;
+        group.at = now;
+      }
     }
     if (clear) this.groups.clear();
   }
 
-  private countLine(group: { action: string; words: string; count: number }): void {
-    this.write(
-      `DENY x${group.count}  ${group.action}  ${group.words}  (the same refusal again; the audit trail has each call)`,
-    );
+  private countLine(group: { key: string[]; count: number }): void {
+    this.write(`DENY x${group.count}  ${group.key.join('  ')}  (the same refusal again; the audit trail has each call)`);
   }
 }
 
@@ -2190,9 +2200,10 @@ export class Guard {
       }
       const resource = refusedResource(call);
       const action = logDigest(call.action);
-      line = `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${action}  ${resource}  ${detail}`.trimEnd();
+      const who = named ? loggable(issuer) : logDigest(issuer);
+      line = `DENY   ${who}  ${action}  ${resource}  ${detail}`.trimEnd();
       if (typeof sink !== 'function') {
-        this.denyLines.say(action, detail, line);
+        this.denyLines.say(who, action, resource, detail, line);
         return;
       }
     }

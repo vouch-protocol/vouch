@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -170,6 +171,7 @@ func (s *VitalsJobStore) count(credential json.RawMessage, arguments map[string]
 	if request == nil {
 		return unavailable("the count request could not be made")
 	}
+	asked := time.Now()
 	reply, err := s.postOnceMore("/count", request)
 	if err != nil {
 		return unavailable(err.Error())
@@ -182,7 +184,7 @@ func (s *VitalsJobStore) count(credential json.RawMessage, arguments map[string]
 		}
 		return unavailable("the vitals service did not count the call: " + said)
 	}
-	taken, err := s.verified("count", request, signed, jobNowOr(now))
+	taken, err := s.verified("count", request, signed, now, asked)
 	if err != nil {
 		return unavailable("the count answer does not check out: " + err.Error())
 	}
@@ -203,6 +205,7 @@ func (s *VitalsJobStore) lastLook(credential json.RawMessage, now string) string
 		return "unavailable"
 	}
 	look := map[string]any{"credential": credential, "nonce": made["nonce"]}
+	asked := time.Now()
 	reply, err := s.postOnceMore("/still-allowed", look)
 	if err != nil {
 		return "unavailable"
@@ -211,7 +214,7 @@ func (s *VitalsJobStore) lastLook(credential json.RawMessage, now string) string
 	if !ok {
 		return "unavailable"
 	}
-	taken, err := s.verified("look", look, signed, jobNowOr(now))
+	taken, err := s.verified("look", look, signed, now, asked)
 	if err != nil {
 		return "unavailable"
 	}
@@ -227,10 +230,24 @@ func (s *VitalsJobStore) StillAllowed(credential []byte, now string) bool {
 	return s.LastLook(credential, now) == "allowed"
 }
 
+// mostWaitedSeconds is the most seconds of waiting an answer's check counts
+// (the core's MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.
+const mostWaitedSeconds = 120
+
 // verified is what the vitals service said in signed: its answer of kind
 // (count or look) to the very body sent, from this store, fresh. An error
 // for anything else, such as an answer to another route or another body.
-func (s *VitalsJobStore) verified(kind string, sent, signed map[string]any, now string) (map[string]any, error) {
+// With no now, the time is the time now. asked is when the body was sent:
+// an answer that came slowly, but within this store's wait, is checked as
+// fresh when it came, now plus the seconds waited.
+func (s *VitalsJobStore) verified(kind string, sent, signed map[string]any, now string, asked time.Time) (map[string]any, error) {
+	waited := 0
+	if now == "" {
+		now = jobNowOr("")
+	} else if !asked.IsZero() {
+		waited = int(math.Ceil(time.Since(asked).Seconds()))
+		waited = min(max(waited, 0), mostWaitedSeconds)
+	}
 	out, err := jobRule("job.countVerify", map[string]any{
 		"answer":  signed,
 		"vitals":  s.vitals,
@@ -238,6 +255,7 @@ func (s *VitalsJobStore) verified(kind string, sent, signed map[string]any, now 
 		"request": sent,
 		"store":   s.storeID,
 		"now":     now,
+		"waited":  waited,
 	})
 	if err != nil {
 		return nil, err

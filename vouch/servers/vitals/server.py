@@ -1114,12 +1114,18 @@ def create_vitals_app(
         refused = _no_count_token(request)
         if refused is not None:
             return refused
-        frozen = any(one.job_frozen(did) for one in _frozen_at())
-        proof = _freeze_proof(did)
-        said: Dict[str, Any] = {"did": did, "frozen": frozen}
-        if proof is not None:
-            said.update(kind=proof.get("kind"), proofDigest=proof_digest(proof))
-        return JSONResponse(said)
+
+        def _said() -> Dict[str, Any]:
+            # In a worker thread: the freeze list waits while a freeze is
+            # being written to disk, and the event loop must not.
+            frozen = any(one.job_frozen(did) for one in _frozen_at())
+            proof = _freeze_proof(did)
+            said: Dict[str, Any] = {"did": did, "frozen": frozen}
+            if proof is not None:
+                said.update(kind=proof.get("kind"), proofDigest=proof_digest(proof))
+            return said
+
+        return JSONResponse(await run_in_threadpool(_said))
 
     @app.post("/job-unfreeze")
     async def job_unfreeze(request: Request) -> JSONResponse:
@@ -1153,31 +1159,41 @@ def create_vitals_app(
             return _refused("not_an_unfreeze")
         if not isinstance(word, dict):
             return _refused("not_an_unfreeze")
-        digest, refused = counter._card_here(card)
-        if refused is not None:
-            return JSONResponse(refused[1], status_code=refused[0])
-        # Only the owner of a card the agent called under may lift it.
-        if digest not in counter._store.cards_of(did):
-            return _refused("agent_not_in_this_job", 403)
-        proof = _freeze_proof(did)
-        if proof is None:
-            return _refused("not_frozen", 409)
-        owner = card.get("issuer")
-        owner = owner.get("id") if isinstance(owner, dict) else owner
-        resource = f"agents/{did}/{proof_digest(proof)}"
-        rules = Rules(target=signer.did, issuers=[owner]).allow(UNFREEZE_ACTION, resource=resource)
-        used = any(
-            getattr(one, "job_freezes", None) is not None
-            and one.job_freezes.word_used(word.get("id"))
-            for one in _frozen_at()
-        )
-        decision = await run_in_threadpool(
-            Guard(rules, replay_store=unfreeze_replay, audit=False).check,
-            word,
-            Call(action=UNFREEZE_ACTION, resource=resource),
-        )
-        if used or not decision.allowed:
-            return _refused("not_the_owners_word", 403)
+
+        def _checked() -> Tuple[Optional[JSONResponse], str]:
+            # In a worker thread: the card check verifies a signature, and the
+            # freeze list waits while a freeze is being written to disk. On
+            # the event loop, either would hold up every other request.
+            digest, refused = counter._card_here(card)
+            if refused is not None:
+                return JSONResponse(refused[1], status_code=refused[0]), ""
+            # Only the owner of a card the agent called under may lift it.
+            if digest not in counter._store.cards_of(did):
+                return _refused("agent_not_in_this_job", 403), ""
+            proof = _freeze_proof(did)
+            if proof is None:
+                return _refused("not_frozen", 409), ""
+            owner = card.get("issuer")
+            owner = owner.get("id") if isinstance(owner, dict) else owner
+            resource = f"agents/{did}/{proof_digest(proof)}"
+            rules = Rules(target=signer.did, issuers=[owner]).allow(
+                UNFREEZE_ACTION, resource=resource
+            )
+            used = any(
+                getattr(one, "job_freezes", None) is not None
+                and one.job_freezes.word_used(word.get("id"))
+                for one in _frozen_at()
+            )
+            decision = Guard(rules, replay_store=unfreeze_replay, audit=False).check(
+                word, Call(action=UNFREEZE_ACTION, resource=resource)
+            )
+            if used or not decision.allowed:
+                return _refused("not_the_owners_word", 403), ""
+            return None, digest
+
+        refusal, digest = await run_in_threadpool(_checked)
+        if refusal is not None:
+            return refusal
         lifted = False
         try:
             for one in _frozen_at():

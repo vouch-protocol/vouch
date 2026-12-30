@@ -342,7 +342,7 @@ public sealed class GuardOptions
 
     /// <summary>
     /// Takes one line for each decision, every line. Leave it out to write them to standard error, where the
-    /// same refusal again (the same action and the same words) prints in full five times and is then counted:
+    /// same refusal again (the same caller, action, resource and words) prints in full five times and is then counted:
     /// one line says how many, 10 seconds later and when the program ends.
     /// </summary>
     public Action<string>? Log { get; init; }

@@ -290,7 +290,7 @@ func TestJobCallsTheAmountTheToolSpendsIsChecked(t *testing.T) {
 	}
 }
 
-func TestJobCallsTwentyHelpersSayOneRepeatedRefusalOnce(t *testing.T) {
+func TestJobCallsOneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows(t *testing.T) {
 	f := newJobFamily(t, jobPrompt, true)
 	doc := map[string]any{
 		"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
@@ -301,7 +301,7 @@ func TestJobCallsTwentyHelpersSayOneRepeatedRefusalOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	var lines []string
-	flush := signer.GuardDenyLines(guard, func(line string) { lines = append(lines, line) })
+	signer.GuardDenyLines(guard, func(line string) { lines = append(lines, line) })
 	var said strings.Builder
 	log.SetOutput(&said)
 	defer log.SetOutput(os.Stderr)
@@ -311,45 +311,54 @@ func TestJobCallsTwentyHelpersSayOneRepeatedRefusalOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	allowed := 0
-	var first map[string]any
-	for i, h := range helpers {
-		request, err := h.SignCall("crm_lookup", map[string]any{"customer_id": fmt.Sprintf("C%d", i)}, signer.SignCallOptions{})
+	try := func(h *signer.AgentIdentity, customer string) bool {
+		request, err := h.SignCall("crm_lookup", map[string]any{"customer_id": customer}, signer.SignCallOptions{})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if first == nil {
-			first = request
-		}
-		if guard.CheckCall(request, signer.CheckCallOptions{}).Allowed {
-			allowed++
-		}
+		return guard.CheckCall(request, signer.CheckCallOptions{}).Allowed
 	}
 	// Twenty helpers made in memory say nothing each.
 	if strings.Contains(said.String(), "minted identity") {
 		t.Fatalf("a line per helper: %s", said.String())
 	}
-	// The card allows two customers; the other 18 refusals print five lines.
-	if allowed != 2 || len(lines) != 5 {
-		t.Fatalf("allowed %d, lines %d: %q", allowed, len(lines), lines)
+	// The card allows two customers.
+	if !try(helpers[0], "C0") || !try(helpers[1], "C1") {
+		t.Fatal("the first two customers are allowed")
+	}
+	// One helper asks for a third customer eight times: five lines in full,
+	// then counted.
+	for range 8 {
+		if try(helpers[2], "C2") {
+			t.Fatal("a third customer is refused")
+		}
+	}
+	if len(lines) != 5 {
+		t.Fatalf("lines %d: %q", len(lines), lines)
+	}
+	// Adversarial: every other helper's refusal is its own, said in full,
+	// even after the first used up its five lines.
+	for i, h := range helpers[3:] {
+		try(h, fmt.Sprintf("C%d", i+3))
+	}
+	if len(lines) != 5+17 {
+		t.Fatalf("lines %d: %q", len(lines), lines)
 	}
 	for _, line := range lines {
 		if !strings.HasPrefix(line, "DENY   ") {
 			t.Fatalf("line: %q", line)
 		}
 	}
-	// What the guard says on its own 10 seconds later.
+	// Close says the count not said yet, with who was refused.
+	head := strings.Fields(lines[0])[1]
 	lines = nil
-	flush()
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "DENY x13  ") {
+	guard.Close()
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "DENY x3  "+head+"  ") {
 		t.Fatalf("the count line: %q", lines)
 	}
-	// Adversarial: another refusal (the first call again) is its own group,
-	// said in full.
-	lines = nil
-	guard.CheckCall(first, signer.CheckCallOptions{})
-	if len(lines) != 1 || !strings.HasPrefix(lines[0], "DENY   ") {
-		t.Fatalf("another refusal: %q", lines)
+	guard.Close()
+	if len(lines) != 1 {
+		t.Fatalf("a count is said once: %q", lines)
 	}
 	// A log function of your own gets every line.
 	var own []string

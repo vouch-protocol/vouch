@@ -264,6 +264,41 @@ fn an_old_answer_is_no_answer() {
 }
 
 #[test]
+fn a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came() {
+    // Asked at 09:59:50, the answer was signed at 10:00:00: ten seconds of
+    // waiting, more than the five a clock may be off.
+    let v = who(7);
+    let a = answer(&v, json!({"answer": "full"}), NOW);
+    let asked = "2026-12-28T09:59:50Z";
+    let verify_waited = |waited: Value| {
+        verify_json(&json!({
+            "fn": "job.countVerify", "answer": a, "vitals": v.did, "kind": "count",
+            "request": count_body(), "store": STORE, "now": asked, "waited": waited,
+        }))
+    };
+    let err = check(&a, &v.did, &count_body(), asked).unwrap_err();
+    assert!(err.to_string().contains("not fresh"), "{err}");
+    assert_eq!(verify_waited(json!(10)).unwrap()["said"]["answer"], "full");
+    // Waited too little, or too long for the answer to still hold.
+    assert!(verify_waited(json!(4))
+        .unwrap_err()
+        .to_string()
+        .contains("not fresh"));
+    assert!(verify_waited(json!(46))
+        .unwrap_err()
+        .to_string()
+        .contains("not fresh"));
+    // Whole seconds from 0 to two minutes, nothing else.
+    for bad in [json!(-1), json!(121), json!(1.5), json!("10"), json!(null)] {
+        let err = verify_waited(bad.clone()).unwrap_err();
+        assert!(
+            err.to_string().contains("\"waited\" must be"),
+            "{bad}: {err}"
+        );
+    }
+}
+
+#[test]
 fn the_seed_must_be_the_vitals_services() {
     let v = who(7);
     let err = answer_json(&json!({
@@ -487,14 +522,14 @@ fn a_family_answer_holds_one_view_event_or_code_and_checks_like_any_other() {
         json!({"code": "abc123"}),
     ] {
         let answer = signed(&v, "family", &body, said.clone(), NOW).unwrap();
-        let back = verify(&answer, &v.did, "family", &body, STORE, NOW).unwrap();
+        let back = verify(&answer, &v.did, "family", &body, STORE, NOW, 0).unwrap();
         assert_eq!(back, said);
         // The same answer is no answer to another read, nor of another kind.
         let other = json!({"card": {"id": "urn:x"}, "read": {"id": "urn:other"}});
-        assert!(verify(&answer, &v.did, "family", &other, STORE, NOW).is_err());
-        assert!(verify(&answer, &v.did, "requests", &body, STORE, NOW).is_err());
-        assert!(verify(&answer, &v.did, "family", &body, "st_other", NOW).is_err());
-        assert!(verify(&answer, &who(8).did, "family", &body, STORE, NOW).is_err());
+        assert!(verify(&answer, &v.did, "family", &other, STORE, NOW, 0).is_err());
+        assert!(verify(&answer, &v.did, "requests", &body, STORE, NOW, 0).is_err());
+        assert!(verify(&answer, &v.did, "family", &body, "st_other", NOW, 0).is_err());
+        assert!(verify(&answer, &who(8).did, "family", &body, STORE, NOW, 0).is_err());
     }
     for bad in [
         json!({}),

@@ -7,24 +7,35 @@ import (
 	"time"
 )
 
-// repeatedLines are refused lines, said once each, then counted.
+// repeatedLines are refused lines, said in full a few times, then counted.
 //
-// A family of 20 helpers refused for the same full line would print 80 lines
-// that differ only in who asked. The first five print in full; the same
-// refusal again (the same action and the same words) is counted, and one line
-// says how many: "DENY x75  sha256:...  <reason>", 10 seconds after the first
-// counted one. The audit trail still has every call. A log function of your
-// own (WithGuardLog) gets every line.
+// One caller that keeps sending the same refused call would fill the log
+// with lines that say the same thing. A refusal is the same when it has the
+// same caller, action, resource and words. The first five of one refusal in
+// a window print in full; the rest are counted, and one line says how many:
+// "DENY x75  <caller>  <action>  <resource>  <words>", 10 seconds after the
+// first counted one. Then a new window starts, and the next five print in
+// full again. A second caller's refusals are its own, so they always print.
+// The audit trail still has every call. A log function of your own
+// (WithGuardLog) gets every line. Close says the counts not said yet.
 type repeatedLines struct {
 	mu     sync.Mutex
-	groups map[[2]string]*repeatedGroup
+	groups map[repeatedKey]*repeatedGroup
 	// write prints one line; log.Print unless a test changes it.
 	write func(string)
+	// now is the clock; time.Now unless a test changes it.
+	now func() time.Time
+}
+
+// repeatedKey is what makes two refusals the same: who, what, on what, why.
+type repeatedKey struct {
+	issuer, action, resource, words string
 }
 
 type repeatedGroup struct {
 	count int
 	said  int
+	since time.Time // when this window started
 	timer *time.Timer
 }
 
@@ -34,27 +45,36 @@ const (
 	// repeatedMost is the most refusals counted at once; past it, each is
 	// said and cleared.
 	repeatedMost = 256
-	// repeatedFull is how many of one refusal print in full before the rest
-	// are counted.
+	// repeatedFull is how many of one refusal print in full in a window
+	// before the rest are counted.
 	repeatedFull = 5
 )
 
 func newRepeatedLines() *repeatedLines {
-	return &repeatedLines{groups: map[[2]string]*repeatedGroup{}, write: func(line string) { log.Print(line) }}
+	return &repeatedLines{
+		groups: map[repeatedKey]*repeatedGroup{},
+		write:  func(line string) { log.Print(line) },
+		now:    time.Now,
+	}
 }
 
-// say prints line the first repeatedFull times action and words are refused,
-// then counts them.
-func (r *repeatedLines) say(action, words, line string) {
-	key := [2]string{action, words}
+// say prints line the first repeatedFull times in a window that this caller
+// is refused this action on this resource for these words, then counts them.
+func (r *repeatedLines) say(issuer, action, resource, words, line string) {
+	key := repeatedKey{issuer, action, resource, words}
 	r.mu.Lock()
+	now := r.now()
 	group := r.groups[key]
 	if group == nil {
 		if len(r.groups) >= repeatedMost {
 			r.flushLocked(true)
 		}
-		group = &repeatedGroup{}
+		group = &repeatedGroup{since: now}
 		r.groups[key] = group
+	}
+	if group.count == 0 && now.Sub(group.since) >= repeatedWindow {
+		// A window with nothing counted ended: a new one starts.
+		group.said, group.since = 0, now
 	}
 	if group.said < repeatedFull {
 		group.said++
@@ -69,14 +89,15 @@ func (r *repeatedLines) say(action, words, line string) {
 	r.mu.Unlock()
 }
 
-// sayCount says how many times one refusal came since it was last said.
-func (r *repeatedLines) sayCount(key [2]string) {
+// sayCount says how many times one refusal came since it was last said, and
+// starts a new window.
+func (r *repeatedLines) sayCount(key repeatedKey) {
 	r.mu.Lock()
 	group := r.groups[key]
 	var line string
 	if group != nil {
 		line = countLine(key, group.count)
-		group.count, group.timer = 0, nil
+		group.count, group.said, group.since, group.timer = 0, 0, r.now(), nil
 	}
 	r.mu.Unlock()
 	if line != "" {
@@ -100,17 +121,18 @@ func (r *repeatedLines) flushLocked(clear bool) {
 		}
 		if group.count > 0 {
 			r.write(countLine(key, group.count))
-			group.count = 0
+			group.count, group.said, group.since = 0, 0, r.now()
 		}
 	}
 	if clear {
-		r.groups = map[[2]string]*repeatedGroup{}
+		r.groups = map[repeatedKey]*repeatedGroup{}
 	}
 }
 
-func countLine(key [2]string, count int) string {
+func countLine(key repeatedKey, count int) string {
 	if count == 0 {
 		return ""
 	}
-	return fmt.Sprintf("DENY x%d  %s  %s  (the same refusal again; the audit trail has each call)", count, key[0], key[1])
+	return fmt.Sprintf("DENY x%d  %s  %s  %s  %s  (the same refusal again; the audit trail has each call)",
+		count, key.issuer, key.action, key.resource, key.words)
 }

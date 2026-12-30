@@ -26,9 +26,13 @@ func (p *Policy) GuardPolicy() signer.GuardPolicy {
 	keys := p.PinnedKeys()
 	tiers := map[string]signer.GuardTier{}
 	for name, t := range p.Tiers {
-		requireSession := t.RequireSession
+		var requireSession *bool
+		if t.RequireSession != nil {
+			said := *t.RequireSession
+			requireSession = &said
+		}
 		gt := signer.GuardTier{
-			RequireSession: &requireSession,
+			RequireSession: requireSession,
 			TrustThreshold: t.TrustThreshold,
 			StatusMaxAge:   signer.Seconds(t.StatusMaxAge),
 		}

@@ -241,23 +241,32 @@ describe('one line each: helper, signCall, checkCall', () => {
 });
 
 describe('fewer log lines', () => {
-  it('twenty helpers say "minted" once, and a repeated refusal once', async () => {
+  it('twenty helpers say "minted" once, and one helper\'s repeated refusal is counted', async () => {
     const { lead, card, guard } = await job({ log: true });
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const before = mintedInMemoryCount();
     const helpers: Agent[] = [];
     for (let i = 0; i < 20; i += 1) helpers.push(await lead.helper({ actions: ['send_email'], parentCredential: card }));
-    for (const h of helpers) await guard.checkCall(await h.signCall('send_email', { to: 'asha@acme.com', body: 'x' }));
+    // One email to Asha is allowed; one helper then asks eight times.
+    for (const h of [helpers[0], ...Array(8).fill(helpers[1])] as Agent[]) {
+      await guard.checkCall(await h.signCall('send_email', { to: 'asha@acme.com', body: 'x' }));
+    }
     expect(mintedInMemoryCount()).toBe(before + 20);
     expect(warned.mock.calls.filter(([line]) => String(line).includes('minted identity'))).toEqual([]);
     const denies = () => logged.mock.calls.map(([line]) => String(line)).filter((line) => line.includes('DENY'));
     expect(denies().length).toBe(5);
+    const who = denies()[0].split(/\s+/)[1];
+    // Adversarial: every other helper's refusal is its own, said in full,
+    // even after the first used up its five lines.
+    logged.mockClear();
+    for (const h of helpers.slice(2)) await guard.checkCall(await h.signCall('send_email', { to: 'asha@acme.com', body: 'x' }));
+    expect(denies().length).toBe(18);
     logged.mockClear();
     // What the guard says on its own after 10 seconds, and when the program ends.
     (guard as unknown as { denyLines: { flush(): void } }).denyLines.flush();
     expect(denies().length).toBe(1);
-    expect(denies()[0].startsWith('DENY x14  ')).toBe(true);
+    expect(denies()[0].startsWith(`DENY x3  ${who}  `)).toBe(true);
     // Verbose: every line.
     logged.mockClear();
     process.env.NODE_DEBUG = 'vouch';
@@ -267,6 +276,31 @@ describe('fewer log lines', () => {
     warned.mockClear();
     sayMinted();
     expect(String(warned.mock.calls[0]?.[0])).toMatch(/identities made in memory only in this run; none were saved\.$/);
+  });
+
+  it('a refusal prints in full again in each new window, and each caller and resource is its own', async () => {
+    const { guard } = await job({ log: true });
+    type Lines = new (write: (line: string) => void, now: () => number) => {
+      say(issuer: string, action: string, resource: string, words: string, line: string): void;
+      flush(): void;
+    };
+    const Made = (guard as unknown as { denyLines: { constructor: Lines } }).denyLines.constructor;
+    const said: string[] = [];
+    let at = 1_000_000;
+    const lines = new Made((line) => said.push(line), () => at);
+    const refuse = (n: number, issuer = 'did:key:z6MkA', resource = 'sha256:r') => {
+      for (let i = 0; i < n; i += 1) lines.say(issuer, 'sha256:a', resource, 'job limit reached', `DENY   ${issuer} ${resource}`);
+    };
+    refuse(7);
+    expect(said.length).toBe(5);
+    // The window ends: its count is said, and the next five print in full.
+    at += 10_000;
+    refuse(5);
+    expect(said[5].startsWith('DENY x2  did:key:z6MkA  sha256:a  sha256:r  job limit reached')).toBe(true);
+    expect(said.slice(6)).toEqual(Array(5).fill('DENY   did:key:z6MkA sha256:r'));
+    refuse(1, 'did:key:z6MkB');
+    refuse(1, 'did:key:z6MkA', 'sha256:other');
+    expect(said.slice(-2)).toEqual(['DENY   did:key:z6MkB sha256:r', 'DENY   did:key:z6MkA sha256:other']);
   });
 
   it('a log function of your own gets every line', async () => {

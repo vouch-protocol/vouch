@@ -277,7 +277,7 @@ func (s *VitalsJobStore) Report(report, card map[string]any) (map[string]any, er
 	if signed == nil {
 		return nil, errors.New("the vitals service sent no signed answer")
 	}
-	said, err := s.verified("report", body, signed, jobNowOr(""))
+	said, err := s.verified("report", body, signed, "", time.Time{})
 	if err != nil {
 		return nil, err
 	}

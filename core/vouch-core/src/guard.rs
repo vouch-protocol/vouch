@@ -3173,6 +3173,23 @@ mod tests {
     }
 
     #[test]
+    fn a_file_with_no_vitals_service_and_one_added_in_code_asks_for_a_live_pass() {
+        let (_, mut p) = started(&[], json!({"routine": {"trustThreshold": 0.1}}));
+        // Nothing written in the file: nothing said, so the guard decides.
+        assert!(tiers(&p).iter().all(|(_, t)| t.require_session.is_none()));
+        p.heartbeat.trusted_vitals = vec![VITALS.into()];
+        assert!(tiers(&p)
+            .iter()
+            .all(|(_, t)| t.requires_session(!p.heartbeat.trusted_vitals.is_empty())));
+        assert_eq!(no_live_pass_line(&p), None);
+        // The text a guard is started from asks for a pass on every tier.
+        let back = policy::load(&p.to_json().to_string(), "policy").unwrap();
+        assert!(tiers(&back)
+            .iter()
+            .all(|(_, t)| t.require_session == Some(true)));
+    }
+
+    #[test]
     fn a_policy_built_in_code_with_a_vitals_service_asks_for_a_live_pass() {
         let mut p = Policy::default();
         p.trust.issuers = vec!["did:web:agent.example".into()];

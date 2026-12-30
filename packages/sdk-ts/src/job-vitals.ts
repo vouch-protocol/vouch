@@ -116,6 +116,15 @@ function isLoopback(host: string): boolean {
   return parts.length === 4 && parts.every((p) => /^\d{1,3}$/.test(p) && Number(p) <= 255) && parts[0] === '127';
 }
 
+/** The most seconds of waiting an answer's check counts (the core's `MOST_WAITED_SECONDS`). */
+const MOST_WAITED_SECONDS = 120;
+
+/** Whole seconds, rounded up, since `asked` (`performance.now()`), at most two minutes; 0 without it. */
+function secondsSince(asked: number | undefined): number {
+  if (asked === undefined) return 0;
+  return Math.min(MOST_WAITED_SECONDS, Math.max(0, Math.ceil((performance.now() - asked) / 1000)));
+}
+
 function jsonObject(value: unknown): Record<string, unknown> | null {
   if (value !== null && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   if (typeof value === 'string') {
@@ -211,6 +220,7 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
       }
       // No reply in time: the same request once more. The vitals service
       // keeps each answer for 30 seconds and counts a request sent again once.
+      const asked = performance.now();
       const reply = await this.post('/count', made.request).catch((error: unknown) => {
         if (error instanceof NoReply) return this.post('/count', made.request);
         throw error;
@@ -222,7 +232,7 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
         throw new NoAnswer(`the vitals service did not count the call: ${said}`);
       }
       try {
-        return this.verified('count', made.request, signed, now || jobTime());
+        return this.verified('count', made.request, signed, now, asked);
       } catch (error) {
         throw new NoAnswer(`the count answer does not check out: ${(error as Error).message}`);
       }
@@ -241,13 +251,14 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
     try {
       const made = jobRule<{ nonce: string }>('job.countRequest', { credential, arguments: {} });
       const look = { credential, nonce: made.nonce };
+      const asked = performance.now();
       const reply = await this.post('/still-allowed', look).catch((error: unknown) => {
         if (error instanceof NoReply) return this.post('/still-allowed', look);
         throw error;
       });
       const signed = reply.answer;
       if (signed === null || typeof signed !== 'object' || Array.isArray(signed)) return 'unavailable';
-      const taken = this.verified('look', look, signed, now ?? jobTime());
+      const taken = this.verified('look', look, signed, now, asked);
       const said = taken.answer;
       return said === 'allowed' || said === 'stopped' || said === 'paused' ? said : 'unavailable';
     } catch {
@@ -259,15 +270,25 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
    * What the vitals service said in `signed`: its answer of `kind` (`count`
    * or `look`) to the very body `sent`, from this store, fresh. Throws for
    * anything else, such as an answer to another route or another body.
+   * Without `now`, the time is the time now. `asked` is when the body was
+   * sent (`performance.now()`): an answer that came slowly, but within this store's
+   * wait, is checked as fresh when it came, `now` plus the seconds waited.
    */
-  private verified(kind: 'count' | 'look' | 'report', sent: Record<string, unknown>, signed: unknown, now: string): JobTaken {
+  private verified(
+    kind: 'count' | 'look' | 'report',
+    sent: Record<string, unknown>,
+    signed: unknown,
+    now?: string,
+    asked?: number,
+  ): JobTaken {
     const { said } = jobRule<{ said: JobTaken }>('job.countVerify', {
       answer: signed,
       vitals: this.vitals,
       kind,
       request: sent,
       store: this.storeId,
-      now,
+      now: now || jobTime(),
+      waited: now ? secondsSince(asked) : 0,
     });
     return { ...said };
   }
@@ -296,7 +317,7 @@ export class VitalsJobStore implements JobStore, SignedCallCounter {
       const detail = typeof reply.detail === 'string' ? `: ${reply.detail}` : '';
       throw new Error(`the vitals service said ${said}${detail}`);
     }
-    const taken = this.verified('report', body, signed, jobTime()) as unknown as Record<string, unknown>;
+    const taken = this.verified('report', body, signed) as unknown as Record<string, unknown>;
     if (taken.answer !== 'read' || typeof taken.counted !== 'number') {
       throw new Error('the vitals service did not say it read the report');
     }

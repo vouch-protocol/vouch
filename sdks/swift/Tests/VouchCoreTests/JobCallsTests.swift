@@ -48,7 +48,31 @@ final class JobCallsTests: XCTestCase {
         return "\(error)"
     }
 
-    func testTwentyHelpersSayARepeatedRefusalOnce() throws {
+    func testARefusalPrintsInFullAgainInEachNewWindow() {
+        var said: [String] = []
+        var at: TimeInterval = 1000
+        let lines = RepeatedLines(write: { said.append($0) }, now: { at })
+        let a = "DENY   did:key:z6MkA  sha256:a  sha256:r  job limit reached"
+        for _ in 0..<5 { lines.say(a) }
+        // Nothing counted, and the window ends: the next five print in full.
+        at += RepeatedLines.window
+        for _ in 0..<6 { lines.say(a) }
+        XCTAssertEqual(said.count, 10)
+        // Another caller, or another resource, is another refusal.
+        lines.say("DENY   did:key:z6MkB  sha256:a  sha256:r  job limit reached")
+        lines.say("DENY   did:key:z6MkA  sha256:a  sha256:other  job limit reached")
+        XCTAssertEqual(said.count, 12)
+        lines.flush()
+        XCTAssertEqual(
+            said[12],
+            "DENY x1  did:key:z6MkA  sha256:a  sha256:r  job limit reached"
+                + "  (the same refusal again; the audit trail has each call)")
+        // The count ended that window: the next prints in full again.
+        lines.say(a)
+        XCTAssertEqual(said[13], a)
+    }
+
+    func testOneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows() throws {
         let store = try MemoryJobStore()
         let owner = try AgentIdentity.create()
         let lead = try AgentIdentity.create()
@@ -66,29 +90,30 @@ final class JobCallsTests: XCTestCase {
         let helpers = try (0..<20).map { _ in
             try lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: card))
         }
-        var first: String?
-        var allowed = 0
-        for (i, helper) in helpers.enumerated() {
-            let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C\#(i)"}"#)
-            first = first ?? request
-            if gate.checkCall(request).allowed { allowed += 1 }
-        }
         let lines = { said.compactMap { $0 as? String } }
+        let attempt = { (helper: AgentIdentity, customer: String) throws -> Bool in
+            gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"\#(customer)"}"#)).allowed
+        }
+        // The card allows two customers; one helper then asks for a third
+        // eight times: five lines in full, then counted.
+        XCTAssertTrue(try attempt(helpers[0], "C0"))
+        XCTAssertTrue(try attempt(helpers[1], "C1"))
+        for _ in 0..<8 { XCTAssertFalse(try attempt(helpers[2], "C2")) }
         // Twenty helpers made in memory say nothing each.
         XCTAssertFalse(lines().contains { $0.contains("minted identity") })
-        // The card allows two customers; the other 18 refusals print five lines.
-        XCTAssertEqual(allowed, 2)
-        XCTAssertEqual(lines().filter { $0.hasPrefix("DENY   ") }.count, 5, "\(lines())")
-        // What the guard says on its own 10 seconds later.
+        let denied = lines().filter { $0.hasPrefix("DENY   ") }
+        XCTAssertEqual(denied.count, 5, "\(lines())")
+        let who = String(denied[0].split(separator: " ")[1])
+        // Adversarial: every other helper's refusal is its own, said in full,
+        // even after the first used up its five lines.
+        said.removeAllObjects()
+        for i in 3..<helpers.count { XCTAssertFalse(try attempt(helpers[i], "C\(i)")) }
+        XCTAssertEqual(lines().filter { $0.hasPrefix("DENY   ") }.count, 17, "\(lines())")
+        // What the guard says on its own 10 seconds later, with who was refused.
         said.removeAllObjects()
         gate.denyLines?.flush()
         XCTAssertEqual(lines().count, 1)
-        XCTAssertTrue(lines().first?.hasPrefix("DENY x13  ") ?? false, "\(lines())")
-        // Adversarial: another refusal (the first call again) is its own group, said in full.
-        said.removeAllObjects()
-        XCTAssertFalse(gate.checkCall(try XCTUnwrap(first)).allowed)
-        XCTAssertEqual(lines().count, 1)
-        XCTAssertTrue(lines().first?.hasPrefix("DENY   ") ?? false)
+        XCTAssertTrue(lines().first?.hasPrefix("DENY x3  \(who)  ") ?? false, "\(lines())")
         // A log of your own gets every line.
         var own: [String] = []
         let mine = try Guard(

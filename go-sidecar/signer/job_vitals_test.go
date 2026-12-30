@@ -340,6 +340,7 @@ type relay struct {
 	dropOnce atomic.Bool
 	lookAs   atomic.Value // a path the last look is sent to instead
 	counts   atomic.Int64
+	slow     atomic.Int64 // how long a count waits on the way there, in ms
 }
 
 func newRelay(t *testing.T, to string) (*relay, string) {
@@ -359,6 +360,7 @@ func newRelay(t *testing.T, to string) (*relay, string) {
 		}
 		if req.URL.Path == "/count" {
 			r.counts.Add(1)
+			time.Sleep(time.Duration(r.slow.Load()) * time.Millisecond)
 		}
 		forward, _ := http.NewRequest(req.Method, r.target.String()+path, strings.NewReader(string(body)))
 		forward.Header = req.Header.Clone()
@@ -400,6 +402,27 @@ func TestVitalsJobStoreAsksOnceMoreWhenAnAnswerIsLostAndIsCountedOnce(t *testing
 	lines := f.counted(t)
 	if len(lines) != 1 || fmtNumber(lines[0].(map[string]any)["values"]) != "1" {
 		t.Fatalf("the resent request should be counted once: %v", lines)
+	}
+}
+
+func TestVitalsJobStoreUsesASlowCountAnswerThatCameWithinTheWait(t *testing.T) {
+	f := newVitalsFamily(t)
+	r, address := newRelay(t, f.vitals.URL)
+	store, err := signer.NewVitalsJobStore(address, signer.VitalsJobStoreOptions{
+		Vitals: f.vitals.Vitals, StoreID: f.vitals.StoreID, Timeout: 15 * time.Second,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := f.server(t, store)
+	// Seven seconds on the way: more than the five a guard's clock may be off
+	// from the counter's, so the answer is signed seven seconds after the
+	// guard asked, and well within the guard's wait.
+	r.slow.Store(7000)
+	started := time.Now()
+	expectCode(t, f.call(t, a, "crm_lookup", map[string]any{"customer_id": "C1"}), "allowed")
+	if took := time.Since(started); took < 7*time.Second {
+		t.Fatalf("the count came back in %v, before the relay let it through", took)
 	}
 }
 

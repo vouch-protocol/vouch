@@ -1775,7 +1775,7 @@ public final class Guard {
         /**
          * Where the one line for each decision goes, every line. By default it
          * is the {@code java.util.logging} logger named {@code vouch.guard},
-         * where the same refusal again (the same action and the same words)
+         * where the same refusal again (the same caller, action, resource and words)
          * prints in full five times and is then counted: one line says how
          * many, 10 seconds later and when the program ends. With that logger
          * at {@code FINE}, every line prints.

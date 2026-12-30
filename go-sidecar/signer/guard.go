@@ -511,9 +511,9 @@ func WithGuardPeerCheck(check PeerCheck) GuardOption {
 
 // WithGuardLog sends the one line per decision to log, every line. A nil
 // function turns logging off. By default the lines go to the standard
-// logger, where the same refusal again (the same action and the same words)
+// logger, where the same refusal again (the same caller, action, resource and words)
 // prints in full five times and is then counted: one line says how many, 10
-// seconds later.
+// seconds later, and when you call Close.
 func WithGuardLog(logf func(line string, decision GuardDecision)) GuardOption {
 	return func(g *Guard) { g.logf = logf; g.logSet = true }
 }
@@ -725,12 +725,13 @@ func (t GuardTier) requiresSession(p GuardPolicy) bool {
 	return *t.RequireSession
 }
 
-// sayNoLivePass names, once at start-up and through the guard's log, the
-// tiers that take calls with no live pass although the policy names a vitals
-// service.
+// sayNoLivePass names, once at start-up, the tiers that take calls with no
+// live pass although the policy names a vitals service: through the guard's
+// log, or the standard log when the guard's log is off, as Python and
+// TypeScript always say it.
 func (g *Guard) sayNoLivePass() {
 	p := g.policy
-	if len(p.TrustedVitals) == 0 || (g.logSet && g.logf == nil) {
+	if len(p.TrustedVitals) == 0 {
 		return
 	}
 	var open []string
@@ -742,8 +743,8 @@ func (g *Guard) sayNoLivePass() {
 	if len(open) == 0 {
 		return
 	}
-	line := "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass: " +
-		strings.Join(open, ", ")
+	line := "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass, " +
+		`because the policy says "requireSession": false: ` + strings.Join(open, ", ")
 	if g.logf != nil {
 		func() {
 			defer func() { _ = recover() }()
@@ -752,6 +753,15 @@ func (g *Guard) sayNoLivePass() {
 		return
 	}
 	log.Print(line)
+}
+
+// Close says, through the standard log, how many times each refusal came
+// that was counted and not said yet. Call it when the program stops: Go runs
+// nothing of its own at exit. The guard still decides calls after Close.
+func (g *Guard) Close() {
+	if g.denyLines != nil {
+		g.denyLines.flush()
+	}
 }
 
 // Check decides one call. It never panics and logs exactly one line.
@@ -2048,7 +2058,7 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		action := shown.Digest(call.Action)
 		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, action, resource, detail), " ")
 		if g.logf == nil {
-			g.denyLines.say(action, detail, line)
+			g.denyLines.say(issuer, action, resource, detail, line)
 			return
 		}
 	}

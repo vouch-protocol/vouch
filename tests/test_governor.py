@@ -2257,7 +2257,8 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
     assert full.freshness.tiers["critical"].intent_seal_max_age == 30
     assert full.freshness.tiers["critical"].require_session
     # Unwritten, so a policy with a vitals service asks for a live pass there.
-    assert full.freshness.tiers["sensitive"].require_session
+    assert full.freshness.tiers["sensitive"].require_session is None
+    assert full.freshness.tier("sensitive", bool(full.heartbeat.trusted_vitals)).require_session
     mixed = gv.tool_policy(
         owner_did=w.owner.did,
         target=TARGET,

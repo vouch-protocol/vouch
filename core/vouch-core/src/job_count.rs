@@ -48,6 +48,10 @@ pub const ANSWER_TYPE: &str = "VouchCountAnswer";
 pub const ANSWER_SECONDS: i64 = 30;
 /// How far the guard's clock may be from the vitals service's.
 pub const ANSWER_SKEW_SECONDS: i64 = 5;
+/// The most seconds a guard may say it waited for an answer (`waited` in
+/// `job.countVerify`): two tries at the longest wait a guard may set, 30
+/// seconds, with room to spare.
+pub const MOST_WAITED_SECONDS: i64 = 120;
 /// The store answers a count answer may carry (what `job.takeStep` and the
 /// stores say).
 const ANSWERS: &[&str] = &[
@@ -463,14 +467,16 @@ fn answer_json(request: &Value) -> Result<Value> {
     );
     let signed = data_integrity::sign(&doc, &seed, &opts)?;
     // The seed must be the vitals service's: the answer checks before it leaves.
-    verify(&signed, vitals, kind, asked, store, now)
+    verify(&signed, vitals, kind, asked, store, now, 0)
         .map_err(|_| bad("\"seed\" is not the key of this vitals service"))?;
     Ok(json!({ "answer": signed }))
 }
 
 /// Check one answer: signed by `vitals`, of the `kind` asked for, for the
-/// very body `request` that was sent, from the store `store`, and good at
-/// `now`. Returns what the vitals service said.
+/// very body `request` that was sent, from the store `store`, and good when
+/// it came: `waited` seconds after `now`, the time the guard asked. A slow
+/// answer that came within the guard's wait is signed later than `now`, and
+/// is still fresh. Returns what the vitals service said.
 pub fn verify(
     answer: &Value,
     vitals: &str,
@@ -478,6 +484,7 @@ pub fn verify(
     request: &Value,
     store: &str,
     now: &str,
+    waited: i64,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); answer);
     if !KINDS.contains(&kind) {
@@ -517,7 +524,12 @@ pub fn verify(
         .ok_or_else(|| bad("the answer has no validUntil"))
         .and_then(iso_to_epoch_seconds)?;
     parse_protocol_time_ns(now)?;
-    let at = iso_to_epoch_seconds(now)?;
+    if !(0..=MOST_WAITED_SECONDS).contains(&waited) {
+        return Err(bad(format!(
+            "\"waited\" must be whole seconds from 0 to {MOST_WAITED_SECONDS}"
+        )));
+    }
+    let at = iso_to_epoch_seconds(now)? + waited;
     if until < from || until - from > ANSWER_SECONDS {
         return Err(bad("the answer lasts longer than a vitals answer may"));
     }
@@ -562,15 +574,30 @@ pub fn verify(
     said_of(kind, &Value::Object(said))
 }
 
-/// `job.countVerify`: `{answer, vitals, kind, request, store, now}` to
-/// `{said}`, what the vitals service said, or an error when the answer is
+/// `job.countVerify`: `{answer, vitals, kind, request, store, now, waited?}`
+/// to `{said}`, what the vitals service said, or an error when the answer is
 /// not this vitals service's answer of this kind to this very request.
+/// `waited` is how many whole seconds the guard waited for the answer, after
+/// `now` (0 when left out).
 fn verify_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = object(
         request,
-        &["fn", "answer", "vitals", "kind", "request", "store", "now"],
+        &[
+            "fn", "answer", "vitals", "kind", "request", "store", "now", "waited",
+        ],
     )?;
+    let waited = match m.get("waited") {
+        None => 0,
+        Some(v) => v
+            .as_i64()
+            .filter(|w| (0..=MOST_WAITED_SECONDS).contains(w))
+            .ok_or_else(|| {
+                bad(format!(
+                    "\"waited\" must be whole seconds from 0 to {MOST_WAITED_SECONDS}"
+                ))
+            })?,
+    };
     let said = verify(
         m.get("answer").unwrap_or(&Value::Null),
         text(m, "vitals")?,
@@ -578,6 +605,7 @@ fn verify_json(request: &Value) -> Result<Value> {
         m.get("request").unwrap_or(&Value::Null),
         text(m, "store")?,
         text(m, "now")?,
+        waited,
     )?;
     Ok(json!({ "said": said }))
 }

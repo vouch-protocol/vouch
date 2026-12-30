@@ -32,7 +32,7 @@ async function start(vitals: boolean | undefined, tiers: Record<string, unknown>
   const lines = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(LINE));
   warn.mockRestore();
   const pay = async (tier: string) => guard.check(await agent.sign({ ...CALL, target: TARGET }), { ...CALL, tier });
-  return { policy, pay, lines };
+  return { policy, pay, lines, agent };
 }
 
 describe('live passes when a vitals service is named', () => {
@@ -59,7 +59,7 @@ describe('live passes when a vitals service is named', () => {
 
   test.each([undefined, false])('no vitals service changes nothing (%s)', async (vitals) => {
     const { policy, pay, lines } = await start(vitals);
-    expect([...policy.freshness.tiers.values()].map((t) => t.requireSession)).toEqual([false, false, false]);
+    expect(['routine', 'sensitive', 'critical'].map((t) => tierOf(policy, t).requireSession)).toEqual([false, false, false]);
     expect((await pay('routine')).allowed).toBe(true);
     expect(lines).toEqual([]);
   });
@@ -93,4 +93,23 @@ describe('live passes when a vitals service is named', () => {
     expect(tierOf(built, 'routine').requireSession).toBe(false);
     expect(tierOf(built, 'sensitive').requireSession).toBe(true);
   });
+
+  test.each(['routine', 'sensitive', 'critical'])(
+    'a file with no vitals service and one added in code: %s refuses a call with no live pass',
+    async (tier) => {
+      const { policy, pay, agent } = await start(undefined);
+      // Nothing written in the file: nothing said, so the guard decides.
+      expect([...policy.freshness.tiers.values()].map((t) => t.requireSession)).toEqual([undefined, undefined, undefined]);
+      expect((await pay(tier)).allowed).toBe(true);
+      const service = await Agent.create(undefined, { persist: false });
+      const added = { ...policy, heartbeat: { ...policy.heartbeat, vitals: [service.did] } };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const guard = new Guard(added, { replayStore: new MemoryReplayStore(), log: false, audit: false });
+      const said = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(LINE));
+      warn.mockRestore();
+      expect(said).toEqual([]);
+      const decision = await guard.check(await agent.sign({ ...CALL, target: TARGET }), { ...CALL, tier });
+      expect([decision.allowed, decision.reason]).toEqual([false, 'no live session']);
+    },
+  );
 });

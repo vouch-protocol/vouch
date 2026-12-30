@@ -98,12 +98,13 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
                     Json.Member("sessionProof", VitalsJobStore.objectOrNull(sessionProof)),
                 ])
             guard let body = made["request"] else { return VitalsJobStore.unavailable("the core gave no request") }
+            let asked = DispatchTime.now()
             let reply = try postOnceMore("/count", body)
             guard let signed = reply["answer"], signed.members != nil else {
                 let said = reply["reasons"]?.strings?.first ?? "no answer"
                 return VitalsJobStore.unavailable("the vitals service did not count the call: " + said)
             }
-            return try verified("count", body, signed, now).text
+            return try verified("count", body, signed, now, asked).text
         } catch {
             return VitalsJobStore.unavailable("\(error)")
         }
@@ -117,9 +118,10 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
             let look = Json.object([
                 Json.Member("credential", try JsonReader.read(credential)), Json.Member("nonce", made["nonce"] ?? .null),
             ])
+            let asked = DispatchTime.now()
             let reply = try postOnceMore("/still-allowed", look)
             guard let signed = reply["answer"], signed.members != nil else { return "unavailable" }
-            let answer = try verified("look", look, signed, now)["answer"]?.string
+            let answer = try verified("look", look, signed, now, asked)["answer"]?.string
             return answer == "allowed" || answer == "stopped" || answer == "paused" ? answer! : "unavailable"
         } catch {
             return "unavailable"
@@ -169,7 +171,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         guard let signed = reply["answer"], signed.members != nil else {
             throw CoreError.Core(message: "the vitals service said " + (reply["reasons"]?.strings?.first ?? "refused"))
         }
-        let read = try verified("report", body, signed, nil)
+        let read = try verified("report", body, signed, nil, DispatchTime.now())
         guard read["answer"]?.string == "read" else {
             throw CoreError.Core(message: "the vitals service did not say it read the report")
         }
@@ -195,15 +197,30 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         return read
     }
 
+    /// The most seconds of waiting an answer's check counts (the core's
+    /// MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.
+    private static let mostWaitedSeconds: UInt64 = 120
+
     /// The vitals service's answer of `kind` to the very body sent, from this
-    /// store, fresh. Throws for anything else.
-    private func verified(_ kind: String, _ sent: Json, _ signed: Json, _ now: String?) throws -> Json {
+    /// store, fresh. Throws for anything else. With no `now`, the time is the
+    /// time now. `asked` is when the body was sent: an answer that came
+    /// slowly, but within this store's wait, is checked as fresh when it
+    /// came, `now` plus the seconds waited.
+    private func verified(
+        _ kind: String, _ sent: Json, _ signed: Json, _ now: String?, _ asked: DispatchTime
+    ) throws -> Json {
+        var waited: UInt64 = 0
+        if now != nil {
+            let nanos = DispatchTime.now().uptimeNanoseconds &- asked.uptimeNanoseconds
+            waited = min(VitalsJobStore.mostWaitedSeconds, (nanos + 999_999_999) / 1_000_000_000)
+        }
         let said = try Job.ask(
             "job.countVerify",
             [
                 Json.Member("answer", signed), Json.Member("vitals", .string(vitals)), Json.Member("kind", .string(kind)),
                 Json.Member("request", sent), Json.Member("store", .string(storeId)),
                 Json.Member("now", .string(now ?? Guard.protocolTime(Date()))),
+                Json.Member("waited", .number(String(waited))),
             ])["said"]
         guard let said = said, said.members != nil else { throw CoreError.Core(message: "the core gave no answer") }
         return said

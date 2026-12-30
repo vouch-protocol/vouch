@@ -216,6 +216,24 @@ describe.skipIf(skipPythonVitals)('two TypeScript guards count one card at a Pyt
     expect(lines.reduce((sum, line) => sum + line.n, 0)).toBe(1);
   });
 
+  it('uses a count answer that came slowly, within the wait, as fresh when it came', async () => {
+    const { vitals, server, sign } = await family();
+    const store = new VitalsJobStore(vitals.url, { vitals: vitals.vitals, storeId: vitals.storeId, timeoutMs: 15_000 });
+    const posting = store as unknown as Posting;
+    const real = posting.post.bind(store);
+    // Seven seconds on the way: more than the five a guard's clock may be
+    // off from the counter's, so the answer is signed seven seconds after
+    // the guard asked, and well within the guard's wait.
+    posting.post = async (path, body) => {
+      if (path === '/count') await new Promise((done) => setTimeout(done, 7_000));
+      return real(path, body);
+    };
+    const { tool } = server(store);
+    const started = Date.now();
+    expect(await call(tool('crm_lookup'), sign, 'crm_lookup', { customer_id: 'C1' })).toBe('allowed');
+    expect(Date.now() - started).toBeGreaterThanOrEqual(7_000);
+  }, 60_000);
+
   it('refuses every call when something on the way sends a count to the last look', async () => {
     const { vitals, server, sign } = await family();
     // A relay that sends /count on as /still-allowed, which counts nothing.

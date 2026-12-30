@@ -3255,8 +3255,12 @@ def _rules_refusal(
         if decision.reason == REASON_UNKNOWN_DID:
             return REASON_POLICY_NO_RULE_FOR_CALLER
         return str(decision.reason)
+    # A tier that does not say whether it needs a live pass asks for one, as
+    # a guard reads it once a vitals service is named: a freshness resolved
+    # for a policy (``FreshnessPolicy.resolved``) says it on every tier, and
+    # only an explicit False lets verify take the call.
     if freshness is not None and _guard_only(
-        freshness.tier(decision.tier or freshness.default_tier)
+        freshness.tier(decision.tier or freshness.default_tier, True)
     ):
         return REASON_POLICY_GUARD_TIER
     return None

@@ -444,6 +444,40 @@ def test_a_vitals_service_makes_an_unwritten_tier_one_only_a_guard_can_check():
     assert _answer(pay, policy) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
 
 
+def test_a_file_with_no_vitals_service_and_one_added_in_code_needs_a_guard():
+    import dataclasses
+
+    from vouch.policy import Policy
+
+    s = _signer()
+    document = _tiered(s, {}, rule_tier="routine")
+    del document["heartbeat"]
+    loaded = Policy.from_dict(document)
+    pay = s.sign(intent={"action": "pay", "target": "bank", "resource": "accounts/1"})
+    assert _answer(pay, loaded) == (True, None)
+    added = dataclasses.replace(
+        loaded,
+        heartbeat=dataclasses.replace(loaded.heartbeat, trusted_vitals=(_signer().did,)),
+    )
+    assert _answer(pay, added) == (False, vouch.verifier.REASON_POLICY_GUARD_TIER)
+
+
+def test_a_tier_that_does_not_say_is_one_only_a_guard_can_check():
+    # A freshness built in code and not resolved for a policy: its tiers do
+    # not say whether a live pass is needed, so verify does not take the call.
+    from vouch.policy import FreshnessPolicy, Policy
+
+    s = _signer()
+    document = _tiered(s, {}, rule_tier="routine")
+    del document["heartbeat"]
+    rules = Policy.from_dict(document).rules
+    intent = {"action": "pay", "target": "bank", "resource": "accounts/1"}
+    refused = vouch.verifier._rules_refusal(rules, FreshnessPolicy(), intent, s.did, "bank")
+    assert refused == vouch.verifier.REASON_POLICY_GUARD_TIER
+    resolved = FreshnessPolicy().resolved(False)
+    assert vouch.verifier._rules_refusal(rules, resolved, intent, s.did, "bank") is None
+
+
 def test_a_tier_with_nothing_only_a_guard_sees_is_checked_here():
     s = _signer()
     # The critical tier's own defaults check the authority state only where

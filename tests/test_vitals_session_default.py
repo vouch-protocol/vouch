@@ -157,3 +157,27 @@ def test_only_an_explicit_false_in_code_turns_the_live_pass_off(two, caplog):
     assert built.freshness.tier("sensitive", True).require_session is True
     # A policy written back out says what the guard does.
     assert built.to_dict()["freshness"]["tiers"]["sensitive"]["requireSession"] is True
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_a_file_with_no_vitals_service_and_one_added_in_code_asks_for_a_live_pass(
+    two, tier, caplog
+):
+    import dataclasses
+
+    agent, vitals = two
+    document = _policy(agent.did, tier)
+    del document["heartbeat"]
+    loaded = Policy.from_dict(document)
+    # Nothing written in the file: nothing said, so the guard decides.
+    assert {t.require_session for t in loaded.freshness.tiers.values()} == {None}
+    added = dataclasses.replace(
+        loaded, heartbeat=dataclasses.replace(loaded.heartbeat, trusted_vitals=(vitals.did,))
+    )
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        guard = Guard(added)
+    refused = _pay(guard, agent)
+    assert (refused.allowed, refused.reason) == (False, "no live session")
+    assert LINE not in caplog.text
+    # The file alone still takes calls with no pass: it names no vitals service.
+    assert _pay(Guard(loaded), agent).allowed

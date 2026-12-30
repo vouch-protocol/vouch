@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Net;
@@ -109,6 +110,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
                 ("credential", Parse(credentialJson)), ("arguments", Parse(argumentsJson) ?? new JsonObject()),
                 ("livePass", ObjectOrNull(livePassJson)), ("sessionProof", ObjectOrNull(sessionProofJson)));
             JsonObject body = (JsonObject)made["request"]!;
+            long asked = Stopwatch.GetTimestamp();
             JsonObject reply = PostOnceMore("/count", body);
             if (reply["answer"] is not JsonObject signedAnswer)
             {
@@ -116,7 +118,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
                     && first.TryGetValue(out string? text) ? text : "no answer";
                 return Unavailable("the vitals service did not count the call: " + said);
             }
-            return Verified("count", body, signedAnswer, now).ToJsonString(TrustNative.Writing);
+            return Verified("count", body, signedAnswer, now, asked).ToJsonString(TrustNative.Writing);
         }
         catch (Exception e)
         {
@@ -131,9 +133,10 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
         {
             JsonObject made = Job.Ask("job.countRequest", ("credential", Parse(credentialJson)), ("arguments", new JsonObject()));
             var look = new JsonObject { ["credential"] = Parse(credentialJson), ["nonce"] = made["nonce"]!.DeepClone() };
+            long asked = Stopwatch.GetTimestamp();
             JsonObject reply = PostOnceMore("/still-allowed", look);
             if (reply["answer"] is not JsonObject signedAnswer) return "unavailable";
-            string? answer = Verified("look", look, signedAnswer, now)["answer"]?.GetValue<string>();
+            string? answer = Verified("look", look, signedAnswer, now, asked)["answer"]?.GetValue<string>();
             return answer is "allowed" or "stopped" or "paused" ? answer : "unavailable";
         }
         catch (Exception)
@@ -178,7 +181,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
                 && first.TryGetValue(out string? text) ? text : "refused";
             throw new VouchException("the vitals service said " + said);
         }
-        JsonObject read = Verified("report", body, signedAnswer, null);
+        JsonObject read = Verified("report", body, signedAnswer, null, 0);
         if (read["answer"]?.GetValue<string>() != "read") throw new VouchException("the vitals service did not say it read the report");
         var answer = new JsonObject { ["counted"] = read["counted"]?.DeepClone() };
         if (read["pause"] is JsonValue pause && pause.TryGetValue(out string? id)) answer["pause"] = id;
@@ -207,11 +210,27 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
         }
     }
 
-    /// <summary>The vitals service's answer of <paramref name="kind"/> to the very body sent, from this store, fresh. Throws for anything else.</summary>
-    private JsonObject Verified(string kind, JsonObject sent, JsonObject signedAnswer, string? now)
-        => (JsonObject)Job.Ask("job.countVerify",
+    /// <summary>The most seconds of waiting an answer's check counts (the core's MOST_WAITED_SECONDS): two tries at the longest wait, 30 seconds.</summary>
+    private const long MostWaitedSeconds = 120;
+
+    /// <summary>
+    /// The vitals service's answer of <paramref name="kind"/> to the very body sent, from this store, fresh. Throws for anything
+    /// else. With no <paramref name="now"/>, the time is the time now. <paramref name="asked"/> is when the body was sent
+    /// (<see cref="Stopwatch.GetTimestamp"/>): an answer that came slowly, but within this store's wait, is checked as fresh
+    /// when it came, <paramref name="now"/> plus the seconds waited.
+    /// </summary>
+    private JsonObject Verified(string kind, JsonObject sent, JsonObject signedAnswer, string? now, long asked)
+    {
+        long waited = 0;
+        if (!string.IsNullOrEmpty(now) && asked != 0)
+        {
+            double seconds = (double)(Stopwatch.GetTimestamp() - asked) / Stopwatch.Frequency;
+            waited = Math.Min(MostWaitedSeconds, Math.Max(0, (long)Math.Ceiling(seconds)));
+        }
+        return (JsonObject)Job.Ask("job.countVerify",
             ("answer", signedAnswer.DeepClone()), ("vitals", _vitals), ("kind", kind), ("request", sent.DeepClone()),
-            ("store", StoreId), ("now", Job.Time(now)))["said"]!;
+            ("store", StoreId), ("now", Job.Time(now)), ("waited", waited))["said"]!;
+    }
 
     private JsonObject Request(string path, JsonObject body)
         => VouchAgent.CoreRule(new JsonObject

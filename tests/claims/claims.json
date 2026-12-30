@@ -331,6 +331,23 @@
       ]
     },
     {
+      "id": "changelog-slow-count-taken",
+      "source": "CHANGELOG.md",
+      "text": "**A slow job counter no longer refuses a call it counted.** A guard waits up to its `timeout` for the vitals service's count.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_count_answer_that_came_slowly_within_the_wait_is_used",
+        "packages/sdk-ts/tests/job-vitals.test.ts::uses a count answer that came slowly, within the wait, as fresh when it came",
+        "go-sidecar/signer::TestVitalsJobStoreUsesASlowCountAnswerThatCameWithinTheWait",
+        "core/vouch-core/src/job_count_tests.rs::a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-unrel-a-template-fills-in-one-name",
       "source": "CHANGELOG.md",
       "text": "**A template fills in one name, never a pattern.** A rule reads `*` as \"any text\".",
@@ -2546,6 +2563,28 @@
       ]
     },
     {
+      "id": "changelog-deny-lines-per-caller",
+      "source": "CHANGELOG.md",
+      "text": "A refusal is the same only with the same caller, action, resource and words, so every other agent's refusals still show in full.",
+      "tests": [
+        "tests/test_job_simple.py::test_a_refusal_prints_in_full_again_in_each_new_window",
+        "packages/sdk-ts/tests/job-simple.test.ts::a refusal prints in full again in each new window, and each caller and resource is its own",
+        "go-sidecar/signer::TestRepeatedLinesKeepEachCallerAndResourceApart",
+        "go-sidecar/signer::TestRepeatedLinesStartAFreshWindowEveryTenSeconds",
+        "sdks/dotnet/VouchCore.Tests/JobCallsTests.cs::ARefusalPrintsInFullAgainInEachNewWindow",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobCallsTest.java::aRefusalPrintsInFullAgainInEachNewWindow",
+        "sdks/swift/Tests/VouchCoreTests/JobCallsTests.swift::testARefusalPrintsInFullAgainInEachNewWindow"
+      ],
+      "languages": [
+        "dotnet",
+        "go",
+        "jvm",
+        "python",
+        "swift",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-l7-heartbeat-refusals-match-python",
       "source": "CHANGELOG.md",
       "text": "A refusal says why in the same words as Python, for example when an agent sends a heartbeat to itself, misses too many beats, or sends one twice.",
@@ -3674,6 +3713,23 @@
       ]
     },
     {
+      "id": "changelog-slow-count-was-stale",
+      "source": "CHANGELOG.md",
+      "text": "An answer that took more than 5 seconds, still within that wait, was refused as stale, with the slot already used.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_count_answer_that_came_slowly_within_the_wait_is_used",
+        "packages/sdk-ts/tests/job-vitals.test.ts::uses a count answer that came slowly, within the wait, as fresh when it came",
+        "go-sidecar/signer::TestVitalsJobStoreUsesASlowCountAnswerThatCameWithinTheWait",
+        "core/vouch-core/src/job_count_tests.rs::a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-an-empty-list-of-trusted-roots-trusted-roots-trustedroots",
       "source": "CHANGELOG.md",
       "text": "An empty list of trusted roots (`trusted_roots=[]`, `trustedRoots: []`, `WithTrustedRoots()` in Go) trusts nobody, so a credential without a chain is refused.",
@@ -4592,23 +4648,6 @@
       ],
       "languages": [
         "go"
-      ]
-    },
-    {
-      "id": "changelog-deny-lines-counted-other-guards",
-      "source": "CHANGELOG.md",
-      "text": "Go, .NET, Java and Swift guards do the same with their default log: the same refusal prints in full five times, then one line says how many, 10 seconds later.",
-      "tests": [
-        "go-sidecar/signer::TestJobCallsTwentyHelpersSayOneRepeatedRefusalOnce",
-        "sdks/dotnet/VouchCore.Tests/JobCallsTests.cs::TwentyHelpersSayARepeatedRefusalOnce",
-        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobCallsTest.java::twentyHelpersSayARepeatedRefusalOnce",
-        "sdks/swift/Tests/VouchCoreTests/JobCallsTests.swift::testTwentyHelpersSayARepeatedRefusalOnce"
-      ],
-      "languages": [
-        "go",
-        "dotnet",
-        "jvm",
-        "swift"
       ]
     },
     {
@@ -5850,6 +5889,27 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "changelog-deny-lines-counted",
+      "source": "CHANGELOG.md",
+      "text": "One caller sending the same refused call again and again prints it five times, then one line with a count, such as \"DENY x20\".",
+      "tests": [
+        "tests/test_job_simple.py::test_twenty_helpers_say_minted_once_and_one_helpers_repeated_refusal_is_counted",
+        "packages/sdk-ts/tests/job-simple.test.ts::twenty helpers say \"minted\" once, and one helper's repeated refusal is counted",
+        "go-sidecar/signer::TestJobCallsOneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows",
+        "sdks/dotnet/VouchCore.Tests/JobCallsTests.cs::OneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobCallsTest.java::oneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows",
+        "sdks/swift/Tests/VouchCoreTests/JobCallsTests.swift::testOneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows"
+      ],
+      "languages": [
+        "dotnet",
+        "go",
+        "jvm",
+        "python",
+        "swift",
+        "typescript"
       ]
     },
     {
@@ -8041,17 +8101,6 @@
         "go",
         "python",
         "typescript"
-      ]
-    },
-    {
-      "id": "changelog-deny-lines-counted",
-      "source": "CHANGELOG.md",
-      "text": "The same refusal again within a few seconds is one line with a count, such as \"DENY x20\".",
-      "tests": [
-        "tests/test_job_simple.py::test_twenty_helpers_say_minted_once_and_a_repeated_refusal_once"
-      ],
-      "languages": [
-        "python"
       ]
     },
     {
