@@ -111,7 +111,7 @@ fn verify_inner(
     require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
     let opts = delegation::ChainOptions {
-        trusted_roots: roots,
+        trusted_root: roots,
         grant_keys,
         require_pq: require_post_quantum,
         slhdsa128_key: slhdsa128_public_key,
@@ -269,7 +269,7 @@ pub fn verify_with_roots(
     public_key: Vec<u8>,
     now_iso: String,
     clock_skew_seconds: i64,
-    trusted_roots: Vec<String>,
+    trusted_root: Vec<String>,
 ) -> Result<VerifyResult, VouchError> {
     verify_inner(
         &credential_json,
@@ -278,7 +278,7 @@ pub fn verify_with_roots(
         None,
         &now_iso,
         clock_skew_seconds,
-        Some(&trusted_roots),
+        Some(&trusted_root),
         None,
         false,
     )
@@ -331,7 +331,7 @@ pub fn verify_with_keys(
     slhdsa128_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
-    trusted_roots: Vec<String>,
+    trusted_root: Vec<String>,
     require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
     verify_inner(
@@ -341,7 +341,7 @@ pub fn verify_with_keys(
         slhdsa128_public_key.as_deref(),
         &now_iso,
         clock_skew_seconds,
-        Some(&trusted_roots),
+        Some(&trusted_root),
         None,
         require_post_quantum,
     )
@@ -540,7 +540,7 @@ pub fn verify_with_did_webvh_log(request_json: String) -> Result<String, VouchEr
 /// request that keeps the delegation chain's grant keys apart from its
 /// trusted roots: `{"credential", "publicKey" (base64 Ed25519),
 /// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
-/// "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+/// "now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
 /// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
 /// "grantSeenVersionIds", "limits", "logNow"}`. A key in `grantKeys` (DID to
 /// base64 Ed25519 key) resolves a grant signature and never makes its DID a
@@ -614,7 +614,7 @@ pub struct FleetResult {
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn fleet_verify(
     credentials: &[String],
-    trusted_roots: &BTreeMap<String, Vec<u8>>,
+    trusted_root: &BTreeMap<String, Vec<u8>>,
     now_iso: &str,
     clock_skew_seconds: i64,
     revoked: &[String],
@@ -632,7 +632,7 @@ pub(crate) fn fleet_verify(
     Ok(vouch_core::fleet::verify_delegated_chain(
         &parsed,
         &vouch_core::fleet::FleetOptions {
-            trusted_roots,
+            trusted_root,
             revoked,
             now_iso,
             clock_skew_seconds,
@@ -648,17 +648,17 @@ pub(crate) fn fleet_verify(
 
 /// Verify a fleet chain: credentials presented one by one (each its JSON
 /// text), root grant first, leaf action last, mirroring the reference
-/// `vouch.fleet.verify_delegated_chain`. `trusted_roots` maps each accepted
+/// `vouch.fleet.verify_delegated_chain`. `trusted_root` maps each accepted
 /// root DID to its Ed25519 key; `options.revoked` lists revoked identifiers
 /// (device DIDs, credential ids). A text that is not a JSON object is refused
 /// before anything else ("credential {i} is not a JSON object"). The core
 /// keeps no replay state: mark the returned leaf in your replay store.
 pub fn verify_delegated_chain(
     credentials: Vec<String>,
-    trusted_roots: HashMap<String, Vec<u8>>,
+    trusted_root: HashMap<String, Vec<u8>>,
     options: FleetOptions,
 ) -> Result<FleetResult, VouchError> {
-    let roots: BTreeMap<String, Vec<u8>> = trusted_roots.into_iter().collect();
+    let roots: BTreeMap<String, Vec<u8>> = trusted_root.into_iter().collect();
     let lists = match &options.status_lists_json {
         None => None,
         Some(s) => match parse(s)? {

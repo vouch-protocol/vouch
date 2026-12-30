@@ -185,7 +185,7 @@ def _link(issuer: str, subject: str, **over: Any) -> Dict[str, Any]:
 
 def _verdict(second: Optional[Dict[str, Any]] = None, **options: Any) -> Dict[str, Any]:
     chain = [_link(ROOT, A), second if second is not None else _link(A, B)]
-    options.setdefault("trusted_roots", [ROOT])
+    options.setdefault("trusted_root", [ROOT])
     options.setdefault("now_iso", NOW)
     return validate_chain(chain, **options)
 
@@ -236,8 +236,8 @@ def test_verifier_budget_exceeded_names_the_limit(limit, options):
     [
         ("subject_issuer_mismatch", {"second": _link("did:web:other.example", B)}),
         ("delegation_cycle", {"second": _link(A, ROOT)}),
-        ("untrusted_principal", {"trusted_roots": ["did:web:other.example"]}),
-        ("untrusted_principal", {"trusted_roots": []}),
+        ("untrusted_principal", {"trusted_root": ["did:web:other.example"]}),
+        ("untrusted_principal", {"trusted_root": []}),
         ("outside_validity_window", {"now_iso": "2026-04-26T11:00:31Z"}),
         ("outside_validity_window", {"now_iso": "2026-04-26T08:59:29Z"}),
         ("delegation_revoked", {"revoked_indices": [1]}),

@@ -283,7 +283,7 @@ def build():
         )
         assert not result.ok, name
         assert result.code == code, (name, result.reason, result.code)
-        case = {"name": name, "trustedRoots": roots, "credentials": credentials}
+        case = {"name": name, "trustedRoot": roots, "credentials": credentials}
         if revoked is not None:
             case["revoked"] = revoked
         case.update({"reason": result.reason, "code": result.code})

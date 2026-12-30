@@ -201,7 +201,7 @@ def build():
         "version": "1.0",
         "credential": credential,
         "now": h.NOW,
-        "trustedRoots": [company.did],
+        "trustedRoot": [company.did],
         "resolvedKeys": keys,
         "grants": {"top": top, "passedOn": passed_on, "sibling": sibling},
         "digests": {"top": digest(top), "passedOn": digest(passed_on), "sibling": digest(sibling)},
@@ -225,7 +225,7 @@ def request(vector, case):
     return {
         "credential": vector["credential"],
         "now": vector["now"],
-        "trustedRoots": vector["trustedRoots"],
+        "trustedRoot": vector["trustedRoot"],
         "resolvedKeys": vector["resolvedKeys"],
         "checkStatus": False,
         "revokedList": case["revokedList"],

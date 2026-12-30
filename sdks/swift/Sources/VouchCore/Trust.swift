@@ -416,7 +416,7 @@ public enum Attenuation {
     /// What a chain is checked against.
     public struct Options {
         /// Nil: the caller anchors trust elsewhere. Empty: nobody.
-        public var trustedRoots: [String]?
+        public var trustedRoot: [String]?
         public var revokedIndices: [Int64] = []
         public var maxDepth: Int64?
         public var maxCumulativeTtlSeconds: Int64?
@@ -451,7 +451,7 @@ public enum Attenuation {
             links.append(value)
         }
         var pairs: [(String, Json)] = [("chain", .array(links))]
-        if let roots = options.trustedRoots { pairs.append(("trustedRoots", texts(roots))) }
+        if let roots = options.trustedRoot { pairs.append(("trustedRoot", texts(roots))) }
         if !options.revokedIndices.isEmpty {
             pairs.append(("revokedIndices", .array(options.revokedIndices.map { .number(String($0)) })))
         }

@@ -370,9 +370,7 @@ def _verify_delegated_chain(
         # key from root_keys if present, otherwise by DID.
         key = root_keys.get(issuer)
         if index == 0 and key is None:
-            return _refused(
-                f"root issuer {issuer!r} is not in trusted_roots", "untrusted_principal"
-            )
+            return _refused(f"root issuer {issuer!r} is not in trusted_root", "untrusted_principal")
         if key is KEY_FROM_DID:
             key = None
         if index > 0:

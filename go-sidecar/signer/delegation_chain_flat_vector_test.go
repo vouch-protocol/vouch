@@ -35,7 +35,7 @@ type flatVector struct {
 	Cases []struct {
 		Name         string         `json:"name"`
 		Now          string         `json:"now"`
-		TrustedRoots []string       `json:"trustedRoots"`
+		TrustedRoots []string       `json:"trustedRoot"`
 		Credential   map[string]any `json:"credential"`
 		Expected     *string        `json:"expected"`
 	} `json:"cases"`
@@ -44,14 +44,14 @@ type flatVector struct {
 		Form                     string   `json:"form"`
 		Links                    int      `json:"links"`
 		Now                      string   `json:"now"`
-		TrustedRoots             []string `json:"trustedRoots"`
+		TrustedRoots             []string `json:"trustedRoot"`
 		ExpectedChainBytes       int      `json:"expectedChainBytes"`
 		ExpectedCredentialDigest string   `json:"expectedCredentialDigest"`
 		Expected                 *string  `json:"expected"`
 	} `json:"generated"`
 	Fleet []struct {
 		Name         string            `json:"name"`
-		TrustedRoots map[string]string `json:"trustedRoots"`
+		TrustedRoots map[string]string `json:"trustedRoot"`
 		Credentials  []map[string]any  `json:"credentials"`
 		Expected     *string           `json:"expected"`
 		Index        *int              `json:"index"`

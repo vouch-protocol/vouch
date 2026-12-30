@@ -92,7 +92,7 @@ fn structure_and_chain() {
 
     let ask = |root: &str| {
         let request = json!({
-            "credential": call, "now": NOW, "clockSkewSeconds": 30, "trustedRoots": [root],
+            "credential": call, "now": NOW, "clockSkewSeconds": 30, "trustedRoot": [root],
         });
         same(
             c::vouch_verify_delegation_chain_request,

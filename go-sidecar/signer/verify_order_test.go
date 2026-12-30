@@ -93,7 +93,7 @@ func TestVerifyWithBrokenChainAndBrokenIssuerProofIsDecidedByTheChain(t *testing
 	}
 	now, _ := base["now"].(string)
 	var roots []string
-	for _, r := range base["trustedRoots"].([]any) {
+	for _, r := range base["trustedRoot"].([]any) {
 		roots = append(roots, asString(r))
 	}
 	cred := jsonRoundTrip(t, base["credential"].(map[string]any))

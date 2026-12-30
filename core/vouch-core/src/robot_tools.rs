@@ -1299,7 +1299,7 @@ fn signed_call_holds(
     let answer = crate::decision::decide_json(&json!({
         "credential": credential,
         "now": now,
-        "trustedRoots": roots,
+        "trustedRoot": roots,
         "resolvedKeys": {robot: robot_mk},
         "checkStatus": false,
     }));

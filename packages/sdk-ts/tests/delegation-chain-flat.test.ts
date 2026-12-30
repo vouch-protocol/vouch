@@ -43,7 +43,7 @@ const FLAT = JSON.parse(fs.readFileSync(FILE, 'utf-8')) as {
     name: string;
     note: string;
     now: string;
-    trustedRoots: string[];
+    trustedRoot: string[];
     credential: Obj;
     expected: string | null;
   }>;
@@ -53,7 +53,7 @@ const FLAT = JSON.parse(fs.readFileSync(FILE, 'utf-8')) as {
     form: 'flat' | 'nested';
     links: number;
     now: string;
-    trustedRoots: string[];
+    trustedRoot: string[];
     expectedChainBytes: number;
     expectedCredentialDigest: string;
     expected: string | null;
@@ -61,7 +61,7 @@ const FLAT = JSON.parse(fs.readFileSync(FILE, 'utf-8')) as {
   fleet: Array<{
     name: string;
     note: string;
-    trustedRoots: Record<string, string>;
+    trustedRoot: Record<string, string>;
     credentials: Obj[];
     expected: string | null;
     index?: number;
@@ -250,7 +250,7 @@ describe('flat delegation-chain vectors', () => {
     for (const c of FLAT.cases) {
       test(`chain verdict: ${c.name}`, async () => {
         expect(
-          await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoot: c.trustedRoots })
+          await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoot: c.trustedRoot })
         ).toBe(c.expected);
       });
 
@@ -261,7 +261,7 @@ describe('flat delegation-chain vectors', () => {
         // A sub-grant names its parent by digest and carries no chain: with
         // roots named, from a non-root, the full verifiers refuse it for
         // having no chain (the grant chain is checked apart).
-        let roots = c.trustedRoots;
+        let roots = c.trustedRoot;
         const chain = subject.delegationChain;
         if (
           c.expected === null &&
@@ -327,7 +327,7 @@ describe('flat delegation-chain vectors', () => {
         expect(links).toHaveLength(c.links);
         expect(encodedSize(links)).toBe(c.expectedChainBytes);
         expect(grantDigest(leaf)).toBe(c.expectedCredentialDigest);
-        expect(await verifyDelegationChain(leaf, { now: new Date(c.now), trustedRoot: c.trustedRoots })).toBe(
+        expect(await verifyDelegationChain(leaf, { now: new Date(c.now), trustedRoot: c.trustedRoot })).toBe(
           c.expected
         );
       }, 120_000);
@@ -340,7 +340,7 @@ describe('flat delegation-chain vectors', () => {
         const expected = c.expected === null ? null : [c.index, c.expected];
         expect(presentedChainProblem(c.credentials)).toEqual(expected);
         const result = await verifyDelegatedChain(c.credentials, {
-          trustedRoot: c.trustedRoots,
+          trustedRoot: c.trustedRoot,
           replayStore: false,
         });
         expect(result.ok, result.reason).toBe(expected === null);

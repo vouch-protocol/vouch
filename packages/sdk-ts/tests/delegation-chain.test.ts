@@ -14,7 +14,7 @@ const CASES: Array<{
   name: string;
   now: string;
   credential: Record<string, unknown>;
-  trustedRoots?: string[];
+  trustedRoot?: string[];
   expected: string | null;
 }> = JSON.parse(fs.readFileSync(VECTOR, 'utf-8')).cases;
 
@@ -39,7 +39,7 @@ describe('delegation-chain vector', () => {
   for (const c of CASES) {
     test(`chain verdict: ${c.name}`, async () => {
       expect(
-        await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoot: c.trustedRoots })
+        await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoot: c.trustedRoot })
       ).toBe(c.expected);
     });
 
@@ -49,7 +49,7 @@ describe('delegation-chain vector', () => {
       // replay store (on by default) is turned off here.
       const r = await Verifier.verify(c.credential, issuer.slice('did:key:'.length), 30, {
         now: new Date(c.now),
-        trustedRoot: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         replayStore: false,
       });
       expect(r.valid).toBe(c.expected === null);
@@ -59,7 +59,7 @@ describe('delegation-chain vector', () => {
     test(`auto key resolution agrees: ${c.name}`, async () => {
       const r = await Verifier.verify(c.credential, undefined, 30, {
         now: new Date(c.now),
-        trustedRoot: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         allowDidResolution: false,
         replayStore: false,
       });
@@ -90,7 +90,7 @@ describe('delegation-chain vector', () => {
       for (const k of g.inflate.path.slice(0, -1)) at = at[k];
       at[g.inflate.path[g.inflate.path.length - 1]] = g.inflate.char.repeat(g.inflate.count);
       expect(
-        await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoot: base.trustedRoots })
+        await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoot: base.trustedRoot })
       ).toBe(g.expected);
       expect(codeFor(g.expected)).toEqual(expect.any(String));
     });
@@ -103,7 +103,7 @@ describe('delegation-chain vector', () => {
     cases: Array<{
       name: string;
       now: string;
-      trustedRoots: string[];
+      trustedRoot: string[];
       mldsa44Keys: Record<string, string>;
       requirePostQuantum: boolean;
       credential: Record<string, unknown>;
@@ -115,7 +115,7 @@ describe('delegation-chain vector', () => {
       expect(
         await verifyDelegationChain(c.credential, {
           now: new Date(c.now),
-          trustedRoot: c.trustedRoots,
+          trustedRoot: c.trustedRoot,
           requirePostQuantum: c.requirePostQuantum,
           mldsa44KeyResolver: (did: string) => c.mldsa44Keys[did] ?? null,
         })

@@ -10,8 +10,10 @@ from vouch import AgentIdentity, Verifier
 from vouch._renamed import renamed
 from vouch.autosign import delegate, sign_intent, signed
 from vouch.credential import Credential
+from vouch.delegation.attenuation import validate_chain
 from vouch.identity.fleet import verify_delegated_chain
 from vouch.identity.root_of_trust import verify_identity_chain
+from vouch.profiles.reasoning.caveats import verify_capability
 from vouch.servers.sidecar.client import SidecarClient
 from vouch.verifier import verify_delegation_chain
 
@@ -31,6 +33,8 @@ def test_trusted_roots_names_trusted_root():
         lambda: verify_delegated_chain([credential], trusted_roots=ROOT),
         lambda: agent.verify(credential, trusted_roots=ROOT),
         lambda: Credential(credential).verify(trusted_roots=ROOT),
+        lambda: validate_chain([], trusted_roots=ROOT),
+        lambda: verify_capability([], lambda did: None, {}, trusted_roots=ROOT),
     ):
         with pytest.raises(TypeError, match=was):
             call()

@@ -637,18 +637,18 @@ pub fn verify(
 }
 
 /// [`verify`] with the trusted starting points for a delegation chain: the
-/// chain's first grant must be issued by one of `trusted_roots`. With an empty
+/// chain's first grant must be issued by one of `trusted_root`. With an empty
 /// list a credential carrying a chain is refused.
 pub fn verify_with_roots(
     credential: &Value,
     raw_public_key: &[u8],
     now_iso: &str,
     clock_skew_seconds: i64,
-    trusted_roots: &[String],
+    trusted_root: &[String],
 ) -> Result<VerifyResult> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let opts = crate::delegation::ChainOptions {
-        trusted_roots: Some(trusted_roots),
+        trusted_root: Some(trusted_root),
         ..Default::default()
     };
     Ok(verify_explained(
@@ -780,7 +780,7 @@ fn verify_with_selected_keys(
     opts: &crate::delegation::ChainOptions,
 ) -> Result<(VerifyResult, Option<String>)> {
     check_clock_skew(clock_skew_seconds)?;
-    if let Some(roots) = opts.trusted_roots {
+    if let Some(roots) = opts.trusted_root {
         for r in roots {
             crate::did_web::normalize_root(r)?;
         }
@@ -1004,7 +1004,7 @@ pub fn verify_request_json(request: &Value) -> Result<Value> {
 ///
 /// The request is `{"credential", "publicKey", "mldsa44PublicKey",
 /// "slhdsa128PublicKey"}` plus the chain and log members every verify request
-/// shares (`now`, `clockSkewSeconds`, `trustedRoots`, `requirePostQuantum`,
+/// shares (`now`, `clockSkewSeconds`, `trustedRoot`, `requirePostQuantum`,
 /// `grantKeys`, `grantMldsa44Keys`, `grantSlhdsa128Keys`, `grantLogs`, `grantLogsB64`, `grantSeenVersionIds`,
 /// `limits`, `logNow`; see [`crate::did_webvh::verify_credential_json`]):
 ///
@@ -1074,7 +1074,7 @@ pub fn verify_request_json_with_clock(
     };
     let request = read_chain_request(obj, clock)?;
     let chain = crate::delegation::ChainOptions {
-        trusted_roots: request.roots.as_deref(),
+        trusted_root: request.roots.as_deref(),
         grant_keys: request.grant_keys.as_ref(),
         mldsa_keys: request.grant_mldsa_keys.as_ref(),
         slhdsa_keys: request.grant_slhdsa_keys.as_ref(),
@@ -1319,7 +1319,7 @@ mod tests {
         };
         let roots = ["did:web:root.example".to_string()];
         let with_roots = crate::delegation::ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             ..Default::default()
         };
         let none = crate::delegation::ChainOptions::default();
@@ -1625,7 +1625,7 @@ mod tests {
         // Every trusted root must be a DID or a domain name.
         let bad_roots = vec!["127.0.0.1".to_string()];
         let with_bad = ChainOptions {
-            trusted_roots: Some(&bad_roots),
+            trusted_root: Some(&bad_roots),
             ..Default::default()
         };
         assert!(verify_with_keys(&single, &pk(), None, NOW, 30, &with_bad).is_err());

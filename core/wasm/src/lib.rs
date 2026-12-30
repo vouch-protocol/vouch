@@ -305,7 +305,7 @@ fn verify_keys_verdict(
         None => None,
     };
     let opts = delegation::ChainOptions {
-        trusted_roots: root.map(|r| r.dids.as_slice()),
+        trusted_root: root.map(|r| r.dids.as_slice()),
         grant_keys: root.and_then(|r| r.keys.as_ref()),
         require_pq,
         slhdsa128_key: slh.as_deref(),
@@ -470,7 +470,7 @@ pub fn verify_with_did_webvh_log(request_json: &str) -> Result<String, JsError> 
 /// request that keeps a delegation chain's grant keys apart from its trusted
 /// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
 /// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
-/// "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+/// "now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
 /// "grantKeys" (DID to base64 key: resolves a grant signature, never makes a
 /// trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a
 /// did:webvh grant issuer's did.jsonl, fetched by the caller),
@@ -2973,7 +2973,7 @@ pub fn robotics_validate_safety_summary(params_json: &str) -> Result<String, JsE
 /// vouch_core::decision::decide_json): {"credential", "now",
 /// "clockSkewSeconds", "publicKey", "mldsa44PublicKey", "trustedKeys",
 /// "resolvedKeys", "mldsa44Keys", "documents", "didLogs", "didLogsB64",
-/// "seenVersionIds", "limits", "logNow", "trustedRoots",
+/// "seenVersionIds", "limits", "logNow", "trustedRoot",
 /// "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
 /// "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns a JSON
 /// string {"valid", "reason", "passport", "replay", "didLogVersions",
@@ -3347,7 +3347,7 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 }
 
 /// Verify a fleet chain (credential texts, root grant first, leaf last).
-/// `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
+/// `trustedRootJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
 /// {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
 /// "requireTarget", "requireResource", "checkStatus", "statusLists",
 /// "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
@@ -3356,11 +3356,11 @@ pub fn fleet_revocation_candidates(credentials_json: &str) -> Result<String, JsE
 #[wasm_bindgen(js_name = verifyDelegatedChain)]
 pub fn verify_delegated_chain(
     credentials_json: &str,
-    trusted_roots_json: &str,
+    trusted_root_json: &str,
     options_json: &str,
 ) -> Result<String, JsError> {
     let creds = text_list(credentials_json, "credentials")?;
-    let roots = key_map(trusted_roots_json, "trustedRoots")?;
+    let roots = key_map(trusted_root_json, "trustedRoot")?;
     let opts: Value = parse(options_json)?;
     let opts = opts
         .as_object()
@@ -3417,7 +3417,7 @@ pub fn verify_delegated_chain(
     let r = vouch_core::fleet::verify_delegated_chain(
         &parsed,
         &vouch_core::fleet::FleetOptions {
-            trusted_roots: &roots,
+            trusted_root: &roots,
             revoked: &revoked,
             now_iso: &now,
             clock_skew_seconds: skew,

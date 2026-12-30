@@ -35,7 +35,7 @@ final class VouchHelpTests: XCTestCase {
             let name = c["name"]?.string ?? ""
             let creds = (c["credentials"]?.array ?? []).map { $0.text }
             var roots: [String: Data] = [:]
-            for did in (c["trustedRoots"]?.object ?? [:]).keys {
+            for did in (c["trustedRoot"]?.object ?? [:]).keys {
                 roots[did] = AgentIdentity.publicKeyForIssuer(did)
             }
             let revoked = Set((c["revoked"]?.array ?? []).compactMap { $0.string })

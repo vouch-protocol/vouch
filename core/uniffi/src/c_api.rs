@@ -434,7 +434,7 @@ fn verify_keys_json(
 ) -> Result<String, String> {
     let cred = json_text(cred)?;
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: roots,
+        trusted_root: roots,
         grant_keys,
         require_pq,
         slhdsa128_key: slhdsa,
@@ -476,7 +476,7 @@ pub extern "C" fn vouch_verify(
 }
 
 /// vouch_verify with the trusted starting points a delegation chain must begin
-/// from: trusted_roots_json is a JSON array of root DID strings, for example
+/// from: trusted_root_json is a JSON array of root DID strings, for example
 /// ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
 /// trusts nobody. A credential without a chain needs none. Returns JSON
 /// {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
@@ -487,16 +487,16 @@ pub extern "C" fn vouch_verify_with_roots(
     public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
-    trusted_roots_json: *const c_char,
+    trusted_root_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_root_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-            .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
+            .map_err(|_| "trusted_root_json must be a JSON array of strings".to_string())?;
         verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
     })
 }
@@ -510,7 +510,7 @@ pub extern "C" fn vouch_verify_with_roots(
 /// required for this credential, a set member with no key is refused, and
 /// require_post_quantum non-zero also requires a post-quantum proof of every
 /// grant.
-/// trusted_roots_json is a JSON array of root DIDs ("[]" trusts nobody).
+/// trusted_root_json is a JSON array of root DIDs ("[]" trusts nobody).
 /// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}. Status
 /// and replay are the caller's, as for vouch_verify.
 #[no_mangle]
@@ -521,7 +521,7 @@ pub extern "C" fn vouch_verify_with_keys(
     slhdsa128_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
-    trusted_roots_json: *const c_char,
+    trusted_root_json: *const c_char,
     require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
@@ -537,9 +537,9 @@ pub extern "C" fn vouch_verify_with_keys(
             None => None,
         };
         let now = cstr_in(now_iso)?;
-        let roots: Vec<String> = json_text(&cstr_in(trusted_roots_json)?)
+        let roots: Vec<String> = json_text(&cstr_in(trusted_root_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
-            .map_err(|_| "trusted_roots_json must be a JSON array of strings".to_string())?;
+            .map_err(|_| "trusted_root_json must be a JSON array of strings".to_string())?;
         verify_keys_json(
             &cred,
             &ed,
@@ -557,7 +557,7 @@ pub extern "C" fn vouch_verify_with_keys(
 /// Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
 /// does: credentials presented one by one, root grant first, leaf action last.
 /// credentials_json is a JSON array of strings, each one credential's JSON
-/// text. trusted_roots_json is a JSON object of root DID to base64 Ed25519
+/// text. trusted_root_json is a JSON object of root DID to base64 Ed25519
 /// key: the first issuer must be there, its DIDs are the trusted starting
 /// points of any embedded chain, and its keys resolve later issuers and grants
 /// before a did:key is decoded. options_json is a JSON object:
@@ -578,7 +578,7 @@ pub extern "C" fn vouch_verify_with_keys(
 #[no_mangle]
 pub extern "C" fn vouch_verify_delegated_chain(
     credentials_json: *const c_char,
-    trusted_roots_json: *const c_char,
+    trusted_root_json: *const c_char,
     options_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
@@ -586,10 +586,10 @@ pub extern "C" fn vouch_verify_delegated_chain(
         let creds: Vec<String> = json_text(&cstr_in(credentials_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "credentials_json must be a JSON array of strings".to_string())?;
-        let given: BTreeMap<String, String> = json_text(&cstr_in(trusted_roots_json)?)
+        let given: BTreeMap<String, String> = json_text(&cstr_in(trusted_root_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| {
-                "trusted_roots_json must be a JSON object of root DID to base64 key".to_string()
+                "trusted_root_json must be a JSON object of root DID to base64 key".to_string()
             })?;
         let mut roots = BTreeMap::new();
         for (did, b64key) in given {
@@ -836,7 +836,7 @@ pub extern "C" fn vouch_create_did_webvh_log(
 /// lists an ML-DSA-44 assertion key requires the post-quantum proof.
 /// request_json is {"credential", "issuerLog" or "issuerLogB64",
 /// "seenVersionId"} plus the members of vouch_verify_credential_request
-/// ("now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+/// ("now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
 /// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
 /// "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
 /// the system clock (or logNow), never against the credential's now. Returns
@@ -860,7 +860,7 @@ pub extern "C" fn vouch_verify_with_did_webvh_log(
 /// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
 /// "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
 /// one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
-/// "trustedRoots" (the DIDs a chain must start from; without it a chain is
+/// "trustedRoot" (the DIDs a chain must start from; without it a chain is
 /// refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
 /// resolves a grant signature, never makes its DID a trusted root),
 /// "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
@@ -4596,7 +4596,7 @@ mod tests {
         .unwrap();
         let req = serde_json::json!({
             "credential": signed, "issuerLog": create["log"],
-            "now": "2026-11-30T00:00:00Z", "trustedRoots": [],
+            "now": "2026-11-30T00:00:00Z", "trustedRoot": [],
         });
         let out: serde_json::Value =
             serde_json::from_str(&call(vouch_verify_with_did_webvh_log, &req.to_string()).unwrap())
@@ -4687,16 +4687,16 @@ mod tests {
                 .unwrap()
         };
         let out =
-            general(serde_json::json!({"trustedRoots": [did], "grantLogs": {did: create["log"]}}));
+            general(serde_json::json!({"trustedRoot": [did], "grantLogs": {did: create["log"]}}));
         assert_eq!(out["valid"], true, "{out}");
         assert_eq!(
             out["grantVersionIds"][did],
             create["expected"]["latestVersionId"]
         );
-        let out = general(serde_json::json!({"trustedRoots": [did]}));
+        let out = general(serde_json::json!({"trustedRoot": [did]}));
         assert_eq!(out["chainReason"], "delegation_issuer_key_unresolved");
         let root_key = b64(&vouch_core::keys::Ed25519KeyPair::from_seed(&seed).public_key());
-        let out = general(serde_json::json!({"trustedRoots": [], "grantKeys": {did: root_key}}));
+        let out = general(serde_json::json!({"trustedRoot": [], "grantKeys": {did: root_key}}));
         assert_eq!(out["chainReason"], "untrusted_principal");
         assert!(call(vouch_verify_credential_request, "{}").is_err());
     }
@@ -4806,7 +4806,7 @@ mod tests {
             let name = case["name"].as_str().unwrap();
             let cred = &case["credential"];
             let now = case["now"].as_str().unwrap();
-            let got = run(cred, now, &case["trustedRoots"].to_string());
+            let got = run(cred, now, &case["trustedRoot"].to_string());
             assert_eq!(got["chainReason"], case["expected"], "{name}");
             assert_eq!(
                 got["valid"],
@@ -4880,7 +4880,7 @@ mod tests {
                 continue;
             }
             let mut roots = serde_json::Map::new();
-            for did in case["trustedRoots"].as_object().unwrap().keys() {
+            for did in case["trustedRoot"].as_object().unwrap().keys() {
                 roots.insert(did.clone(), Value::String(did_key_b64(did)));
             }
             let roots = Value::Object(roots);
@@ -5019,7 +5019,7 @@ mod tests {
                 .map(|c| c.to_string())
                 .collect();
             let mut roots = serde_json::Map::new();
-            for did in case["trustedRoots"].as_object().unwrap().keys() {
+            for did in case["trustedRoot"].as_object().unwrap().keys() {
                 roots.insert(did.clone(), Value::String(did_key_b64(did)));
             }
             let got: Value = serde_json::from_str(
@@ -5060,7 +5060,7 @@ mod tests {
                 .collect();
             let creds = serde_json::to_string(&texts).unwrap();
             let mut roots = serde_json::Map::new();
-            for did in case["trustedRoots"].as_object().unwrap().keys() {
+            for did in case["trustedRoot"].as_object().unwrap().keys() {
                 roots.insert(did.clone(), Value::String(did_key_b64(did)));
             }
             let roots = Value::Object(roots).to_string();
@@ -5483,7 +5483,7 @@ mod tests {
 /// it, with everything the caller fetched in one JSON request:
 /// {"credential", "now", "clockSkewSeconds", "publicKey", "mldsa44PublicKey",
 /// "trustedKeys", "resolvedKeys", "mldsa44Keys", "documents", "didLogs",
-/// "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoots",
+/// "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoot",
 /// "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
 /// "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
 /// {"valid", "reason", "passport", "replay": {"key", "expiresAt",
@@ -5823,7 +5823,7 @@ pub extern "C" fn vouch_attenuation_rules(
 }
 
 /// The v1.7 attenuation chain validation (see
-/// vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoots",
+/// vouch_core::attenuation::validate_chain_json): {"chain", "trustedRoot",
 /// "revoked", "budget", "now", "skew"} to {"valid", "reason", ...}.
 #[no_mangle]
 pub extern "C" fn vouch_validate_delegation_chain(

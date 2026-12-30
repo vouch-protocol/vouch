@@ -2416,7 +2416,7 @@ def _verify_core(
         "maxReplayWindowSeconds": max_replay_window,
     }
     if root_dids is not None:
-        request["trustedRoots"] = root_dids
+        request["trustedRoot"] = root_dids
         if not chain_outside_roots:
             request["chainRequiredOutsideRoots"] = False
     if expected_resource is not None:
@@ -3708,7 +3708,7 @@ def verify_delegation_chain(
         "clockSkewSeconds": clock_skew_seconds,
         "requirePostQuantum": bool(require_post_quantum),
         # No roots named trusts nobody: the chain's start is not trusted.
-        "trustedRoots": root_dids or [],
+        "trustedRoot": root_dids or [],
     }
     if max_depth is not None:
         request["maxDepth"] = max_depth

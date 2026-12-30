@@ -61,7 +61,7 @@ const CASES = JSON.parse(readFileSync(join(FOLDER, 'cases.json'), 'utf8')) as {
 const FLEET = JSON.parse(readFileSync(join(FOLDER, 'fleet-codes.json'), 'utf8')) as {
   cases: Array<{
     name: string;
-    trustedRoots: Record<string, string>;
+    trustedRoot: Record<string, string>;
     credentials: Obj[];
     revoked?: string[];
     code: string | null;
@@ -108,7 +108,7 @@ describe('the shared cases', () => {
   for (const c of FLEET.cases) {
     test(`fleet chain: ${c.name}`, async () => {
       const result = await verifyDelegatedChain(c.credentials, {
-        trustedRoot: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         revoked: c.revoked,
         replayStore: false,
       });

@@ -101,7 +101,7 @@ describe('trustedRoot in verify: who may start a delegation chain', () => {
     name: string;
     now: string;
     credential: Obj;
-    trustedRoots?: string[];
+    trustedRoot?: string[];
     expected: string | null;
   }> = JSON.parse(
     fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json'), 'utf8')
@@ -115,15 +115,15 @@ describe('trustedRoot in verify: who may start a delegation chain', () => {
   for (const c of CASES) {
     test(`the chain cases: ${c.name}`, async () => {
       const now = new Date(c.now);
-      const chain = await verifyDelegationChain(c.credential, { now, trustedRoot: c.trustedRoots });
+      const chain = await verifyDelegationChain(c.credential, { now, trustedRoot: c.trustedRoot });
       expect(chain).toBe(c.expected);
 
       const rest = { now, allowDidResolution: false, replayStore: false } as const;
-      const listed = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoot: c.trustedRoots });
+      const listed = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoot: c.trustedRoot });
 
       // One root can be written as one DID, with no list around it.
-      if (c.trustedRoots?.length === 1) {
-        const one = c.trustedRoots[0];
+      if (c.trustedRoot?.length === 1) {
+        const one = c.trustedRoot[0];
         expect(await verifyDelegationChain(c.credential, { now, trustedRoot: one })).toBe(chain);
         const single = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoot: one });
         expect(answer(single)).toEqual(answer(listed));

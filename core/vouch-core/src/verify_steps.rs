@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value};
 use crate::authority_state::parse_json_no_duplicates;
 use base64::Engine as _;
 
-use crate::decision::{self, key_entry_from_json, trusted_roots_from_json, KeyEntry};
+use crate::decision::{self, key_entry_from_json, trusted_root_from_json, KeyEntry};
 use crate::did_web::{normalize_root, py_space};
 use crate::did_webvh::LogClock;
 use crate::error::Result;
@@ -424,8 +424,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
         None => None,
     };
     let roots = match &named_roots {
-        Some(v) => trusted_roots_from_json(v)?.unwrap_or_default(),
-        None => decision::TrustedRoots {
+        Some(v) => trusted_root_from_json(v)?.unwrap_or_default(),
+        None => decision::TrustedRoot {
             dids: own
                 .iter()
                 .map(|o| o.did.clone())
@@ -584,8 +584,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     // With roots named, a credential without a chain is taken only from a
     // root, as in the reference.
     match named_roots {
-        Some(v) => verify["trustedRoots"] = v,
-        None if !roots.dids.is_empty() => verify["trustedRoots"] = json!(roots.dids),
+        Some(v) => verify["trustedRoot"] = v,
+        None if !roots.dids.is_empty() => verify["trustedRoot"] = json!(roots.dids),
         None => {}
     }
     if let Some(own) = &own {

@@ -116,7 +116,7 @@ public enum Vouch {
             publicKey: publicKey,
             nowIso: now,
             clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: root.dids
+            trustedRoot: root.dids
         )
     }
 
@@ -148,7 +148,7 @@ public enum Vouch {
         if let rootKeys = trustedRoot?.keys {
             if mldsa44PublicKey != nil || slhdsa128PublicKey != nil || requirePostQuantum {
                 throw VouchError.Core(
-                    message: "a trusted root given as a map of keys cannot be used with mldsa44PublicKey, slhdsa128PublicKey or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys"
+                    message: "a trusted root given as a map of keys cannot be used with mldsa44PublicKey, slhdsa128PublicKey or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoot and their keys in grantKeys"
                 )
             }
             return try VouchCore.verifyWithRootKeys(
@@ -166,7 +166,7 @@ public enum Vouch {
             slhdsa128PublicKey: slhdsa128PublicKey,
             nowIso: at,
             clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: trustedRoot?.dids ?? [],
+            trustedRoot: trustedRoot?.dids ?? [],
             requirePostQuantum: requirePostQuantum
         )
     }
@@ -223,7 +223,7 @@ public enum Vouch {
     /// request that keeps a delegation chain's grant keys apart from its
     /// trusted roots: `{"credential", "publicKey"` (base64 Ed25519),
     /// `"mldsa44PublicKey"` (optional; giving it requires the post-quantum
-    /// proof), `"now", "clockSkewSeconds", "trustedRoots",
+    /// proof), `"now", "clockSkewSeconds", "trustedRoot",
     /// "requirePostQuantum", "grantKeys"` (DID to base64 key: resolves a
     /// grant signature, never makes a trusted root), `"grantMldsa44Keys",
     /// "grantLogs" or "grantLogsB64"` (DID to a did:webvh grant issuer's

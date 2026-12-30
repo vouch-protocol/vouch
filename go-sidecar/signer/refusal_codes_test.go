@@ -48,7 +48,7 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 	var v struct {
 		Cases []struct {
 			Name         string            `json:"name"`
-			TrustedRoots map[string]string `json:"trustedRoots"`
+			TrustedRoots map[string]string `json:"trustedRoot"`
 			Credentials  []map[string]any  `json:"credentials"`
 			Revoked      []string          `json:"revoked"`
 			Reason       string            `json:"reason"`
@@ -184,7 +184,7 @@ func TestOutcomeCodesMatchTheChainCases(t *testing.T) {
 	}
 	for _, c := range loadDelegationChainCases(t) {
 		var roots []string
-		raw, _ := c["trustedRoots"].([]any)
+		raw, _ := c["trustedRoot"].([]any)
 		for _, r := range raw {
 			roots = append(roots, asString(r))
 		}

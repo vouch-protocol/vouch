@@ -181,7 +181,7 @@ def test_max_bytes_applies_to_bytes():
 
 
 @pytest.mark.parametrize(
-    "member", ["trustedRoots", "trustedKeys", "publicKey", "mldsa44Keys", "slhdsa128Keys"]
+    "member", ["trustedRoot", "trustedKeys", "publicKey", "mldsa44Keys", "slhdsa128Keys"]
 )
 def test_these_members_written_as_null_are_errors(member):
     s = vouch.Signer.from_keypair(vouch.generate_identity())

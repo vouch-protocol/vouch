@@ -334,7 +334,7 @@ class GuardExtrasTest {
                     Map<String, Object> request = new LinkedHashMap<>();
                     request.put("credential", c.get("credential"));
                     request.put("now", c.get("now"));
-                    if (c.get("trustedRoots") != null) request.put("trustedRoots", c.get("trustedRoots"));
+                    if (c.get("trustedRoot") != null) request.put("trustedRoot", c.get("trustedRoot"));
                     Object said = JsonReader.parse(Vouch.verifyDecision(GuardNative.write(request)));
                     Telemetry.verified(Boolean.TRUE.equals(JsonReader.member(said, "valid")), JsonReader.string(said, "reason"),
                             JsonReader.member(said, "passport"), (String) c.get("credential"));

@@ -1547,7 +1547,7 @@ inline std::string verify_with_did_webvh_log(const std::string& request_json) {
 // Verify a credential with the issuer's keys you hold, as one JSON request
 // that keeps a delegation chain's grant keys apart from its trusted roots.
 // request_json is {"credential", "publicKey" (base64 Ed25519),
-// "mldsa44PublicKey" (optional), "now", "clockSkewSeconds", "trustedRoots",
+// "mldsa44PublicKey" (optional), "now", "clockSkewSeconds", "trustedRoot",
 // "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant
 // signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or
 // "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you
@@ -1861,7 +1861,7 @@ inline std::string verify_with_keys(const std::string& credential_json, const Ve
       throw VouchError(
           "a trusted root given as a map of keys cannot be used with mldsa44_public_key_b64, "
           "slhdsa128_public_key_b64 or require_post_quantum: use verify_credential_request, with the roots in "
-          "trustedRoots and their keys in grantKeys");
+          "trustedRoot and their keys in grantKeys");
     }
     char* err = nullptr;
     return detail::take(vouch_verify_with_root_keys(detail::cstr(credential_json), detail::cstr(options.public_key_b64),

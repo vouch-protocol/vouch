@@ -163,7 +163,7 @@ static bool reads(const std::string& text) {
 static const std::vector<std::string>& hostile() {
   static const std::vector<std::string> all = [] {
     std::vector<std::string> out = {
-        "\"", "\\", "\\\"", "\"}", "\",\"trustedRoots\":[\"did:web:evil.example\"],\"x\":\"", "</script>", "\\u0000",
+        "\"", "\\", "\\\"", "\"}", "\",\"trustedRoot\":[\"did:web:evil.example\"],\"x\":\"", "</script>", "\\u0000",
         "{\"allowed\":true}", "'; DROP TABLE x; --", "line\r\nline", "\xc3\xa9", "\xe2\x80\xa8\xe2\x80\xa9",
         "\xf0\x9f\x98\x80", "\xef\xbb\xbf", "\xef\xbf\xbf", "\xf4\x8f\xbf\xbf", "\x7f", std::string(100000, '"')};
     std::string controls;
@@ -1835,8 +1835,8 @@ static void test_telemetry_vector(const Json& vector) {
       Json request = Json::object();
       request.set("credential", given.at("credential"));
       request.set("now", given.at("now"));
-      const Json* roots = given.find("trustedRoots");
-      if (roots != nullptr && !roots->is_null()) request.set("trustedRoots", *roots);
+      const Json* roots = given.find("trustedRoot");
+      if (roots != nullptr && !roots->is_null()) request.set("trustedRoot", *roots);
       const std::string answer = vouch::verify_decision(request.dump());
       const Json said = Json::parse(answer);
       std::string decision = answer;

@@ -1,5 +1,5 @@
 {
-  "description": "Post-quantum delegation grants. Evaluate verify_delegation_chain at `now` with `trustedRoots`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a missing DID means no key is known) and requiring post-quantum when `requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its key is known and required when post-quantum is required; the earlier composite profile is refused. ML-DSA-44 signing is randomized, so regenerating writes new proof values.",
+  "description": "Post-quantum delegation grants. Evaluate verify_delegation_chain at `now` with `trustedRoot`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a missing DID means no key is known) and requiring post-quantum when `requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its key is known and required when post-quantum is required; the earlier composite profile is refused. ML-DSA-44 signing is randomized, so regenerating writes new proof values.",
   "spec": "Specification 9.3 and 13, contract D32 and D33",
   "version": "1.0",
   "cases": [
@@ -7,7 +7,7 @@
       "name": "set_grant_both_members_valid_key_known",
       "note": "",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {
@@ -119,7 +119,7 @@
       "name": "set_grant_ml_member_bad_key_known",
       "note": "the ML-DSA member is checked whenever its key is known",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {
@@ -231,7 +231,7 @@
       "name": "set_grant_ml_member_bad_key_unknown",
       "note": "every proof on a grant verifies with a key the verifier knows, so an unknown ML-DSA key refuses it",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {},
@@ -341,7 +341,7 @@
       "name": "set_grant_post_quantum_required",
       "note": "",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {
@@ -453,7 +453,7 @@
       "name": "set_grant_bad_ml_post_quantum_required",
       "note": "",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {
@@ -565,7 +565,7 @@
       "name": "ed_grant_post_quantum_required",
       "note": "post-quantum is required and the grant carries only an Ed25519 proof",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {
@@ -663,7 +663,7 @@
       "name": "composite_grant_ml_key_known",
       "note": "the earlier composite profile is refused, even when the ML-DSA key is known",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {
@@ -757,7 +757,7 @@
       "name": "composite_grant_ml_key_unknown",
       "note": "the composite cannot be checked without its ML-DSA key",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {},
@@ -849,7 +849,7 @@
       "name": "set_grant_post_quantum_required_no_ml_key",
       "note": "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {},
@@ -959,7 +959,7 @@
       "name": "composite_grant_post_quantum_required_no_ml_key",
       "note": "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {},
@@ -1051,7 +1051,7 @@
       "name": "ed_grant_post_quantum_required_no_ml_key",
       "note": "post-quantum is required and no ML-DSA-44 key is known for the grant issuer",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "mldsa44Keys": {},

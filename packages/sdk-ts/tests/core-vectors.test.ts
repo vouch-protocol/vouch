@@ -173,7 +173,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
       options.requirePinnedDidKey = false;
       if (r.resolvedKeys !== undefined) options.keyResolver = (did: string) => resolved[did] ?? null;
       if (r.mldsa44Keys !== undefined) options.mldsa44KeyResolver = (did: string) => mlKeys[did] ?? null;
-      if (r.trustedRoots !== undefined) options.trustedRoot = r.trustedRoots as string[];
+      if (r.trustedRoot !== undefined) options.trustedRoot = r.trustedRoot as string[];
       if (r.mldsa44PublicKey !== undefined) options.mldsa44PublicKey = r.mldsa44PublicKey as string;
       if (r.slhdsa128PublicKey !== undefined) options.slhdsa128PublicKey = r.slhdsa128PublicKey as string;
       if (r.requireSuites !== undefined) options.requireSuites = r.requireSuites as string[];

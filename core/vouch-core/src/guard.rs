@@ -1885,7 +1885,7 @@ impl<'a> Check<'a> {
             "clockSkewSeconds": p.credential.clock_skew,
             "requirePostQuantum": p.credential.require_post_quantum,
             "checkStatus": p.checks.revocation,
-            "trustedRoots": p.trust.chain_roots(),
+            "trustedRoot": p.trust.chain_roots(),
             // Who needs a chain at all is decided by `chain_rule`.
             "chainRequiredOutsideRoots": false,
             "resolvedKeys": {},

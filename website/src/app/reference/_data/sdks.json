@@ -4168,7 +4168,7 @@
             },
             {
               "signature": "public static string VerifyCredentialRequest(string requestJson)",
-              "summary": "Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {\"credential\", \"publicKey\" (base64 Ed25519), \"mldsa44PublicKey\" (optional; giving it requires the post-quantum proof), \"now\", \"clockSkewSeconds\", \"trustedRoots\", \"requirePostQuantum\", \"grantKeys\" (DID to base64 key: resolves a grant signature, never makes a trusted root), \"grantMldsa44Keys\", \"grantLogs\" or \"grantLogsB64\" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), \"grantSeenVersionIds\", \"limits\", \"logNow\"}. Returns JSON {\"proofValid\", \"timeValid\", \"chainValid\", \"valid\", \"chainReason\", \"grantVersionIds\", \"grantLogErrors\"}. Throws VouchException on a malformed request."
+              "summary": "Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {\"credential\", \"publicKey\" (base64 Ed25519), \"mldsa44PublicKey\" (optional; giving it requires the post-quantum proof), \"now\", \"clockSkewSeconds\", \"trustedRoot\", \"requirePostQuantum\", \"grantKeys\" (DID to base64 key: resolves a grant signature, never makes a trusted root), \"grantMldsa44Keys\", \"grantLogs\" or \"grantLogsB64\" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), \"grantSeenVersionIds\", \"limits\", \"logNow\"}. Returns JSON {\"proofValid\", \"timeValid\", \"chainValid\", \"valid\", \"chainReason\", \"grantVersionIds\", \"grantLogErrors\"}. Throws VouchException on a malformed request."
             },
             {
               "signature": "public static string PresentedChainProblem(IReadOnlyList<string> credentials)",
@@ -4267,7 +4267,7 @@
             },
             {
               "signature": "public static string VerifyDecision(string requestJson)",
-              "summary": "Decide whether to accept a credential, with everything the caller fetched in one JSON request ({\"credential\", \"now\", \"clockSkewSeconds\", \"trustedKeys\", \"resolvedKeys\", \"documents\", \"trustedRoots\", \"checkStatus\", \"statusLists\", ...}). Returns JSON {\"valid\", \"reason\", \"passport\", \"replay\"}."
+              "summary": "Decide whether to accept a credential, with everything the caller fetched in one JSON request ({\"credential\", \"now\", \"clockSkewSeconds\", \"trustedKeys\", \"resolvedKeys\", \"documents\", \"trustedRoot\", \"checkStatus\", \"statusLists\", ...}). Returns JSON {\"valid\", \"reason\", \"passport\", \"replay\"}."
             },
             {
               "signature": "public static string VerifyInputsNeeded(string requestJson)",
@@ -9997,7 +9997,7 @@
             },
             {
               "signature": "public static String verifyCredentialRequest(String requestJson)",
-              "summary": "Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {\"credential\", \"publicKey\" (base64 Ed25519), \"mldsa44PublicKey\" (optional; giving it requires the post-quantum proof), \"now\", \"clockSkewSeconds\", \"trustedRoots\", \"requirePostQuantum\", \"grantKeys\" (DID to base64 key: resolves a grant signature, never makes a trusted root), \"grantMldsa44Keys\", \"grantLogs\" or \"grantLogsB64\" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), \"grantSeenVersionIds\", \"limits\", \"logNow\"}. Returns JSON {\"proofValid\", \"timeValid\", \"chainValid\", \"valid\", \"chainReason\", \"grantVersionIds\", \"grantLogErrors\"}. Throws on a malformed request."
+              "summary": "Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {\"credential\", \"publicKey\" (base64 Ed25519), \"mldsa44PublicKey\" (optional; giving it requires the post-quantum proof), \"now\", \"clockSkewSeconds\", \"trustedRoot\", \"requirePostQuantum\", \"grantKeys\" (DID to base64 key: resolves a grant signature, never makes a trusted root), \"grantMldsa44Keys\", \"grantLogs\" or \"grantLogsB64\" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), \"grantSeenVersionIds\", \"limits\", \"logNow\"}. Returns JSON {\"proofValid\", \"timeValid\", \"chainValid\", \"valid\", \"chainReason\", \"grantVersionIds\", \"grantLogErrors\"}. Throws on a malformed request."
             },
             {
               "signature": "public static String presentedChainProblem(java.util.List<String> credentials)",
@@ -15447,7 +15447,7 @@
             },
             {
               "signature": "public static func verifyCredentialRequest(_ requestJson: String) throws -> String",
-              "summary": "Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: `{\"credential\", \"publicKey\"` (base64 Ed25519), `\"mldsa44PublicKey\"` (optional; giving it requires the post-quantum proof), `\"now\", \"clockSkewSeconds\", \"trustedRoots\", \"requirePostQuantum\", \"grantKeys\"` (DID to base64 key: resolves a grant signature, never makes a trusted root), `\"grantMldsa44Keys\", \"grantLogs\" or \"grantLogsB64\"` (DID to a did:webvh grant issuer's `did.jsonl`, which you fetched), `\"grantSeenVersionIds\", \"limits\", \"logNow\"}`. Returns JSON `{\"proofValid\", \"timeValid\", \"chainValid\", \"valid\", \"chainReason\", \"grantVersionIds\", \"grantLogErrors\"}`."
+              "summary": "Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: `{\"credential\", \"publicKey\"` (base64 Ed25519), `\"mldsa44PublicKey\"` (optional; giving it requires the post-quantum proof), `\"now\", \"clockSkewSeconds\", \"trustedRoot\", \"requirePostQuantum\", \"grantKeys\"` (DID to base64 key: resolves a grant signature, never makes a trusted root), `\"grantMldsa44Keys\", \"grantLogs\" or \"grantLogsB64\"` (DID to a did:webvh grant issuer's `did.jsonl`, which you fetched), `\"grantSeenVersionIds\", \"limits\", \"logNow\"}`. Returns JSON `{\"proofValid\", \"timeValid\", \"chainValid\", \"valid\", \"chainReason\", \"grantVersionIds\", \"grantLogErrors\"}`."
             },
             {
               "signature": "public static func presentedChainProblem(_ credentials: [String]) -> String",

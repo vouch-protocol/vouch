@@ -1315,7 +1315,7 @@ func (c *verifyConfig) applyTrustedRoots(request map[string]any) {
 	if roots == nil {
 		roots = []string{}
 	}
-	request["trustedRoots"] = roots
+	request["trustedRoot"] = roots
 	if c.chainOutsideRoots {
 		request["chainRequiredOutsideRoots"] = false
 	}

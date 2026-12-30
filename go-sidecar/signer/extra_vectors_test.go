@@ -236,7 +236,7 @@ func TestTelemetrySpanVector(t *testing.T) {
 			DID                   string `json:"did"`
 			Intent                map[string]any
 			Credential            json.RawMessage
-			TrustedRoots          []string `json:"trustedRoots"`
+			TrustedRoots          []string `json:"trustedRoot"`
 			LivePass              map[string]any
 			VitalsKey             string `json:"vitalsKey"`
 			Now                   string

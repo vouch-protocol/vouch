@@ -326,7 +326,6 @@ export type { KeyShare, GroupPublicKey, GenerateKeyResult, Round1 } from './thre
 
 export type {
   Passport,
-  VerificationResult,
   CredentialPassport,
   VerifyOutcome,
   SignerConfig,

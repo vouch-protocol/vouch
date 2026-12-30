@@ -394,7 +394,7 @@ public static class Attenuation
     public sealed record Options
     {
         /// <summary>Null: the caller anchors trust elsewhere. Empty: nobody.</summary>
-        public IReadOnlyList<string>? TrustedRoots { get; init; }
+        public IReadOnlyList<string>? TrustedRoot { get; init; }
         public IReadOnlyList<long>? RevokedIndices { get; init; }
         public long? MaxDepth { get; init; }
         public long? MaxCumulativeTtlSeconds { get; init; }
@@ -421,7 +421,7 @@ public static class Attenuation
             links.Add(node);
         }
         var request = new JsonObject { ["chain"] = links };
-        if (options.TrustedRoots is not null) request["trustedRoots"] = TrustNative.TextList(options.TrustedRoots);
+        if (options.TrustedRoot is not null) request["trustedRoot"] = TrustNative.TextList(options.TrustedRoot);
         if (options.RevokedIndices is { Count: > 0 })
             request["revokedIndices"] = new JsonArray(options.RevokedIndices.Select(i => (JsonNode?)JsonValue.Create(i)).ToArray());
         if (options.MaxDepth is not null || options.MaxCumulativeTtlSeconds is not null)

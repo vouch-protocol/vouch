@@ -908,7 +908,7 @@ fn a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned() 
         crate::decision::mldsa44_key_from_json(&json!(o.key)).unwrap(),
     );
     let opts = crate::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         mldsa_keys: Some(&pins),
         ..Default::default()
     };
@@ -954,7 +954,7 @@ fn require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop() {
     let on = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
     let roots = vec![o.who.did.clone()];
     let none = crate::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         require_pq: true,
         ..Default::default()
     };
@@ -965,7 +965,7 @@ fn require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop() {
         crate::decision::mldsa44_key_from_json(&json!(o.key)).unwrap(),
     );
     let with_pin = crate::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         mldsa_keys: Some(&pins),
         require_pq: true,
         ..Default::default()

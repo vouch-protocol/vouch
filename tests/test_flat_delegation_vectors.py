@@ -75,7 +75,7 @@ def test_digest(case):
 @pytest.mark.parametrize("case", FLAT["cases"], ids=_ids("cases"))
 def test_chain_verdict(case):
     got = verify_delegation_chain(
-        case["credential"], now=_at(case["now"]), trusted_root=case["trustedRoots"]
+        case["credential"], now=_at(case["now"]), trusted_root=case["trustedRoot"]
     )
     assert got == case["expected"]
 
@@ -84,7 +84,7 @@ def test_chain_verdict(case):
 def test_full_verifiers_agree(case):
     cred = case["credential"]
     leaf_key = cred["issuer"].split("did:key:", 1)[1]
-    roots = case["trustedRoots"]
+    roots = case["trustedRoot"]
     subject = cred.get("credentialSubject") or {}
     # A sub-grant names its parent by digest and carries no chain: with roots
     # named, from a non-root, the full verifiers refuse it for having no
@@ -142,7 +142,7 @@ def test_generated(case):
     assert len(links) == case["links"]
     assert encoded_size(links) == case["expectedChainBytes"]
     assert grant_digest(leaf) == case["expectedCredentialDigest"]
-    got = verify_delegation_chain(leaf, now=_at(case["now"]), trusted_root=case["trustedRoots"])
+    got = verify_delegation_chain(leaf, now=_at(case["now"]), trusted_root=case["trustedRoot"])
     assert got == case["expected"]
 
 
@@ -151,7 +151,7 @@ def test_fleet(case):
     creds = case["credentials"]
     expected = None if case["expected"] is None else (case["index"], case["expected"])
     assert presented_chain_problem(creds) == expected
-    result = verify_delegated_chain(creds, trusted_root=case["trustedRoots"], replay_store=False)
+    result = verify_delegated_chain(creds, trusted_root=case["trustedRoot"], replay_store=False)
     assert result.ok is (expected is None), result.reason
     if expected is not None:
         assert result.reason == f"credential {case['index']}: {case['expected']}"

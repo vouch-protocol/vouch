@@ -660,7 +660,7 @@ pub struct ChainOptions<'a> {
     /// ([`REASON_TRUSTED_ROOTS_REQUIRED`]); an empty list trusts nobody
     /// ("untrusted_principal"). A bare domain stands for its did:web
     /// ([`root_did`]).
-    pub trusted_roots: Option<&'a [String]>,
+    pub trusted_root: Option<&'a [String]>,
     /// Ed25519 keys for grant issuers that are not `did:key` (a `did:key`
     /// issuer always resolves offline from the DID itself). A key here only
     /// resolves a grant's signature: it never makes its DID a trusted root.
@@ -751,7 +751,7 @@ pub fn verify_delegation_chain(
 ) -> Option<String> {
     crate::nesting::deep_guard!(Some(crate::nesting::TOO_DEEP.into()); credential);
     let opts = ChainOptions {
-        trusted_roots: root_dids,
+        trusted_root: root_dids,
         grant_keys: Some(root_keys),
         ..Default::default()
     };
@@ -822,7 +822,7 @@ pub fn chain_links_problem(
         Ok(Some(_)) => return Some(REASON_BUDGET_EXCEEDED.into()),
         Err(_) => return malformed(),
     }
-    let Some(roots) = opts.trusted_roots else {
+    let Some(roots) = opts.trusted_root else {
         return Some(REASON_TRUSTED_ROOTS_REQUIRED.into());
     };
     if check_clock_skew(clock_skew_seconds).is_err() || parse_protocol_time_ns(now_iso).is_err() {
@@ -1232,7 +1232,7 @@ mod tests {
 
     fn opts_with<'a>(roots: &'a [String]) -> ChainOptions<'a> {
         ChainOptions {
-            trusted_roots: Some(roots),
+            trusted_root: Some(roots),
             ..Default::default()
         }
     }
@@ -1332,7 +1332,7 @@ mod tests {
         let mut mldsa_keys = BTreeMap::new();
         mldsa_keys.insert(root.did.clone(), ml.public_key().to_vec());
         let pq = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&mldsa_keys),
             require_pq: true,
             ..Default::default()
@@ -1470,7 +1470,7 @@ mod tests {
         let mut keys = BTreeMap::new();
         keys.insert(root.did.clone(), ml.public_key().to_vec());
         let known = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&keys),
             ..Default::default()
         };
@@ -1530,7 +1530,7 @@ mod tests {
         let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
         let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         let all = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&ml_keys),
             slhdsa_keys: Some(&slh_keys),
             ..Default::default()
@@ -1608,7 +1608,7 @@ mod tests {
                 .to_vec(),
         );
         let pinned = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             grant_keys: Some(&keys),
             ..Default::default()
         };

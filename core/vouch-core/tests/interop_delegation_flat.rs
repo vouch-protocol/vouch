@@ -76,7 +76,7 @@ fn flat_chain_verdicts_match_reference() {
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let now = case["now"].as_str().unwrap();
-        let roots = strings(&case["trustedRoots"]);
+        let roots = strings(&case["trustedRoot"]);
         let cred = &case["credential"];
         let expected = case["expected"].as_str().map(String::from);
         assert_eq!(
@@ -122,7 +122,7 @@ fn flat_chain_verdicts_match_reference() {
             Some("delegation_parent_mismatch" | "malformed_delegation")
         ) {
             let opts = delegation::ChainOptions {
-                trusted_roots: Some(&roots),
+                trusted_root: Some(&roots),
                 ..Default::default()
             };
             let (r, reason) =
@@ -160,7 +160,7 @@ fn presented_chains_match_reference() {
         fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: roots,
+                trusted_root: roots,
                 revoked: &[],
                 now_iso: "2026-11-10T12:00:00Z",
                 clock_skew_seconds: 30,
@@ -207,7 +207,7 @@ fn presented_chains_match_reference() {
         assert_eq!(got, expected, "fleet {name}");
 
         let mut roots = BTreeMap::new();
-        for (did, mk) in case["trustedRoots"].as_object().unwrap() {
+        for (did, mk) in case["trustedRoot"].as_object().unwrap() {
             roots.insert(
                 did.clone(),
                 multikey::decode(mk.as_str().unwrap()).unwrap().raw_key,
@@ -216,7 +216,7 @@ fn presented_chains_match_reference() {
         let result = fleet::verify_delegated_chain(
             creds,
             &fleet::FleetOptions {
-                trusted_roots: &roots,
+                trusted_root: &roots,
                 revoked: &[],
                 now_iso: "2026-11-10T12:00:00Z",
                 clock_skew_seconds: 30,
@@ -257,7 +257,7 @@ fn presented_chains_match_reference() {
                 let refused = fleet::verify_delegated_chain(
                     creds,
                     &fleet::FleetOptions {
-                        trusted_roots: &none,
+                        trusted_root: &none,
                         revoked: &[],
                         now_iso: "2026-11-10T12:00:00Z",
                         clock_skew_seconds: 30,
@@ -448,7 +448,7 @@ fn generated_chains_match_reference() {
             g["expectedCredentialDigest"].as_str().unwrap(),
             "{name} credential digest"
         );
-        let roots = strings(&g["trustedRoots"]);
+        let roots = strings(&g["trustedRoot"]);
         assert_eq!(
             verify_delegation_chain(
                 &cred,

@@ -1924,7 +1924,7 @@ internal interface UniffiLib : Library {
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_decision(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(`credentials`: RustBuffer.ByValue,`trustedRoots`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(`credentials`: RustBuffer.ByValue,`trustedRoot`: RustBuffer.ByValue,`options`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_delegation_chain_request(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -1946,11 +1946,11 @@ internal interface UniffiLib : Library {
     ): Byte
     fun uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(`requestJson`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_with_keys(`credentialJson`: RustBuffer.ByValue,`ed25519PublicKey`: RustBuffer.ByValue,`mldsa44PublicKey`: RustBuffer.ByValue,`slhdsa128PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoots`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_with_keys(`credentialJson`: RustBuffer.ByValue,`ed25519PublicKey`: RustBuffer.ByValue,`mldsa44PublicKey`: RustBuffer.ByValue,`slhdsa128PublicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoot`: RustBuffer.ByValue,`requirePostQuantum`: Byte,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`rootKeys`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
-    fun uniffi_vouch_core_uniffi_fn_func_verify_with_roots(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoots`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
+    fun uniffi_vouch_core_uniffi_fn_func_verify_with_roots(`credentialJson`: RustBuffer.ByValue,`publicKey`: RustBuffer.ByValue,`nowIso`: RustBuffer.ByValue,`clockSkewSeconds`: Long,`trustedRoot`: RustBuffer.ByValue,uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
     fun uniffi_vouch_core_uniffi_fn_func_version(uniffi_out_err: UniffiRustCallStatus, 
     ): RustBuffer.ByValue
@@ -3573,7 +3573,7 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_decision() != 56013.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 53660.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 22607.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_delegation_chain_request() != 6027.toShort()) {
@@ -3606,13 +3606,13 @@ private fun uniffiCheckApiChecksums(lib: UniffiLib) {
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 11734.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 12514.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 17307.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 17566.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
-    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 52454.toShort()) {
+    if (lib.uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 23450.toShort()) {
         throw RuntimeException("UniFFI API checksum mismatch: try cleaning and rebuilding your project")
     }
     if (lib.uniffi_vouch_core_uniffi_checksum_func_version() != 28413.toShort()) {
@@ -7379,11 +7379,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `verifyDelegatedChain`(`credentials`: List<kotlin.String>, `trustedRoots`: Map<kotlin.String, kotlin.ByteArray>, `options`: FleetOptions): FleetResult {
+    @Throws(VouchException::class) fun `verifyDelegatedChain`(`credentials`: List<kotlin.String>, `trustedRoot`: Map<kotlin.String, kotlin.ByteArray>, `options`: FleetOptions): FleetResult {
             return FfiConverterTypeFleetResult.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(
-        FfiConverterSequenceString.lower(`credentials`),FfiConverterMapStringByteArray.lower(`trustedRoots`),FfiConverterTypeFleetOptions.lower(`options`),_status)
+        FfiConverterSequenceString.lower(`credentials`),FfiConverterMapStringByteArray.lower(`trustedRoot`),FfiConverterTypeFleetOptions.lower(`options`),_status)
 }
     )
     }
@@ -7489,11 +7489,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `verifyWithKeys`(`credentialJson`: kotlin.String, `ed25519PublicKey`: kotlin.ByteArray, `mldsa44PublicKey`: kotlin.ByteArray?, `slhdsa128PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoots`: List<kotlin.String>, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
+    @Throws(VouchException::class) fun `verifyWithKeys`(`credentialJson`: kotlin.String, `ed25519PublicKey`: kotlin.ByteArray, `mldsa44PublicKey`: kotlin.ByteArray?, `slhdsa128PublicKey`: kotlin.ByteArray?, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoot`: List<kotlin.String>, `requirePostQuantum`: kotlin.Boolean): VerifyResult {
             return FfiConverterTypeVerifyResult.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_with_keys(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519PublicKey`),FfiConverterOptionalByteArray.lower(`mldsa44PublicKey`),FfiConverterOptionalByteArray.lower(`slhdsa128PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoots`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`ed25519PublicKey`),FfiConverterOptionalByteArray.lower(`mldsa44PublicKey`),FfiConverterOptionalByteArray.lower(`slhdsa128PublicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoot`),FfiConverterBoolean.lower(`requirePostQuantum`),_status)
 }
     )
     }
@@ -7509,11 +7509,11 @@ public object FfiConverterMapStringByteArray: FfiConverterRustBuffer<Map<kotlin.
     }
     
 
-    @Throws(VouchException::class) fun `verifyWithRoots`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoots`: List<kotlin.String>): VerifyResult {
+    @Throws(VouchException::class) fun `verifyWithRoots`(`credentialJson`: kotlin.String, `publicKey`: kotlin.ByteArray, `nowIso`: kotlin.String, `clockSkewSeconds`: kotlin.Long, `trustedRoot`: List<kotlin.String>): VerifyResult {
             return FfiConverterTypeVerifyResult.lift(
     uniffiRustCallWithError(VouchException) { _status ->
     UniffiLib.INSTANCE.uniffi_vouch_core_uniffi_fn_func_verify_with_roots(
-        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoots`),_status)
+        FfiConverterString.lower(`credentialJson`),FfiConverterByteArray.lower(`publicKey`),FfiConverterString.lower(`nowIso`),FfiConverterLong.lower(`clockSkewSeconds`),FfiConverterSequenceString.lower(`trustedRoot`),_status)
 }
     )
     }

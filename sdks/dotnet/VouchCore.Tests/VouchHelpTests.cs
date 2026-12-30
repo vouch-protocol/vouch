@@ -69,7 +69,7 @@ public class VouchHelpTests
         {
             var name = c!["name"]!.GetValue<string>();
             var creds = c["credentials"]!.AsArray().Select(x => x!.ToJsonString()).ToList();
-            var roots = c["trustedRoots"]!.AsObject().ToDictionary(r => r.Key, r => AgentIdentity.PublicKeyForIssuer(r.Key)!);
+            var roots = c["trustedRoot"]!.AsObject().ToDictionary(r => r.Key, r => AgentIdentity.PublicKeyForIssuer(r.Key)!);
             var revoked = c!["revoked"]?.AsArray().Select(x => x!.GetValue<string>()).ToHashSet() ?? new HashSet<string>();
             var result = VouchFleet.VerifyDelegatedChain(creds, new VerifyDelegatedChainOptions { TrustedRoot = roots, Revoked = id => revoked.Contains(id) });
             Assert.False(result.Ok, name);

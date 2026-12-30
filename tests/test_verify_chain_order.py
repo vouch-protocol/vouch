@@ -148,7 +148,7 @@ def test_a_broken_chain_and_a_broken_issuer_proof_give_the_chain_reason():
     both["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
     issuer = both["issuer"]
     now = datetime.fromisoformat(base["now"].replace("Z", "+00:00"))
-    common = dict(now=now, trusted_root=base["trustedRoots"], replay_store=False)
+    common = dict(now=now, trusted_root=base["trustedRoot"], replay_store=False)
     explicit = issuer[len("did:key:") :]  # its Multikey
     assert Verifier.verify(both, public_key=explicit, **common).reason == (
         "delegation_signature_invalid"

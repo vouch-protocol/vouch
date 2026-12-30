@@ -124,7 +124,7 @@ pub enum KeyEntry {
 /// ([`crate::did_web::normalize_root`]): the DIDs, and the keys a `{did: key}`
 /// map gave for some of them (used for those issuers too).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TrustedRoots {
+pub struct TrustedRoot {
     pub dids: Vec<String>,
     pub keys: BTreeMap<String, KeyEntry>,
 }
@@ -168,7 +168,7 @@ pub struct DecisionInput {
     pub documents: BTreeMap<String, Value>,
     /// The trusted starting points for a delegation chain. None (or an empty
     /// list) means none are known, so a chained credential is refused.
-    pub trusted_roots: Option<TrustedRoots>,
+    pub trusted_root: Option<TrustedRoot>,
     /// Require the post-quantum proof on the credential and every grant.
     pub require_post_quantum: bool,
     /// The cryptosuites the credential's proofs must include (the
@@ -226,7 +226,7 @@ impl DecisionInput {
             mldsa44_keys: BTreeMap::new(),
             slhdsa128_keys: BTreeMap::new(),
             documents: BTreeMap::new(),
-            trusted_roots: None,
+            trusted_root: None,
             require_post_quantum: false,
             require_suites: Vec::new(),
             expected_resource: None,
@@ -731,7 +731,7 @@ fn did_key_key(did: &str) -> Option<Vec<u8>> {
 /// answers. The first source that names a DID is the only one used for it.
 fn effective_keys(input: &DecisionInput) -> BTreeMap<String, KeyEntry> {
     let mut merged = input.resolved_keys.clone();
-    if let Some(roots) = &input.trusted_roots {
+    if let Some(roots) = &input.trusted_root {
         for (did, key) in &roots.keys {
             merged.insert(did.clone(), key.clone());
         }
@@ -1646,7 +1646,7 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
     check_replay_window(input.max_replay_window_seconds)?;
     let cred = &input.credential;
     let root_dids: Vec<String> = input
-        .trusted_roots
+        .trusted_root
         .as_ref()
         .map(|r| r.dids.clone())
         .unwrap_or_default();
@@ -1695,7 +1695,7 @@ fn precheck(input: &DecisionInput) -> Result<core::result::Result<Precheck<'_>, 
     if chain.is_none()
         && !names_parent
         && input.chain_required_outside_roots
-        && input.trusted_roots.is_some()
+        && input.trusted_root.is_some()
         && !root_dids.contains(&issuer)
     {
         return Ok(Err(REASON_CHAIN_REQUIRED.into()));
@@ -1782,7 +1782,7 @@ pub fn decide(input: &DecisionInput) -> Result<Decision> {
             .map(|(d, v)| (d.clone(), v.clone()))
             .collect();
         let opts = ChainOptions {
-            trusted_roots: Some(&root_dids),
+            trusted_root: Some(&root_dids),
             grant_keys: Some(&grant_keys),
             mldsa_keys: Some(&input.mldsa44_keys),
             slhdsa_keys: Some(&input.slhdsa128_keys),
@@ -2220,7 +2220,7 @@ const REQUEST_MEMBERS: [&str; 29] = [
     "seenVersionIds",
     "limits",
     "logNow",
-    "trustedRoots",
+    "trustedRoot",
     "requirePostQuantum",
     "requireSuites",
     "expectedResource",
@@ -2258,7 +2258,7 @@ fn present<'a>(obj: &'a Map<String, Value>, name: &str) -> Option<&'a Value> {
 /// as null must not get the permissive default. Leave a member out to mean
 /// the default.
 const TIGHTENING_MEMBERS: [&str; 16] = [
-    "trustedRoots",
+    "trustedRoot",
     "trustedKeys",
     "publicKey",
     "mldsa44Keys",
@@ -2326,24 +2326,24 @@ fn string_list(v: &Value, name: &str) -> Result<Vec<String>> {
 /// Trusted roots as the reference reads them: a DID or domain, a list of
 /// them, or a `{did: key}` map (its keys are also used for those issuers).
 /// Every root is normalized ([`crate::did_web::normalize_root`]).
-pub fn trusted_roots_from_json(v: &Value) -> Result<Option<TrustedRoots>> {
+pub fn trusted_root_from_json(v: &Value) -> Result<Option<TrustedRoot>> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); v);
     let norm = crate::did_web::normalize_root;
     match v {
         Value::Null => Ok(None),
-        Value::String(s) => Ok(Some(TrustedRoots {
+        Value::String(s) => Ok(Some(TrustedRoot {
             dids: vec![norm(s)?],
             keys: BTreeMap::new(),
         })),
-        Value::Array(_) => Ok(Some(TrustedRoots {
-            dids: string_list(v, "trustedRoots")?
+        Value::Array(_) => Ok(Some(TrustedRoot {
+            dids: string_list(v, "trustedRoot")?
                 .iter()
                 .map(|s| norm(s))
                 .collect::<Result<_>>()?,
             keys: BTreeMap::new(),
         })),
         Value::Object(m) => {
-            let mut roots = TrustedRoots::default();
+            let mut roots = TrustedRoot::default();
             for (did, key) in m {
                 let did = norm(did)?;
                 if !roots.dids.contains(&did) {
@@ -2354,12 +2354,12 @@ pub fn trusted_roots_from_json(v: &Value) -> Result<Option<TrustedRoots>> {
             Ok(Some(roots))
         }
         _ => Err(bad(
-            "trustedRoots must be a {did: key} map or a list of DIDs",
+            "trustedRoot must be a {did: key} map or a list of DIDs",
         )),
     }
 }
 
-/// The caller's trusted keys as the reference's `Verifier(trusted_roots=...)`
+/// The caller's trusted keys as the reference's `Verifier(trusted_root=...)`
 /// reads them: each DID (or bare domain) normalized, each key a Multikey or a
 /// JWK. An entry whose name is neither a DID nor a domain refuses the request,
 /// so a typo in a configured map never turns into a silent fallback. A key
@@ -2466,7 +2466,7 @@ pub(crate) fn known_grant_keys(
 /// - `didLogs` / `didLogsB64`: did:webvh logs (`did.jsonl`) by DID, as text
 ///   or base64; `seenVersionIds`: the latest versionId seen before, by DID;
 ///   `limits`, `logNow`: as for the did:webvh requests;
-/// - `trustedRoots`: a DID or domain, a list, or a `{did: key}` map;
+/// - `trustedRoot`: a DID or domain, a list, or a `{did: key}` map;
 /// - `requirePostQuantum`; `requireSuites` (a list of cryptosuite
 ///   identifiers the credential's proofs must include, from
 ///   `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`; a
@@ -2475,9 +2475,9 @@ pub(crate) fn known_grant_keys(
 /// - `expectedResource`, `checkStatus` (default
 ///   true), `statusLists` (URL to the fetched list), `maxDepth`,
 ///   `maxReplayWindowSeconds` (default 43200), `requireTrustedIssuer`
-///   (accept only issuers `trustedKeys` names; with no `trustedRoots`, the
+///   (accept only issuers `trustedKeys` names; with no `trustedRoot`, the
 ///   `trustedKeys` DIDs are also the chain's trusted roots),
-///   `chainRequiredOutsideRoots` (default true: with `trustedRoots` named,
+///   `chainRequiredOutsideRoots` (default true: with `trustedRoot` named,
 ///   a credential without a delegation chain is refused unless a root
 ///   issued it; false for a host that applies its own chain rule),
 ///   `credentialRole` ("leaf", the default, or "grant": a grant checked on
@@ -2631,8 +2631,8 @@ fn read_request(
         }
         logs = Some(set);
     }
-    if let Some(v) = present(obj, "trustedRoots") {
-        input.trusted_roots = trusted_roots_from_json(v)?;
+    if let Some(v) = present(obj, "trustedRoot") {
+        input.trusted_root = trusted_root_from_json(v)?;
     }
     input.require_post_quantum = bool_member(obj, "requirePostQuantum", false)?;
     if let Some(v) = present(obj, "requireSuites") {
@@ -2667,8 +2667,8 @@ fn read_request(
     if bool_member(obj, "requireTrustedIssuer", false)? {
         input.allowed_issuers = Some(input.trusted_keys.keys().cloned().collect());
     }
-    if present(obj, "trustedRoots").is_none() && !input.trusted_keys.is_empty() {
-        input.trusted_roots = Some(TrustedRoots {
+    if present(obj, "trustedRoot").is_none() && !input.trusted_keys.is_empty() {
+        input.trusted_root = Some(TrustedRoot {
             dids: input.trusted_keys.keys().cloned().collect(),
             keys: BTreeMap::new(),
         });
@@ -2676,7 +2676,7 @@ fn read_request(
     // Named roots require a chain from any other issuer, unless the host
     // applies its own chain rule and says so.
     input.chain_required_outside_roots =
-        input.trusted_roots.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
+        input.trusted_root.is_some() && bool_member(obj, "chainRequiredOutsideRoots", true)?;
     input.grant_chain_checked_apart = bool_member(obj, "grantChainCheckedApart", false)?;
     input.credential_role = role_member(obj)?;
     input.revoked = match present(obj, "revokedList") {
@@ -2900,13 +2900,13 @@ pub fn delegation_chain_json_with_clock(
         .map(|(d, v)| (d.clone(), v.clone()))
         .collect();
     let roots: Vec<String> = input
-        .trusted_roots
+        .trusted_root
         .as_ref()
         .map(|r| r.dids.clone())
         .unwrap_or_default();
     let opts = ChainOptions {
         // No roots named trusts nobody: the chain's start is not trusted.
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         grant_keys: Some(&grant_keys),
         mldsa_keys: Some(&input.mldsa44_keys),
         slhdsa_keys: Some(&input.slhdsa128_keys),

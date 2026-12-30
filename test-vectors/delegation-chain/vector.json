@@ -1,5 +1,5 @@
 {
-  "description": "Delegation chain verification vectors (Specification 9.3). Each credential's delegationChain links embed the signed grant they came from (parentCredential). Evaluate verify_delegation_chain at `now` with the case's `trustedRoots`: `expected` is null for a valid chain, or the reason code. All identities are did:key, so every key resolves offline. Full credential verification at `now` with the same `trustedRoots` must succeed exactly when `expected` is null. The comparison rules are the ones in test-vectors/delegation-attenuation: a dimension a grant writes as null or with the wrong type is refused, a malformed root bound refuses the chain, unsafe resources are refused, rates compare exactly in integers with no burst the parent forbids, policies compare in the JSON data model, and there is no fixed depth limit.",
+  "description": "Delegation chain verification vectors (Specification 9.3). Each credential's delegationChain links embed the signed grant they came from (parentCredential). Evaluate verify_delegation_chain at `now` with the case's `trustedRoot`: `expected` is null for a valid chain, or the reason code. All identities are did:key, so every key resolves offline. Full credential verification at `now` with the same `trustedRoot` must succeed exactly when `expected` is null. The comparison rules are the ones in test-vectors/delegation-attenuation: a dimension a grant writes as null or with the wrong type is refused, a malformed root bound refuses the chain, unsafe resources are refused, rates compare exactly in integers with no burst the parent forbids, policies compare in the JSON data model, and there is no fixed depth limit.",
   "spec": "Specification 9.3",
   "version": "1.0",
   "cases": [
@@ -7,7 +7,7 @@
       "name": "valid_two_hop",
       "note": "root -> a -> b, each step narrows",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -227,7 +227,7 @@
       "name": "forged_grant_signature",
       "note": "the root grant carries a signature that is not the root's",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -447,7 +447,7 @@
       "name": "tampered_root_grant",
       "note": "the root grant's action set was edited after signing",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -669,7 +669,7 @@
       "name": "tampered_intermediate_grant",
       "note": "the a -> b grant was edited after signing",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -889,7 +889,7 @@
       "name": "widened_leaf_action",
       "note": "a's own credential is broader than the root grant on action",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -990,7 +990,7 @@
       "name": "widened_leaf_target",
       "note": "a's own credential is broader than the root grant on target",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -1091,7 +1091,7 @@
       "name": "widened_leaf_resource",
       "note": "a's own credential is broader than the root grant on resource",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -1192,7 +1192,7 @@
       "name": "widened_leaf_rate",
       "note": "a's own credential is broader than the root grant on rate",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -1301,7 +1301,7 @@
       "name": "widened_intermediate_grant",
       "note": "a re-delegates more actions than it was granted",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -1521,7 +1521,7 @@
       "name": "leaf_outlives_grant",
       "note": "the leaf's validity runs past the grant's",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -1615,7 +1615,7 @@
       "name": "stolen_chain",
       "note": "mallory presents b's chain under her own credential",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -1835,7 +1835,7 @@
       "name": "link_subject_not_delegatee",
       "note": "the link names mallory but the grant names b",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2055,7 +2055,7 @@
       "name": "grant_without_delegatee",
       "note": "a grant that names no delegatee cannot be chained under",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2148,7 +2148,7 @@
       "name": "link_without_signed_grant",
       "note": "links that carry no signed grant cannot be verified",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2223,7 +2223,7 @@
       "name": "parent_proof_binding_mismatch",
       "note": "parentProofValue does not match the embedded grant's proof",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2443,7 +2443,7 @@
       "name": "spend_within_cap",
       "note": "b spends 15 under a cap of 20",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2660,7 +2660,7 @@
       "name": "spend_over_cap",
       "note": "b spends 30 under a cap of 20",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -2877,7 +2877,7 @@
       "name": "sub_grant_raises_cap",
       "note": "a re-delegates with a higher cap than it was given",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3094,7 +3094,7 @@
       "name": "inherited_cap_binds_leaf",
       "note": "a's grant omits the policy, so the root's cap of 50 still binds b",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3302,7 +3302,7 @@
       "name": "spend_unstated_under_cap",
       "note": "b's action states no amount under a cap of 20",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3517,7 +3517,7 @@
       "name": "spend_unstated_under_inherited_cap",
       "note": "a's grant omits the policy, and b's action states no amount under the root's cap",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3723,7 +3723,7 @@
       "name": "spend_null_under_cap",
       "note": "b's action writes the amount as null",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -3940,7 +3940,7 @@
       "name": "sub_grant_under_cap_states_no_amount",
       "note": "b hands its authority on with no amount: a grant hands the cap on",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4157,7 +4157,7 @@
       "name": "expired_grant",
       "note": "the valid chain evaluated after its grants expired",
       "now": "2026-11-12T00:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4377,7 +4377,7 @@
       "name": "null_action_on_intermediate_grant",
       "note": "a's grant writes intent.action = null; b then claims a action root never granted",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4585,7 +4585,7 @@
       "name": "null_target_on_intermediate_grant",
       "note": "a's grant writes intent.target = null; b then claims a target root never granted",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -4793,7 +4793,7 @@
       "name": "null_resource_on_intermediate_grant",
       "note": "a's grant writes intent.resource = null; b then claims a resource root never granted",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5001,7 +5001,7 @@
       "name": "null_rate_on_intermediate_grant",
       "note": "a's grant writes intent.rate = null; b then claims a rate root never granted",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5220,7 +5220,7 @@
       "name": "null_policy_on_intermediate_grant",
       "note": "a's grant writes intent.policy = null to drop the root's cap of 50",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5431,7 +5431,7 @@
       "name": "null_action_on_leaf",
       "note": "the leaf writes intent.action = null",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5532,7 +5532,7 @@
       "name": "resource_dot_segments",
       "note": "a string-prefix sub-resource that a normalising server resolves elsewhere: https://calendar.example.com/team/../../admin",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5633,7 +5633,7 @@
       "name": "resource_pct_dot_segments",
       "note": "a string-prefix sub-resource that a normalising server resolves elsewhere: https://calendar.example.com/team/%2e%2e/%2e%2e/admin",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5734,7 +5734,7 @@
       "name": "resource_backslash",
       "note": "a string-prefix sub-resource that a normalising server resolves elsewhere: https://calendar.example.com/team/..\\..\\admin",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5835,7 +5835,7 @@
       "name": "resource_pct_2f",
       "note": "a string-prefix sub-resource that a normalising server resolves elsewhere: https://calendar.example.com/team/..%2F..%2Fadmin",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -5936,7 +5936,7 @@
       "name": "resource_pct_5c",
       "note": "a string-prefix sub-resource that a normalising server resolves elsewhere: https://calendar.example.com/team/x%5C..%5Cadmin",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6037,7 +6037,7 @@
       "name": "root_malformed_action_array",
       "note": "the root grant signs action ['read', 1]: an action is a string or a list of strings",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6134,7 +6134,7 @@
       "name": "root_resource_array",
       "note": "the root grant signs resource [CAL]: a resource is one string",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6230,7 +6230,7 @@
       "name": "rate_unicode_digit_window",
       "note": "the leaf's rate window 'PT١H' is not a valid duration",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6339,7 +6339,7 @@
       "name": "rate_huge_window",
       "note": "the leaf's rate window 'P99999999999999999999999' is not a valid duration",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6448,7 +6448,7 @@
       "name": "rate_zero_parent",
       "note": "the root allows no events; one event per 12000 days is still more",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6554,7 +6554,7 @@
       "name": "policy_nested_true_to_1",
       "note": "approval.required true restated as 1 is not the same JSON value",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -6663,7 +6663,7 @@
       "name": "long_valid_chain_six_links",
       "note": "six links (past the old five-link limit), each narrowing the resource and the window",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -9953,7 +9953,7 @@
       "name": "rate_longer_window_burst",
       "note": "240 per day under 10 per hour: the same average, but 240 could land in one hour",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10062,7 +10062,7 @@
       "name": "rate_shorter_window_burst",
       "note": "1 per minute under 10 per hour allows 60 in an hour",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10171,7 +10171,7 @@
       "name": "rate_shorter_window_fits",
       "note": "2 per 12 minutes under 10 per hour allows at most 10 in an hour",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10280,7 +10280,7 @@
       "name": "grant_proof_expires_passed",
       "note": "the root grant's own proof breaks a proof rule: expires 06:00, now 12:00",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10371,7 +10371,7 @@
       "name": "grant_proof_expires_not_a_time",
       "note": "the root grant's own proof breaks a proof rule: expires is not a protocol time",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10462,7 +10462,7 @@
       "name": "grant_proof_expires_null",
       "note": "the root grant's own proof breaks a proof rule: a present null expires is malformed",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10553,7 +10553,7 @@
       "name": "grant_proof_created_not_a_time",
       "note": "the root grant's own proof breaks a proof rule: space separator",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10643,7 +10643,7 @@
       "name": "grant_proof_created_number",
       "note": "the root grant's own proof breaks a proof rule: created is a number",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10733,7 +10733,7 @@
       "name": "grant_proof_created_null",
       "note": "the root grant's own proof breaks a proof rule: a present null created is malformed",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10823,7 +10823,7 @@
       "name": "grant_proof_purpose_authentication",
       "note": "the root grant's own proof breaks a proof rule: grant_proof_purpose_authentication",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -10913,7 +10913,7 @@
       "name": "grant_proof_unknown_cryptosuite",
       "note": "the root grant's own proof breaks a proof rule: grant_proof_unknown_cryptosuite",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11003,7 +11003,7 @@
       "name": "grant_proof_wrong_type",
       "note": "the root grant's own proof breaks a proof rule: grant_proof_wrong_type",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11093,7 +11093,7 @@
       "name": "grant_proof_expires_in_the_future",
       "note": "an expires that has not passed is fine",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11184,7 +11184,7 @@
       "name": "grant_proof_unbound_verification_method",
       "note": "the grant's proof names a key of another DID",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11274,7 +11274,7 @@
       "name": "grant_proof_set_ed_only",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: a one-member set",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11366,7 +11366,7 @@
       "name": "grant_proof_set_two_ed",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: two eddsa-jcs-2022 members",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11466,7 +11466,7 @@
       "name": "grant_proof_set_ed_plus_unknown_suite",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: an unknown cryptosuite in the set",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11566,7 +11566,7 @@
       "name": "grant_proof_set_three_members",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: three members",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11674,7 +11674,7 @@
       "name": "grant_proof_set_unbound_member",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: the ML-DSA member names a key of another DID",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11774,7 +11774,7 @@
       "name": "grant_proof_set_authentication_member",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: the ML-DSA member is for authentication",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11874,7 +11874,7 @@
       "name": "grant_proof_set_string_member",
       "note": "the root grant's proof set is not one eddsa-jcs-2022 plus one mldsa44: a member that is a string",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -11967,7 +11967,7 @@
       "name": "grant_proof_set_ml_member_without_its_key_is_refused",
       "note": "every proof on a grant verifies with a key the verifier knows: an ML-DSA-44 member whose key is not known refuses the grant",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12067,7 +12067,7 @@
       "name": "grant_issuer_array",
       "note": "a grant issuer is a DID string or {id}, never an array",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12159,7 +12159,7 @@
       "name": "link_parent_proof_value_null",
       "note": "parentProofValue: null",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12249,7 +12249,7 @@
       "name": "delegation_chain_falsy_object",
       "note": "delegationChain given as {} is not an absent chain",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12294,7 +12294,7 @@
       "name": "delegation_chain_falsy_string",
       "note": "delegationChain given as \"\" is not an absent chain",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12339,7 +12339,7 @@
       "name": "delegation_chain_falsy_zero",
       "note": "delegationChain given as 0 is not an absent chain",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12384,7 +12384,7 @@
       "name": "delegation_chain_falsy_false",
       "note": "delegationChain given as false is not an absent chain",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12429,7 +12429,7 @@
       "name": "grant_delegatee_number",
       "note": "intent.delegatee is 5",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12519,7 +12519,7 @@
       "name": "grant_delegatee_list",
       "note": "intent.delegatee is [\"did:key:z6MkscJVieQz8knMvRzR3GvBtnJt7i",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:key:z6MkkGRVaFR1d1HinnZwEjGEyRsqLrh2kfzTGu5TqFWGH4XN"
       ],
       "credential": {
@@ -12611,7 +12611,7 @@
       "name": "last_link_names_another_subject_key_unresolvable",
       "note": "the link names someone other than the leaf issuer; checked before any key lookup",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:web:root.example"
       ],
       "credential": {
@@ -12694,7 +12694,7 @@
       "name": "trusted_did_web_grant_bare_proof_no_key",
       "note": "the grant's proof is only {type}: refused by its own fields before any key lookup",
       "now": "2026-11-10T12:00:00Z",
-      "trustedRoots": [
+      "trustedRoot": [
         "did:web:root.example"
       ],
       "credential": {

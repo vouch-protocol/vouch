@@ -412,7 +412,7 @@ namespace attenuation {
 
 struct Options {
   // Not set: the caller anchors trust elsewhere. Set and empty: nobody.
-  std::optional<std::vector<std::string>> trusted_roots;
+  std::optional<std::vector<std::string>> trusted_root;
   std::vector<int64_t> revoked_indices;
   std::optional<int64_t> max_depth;
   std::optional<int64_t> max_cumulative_ttl_seconds;
@@ -442,10 +442,10 @@ inline Verdict validate_chain(const std::vector<std::string>& chain, const Optio
     detail::Json links = detail::Json::array();
     for (const auto& link : chain) links.push(detail::Json::parse(link));
     request.set("chain", links);
-    if (options.trusted_roots) {
+    if (options.trusted_root) {
       detail::Json roots = detail::Json::array();
-      for (const auto& root : *options.trusted_roots) roots.push(detail::Json::text(root));
-      request.set("trustedRoots", roots);
+      for (const auto& root : *options.trusted_root) roots.push(detail::Json::text(root));
+      request.set("trustedRoot", roots);
     }
     if (!options.revoked_indices.empty()) {
       detail::Json revoked = detail::Json::array();

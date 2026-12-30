@@ -176,7 +176,7 @@ class VouchNamesTest {
             one.key = AgentIdentity.publicKeyForIssuer((String) map(c.get("credential")).get("issuer"));
             assertNotNull(one.key, one.name);
             one.now = (String) c.get("now");
-            for (Object root : list(c.get("trustedRoots"))) {
+            for (Object root : list(c.get("trustedRoot"))) {
                 one.roots.add((String) root);
             }
             one.expected = c.get("expected") == null;
@@ -457,7 +457,7 @@ class VouchNamesTest {
                 credentials.add(Json.write(credential));
             }
             Map<String, String> trustedRoot = new HashMap<>();
-            for (String did : map(c.get("trustedRoots")).keySet()) {
+            for (String did : map(c.get("trustedRoot")).keySet()) {
                 trustedRoot.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
             assertTrue(VouchFleet.verifyDelegatedChain(credentials, trustedRoot).ok);

@@ -1279,7 +1279,7 @@
       "area": "delegation",
       "code": "malformed_delegation"
     },
-    "root issuer <DID> is not in trusted_roots": {
+    "root issuer <DID> is not in trusted_root": {
       "help": "The chain starts with an identity that is not one of the trusted starting points. Get a chain that starts with one of them, or ask the owner to decide whether to trust this one.",
       "area": "delegation",
       "code": "untrusted_principal"

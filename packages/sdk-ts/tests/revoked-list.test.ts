@@ -26,7 +26,7 @@ describe('the shared cases', () => {
   test.each(VECTOR.cases.map((c: Obj) => [c.name, c]))('%s', async (_name, given) => {
     const c = given as Obj;
     const result = await Verifier.verify(VECTOR.credential, undefined, 30, {
-      trustedRoot: VECTOR.trustedRoots,
+      trustedRoot: VECTOR.trustedRoot,
       keyResolver: (did: string) => VECTOR.resolvedKeys[did] ?? null,
       now: new Date(VECTOR.now),
       replayStore: false,

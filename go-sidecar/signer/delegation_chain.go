@@ -59,7 +59,7 @@ func VerifyDelegationChain(
 		"credential":       credential,
 		"now":              nowISO,
 		"clockSkewSeconds": clockSkewSeconds,
-		"trustedRoots":     roots,
+		"trustedRoot":      roots,
 		"resolvedKeys":     keys,
 	})
 	if err != nil {

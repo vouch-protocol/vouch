@@ -78,7 +78,7 @@ def test_untrusted_root_rejected():
     # No trusted root configured.
     result = verify_delegated_chain([grant, action], trusted_root={})
     assert not result.ok
-    assert "trusted_roots" in (result.reason or "")
+    assert "trusted_root" in (result.reason or "")
 
 
 def test_wrong_device_issuer_rejected():

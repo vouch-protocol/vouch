@@ -23,15 +23,15 @@ func TestAnEmptyTrustedRootsListIsSentAsAnEmptyList(t *testing.T) {
 		return out
 	}
 	named := request(WithTrustedRoot())
-	text, err := json.Marshal(named["trustedRoots"])
+	text, err := json.Marshal(named["trustedRoot"])
 	if err != nil || string(text) != "[]" {
 		t.Fatalf("WithTrustedRoot() sends %s (%v), want []", text, err)
 	}
-	if text, _ := json.Marshal(request(WithTrustedRootKeys(nil))["trustedRoots"]); string(text) != "[]" {
+	if text, _ := json.Marshal(request(WithTrustedRootKeys(nil))["trustedRoot"]); string(text) != "[]" {
 		t.Fatalf("WithTrustedRootKeys(nil) sends %s, want []", text)
 	}
-	if _, sent := request()["trustedRoots"]; sent {
-		t.Fatal("no roots option still sent a trustedRoots member")
+	if _, sent := request()["trustedRoot"]; sent {
+		t.Fatal("no roots option still sent a trustedRoot member")
 	}
 }
 

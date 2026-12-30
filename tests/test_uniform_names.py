@@ -28,9 +28,11 @@ import pytest
 import vouch
 from vouch import AgentIdentity, Verifier
 from vouch.credential import Credential
+from vouch.delegation.attenuation import validate_chain
 from vouch.crypto import data_integrity_hybrid
 from vouch.identity import fleet, root_of_trust
 from vouch.keys import generate_identity
+from vouch.profiles.reasoning.caveats import verify_capability
 from vouch.signer import Signer
 from vouch.verifier import verify_delegation_chain
 
@@ -210,6 +212,7 @@ def _other_names():
     roots += [verify_delegation_chain, AgentIdentity.verify, Credential.verify]
     roots += [fleet.verify_delegated_chain, verify_model, verify_safetensors]
     roots += [root_of_trust.verify_identity_chain, root_of_trust.verify_bundle]
+    roots += [validate_chain, verify_capability]
     switches = [SidecarClient.sign, sign_agent_card, sign_model, sign_safetensors]
     grants = [vouch.sign_intent, vouch.delegate, vouch.signed, vouch.sign_tools]
     for call in roots:

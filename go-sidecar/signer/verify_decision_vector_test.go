@@ -112,7 +112,7 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 		}
 		opts = append(opts, WithRequireSuites(suites...))
 	}
-	if v, ok := r["trustedRoots"]; ok {
+	if v, ok := r["trustedRoot"]; ok {
 		list, isList := v.([]any)
 		if !isList {
 			return nil, nil, false

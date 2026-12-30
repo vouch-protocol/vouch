@@ -1,6 +1,6 @@
 /*
  * Delegation chain verification for the demo, composed from the Vouch Protocol
- * WASM core. A credential is allowed only when the core (verifyWithRoots) accepts
+ * WASM core. A credential is allowed only when the core (verifyWithKeys) accepts
  * it and the step-by-step mirror finds nothing wrong, so an older published core
  * that lacks a rule still gives the right verdict. The
  * step-by-step mirror below follows the core's chain rules in the core's order
@@ -13,12 +13,15 @@ export type Core = {
   ed25519FromDidKey: (did: string) => string;
   verifyProof: (credentialJson: string, publicB64: string) => boolean;
   /** verify with the chain's trusted starting points (a JSON array of DIDs). */
-  verifyWithRoots: (
+  verifyWithKeys: (
     credentialJson: string,
-    publicB64: string,
+    ed25519PublicB64: string,
+    mldsa44PublicB64: string | null,
     nowIso: string,
     skewSeconds: number,
-    trustedRootsJson: string
+    trustedRootJson: string,
+    requirePostQuantum: boolean,
+    slhdsa128PublicB64: string | null,
   ) => string;
   validateDelegationChain: (requestJson: string) => string;
 };
@@ -358,7 +361,7 @@ function linkFieldsOk(link: Json): boolean {
 export async function verifyDelegationChain(
   core: Core,
   credential: Json,
-  trustedRoots: string[],
+  trustedRoot: string[],
   nowIso: string,
 ): Promise<string | null> {
   if (!isObject(credential)) return 'malformed_delegation';
@@ -398,7 +401,7 @@ export async function verifyDelegationChain(
   const ownDelegatee = isObject(subject.intent) ? subject.intent.delegatee : undefined;
   if (typeof ownDelegatee === 'string') principals.push(ownDelegatee);
   if (new Set(principals.map(principal)).size !== principals.length) return 'delegation_cycle';
-  if (!trustedRoots.includes(chain[0].issuer)) return 'untrusted_principal';
+  if (!trustedRoot.includes(chain[0].issuer)) return 'untrusted_principal';
   // Every grant is tied to its exact parent (only when each link carries its grant as an object).
   if (chain.every((link: Json) => isObject(link.parentCredential))) {
     const unbound = await bindingProblem(chain);
@@ -463,10 +466,10 @@ export type Verdict = {
 export async function verifyAction(
   core: Core,
   credential: Json,
-  trustedRoots: string[],
+  trustedRoot: string[],
   nowIso: string,
 ): Promise<Verdict> {
-  const chainReason = await verifyDelegationChain(core, credential, trustedRoots, nowIso);
+  const chainReason = await verifyDelegationChain(core, credential, trustedRoot, nowIso);
   let holderValid = false;
   let coreAccepts = false;
   let coreReason: string | null = null;
@@ -477,7 +480,16 @@ export async function verifyAction(
   } else {
     try {
       const r = JSON.parse(
-        core.verifyWithRoots(JSON.stringify(credential), pub, nowIso, SKEW_SECONDS, JSON.stringify(trustedRoots)),
+        core.verifyWithKeys(
+          JSON.stringify(credential),
+          pub,
+          null,
+          nowIso,
+          SKEW_SECONDS,
+          JSON.stringify(trustedRoot),
+          false,
+          null,
+        ),
       );
       holderValid = r.proofValid === true && r.timeValid === true;
       coreAccepts = r.valid === true;

@@ -1,5 +1,5 @@
 {
-  "description": "Encoded-size guard for delegation chains. For each case, copy the credential of `baseCase` in vector.json, set the value at `inflate.path` to `inflate.char` repeated `inflate.count` times, then evaluate verify_delegation_chain at that case's `now` with its `trustedRoots`. A chain whose compact JSON encoding (UTF-8) is larger than 1 MiB (1048576 bytes) is refused before any signature is checked, so the over-limit case reports the guard and the under-limit case reports the broken grant signature. There is no fixed depth limit.",
+  "description": "Encoded-size guard for delegation chains. For each case, copy the credential of `baseCase` in vector.json, set the value at `inflate.path` to `inflate.char` repeated `inflate.count` times, then evaluate verify_delegation_chain at that case's `now` with its `trustedRoot`. A chain whose compact JSON encoding (UTF-8) is larger than 1 MiB (1048576 bytes) is refused before any signature is checked, so the over-limit case reports the guard and the under-limit case reports the broken grant signature. There is no fixed depth limit.",
   "spec": "Specification 9.4",
   "version": "1.0",
   "maxChainBytes": 1048576,

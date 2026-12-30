@@ -169,7 +169,7 @@ final class VouchFleetTests: XCTestCase {
                 String(decoding: try JSONSerialization.data(withJSONObject: $0), as: UTF8.self)
             }
             var roots: [String: Data] = [:]
-            for did in (c["trustedRoots"] as! [String: Any]).keys {
+            for did in (c["trustedRoot"] as! [String: Any]).keys {
                 roots[did] = AgentIdentity.publicKeyForIssuer(did)
             }
             let result = VouchFleet.verifyDelegatedChain(creds, trustedRoot: TrustedRoot(roots))
@@ -264,6 +264,6 @@ final class VouchFleetTests: XCTestCase {
         XCTAssertEqual(policy.leaf?.resource, "https://x/a/1")
         XCTAssertEqual(
             VouchFleet.verifyDelegatedChain([grant, good], trustedRoot: [:]).reason,
-            "root issuer 'did:web:root.example' is not in trusted_roots")
+            "root issuer 'did:web:root.example' is not in trusted_root")
     }
 }

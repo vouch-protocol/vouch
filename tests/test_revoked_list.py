@@ -56,7 +56,7 @@ def test_the_shared_cases(case):
     # The same through the verifier people call.
     outcome = vouch.Verifier.verify(
         VECTOR["credential"],
-        trusted_root=VECTOR["trustedRoots"],
+        trusted_root=VECTOR["trustedRoot"],
         key_resolver=VECTOR["resolvedKeys"].get,
         now=datetime.fromisoformat(VECTOR["now"].replace("Z", "+00:00")),
         replay_store=False,

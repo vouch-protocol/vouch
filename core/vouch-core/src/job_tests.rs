@@ -420,7 +420,7 @@ fn a_hand_built_chain_with_a_job_below_the_root_is_refused_by_the_verifier() {
     let bent = resign(&bent, &helper);
     let roots = vec![owner.did.clone()];
     let opts = crate::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..Default::default()
     };
     let reason = crate::delegation::verify_delegation_chain_with(&bent, NOW, 0, &opts);
@@ -651,7 +651,7 @@ fn a_wrong_signer_on_the_card_is_not_the_owner() {
     let fake = card(&mallory, &agent);
     let roots = vec![owner.did.clone()];
     let opts = crate::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..Default::default()
     };
     let args = json!({"customer_id": "C1"});

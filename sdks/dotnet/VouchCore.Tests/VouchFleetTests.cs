@@ -155,7 +155,7 @@ public class VouchFleetTests
         {
             var creds = c.GetProperty("credentials").EnumerateArray().Select(x => x.GetRawText()).ToList();
             var roots = new Dictionary<string, string>();
-            foreach (var r in c.GetProperty("trustedRoots").EnumerateObject())
+            foreach (var r in c.GetProperty("trustedRoot").EnumerateObject())
             {
                 roots[r.Name] = AgentIdentity.PublicKeyForIssuer(r.Name)!;
             }
@@ -259,7 +259,7 @@ public class VouchFleetTests
         var policy = VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { TrustedRoot = roots, RequireAction = "write" });
         Assert.Equal("leaf intent.action != 'write'", policy.Reason);
         Assert.Equal("https://x/a/1", policy.Leaf!.Resource);
-        Assert.Equal($"root issuer '{root.Did}' is not in trusted_roots",
+        Assert.Equal($"root issuer '{root.Did}' is not in trusted_root",
             VouchFleet.VerifyDelegatedChain(new[] { grant, good }, new VerifyDelegatedChainOptions { TrustedRoot = new Dictionary<string, string>() }).Reason);
     }
 }

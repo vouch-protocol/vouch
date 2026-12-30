@@ -149,7 +149,7 @@ public enum VouchFleet {
         let result: FleetResult
         do {
             result = try VouchCore.verifyDelegatedChain(
-                credentials: credentials, trustedRoots: keys, options: options)
+                credentials: credentials, trustedRoot: keys, options: options)
         } catch {
             return .fail("\(error)")
         }

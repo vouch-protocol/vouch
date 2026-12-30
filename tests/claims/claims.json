@@ -7130,6 +7130,19 @@
       ]
     },
     {
+      "id": "cl-fleet-refusal-names-trusted-root",
+      "source": "CHANGELOG.md",
+      "text": "The fleet check's refusal now reads `root issuer <DID> is not in trusted_root`.",
+      "tests": [
+        "tests/test_fleet.py::test_untrusted_root_rejected",
+        "core/vouch-core/src/fleet.rs::trust_identity_and_proofs_come_first"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-the-fleet-checks-in-python-and-typescript-first-make",
       "source": "CHANGELOG.md",
       "text": "The fleet checks in Python and TypeScript first make sure that each credential was given to the one who signed the next.",
