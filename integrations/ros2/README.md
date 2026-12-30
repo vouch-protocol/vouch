@@ -100,11 +100,12 @@ way to see the gate work.
 ```bash
 # Terminal 1: make the test keys, then start the gate trusting them.
 ros2 run vouch_ros2 vouch_gate_selftest keygen /tmp/planner.json \
-    --operators-out /tmp/operators.json > /tmp/trusted.json
+    --operators-out /tmp/operators.json --mldsa-keys-out /tmp/mldsa.json > /tmp/trusted.json
 mkdir -p /tmp/status-lists
 ros2 launch vouch_ros2 vouch_action_gate.launch.py \
     trusted_planners_json:="$(cat /tmp/trusted.json)" \
     trusted_operators_json:="$(cat /tmp/operators.json)" \
+    mldsa_keys_json:="$(cat /tmp/mldsa.json)" \
     status_list_dir:=/tmp/status-lists
 
 # Terminal 2: send the test requests and see what the gate did.
@@ -131,7 +132,7 @@ from vouch import Signer, generate_identity
 from vouch_ros2 import sign_action_request
 
 planner_id = generate_identity()          # a did:key; save it, do not regenerate
-planner = Signer(private_key=planner_id.private_key_jwk, did=planner_id.did)
+planner = Signer.from_keypair(planner_id)  # both keys: Ed25519 and ML-DSA
 
 request = sign_action_request(
     planner,
@@ -398,6 +399,7 @@ on a message it could not understand.
 | `request.max_valid_seconds` | `60` | Longest validity window a request may have, at most 43200 (12 hours), so every accepted request is accepted once. |
 | `request.clock_skew_seconds` | `30` | Clock difference allowed when checking windows. |
 | `request.trusted_operators_json` | `""` | JSON `{"<operator DID>": "<public key>"}`: operators whose grants let planners in. |
+| `request.mldsa_keys_json` | `""` | JSON `{"<DID>": "<ML-DSA public key>"}` for every planner, operator and planner under a grant. Requests and grants carry two signatures, Ed25519 and ML-DSA, and a did:key names only its Ed25519 key, so the gate checks the second one with the key given here. `vouch whoami --mldsa-key` prints it. Listing a key trusts nobody new. |
 | `request.max_grant_valid_seconds` | `86400` | Longest validity window a grant may have. |
 | `request.status_list_dir` | `""` | Synced copies of status lists, read before the network. |
 | `request.fetch_status_lists` | `true` | Fetch a status list over HTTPS when no copy is on disk. |
@@ -405,8 +407,8 @@ on a message it could not understand.
 | `request.max_unauthenticated_denials_per_second` | `50.0` | Denials of requests no trusted signer signed, recorded one by one per second (bursts of twice that); past it they are counted in one `denials_suppressed` entry. |
 | `request.replay_store_path` | `""` | File that remembers accepted requests across restarts (see above for the default). |
 | `identity.did` | `""` | The robot's DID. |
-| `identity.private_key_jwk` | `""` | Ed25519 private key JWK that signs the attestation. |
-| `identity.private_key_file` | `""` | A file holding that JWK instead (keep it `0600`). |
+| `identity.private_key_jwk` | `""` | The robot's Vouch Protocol key file, as text, with both of its keys (Ed25519 and ML-DSA): the robot signs its attestation with two signatures. `vouch keys convert --from-keystore <DID> --out robot.key` writes one. |
+| `identity.private_key_file` | `""` | A file holding that key file instead (keep it `0600`). |
 | `blackbox.key_hex` | `""` | 32-byte AES-256 key, as 64 hex characters. |
 | `blackbox.key_file` | `""` | A file holding that hex key instead. |
 | `blackbox.log_path` | `""` | Append each black-box entry here as JSONL. |

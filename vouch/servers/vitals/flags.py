@@ -141,8 +141,8 @@ def add_arguments(parser: Any) -> None:
         help="With --counter: the ML-DSA public key of a --trusted-authority that owns job "
         "cards counted here (repeat for several). A did:key names its Ed25519 key alone; with "
         "this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under "
-        "this key. The owner prints it with vouch whoami --mldsa-key. Without it, the key the "
-        "card names is used",
+        "this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are "
+        "counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
     )
     parser.add_argument(
         "--data-dir",

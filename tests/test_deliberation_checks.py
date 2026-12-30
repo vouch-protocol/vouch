@@ -17,7 +17,8 @@ import pytest
 import vouch.profiles.reasoning.deliberation as d
 from vouch import Signer, generate_identity
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head
-from vouch.crypto import data_integrity
+from vouch.crypto import data_integrity, multikey
+from vouch.crypto.data_integrity_hybrid import build_proof_set, generate_mldsa_keypair
 from vouch.profiles.reasoning import build_escrow_receipt
 from vouch.timefmt import ProtocolTimeError
 
@@ -51,6 +52,8 @@ class Party:
         self.key = kp.public_key_jwk
         self.signer = Signer(private_key=kp.private_key_jwk, did=kp.did)
         self.did = kp.did
+        # The ML-DSA key an escrow signs its receipts with, next to Ed25519.
+        self.mldsa_public, self.mldsa_secret = generate_mldsa_keypair()
 
     def sign(self, credential):
         """Sign again after a member was changed by hand."""
@@ -851,13 +854,26 @@ def test_an_unknown_class_rule_is_an_error(agent, boss, value):
 # -- the witness -------------------------------------------------------------
 
 
-def escrow_receipt(escrow, agent, intent, when, **change):
-    return build_escrow_receipt(
+def escrow_receipt(escrow, agent, intent, when, post_quantum=True, **change):
+    """A receipt from ``escrow`` with both proofs (Ed25519 and ML-DSA-44), or
+    with the Ed25519 proof alone when ``post_quantum`` is False."""
+    receipt = build_escrow_receipt(
         escrow.signer,
         agent_did=change.get("agent_did", agent.did),
         committed_digest=change.get("digest", d.announcement_digest(intent)),
         deposited_at=when,
+        post_quantum=False,
     )
+    if not post_quantum:
+        return receipt
+    body = {k: v for k, v in receipt.items() if k != "proof"}
+    body["proof"] = build_proof_set(
+        body,
+        ed25519_private_key=escrow.signer._raw_priv,
+        ed25519_verification_method=escrow.signer.verification_method_id(),
+        mldsa_secret_key=escrow.mldsa_secret,
+    )
+    return body
 
 
 def log_receipt(log_party, intent, when, entries=3):
@@ -880,7 +896,11 @@ def by_seen_at_text(other, agent, intent, when):
 
 def by_escrow(other, agent, intent, when):
     receipt = escrow_receipt(other, agent, intent, when)
-    return {"escrow_receipt": receipt, "escrow_public_key": other.key}
+    return {
+        "escrow_receipt": receipt,
+        "escrow_public_key": other.key,
+        "escrow_mldsa_public_key": other.mldsa_public,
+    }
 
 
 def by_log(other, agent, intent, when):
@@ -1118,7 +1138,14 @@ def test_the_agent_is_not_its_own_witness(agent, boss, other):
     )
     alias.signer._raw_priv = agent.signer._raw_priv
     receipt = escrow_receipt(alias, agent, intent, ago(DAY + 5))
-    got = check(agent, execution, intent, escrow_receipt=receipt, escrow_public_key=agent.key)
+    got = check(
+        agent,
+        execution,
+        intent,
+        escrow_receipt=receipt,
+        escrow_public_key=agent.key,
+        escrow_mldsa_public_key=agent.mldsa_public,
+    )
     assert got == "window_not_witnessed"
 
 
@@ -1129,7 +1156,14 @@ def test_an_escrow_receipt_for_something_else(agent, boss, other):
     good = escrow_receipt(other, agent, intent, when)
 
     def ask(receipt, key=other.key):
-        return check(agent, execution, intent, escrow_receipt=receipt, escrow_public_key=key)
+        return check(
+            agent,
+            execution,
+            intent,
+            escrow_receipt=receipt,
+            escrow_public_key=key,
+            escrow_mldsa_public_key=other.mldsa_public,
+        )
 
     assert ask(good) is None
     assert ask(good, key=None) == "escrow_receipt_invalid"
@@ -1150,6 +1184,89 @@ def test_an_escrow_receipt_for_something_else(agent, boss, other):
     ):
         receipt = escrow_receipt(other, agent, intent, when, digest=digest)
         assert ask(receipt) == "escrow_digest_mismatch"
+
+
+@pytest.mark.post_quantum_default
+def test_the_escrow_receipt_needs_both_proofs(agent, boss, other):
+    """Both proofs of the escrow's receipt are checked, the ML-DSA one under
+    the escrow's ML-DSA key. The Ed25519 proof alone is taken only with
+    require_post_quantum=False and no ML-DSA key given."""
+    intent = announce(agent, boss)
+    execution = run(agent, intent)
+    when = ago(DAY + 5)
+    dual = escrow_receipt(other, agent, intent, when)
+    stripped = dict(dual, proof=dual["proof"][0])
+    alone = escrow_receipt(other, agent, intent, when, post_quantum=False)
+    wrong = generate_mldsa_keypair()[0]
+
+    def ask(receipt, ml=None, **extra):
+        return check(
+            agent,
+            execution,
+            intent,
+            escrow_receipt=receipt,
+            escrow_public_key=other.key,
+            escrow_mldsa_public_key=ml,
+            **extra,
+        )
+
+    as_text = multikey.encode_mldsa_public(other.mldsa_public)
+    for ml in (other.mldsa_public, as_text):
+        assert ask(dual, ml) is None
+        assert ask(dual, ml, require_post_quantum=False) is None
+        assert ask(dual, ml, require_post_quantum=None) is None
+        # A known key always needs its proof.
+        assert ask(stripped, ml) == "escrow_receipt_invalid"
+        assert ask(stripped, ml, require_post_quantum=False) == "escrow_receipt_invalid"
+        assert ask(alone, ml, require_post_quantum=False) == "escrow_receipt_invalid"
+    # With no ML-DSA key: refused by default, taken with the opt-out.
+    assert ask(alone) == "escrow_receipt_invalid"
+    assert ask(alone, require_post_quantum=True) == "escrow_receipt_invalid"
+    assert ask(stripped) == "escrow_receipt_invalid"
+    assert ask(alone, require_post_quantum=False) is None
+    assert ask(stripped, require_post_quantum=False) is None
+    # An ML-DSA proof that nobody can check fails, also with the opt-out.
+    assert ask(dual) == "escrow_receipt_invalid"
+    assert ask(dual, require_post_quantum=False) == "escrow_receipt_invalid"
+    assert ask(dual, wrong) == "escrow_receipt_invalid"
+    assert d.verify_execution(
+        execution,
+        intent,
+        agent.key,
+        now=NOW,
+        escrow_receipt=alone,
+        escrow_public_key=other.key,
+        require_post_quantum=False,
+    ) == (True, execution["credentialSubject"])
+    assert d.verify_execution(
+        execution, intent, agent.key, now=NOW, escrow_receipt=alone, escrow_public_key=other.key
+    ) == (False, None)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "z" + "1" * 40,
+        multikey.encode_ed25519_public(bytes(32)),
+        "u",
+        b"short",
+        5,
+        {"key": "u"},
+    ],
+)
+def test_an_escrow_mldsa_key_that_is_not_one_is_an_error(agent, boss, bad):
+    intent = announce(agent, boss)
+    execution = run(agent, intent)
+    with pytest.raises(d.DeliberationError, match="escrow_mldsa_public_key must be an ML-DSA"):
+        check(agent, execution, intent, escrow_mldsa_public_key=bad)
+
+
+@pytest.mark.parametrize("bad", [1, 0, "true", []])
+def test_require_post_quantum_takes_true_false_or_none(agent, boss, bad):
+    intent = announce(agent, boss)
+    execution = run(agent, intent)
+    with pytest.raises(d.DeliberationError, match="require_post_quantum is True, False or None"):
+        check(agent, execution, intent, require_post_quantum=bad)
 
 
 def test_a_log_receipt_for_something_else(agent, boss, other):

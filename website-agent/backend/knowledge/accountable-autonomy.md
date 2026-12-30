@@ -122,6 +122,12 @@ reason = check_execution(ex, intent, k.public_key_jwk,
 # None, or challenge_window_not_elapsed / vetoed
 ```
 
+If you pass an `escrow_receipt` to `check_execution`, pass the escrow's
+ML-DSA key too, as `escrow_mldsa_public_key=` (TypeScript
+`escrowMldsaPublicKey`). The receipt needs both signatures. A receipt with the
+Ed25519 signature alone is taken only with `require_post_quantum=False`
+(TypeScript `requirePostQuantum: false`) and no escrow ML-DSA key.
+
 Structured reasons: `challenge_window_not_elapsed`, `closed_in_future`,
 `window_missing`, `window_not_witnessed`, `class_below_minimum`, `vetoed`,
 `veto_not_checked:issuer=<did>` (a veto names that person and the key you gave

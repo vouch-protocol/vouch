@@ -26,8 +26,6 @@ DEFAULTS: List[Tuple[str, str, str]] = [
     ("vouch.signer", "Signer.sign_status_list", "post_quantum"),
     ("vouch.agent", "AgentIdentity.sign", "post_quantum"),
     ("vouch.agent", "AgentIdentity.delegate", "post_quantum"),
-    ("vouch.agent", "AgentIdentity.helper", "post_quantum"),
-    ("vouch.agent", "AgentIdentity.sign_call", "post_quantum"),
     ("vouch.agent", "AgentIdentity.verify", "require_post_quantum"),
     ("vouch.autosign", "sign_intent", "post_quantum"),
     ("vouch.autosign", "_sign_under", "post_quantum"),
@@ -102,6 +100,8 @@ DEFAULTS: List[Tuple[str, str, str]] = [
     ("vouch.profiles.reasoning", "verify_reasoned_action", "require_post_quantum"),
     ("vouch.heartbeat.intent", "verify_escrow_receipt", "require_post_quantum"),
     ("vouch.heartbeat.intent", "verify_intent_freshness", "require_post_quantum"),
+    ("vouch.profiles.reasoning.deliberation", "check_execution", "require_post_quantum"),
+    ("vouch.profiles.reasoning.deliberation", "verify_execution", "require_post_quantum"),
     ("vouch.guard._freshness", "intent_refusal", "require_post_quantum"),
     ("vouch.did.webvh", "create_log", "post_quantum"),
     # Robot credentials: every builder signs both proofs and every check needs them.

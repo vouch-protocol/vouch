@@ -269,13 +269,12 @@ Without `limits`, give `tools=` and the prompt gives a draft card for the owner 
 Under the card, a lead makes helpers and each one signs calls in one line:
 
 ```python
-helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card,
-                     post_quantum=False)
-request = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=False)
+helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)   # on the tool's server
 ```
 
-- Helper calls are Ed25519 for now, because helpers are made while the job runs and no guard can pin their ML-DSA keys ahead of time. Pass `post_quantum=False` to `helper` and `sign_call`, pin the owner in `trust.keys`, and set `"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}` in the guard's policy.
+- `helper` and `sign_call` sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key. Pin the owner with both keys in the guard's `trust.keys`. Nothing else to set: such a call is taken only under that owner's card. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`.
 - `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
 - `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
 - `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.

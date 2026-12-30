@@ -1196,6 +1196,8 @@ request := must(helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"
 decision := guard.CheckCall(request, signer.CheckCallOptions{LivePass: pass}) // at the tool's server; run the tool with request["arguments"]
 ```
 
+A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `PostQuantum: signer.Bool(true)` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof. When a call fails because the policy pins no ML-DSA key for a did:key it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is told no more than before.
+
 The lead keeps the card it was given once, so its next `Helper` or `SignCall` needs no `ParentChain`. `CheckCall` works out the resource from the arguments that came, so changed arguments are refused. Pass what else came with the call, such as the live pass, in `CheckCallOptions`. `IssueReplica` gives back the replica and the chain it works under, root first: the replica grant alone, or under a card the whole chain with the replica grant last. The replica remembers that chain. Under a card it may make helpers, never another replica.
 
 ### More examples

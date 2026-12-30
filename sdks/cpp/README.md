@@ -1139,6 +1139,8 @@ vouch::Decision decision = guard.check_call(request);  // never throws
 // On a yes, run the tool with exactly the request's "arguments".
 ```
 
+A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Set `post_quantum = true` in `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+
 Give the card once: after `helper` or `sign_call` worked with `parent_credential`, the agent keeps the card, and later calls need none. A helper is made only under a job card. When the server needs a live session, pass the live pass with the call: `vouch::CheckCallOptions with; with.live_pass = pass_json; guard.check_call(request, with);`. For a card counted at a vitals service, that is the job pass, with the session proof in `with.session_proof`.
 
 A helper remembers its whole chain, so its own `sign`, `sign_call` and `helper` need no parent credential, and a helper of a helper counts against the same card. A helper may do only what its maker may. A call that is off the card, or outside the helper's grant, is not signed: the error says which tools it may use. A copy of an agent (`issue_replica`) gives back the copy as a `vouch::AgentIdentity` with its grant, `auto [copy, grant] = agent.issue_replica("read", "crm", "customers");`, and the copy remembers its grant too.

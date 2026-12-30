@@ -11,7 +11,9 @@ own verify call, with its own defaults, and must give the same verdict.
 
 The verdict is ``{"valid": true}``, ``{"valid": false, "reason": ...}``, or
 ``{"error": ...}`` where the verifier raises (no ML-DSA key known for an
-ML-DSA proof: ``missing_mldsa_key``).
+ML-DSA proof: ``missing_mldsa_key``). The Python verdict comes from
+``vouch.verifier.Verifier.verify``, which raises there; the one-line
+``vouch.verify`` refuses it instead.
 
 ML-DSA signatures are randomized, so every run writes new keys and proofs,
 and each run's output is an equally good vector. ``replay`` below is also
@@ -31,7 +33,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..",
 
 from vouch import AgentIdentity  # noqa: E402
 from vouch.crypto import data_integrity, data_integrity_hybrid, multikey  # noqa: E402
-from vouch.verifier import MissingMLDSAKeyError, verify  # noqa: E402
+from vouch.verifier import MissingMLDSAKeyError, Verifier  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SIGNED_AT = datetime(2026, 12, 28, 12, 0, 0, tzinfo=timezone.utc)
@@ -53,7 +55,7 @@ def replay(case: Dict[str, Any], opt_out: bool) -> Dict[str, Any]:
     if opt_out:
         options["require_post_quantum"] = False
     try:
-        outcome = verify(copy.deepcopy(case["credential"]), **options)
+        outcome = Verifier.verify(copy.deepcopy(case["credential"]), **options)
     except MissingMLDSAKeyError:
         return {"error": "missing_mldsa_key"}
     except ValueError as e:

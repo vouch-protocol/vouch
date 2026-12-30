@@ -401,13 +401,13 @@ func proofCount(t *testing.T, document any) int {
 	return 0
 }
 
-func TestJobCallsHelperAndSignCallSignWithBothKeysUnlessToldOtherwise(t *testing.T) {
+func TestJobCallsHelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise(t *testing.T) {
 	signer.RealPQDefaults(t)
 	for _, c := range []struct {
 		name   string
 		choice *bool
 		proofs int
-	}{{"default", nil, 2}, {"off", signer.Bool(false), 1}} {
+	}{{"default", nil, 1}, {"on", signer.Bool(true), 2}, {"off", signer.Bool(false), 1}} {
 		f := newJobFamily(t, jobPrompt, true)
 		options := underCard(f)
 		options.PostQuantum = c.choice
@@ -428,5 +428,107 @@ func TestJobCallsHelperAndSignCallSignWithBothKeysUnlessToldOtherwise(t *testing
 		if got := proofCount(t, links[len(links)-1].(map[string]any)["parentCredential"]); got != c.proofs {
 			t.Fatalf("%s: the helper's grant carries %d proofs, want %d", c.name, got, c.proofs)
 		}
+	}
+}
+
+// TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased: under
+// the default policy, with only the owner pinned with both keys, a helper's
+// call under the owner's card runs. An Ed25519-only call under no card, from
+// a trusted did:key root with no ML-DSA pin, is refused, and the log says how
+// to pin it. The helper's call is refused when the guard does not pin the
+// owner.
+func TestJobCallsHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased(t *testing.T) {
+	signer.RealPQDefaults(t)
+	f := newJobFamily(t, jobPrompt, true)
+	pin := func(agent *signer.AgentIdentity) map[string]any {
+		ed, err := agent.Signer().PublicKeyMultikey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		ml, err := agent.Signer().PublicKeyMLDSAMultikey()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return map[string]any{"ed25519": ed, "mldsa": ml}
+	}
+	// A root of its own, with both keys, that signs under no card.
+	root, err := signer.NewAgentIdentity("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	guardWith := func(keys map[string]any) *signer.Guard {
+		doc := map[string]any{
+			"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+			"trust": map[string]any{"roots": []any{f.owner.DID(), root.DID()}, "keys": keys},
+		}
+		guard, err := loadPolicy(t, doc).Guard(
+			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)),
+			signer.WithGuardClock(time.Now),
+			signer.WithGuardLog(func(line string, _ signer.GuardDecision) { lines = append(lines, line) }),
+			signer.WithGuardJobStore(f.store),
+		)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return guard
+	}
+	guard := guardWith(map[string]any{f.owner.DID(): pin(f.owner)})
+	helper, err := f.agent.Helper([]string{"crm_lookup"}, underCard(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const alone = "the call under the job card is signed with Ed25519 alone"
+	d := guard.CheckCall(request, signer.CheckCallOptions{})
+	if !d.Allowed || d.Note != alone {
+		t.Fatalf("the helper's call under the default policy: %+v", d)
+	}
+	if last := lines[len(lines)-1]; !strings.HasSuffix(last, " ["+alone+"]") {
+		t.Fatalf("the log line: %s", last)
+	}
+	// An Ed25519-only call under no card, from a trusted did:key root with no
+	// ML-DSA pin: refused, and the log says how to pin its key.
+	plain, err := root.Sign(signer.SignOptions{
+		Intent:      map[string]any{"action": "crm_lookup", "target": guardTarget, "resource": "db:customers"},
+		PostQuantum: signer.Bool(false),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d = guard.Check(plain, call("crm_lookup", "db:customers"))
+	lead := root.DID()
+	pinNote := "post-quantum checks are on, and the policy pins no ML-DSA key for " + lead +
+		": a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: \"" + lead +
+		"\": {\"ed25519\": \"" + strings.TrimPrefix(lead, "did:key:") +
+		"\", \"mldsa\": \"<its ML-DSA public key, starting with u>\"}"
+	if d.Allowed || d.Reason != signer.GuardReasonDidNotVerify || d.Note != pinNote {
+		t.Fatalf("an Ed25519-only call under no card: %+v", d)
+	}
+	if last := lines[len(lines)-1]; !strings.HasSuffix(last, " ["+pinNote+"]") {
+		t.Fatalf("the log line: %s", last)
+	}
+	// Signed with both keys and the root pinned, the same call runs: the rule
+	// above is what refused it.
+	dual, err := root.Sign(signer.SignOptions{
+		Intent: map[string]any{"action": "crm_lookup", "target": guardTarget, "resource": "db:customers"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	both := guardWith(map[string]any{f.owner.DID(): pin(f.owner), lead: pin(root)})
+	if d := both.Check(dual, call("crm_lookup", "db:customers")); !d.Allowed {
+		t.Fatalf("a call with both proofs from a pinned root: %+v", d)
+	}
+	// The same helper's call, when the guard does not pin the owner.
+	again, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C2"}, signer.SignCallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := guardWith(map[string]any{}).CheckCall(again, signer.CheckCallOptions{}); d.Allowed {
+		t.Fatalf("a helper's call when the guard does not pin the owner: %+v", d)
 	}
 }

@@ -403,6 +403,10 @@
     "meaning": "The credential carries an ML-DSA proof, and the verifier has no ML-DSA key for the issuer. A did:key names only the Ed25519 key.",
     "fix": "Publish the ML-DSA key in the issuer's DID document, or pin it in trust.keys under mldsa."
   },
+  "the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>": {
+    "meaning": "The ML-DSA proof is of one level (ML-DSA-44 or ML-DSA-65) and the issuer's ML-DSA key is of another, so the key cannot check it.",
+    "fix": "Check it with the issuer's ML-DSA key of the level the proof names, or ask the issuer which key it signs with."
+  },
   "the signature does not verify": {
     "meaning": "The signature does not match the credential and the issuer's key. The credential was changed after signing, or signed with another key.",
     "fix": "Send the credential unchanged, signed with the issuer's current key."

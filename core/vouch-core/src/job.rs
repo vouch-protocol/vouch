@@ -252,23 +252,23 @@ pub struct Card {
     /// seconds on, only these lines. Only on a card counted at a vitals.
     pub offline: Vec<Offline>,
     /// The owner's ML-DSA public key, as a Multikey, when the owner signs
-    /// with one. The card then carries two proofs, Ed25519 and ML-DSA-44, and
+    /// with one. The card then carries two proofs, Ed25519 and ML-DSA, and
     /// so must every yes and stop for it.
     pub mldsa: Option<String>,
 }
 
 /// Where a card names its owner's ML-DSA key (`policy.job`).
-pub const MLDSA44_MEMBER: &str = "mldsaPublicKey";
+pub const CARD_MLDSA_MEMBER: &str = "mldsaPublicKey";
 
-/// The owner's ML-DSA key as a card names it: a Multikey of the
-/// ML-DSA-44 codec, the form a trust pin takes.
+/// The owner's ML-DSA key as a card names it: an ML-DSA Multikey, the form
+/// a trust pin takes.
 fn read_mldsa(value: Option<&Value>) -> Result<Option<String>> {
     match value {
         None => Ok(None),
         Some(v) => match crate::decision::mldsa_key_from_json(v) {
             Some(_) => Ok(v.as_str().map(String::from)),
             None => Err(bad(format!(
-                "\"{MLDSA44_MEMBER}\" must be the owner's ML-DSA public key, as a Multikey"
+                "\"{CARD_MLDSA_MEMBER}\" must be the owner's ML-DSA public key, as a Multikey"
             ))),
         },
     }
@@ -827,7 +827,7 @@ impl Card {
                 "countedAt",
                 "watchedBy",
                 "offline",
-                MLDSA44_MEMBER,
+                CARD_MLDSA_MEMBER,
             ],
         )
         .map_err(|_| {
@@ -886,7 +886,7 @@ impl Card {
             vitals,
             watched_by,
             offline,
-            mldsa: read_mldsa(members.get(MLDSA44_MEMBER))?,
+            mldsa: read_mldsa(members.get(CARD_MLDSA_MEMBER))?,
         })
     }
 
@@ -910,7 +910,7 @@ impl Card {
             );
         }
         if let Some(key) = &self.mldsa {
-            out[MLDSA44_MEMBER] = json!(key);
+            out[CARD_MLDSA_MEMBER] = json!(key);
         }
         out
     }
@@ -2398,15 +2398,15 @@ fn issue_json(request: &Value) -> Result<Value> {
             "ownerDid",
             "agentDid",
             "target",
-            MLDSA44_MEMBER,
+            CARD_MLDSA_MEMBER,
         ],
     )?;
-    let mldsa = match m.get(MLDSA44_MEMBER) {
+    let mldsa = match m.get(CARD_MLDSA_MEMBER) {
         None | Some(Value::Null) => None,
         Some(Value::String(key)) => Some(key.as_str()),
         Some(_) => {
             return Err(bad(format!(
-                "\"{MLDSA44_MEMBER}\" must be the owner's ML-DSA public key, as a Multikey"
+                "\"{CARD_MLDSA_MEMBER}\" must be the owner's ML-DSA public key, as a Multikey"
             )))
         }
     };

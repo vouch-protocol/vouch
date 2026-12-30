@@ -347,6 +347,9 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
             .filter(|_| suites.contains(&SLHDSA128_SUITE));
         issue_credential_set_with(&req, &keys.ed25519, ml, slh)?
     };
+    // Signing copied the secret keys onto the stack: wipe those copies before
+    // the answer is built.
+    crate::identity::scrub_stack();
     valid_now(&credential, now)?;
     s.check_amount()?;
     Ok(json!({ "credential": handed_on(&s, credential)? }))

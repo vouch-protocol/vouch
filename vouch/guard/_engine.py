@@ -670,6 +670,14 @@ class Guard:
         self._named = frozenset(set(trust.issuers) | set(trust.keys) | set(trust.roots))
         # The log notes that name a rule of this policy with an except.
         self._fence_notes = _fence_notes(policy.rules)
+        # The notes that name a did:key this policy trusts with no ML-DSA key
+        # pinned: the owner's own text, so a refused line shows them as written.
+        self._pin_notes = frozenset(
+            _no_pin_note(did)
+            for did in self._named
+            if did.startswith("did:key:z6Mk")
+            and (trust.keys.get(did) is None or not trust.keys[did].mldsa)
+        )
         self._deny_lines = RepeatedLines(logger)
         _forksafe.track(self)
 
@@ -1133,7 +1141,10 @@ class Guard:
         # 6. Verify, without marking. ``list_ends`` keeps, for each status list
         # used, the last moment it counts, to judge it again below.
         list_ends: Dict[str, int] = {}
-        refusal, passport, keys = self._verified(credential, claimed, tier, text, listed, list_ends)
+        card_pinned = _card_owner_pinned(credential, p.trust.keys)
+        refusal, passport, keys = self._verified(
+            credential, claimed, tier, text, listed, list_ends, card_pinned
+        )
         verified_key, verified_mldsa = keys if keys is not None else (None, None)
         if refusal is not None:
             return _with(refusal, issuer=printable)
@@ -1334,8 +1345,18 @@ class Guard:
         job: Optional[Dict[str, Any]] = None
         job_done: Dict[str, Any] = {}
         if _maybe_job(credential, call):
-            job = self._job_step(credential, call, target or "", spend, job_done)
+            job = self._job_step(credential, call, target or "", spend, job_done, card_pinned)
             if job.get("next") == "done":
+                if not job.get("job") and card_pinned:
+                    # A call let through on its card's pinned owner must be
+                    # one the card's lines decide.
+                    return _deny(
+                        REASON_DID_NOT_VERIFY,
+                        DETAIL_FAILED,
+                        passport=passport,
+                        issuer=printable,
+                        note=NOTE_NOT_THE_CARDS,
+                    )
                 if not job.get("job"):
                     job = None
                 elif not (job.get("decision") or {}).get("allowed"):
@@ -1361,7 +1382,9 @@ class Guard:
             if refusal is None:
                 refusal = late()
         else:
-            refusal = self._job_steps(job, job_done, credential, call, target or "", spend, late)
+            refusal = self._job_steps(
+                job, job_done, credential, call, target or "", spend, late, card_pinned
+            )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
 
@@ -1379,15 +1402,18 @@ class Guard:
         target: str,
         spend: bool,
         done: Mapping[str, Any],
+        card_pinned: bool = False,
     ) -> Dict[str, Any]:
-        """The core's next job step for a verified credential."""
+        """The core's next job step for a verified credential. ``card_pinned``
+        says the call was let through on its card's pinned owner: the card's
+        owner is then checked against the pinned owners too."""
         from vouch.job import _rules as job_rules
 
         store = self._job_store
         # credential.requirePostQuantumJobCards: the owners pinned with an
         # ML-DSA key, each with that key.
         pinned = None
-        if self._policy.credential.require_post_quantum_job_cards:
+        if self._policy.credential.require_post_quantum_job_cards or card_pinned:
             keys = self._policy.trust.keys
             pinned = {did: k.mldsa for did, k in keys.items() if k.mldsa}
         try:
@@ -1420,6 +1446,7 @@ class Guard:
         target: str,
         spend: bool,
         late: Any,
+        card_pinned: bool = False,
     ) -> Optional[Decision]:
         """Do what the core says, one step at a time, until it answers. A
         refusal from the mark or the late checks ends the call there. A call
@@ -1455,7 +1482,7 @@ class Guard:
                 counted = step.get("check") or {}
             else:
                 break
-            step = self._job_step(credential, call, target, spend, done)
+            step = self._job_step(credential, call, target, spend, done, card_pinned)
         return _deny(
             "job counter unavailable",
             "the job steps did not end",
@@ -1624,17 +1651,25 @@ class Guard:
         text: Optional[str] = None,
         listed: Optional[str] = None,
         list_ends: Optional[Dict[str, int]] = None,
+        card_pinned: Optional[bool] = None,
     ) -> Tuple[Optional[Decision], Any, Any]:
         """(None, passport, (the Ed25519 key it verified under, and the
         ML-DSA key too or None)) when ``credential`` verifies and names
-        ``claimed`` as its issuer, else (the refusal, None, None). ``listed`` is this server's revoked list. Nothing is marked
-        used. ``list_ends`` is filled with the last moment each status list
-        used still counts: its own end, or the tier's ``statusMaxAge``,
-        whichever comes first."""
+        ``claimed`` as its issuer, else (the refusal, None, None).
+        ``listed`` is this server's revoked list. Nothing is marked used.
+        ``list_ends`` is filled with the last moment each status list used
+        still counts: its own end, or the tier's ``statusMaxAge``, whichever
+        comes first. ``card_pinned`` says whether the call's chain starts
+        with a job card from a pinned owner (worked out here when None)."""
         from vouch import verifier as v
 
         p = self._policy
         pinned = p.trust.keys
+        if card_pinned is None:
+            card_pinned = _card_owner_pinned(credential, pinned)
+        # Only a call under a card from a pinned owner may carry the Ed25519
+        # proof alone; every other call follows the policy.
+        post_quantum = p.credential.require_post_quantum and not card_pinned
         ml_keys = {did: key.mldsa for did, key in pinned.items() if key.mldsa}
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
@@ -1679,7 +1714,7 @@ class Guard:
                 moment=self._now(),
                 clock=self._now,
                 skew=p.credential.clock_skew,
-                require_post_quantum=p.credential.require_post_quantum,
+                require_post_quantum=post_quantum,
                 require_suites=p.credential.require_suites,
                 expected_resource=None,
                 check_status=p.checks.revocation,
@@ -1691,7 +1726,8 @@ class Guard:
                 status_ends=ends,
             )
         except Exception as exc:  # noqa: BLE001 - a verifier failure is a refusal
-            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=type(exc).__name__), None, None
+            note = self._unpinned_note(credential, claimed, post_quantum) or type(exc).__name__
+            return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=note), None, None
         is_valid, passport = outcome
         if not is_valid or passport is None:
             # The exact code stays with the decision, for this server and its log.
@@ -1738,6 +1774,8 @@ class Guard:
                 and not v._has_ended(credential, started, p.credential.clock_skew)
             ):
                 note = NOTE_ENDED
+            if refusal.reason == REASON_DID_NOT_VERIFY and refusal.detail == DETAIL_FAILED:
+                note = self._unpinned_note(credential, claimed, post_quantum) or note
             return _with(refusal, note=note), None, None
         if passport.issuer != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
@@ -1747,6 +1785,26 @@ class Guard:
         # The keys the signatures were checked with, for equivocation proofs
         # and the workspace check.
         return None, passport, (outcome.issuer_key, getattr(outcome, "_issuer_mldsa_key", None))
+
+    def _unpinned_note(
+        self, credential: Mapping[str, Any], claimed: str, post_quantum: bool
+    ) -> Optional[str]:
+        """For the server's log, when a credential did not verify: the did:key
+        this policy trusts (the caller, or the owner of the card its chain
+        starts with) that has no ML-DSA key pinned, while the check needed
+        one, and how to pin it. The caller is told no more than before."""
+        if not (post_quantum or _carries_mldsa(credential)):
+            return None
+        root = _chain_root(credential)
+        owner = _issuer_did(root) if root is not None else None
+        keys = self._policy.trust.keys
+        for did in (claimed, owner):
+            if not isinstance(did, str) or not did.startswith("did:key:z6Mk"):
+                continue
+            pin = keys.get(did)
+            if did in self._named and (pin is None or not pin.mldsa):
+                return _no_pin_note(did)
+        return None
 
     def _status_fetcher(
         self, tier: str, unusable: List[str], aged: Optional[Dict[str, int]] = None
@@ -1901,7 +1959,8 @@ class Guard:
             # A note about an except names the policy's own rule, so it is
             # the owner's text and is shown as written.
             note = decision.note
-            shown_note = note if note in self._fence_notes else _refused_note(note)
+            owners = note in self._fence_notes or note in self._pin_notes
+            shown_note = note if owners else _refused_note(note)
             detail += f" [{_loggable(shown_note, 400)}]"
         if decision.code is not None and decision.code != decision._sent_code():
             # The reason and detail do not say this much on their own.
@@ -2013,10 +2072,29 @@ def _flush_repeated(ref: Any) -> None:
             pass
 
 
-#: Said after the first allowed line a program with no logging set up sees.
 # The note of an allowed call under a job card that carries the Ed25519
 # proof alone, in the core's words (guard::NOTE_JOB_CALL_ED25519_ALONE).
 NOTE_JOB_CALL_ED25519_ALONE = "the call under the job card is signed with Ed25519 alone"
+
+#: The start of the log note for a credential that did not verify because
+#: this policy pins no ML-DSA key for a did:key it trusts, in the core's
+#: words (guard::NOTE_NO_MLDSA_PIN). The caller is never told.
+NOTE_NO_MLDSA_PIN = "post-quantum checks are on, and the policy pins no ML-DSA key for"
+
+#: The log note when a call let through on its card's pinned owner is not
+#: one the card's lines decide.
+NOTE_NOT_THE_CARDS = "the call is not one the job card decides"
+
+
+def _no_pin_note(did: str) -> str:
+    """The log note for ``did``, a did:key with no ML-DSA key pinned, and how
+    to pin it (the core's words)."""
+    ed25519 = did[len("did:key:") :]
+    return (
+        f"{NOTE_NO_MLDSA_PIN} {did}: a did:key names only its Ed25519 key. Pin its "
+        f'ML-DSA key in trust.keys: "{did}": {{"ed25519": "{ed25519}", '
+        f'"mldsa": "<its ML-DSA public key, starting with u>"}}'
+    )
 
 
 def _carries_mldsa(credential: Any) -> bool:
@@ -2028,6 +2106,80 @@ def _carries_mldsa(credential: Any) -> bool:
     )
 
 
+def _chain_root(credential: Any) -> Optional[Mapping[str, Any]]:
+    """The first grant of the credential's embedded chain, or None."""
+    subject = credential.get("credentialSubject") if isinstance(credential, Mapping) else None
+    links = subject.get("delegationChain") if isinstance(subject, Mapping) else None
+    if not isinstance(links, list):
+        return None
+    for link in links:
+        parent = link.get("parentCredential") if isinstance(link, Mapping) else None
+        if isinstance(parent, Mapping):
+            return parent
+    return None
+
+
+def _issuer_did(credential: Mapping[str, Any]) -> Optional[str]:
+    """The issuer DID a credential names, or None."""
+    issuer = credential.get("issuer")
+    if isinstance(issuer, Mapping):
+        issuer = issuer.get("id")
+    if isinstance(issuer, str) and issuer.startswith("did:") and len(issuer) > 4:
+        return issuer
+    return None
+
+
+def _mldsa_raw(value: Any) -> Optional[bytes]:
+    """The raw key of an ML-DSA Multikey ("u", base64url), or None."""
+    from vouch.crypto import multikey
+
+    if not isinstance(value, str) or not value.startswith("u"):
+        return None
+    try:
+        algorithm, raw = multikey.decode(value)
+    except ValueError:
+        return None
+    return raw if algorithm in multikey.MLDSA_ALGORITHMS else None
+
+
+def _root_card_mldsa(grant: Mapping[str, Any]) -> Optional[bytes]:
+    """The ML-DSA key a root job card names for its owner, or None: for a
+    grant that is under another grant, a card that does not read, or a card
+    that names no ML-DSA key."""
+    from vouch.job import _rules as job_rules
+
+    subject = grant.get("credentialSubject")
+    if not isinstance(subject, Mapping):
+        return None
+    links = subject.get("delegationChain")
+    if "parentGrantDigest" in subject or (isinstance(links, list) and links):
+        return None
+    job = job_rules.job_of(grant)
+    if job is None:
+        return None
+    try:
+        card = job_rules.rule("job.validate", card=job)["card"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return _mldsa_raw(card.get("mldsaPublicKey") if isinstance(card, Mapping) else None)
+
+
+def _card_owner_pinned(credential: Any, keys: Mapping[str, Any]) -> bool:
+    """True when the credential's chain starts with a job card whose owner is
+    pinned in ``keys`` with an ML-DSA key, and the card names that same key.
+    Only such a call may carry the Ed25519 proof alone under
+    ``requirePostQuantum``: the card itself still needs both proofs, under
+    the owner's pinned keys."""
+    root = _chain_root(credential)
+    named = _root_card_mldsa(root) if root is not None else None
+    if named is None:
+        return False
+    owner = _issuer_did(root)
+    pin = keys.get(owner) if owner is not None else None
+    return pin is not None and _mldsa_raw(pin.mldsa) == named
+
+
+#: Said after the first allowed line a program with no logging set up sees.
 FIRST_ALLOWED_NOTE = (
     "(Vouch Protocol shows only the first allowed call when logging is not set up. "
     "To see every one, add: logging.basicConfig(level=logging.INFO))"
@@ -2681,6 +2833,7 @@ _FIXED_NOTES = frozenset(
         # holds (the core's causes).
         "the signature holds",
         "the signature does not hold",
+        NOTE_NOT_THE_CARDS,
     )
 )
 

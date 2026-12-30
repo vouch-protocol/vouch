@@ -326,12 +326,127 @@ def _print_key_file_note(path: Optional[str], locked: bool, file=None) -> None:
         print(f"   To sign as this identity anywhere: export VOUCH_KEY={plain}", file=file)
 
 
+#: What `vouch init --replace-old-identity` adds to the name of an identity
+#: file made before Vouch Protocol 5.0 when it moves the file aside.
+_BEFORE_5_0 = ".before-5.0"
+
+
+def _made_before_5_0(km: KeyManager, did: str) -> bool:
+    """Whether the identity saved for ``did`` was made before Vouch Protocol
+    5.0. Those versions wrote the ML-DSA key in base58btc (it starts with z);
+    5.0 reads only base64url (it starts with u). Only the file is read, so a
+    locked identity is told without its passphrase."""
+    from vouch.keys import MLDSA_ALGORITHMS
+
+    try:
+        rows = km._read_identity(did).get("keys")
+    except (OSError, IdentityError, ValueError):
+        return False
+    return isinstance(rows, list) and any(
+        isinstance(row, dict)
+        and row.get("alg") in MLDSA_ALGORITHMS
+        and isinstance(row.get("public_key"), str)
+        and row["public_key"].startswith("z")
+        for row in rows
+    )
+
+
+def _print_made_before_5_0(km: KeyManager, did: str, args: argparse.Namespace) -> None:
+    """Say that the identity was made before Vouch Protocol 5.0, and print
+    the one command that makes it again and keeps the old file."""
+    command = "vouch init --replace-old-identity"
+    if getattr(args, "domain", None) is not None:
+        command += f" --domain {shlex.quote(args.domain)}"
+    elif not did.startswith("did:key:"):
+        command += f" --did {shlex.quote(did)}"
+    elif len(_saved_dids(km, did_key_only=True)) > 1:
+        command += f" --did {shlex.quote(did)}"
+    # The choices this run was given, so the new identity is saved the same way.
+    suite = _init_suite(args)
+    if suite != "mldsa44-jcs-2024":
+        command += f" --post-quantum-suite {suite}"
+    if getattr(args, "env", False):
+        command += " --env"
+    if getattr(args, "yes", False):
+        command += " --yes"
+    if getattr(args, "no_passphrase", False):
+        command += " --no-passphrase"
+    old = os.path.basename(km._get_filename(did))
+    then = (
+        "It gets a new DID, so update anything that names the old one."
+        if did.startswith("did:key:")
+        else "It keeps its DID with new keys, so host its new DID document."
+    )
+    print(
+        f"❌ The identity {did} was made before Vouch Protocol 5.0, which saves the "
+        "post-quantum key in a new form, so this version cannot use it.\n"
+        f"   Make it again with this command. The old file is kept as {old}{_BEFORE_5_0}. "
+        f"{then}\n"
+        f"    {command}",
+        file=sys.stderr,
+    )
+
+
+def _move_aside_before_5_0(km: KeyManager, did: str) -> Optional[str]:
+    """Move the identity file made before Vouch Protocol 5.0, and its key
+    file, aside: the same name with ".before-5.0" added (then "-2", "-3" and
+    on when that name is taken). Nothing is deleted. Returns the new name of
+    the identity file, or None when it could not be moved (the reason is
+    printed)."""
+    moved: Optional[str] = None
+    for path in (km._get_filename(did), _key_file_path(km, did)):
+        if not os.path.isfile(path) or os.path.islink(path):
+            continue
+        target, count = path + _BEFORE_5_0, 1
+        while os.path.lexists(target):
+            count += 1
+            target = f"{path}{_BEFORE_5_0}-{count}"
+        try:
+            os.rename(path, target)
+        except OSError as e:
+            print(f"❌ Error: could not move {path} aside: {e.strerror or e}", file=sys.stderr)
+            return None
+        moved = moved or target
+    return moved
+
+
+def _replace_old_identities(
+    km: KeyManager, did: Optional[str], out: Any = None
+) -> Tuple[bool, Optional[str]]:
+    """`vouch init --replace-old-identity`: move aside the identity made
+    before Vouch Protocol 5.0, so a new one is made in its place. That is the
+    identity for ``did`` (--domain or --did), else every saved did:key
+    identity made before 5.0. An identity made with 5.0 or later is kept.
+    What was moved is said on ``out`` (stdout by default).
+
+    Returns (whether every such file was moved; the reason is printed when
+    not, the DID to make the new identity for: ``did`` for a did:web, None
+    for a new did:key).
+    """
+    targets = [did] if did else _saved_dids(km, did_key_only=True)
+    for each in targets:
+        if km.get_public_key(each) is None or not _made_before_5_0(km, each):
+            continue
+        moved = _move_aside_before_5_0(km, each)
+        if moved is None:
+            return False, did
+        print(
+            f"Moved the identity made before Vouch Protocol 5.0 aside: {_home_short(moved)}",
+            file=out or sys.stdout,
+        )
+    if did is not None and did.startswith("did:key:"):
+        return True, None
+    return True, did
+
+
 def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
     """`vouch init` for an identity that already exists: keep its keys and add
     the post-quantum key if it is missing.
 
     With --add-post-quantum-key the exit code says whether the identity ends up
-    with the key; a plain rerun of `vouch init` succeeds either way.
+    with the key; a plain rerun of `vouch init` succeeds either way. An
+    identity made before Vouch Protocol 5.0 cannot be used: the command that
+    makes it again is printed instead, and the exit code is 1.
     """
     km = KeyManager()
     add_only = bool(getattr(args, "add_post_quantum_key", False))
@@ -341,6 +456,9 @@ def _keep_existing_identity(did: str, args: argparse.Namespace) -> int:
             "was left as it is.",
             file=sys.stderr,
         )
+        return 1
+    if _made_before_5_0(km, did):
+        _print_made_before_5_0(km, did, args)
         return 1
     print(f"An identity for {did} already exists. Its key is kept.")
     if not add_only:
@@ -703,6 +821,9 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
         return 1
 
     if did is not None and km.get_public_key(did) is not None:
+        if _made_before_5_0(km, did):
+            _print_made_before_5_0(km, did, args)
+            return 1
         keys = _open_saved_identity(km, did)
         if keys is None:
             return 1
@@ -1008,6 +1129,16 @@ def cmd_init(args: argparse.Namespace) -> int:
     except ValueError as e:
         print(f"❌ Error: {e}", file=sys.stderr)
         return 1
+    replace_old = bool(getattr(args, "replace_old_identity", False))
+    if replace_old and (
+        getattr(args, "webvh", None) or getattr(args, "add_post_quantum_key", False)
+    ):
+        print(
+            "❌ Error: --replace-old-identity makes a new did:key or did:web identity, so it "
+            "goes without --webvh and --add-post-quantum-key",
+            file=sys.stderr,
+        )
+        return 1
     if getattr(args, "webvh", None):
         try:
             return _init_webvh(args)
@@ -1020,8 +1151,11 @@ def cmd_init(args: argparse.Namespace) -> int:
         if given_did and args.domain is not None:
             print("❌ Error: give either --domain or --did, not both", file=sys.stderr)
             return 1
-        if given_did and not (add_only or args.env):
-            print("❌ Error: --did goes with --add-post-quantum-key or --env", file=sys.stderr)
+        if given_did and not (add_only or args.env or replace_old):
+            print(
+                "❌ Error: --did goes with --add-post-quantum-key, --env or --replace-old-identity",
+                file=sys.stderr,
+            )
             return 1
         if add_only and args.env:
             print(
@@ -1043,6 +1177,14 @@ def cmd_init(args: argparse.Namespace) -> int:
                 return 1
         elif given_did:
             did = given_did
+
+        if replace_old:
+            # With --env, standard output holds only the variables.
+            moved, did = _replace_old_identities(
+                KeyManager(), did, out=sys.stderr if args.env else sys.stdout
+            )
+            if not moved:
+                return 1
 
         if args.env:
             return _init_env(args, did)
@@ -2713,6 +2855,8 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 # A grant is recognised by itself: it names a delegatee.
                 as_grant=grant_delegatee is not None,
                 status_fetch=status_fetch,
+                # Named below, with the lines that pin the ML-DSA key.
+                _mldsa_key_error=True,
             )
         except MissingMLDSAKeyError:
             # --key gave the Ed25519 key alone, and the credential carries an
@@ -7086,7 +7230,18 @@ def _run_command(argv: "list[str] | None") -> int:
         "--did",
         help=(
             "With --add-post-quantum-key: the saved identity to add the key to. With --env: "
-            "the saved identity to print. Any DID method"
+            "the saved identity to print. With --replace-old-identity: the identity to make "
+            "again. Any DID method"
+        ),
+    )
+    p_init.add_argument(
+        "--replace-old-identity",
+        dest="replace_old_identity",
+        action="store_true",
+        help=(
+            "Make again an identity saved by a Vouch Protocol version before 5.0, which this "
+            "version cannot use. Its file is kept, renamed with .before-5.0 added. A did:key "
+            "gets a new DID; a did:web (--domain or --did) keeps its DID with new keys"
         ),
     )
     p_init.add_argument(

@@ -24,6 +24,7 @@ import {
   verifyJustification,
 } from '../src';
 import { makeLock, releaseLock, takeTrailLock, trailLockIo } from '../src/trail-lock';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const DID = 'did:web:agent.example';
 const KEY = '1UIH2hlJd9z0atv+wrwudbUtWopCGE/t/cAAJPDj6No=';
@@ -92,11 +93,15 @@ describe('history', () => {
 });
 
 describe('waiting and reasons', () => {
-  it('gives the reference reason for every deliberation case', () => {
-    for (const c of vectors('deliberation/vector.json').cases) {
-      const { fn: _fn, ...request } = c.request;
-      expect(checkExecution(request).reason, c.name).toBe(c.expected);
-    }
+  it('gives the reference reason for every deliberation case', async () => {
+    // The vector's cases are checked with the real post-quantum default, as
+    // the core reads a request that leaves requirePostQuantum out.
+    await withRealDefaults(async () => {
+      for (const c of vectors('deliberation/vector.json').cases) {
+        const { fn: _fn, ...request } = c.request;
+        expect(checkExecution(request).reason, c.name).toBe(c.expected);
+      }
+    });
   });
 
   it('checks a justification as the reference does', async () => {

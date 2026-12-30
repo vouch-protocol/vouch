@@ -150,7 +150,13 @@ grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[
                        post_quantum=False)
 ```
 
-Helper calls are Ed25519 for now, because helpers are made while the job runs and no guard can pin their ML-DSA keys ahead of time. Pass `post_quantum=False` (TypeScript `postQuantum: false`) to `delegate`, `helper` and `sign_call`. In the guard's policy, pin the owner with both keys in `trust.keys` and set `"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}`. Job cards, yeses and stops keep both signatures. The guard's log line says so when it lets a call signed with Ed25519 alone through under a card.
+Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every other call.
+
+`delegate` signs both by default, so pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+
+If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each.
 
@@ -235,14 +241,11 @@ from vouch.policy import Rules
 owner, lead, helper = (AgentIdentity(persist=False) for _ in range(3))
 store = MemoryJobStore()  # the counter for this job
 
-# Helpers are made while the job runs, so their calls are Ed25519 for now.
-# The card is still checked with both signatures, under the owner's pinned keys.
-rules = Rules(
-    target="acme-dev",
-    roots=[owner.did],
-    credential={"requirePostQuantum": False, "requirePostQuantumJobCards": True},
-).trust_key(owner.did, owner.signer.get_public_key_multikey(),
-            owner.signer.public_key_mldsa_multikey())
+# The only setup: pin the owner with both keys. Calls under this owner's card
+# may then carry the Ed25519 signature alone. The card still needs both.
+rules = Rules(target="acme-dev", roots=[owner.did]).trust_key(
+    owner.did, owner.signer.get_public_key_multikey(),
+    owner.signer.public_key_mldsa_multikey())
 rules = rules.allow("crm_lookup", resource="job:*/*")
 guard = Guard(rules, job_store=store, audit=False)
 

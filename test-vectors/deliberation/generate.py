@@ -35,9 +35,20 @@ The cases pin:
   longer than 256 characters;
 - each kind of witness (``seenAt``, an escrow receipt, a transparency log
   receipt), and an escrow or log that is the agent itself;
+- the escrow receipt's two proofs: a receipt with both (Ed25519 and
+  ML-DSA-44) holds under the escrow's ML-DSA key (``escrowMldsaPublicKey``);
+  the same receipt with its ML-DSA proof taken off, with no ML-DSA key, or
+  with the wrong one, is ``escrow_receipt_invalid``; a receipt with the
+  Ed25519 proof alone holds only with ``requirePostQuantum`` false and no
+  ML-DSA key given;
 - a costly action with a wait: it needs a witness when one is asked for;
 - the caller's own class rule (``minClass``): a safer-looking class is
   ``class_below_minimum``.
+
+ML-DSA signatures are randomized, so the ML-DSA keys and proofs of the last
+file written are kept while every record they sign stays the same: then the
+file is the same on every run. When a record changes, new ML-DSA keys are made
+and every ML-DSA proof is signed again.
 
 Run: ``PYTHONPATH=. python3 test-vectors/deliberation/generate.py``
 """
@@ -46,13 +57,15 @@ import base64
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from vouch.accountability.transparency import TransparencyLog, sign_tree_head
-from vouch.crypto import data_integrity
+from vouch.crypto import data_integrity, multikey
+from vouch.crypto.data_integrity_hybrid import build_proof_set, generate_mldsa_keypair
+from vouch.heartbeat.intent import verify_escrow_receipt
 from vouch.profiles.reasoning import build_escrow_receipt
 from vouch.profiles.reasoning import deliberation as d
 
@@ -102,6 +115,68 @@ def _iso(at: datetime) -> str:
     return d._iso(at)
 
 
+VECTOR = Path(__file__).resolve().parent / "vector.json"
+#: The parties with an ML-DSA key: the escrow, the agent (for an escrow that
+#: is the agent) and one more, whose key is the wrong one.
+MLDSA_PARTIES = ("escrow", "agent", "other")
+
+
+class _Fresh(Exception):
+    """A record changed since the last file, so its ML-DSA proof cannot be kept."""
+
+
+class _Mldsa:
+    """The ML-DSA keys of the vector, and how each ML-DSA proof is made.
+
+    Kept from the last file (``previous``): its public keys, and its ML-DSA
+    proof of each receipt, used again only for the very same receipt and only
+    when it still verifies. Fresh: new key pairs, and each receipt signed."""
+
+    def __init__(self, previous: Optional[Dict[str, Any]]) -> None:
+        self.secrets: Dict[str, bytes] = {}
+        self.proofs: Dict[str, Dict[str, Any]] = {}
+        if previous is None:
+            self.public: Dict[str, str] = {}
+            for name in MLDSA_PARTIES:
+                public, secret = generate_mldsa_keypair()
+                self.public[name] = multikey.encode_mldsa_public(public)
+                self.secrets[name] = secret
+            return
+        self.public = dict(previous.get("mldsaKeys") or {})
+        if sorted(self.public) != sorted(MLDSA_PARTIES):
+            raise _Fresh()
+        for case in previous.get("cases", []):
+            receipt = case["request"].get("escrowReceipt")
+            proof = receipt.get("proof") if isinstance(receipt, dict) else None
+            if isinstance(proof, list):
+                for member in proof:
+                    if member.get("cryptosuite") != "eddsa-jcs-2022":
+                        self.proofs[receipt["id"]] = member
+
+    def sign(self, body: Dict[str, Any], by: "_Party", key: str, at: datetime) -> Dict[str, Any]:
+        """``body`` with both proofs: Ed25519 and ML-DSA-44."""
+        if key in self.secrets:
+            proofs = build_proof_set(
+                body,
+                ed25519_private_key=by._raw_priv,
+                ed25519_verification_method=by.verification_method_id(),
+                mldsa_secret_key=self.secrets[key],
+                created=at,
+            )
+            return dict(body, proof=proofs)
+        kept = self.proofs.get(body["id"])
+        if kept is None:
+            raise _Fresh()
+        ed = data_integrity.build_proof(body, by._raw_priv, by.verification_method_id(), created=at)
+        signed = dict(body, proof=[ed, kept])
+        ok, _ = verify_escrow_receipt(
+            signed, by._raw_priv.public_key(), escrow_mldsa_public_key=self.public[key]
+        )
+        if not ok:
+            raise _Fresh()
+        return signed
+
+
 def _executed(agent: "_Party", intent: Dict[str, Any], tag: str) -> Dict[str, Any]:
     """The agent's execution of ``intent``, closed at NOW."""
     execution = d.execute(
@@ -113,7 +188,21 @@ def _executed(agent: "_Party", intent: Dict[str, Any], tag: str) -> Dict[str, An
     return _fixed(execution, agent, NOW)
 
 
-def build() -> Dict[str, Any]:
+def build(previous: Any = "last file") -> Dict[str, Any]:
+    """The vector. ``previous`` is the last file written (read from disk by
+    default), whose ML-DSA keys and proofs are kept when nothing they sign
+    changed; None makes new ones."""
+    if previous == "last file":
+        previous = json.loads(VECTOR.read_text(encoding="utf-8")) if VECTOR.exists() else None
+    if previous is not None:
+        try:
+            return _build(_Mldsa(previous))
+        except _Fresh:
+            pass
+    return _build(_Mldsa(None))
+
+
+def _build(mldsa: _Mldsa) -> Dict[str, Any]:
     agent = _Party(AGENT, "agent", AGENT + "#key-1")
     agent_2 = _Party(AGENT, "agent_2", AGENT + "#key-2")
     boss = _Party(BOSS, "boss", BOSS + "#key-1")
@@ -495,18 +584,27 @@ def build() -> Dict[str, Any]:
     deposited = NOW - timedelta(days=2)
 
     def escrow_receipt(
-        by: _Party, at: datetime, tag: str, announcement: Any = None
+        by: _Party,
+        at: datetime,
+        tag: str,
+        announcement: Any = None,
+        key: Optional[str] = "escrow",
     ) -> Dict[str, Any]:
+        """A receipt from ``by``, with both proofs (its ML-DSA key is the one
+        named ``key``), or with the Ed25519 proof alone when ``key`` is None."""
         receipt = build_escrow_receipt(
             by,
             agent_did=AGENT,
             committed_digest=d.announcement_digest(announcement or risky),
             deposited_at=at,
             credential_id=f"urn:uuid:00000000-0000-4000-8000-0000000000{tag}",
-            # A deliberation checks the Ed25519 proofs of its records.
             post_quantum=False,
         )
-        return _fixed(receipt, by, at)
+        if key is None:
+            return _fixed(receipt, by, at)
+        body = {k: v for k, v in receipt.items() if k != "proof"}
+        body["validFrom"] = d._iso(at)
+        return mldsa.sign(body, by, key, at)
 
     def log_receipt(by: _Party, at: datetime, tag: str) -> Dict[str, Any]:
         log = TransparencyLog()
@@ -530,6 +628,7 @@ def build() -> Dict[str, Any]:
             risky,
             escrowReceipt=escrow_receipt(escrow, deposited, "b1"),
             escrowPublicKey=_public_b64("escrow"),
+            escrowMldsaPublicKey=mldsa.public["escrow"],
         ),
         None,
     )
@@ -540,6 +639,7 @@ def build() -> Dict[str, Any]:
             risky,
             escrowReceipt=escrow_receipt(escrow, NOW - timedelta(hours=1), "b2"),
             escrowPublicKey=_public_b64("escrow"),
+            escrowMldsaPublicKey=mldsa.public["escrow"],
         ),
         "challenge_window_not_elapsed",
     )
@@ -548,11 +648,79 @@ def build() -> Dict[str, Any]:
         call(
             done,
             risky,
-            escrowReceipt=escrow_receipt(agent, deposited, "b3"),
+            escrowReceipt=escrow_receipt(agent, deposited, "b3", key="agent"),
             escrowPublicKey=_public_b64("agent"),
+            escrowMldsaPublicKey=mldsa.public["agent"],
         ),
         "window_not_witnessed",
     )
+
+    # The escrow's receipt carries both proofs, and both are checked: the
+    # ML-DSA one under the escrow's ML-DSA key. A receipt with the Ed25519
+    # proof alone is taken only with requirePostQuantum false and no ML-DSA
+    # key given.
+    dual = escrow_receipt(escrow, deposited, "b5")
+    stripped = dict(dual, proof=dual["proof"][0])
+    ed25519_only = escrow_receipt(escrow, deposited, "b6", key=None)
+    for name, receipt, extra, expected in (
+        ("escrow_both_proofs_key_given", dual, {"mldsa": "escrow"}, None),
+        (
+            "escrow_both_proofs_key_given_opt_out",
+            dual,
+            {"mldsa": "escrow", "requirePostQuantum": False},
+            None,
+        ),
+        ("escrow_ml_dsa_proof_taken_off", stripped, {}, "escrow_receipt_invalid"),
+        (
+            "escrow_ml_dsa_proof_taken_off_key_given",
+            stripped,
+            {"mldsa": "escrow"},
+            "escrow_receipt_invalid",
+        ),
+        (
+            "escrow_ml_dsa_proof_taken_off_key_given_opt_out",
+            stripped,
+            {"mldsa": "escrow", "requirePostQuantum": False},
+            "escrow_receipt_invalid",
+        ),
+        (
+            "escrow_ml_dsa_proof_taken_off_opt_out",
+            stripped,
+            {"requirePostQuantum": False},
+            None,
+        ),
+        ("escrow_ed25519_alone_default", ed25519_only, {}, "escrow_receipt_invalid"),
+        (
+            "escrow_ed25519_alone_require_post_quantum",
+            ed25519_only,
+            {"requirePostQuantum": True},
+            "escrow_receipt_invalid",
+        ),
+        ("escrow_ed25519_alone_opt_out", ed25519_only, {"requirePostQuantum": False}, None),
+        ("escrow_both_proofs_no_key", dual, {}, "escrow_receipt_invalid"),
+        (
+            "escrow_both_proofs_no_key_opt_out",
+            dual,
+            {"requirePostQuantum": False},
+            "escrow_receipt_invalid",
+        ),
+        ("escrow_both_proofs_wrong_key", dual, {"mldsa": "other"}, "escrow_receipt_invalid"),
+    ):
+        members = {k: v for k, v in extra.items() if k != "mldsa"}
+        if "mldsa" in extra:
+            members["escrowMldsaPublicKey"] = mldsa.public[extra["mldsa"]]
+        add(
+            name,
+            call(
+                done,
+                risky,
+                escrowReceipt=receipt,
+                escrowPublicKey=_public_b64("escrow"),
+                **members,
+            ),
+            expected,
+        )
+
     add(
         "witness_log_two_days_ago",
         call(
@@ -665,6 +833,7 @@ def build() -> Dict[str, Any]:
             on_time,
             escrowReceipt=deposited_late,
             escrowPublicKey=_public_b64("escrow"),
+            escrowMldsaPublicKey=mldsa.public["escrow"],
         ),
         "challenge_window_not_elapsed",
     )
@@ -675,6 +844,7 @@ def build() -> Dict[str, Any]:
             on_time,
             escrowReceipt=deposited_late,
             escrowPublicKey=_public_b64("escrow"),
+            escrowMldsaPublicKey=mldsa.public["escrow"],
         ),
         None,
     )
@@ -769,14 +939,14 @@ def build() -> Dict[str, Any]:
             " Made by generate.py."
         ),
         "requireWitnessByDefault": d.REQUIRE_WITNESS_BY_DEFAULT,
+        "mldsaKeys": dict(mldsa.public),
         "cases": cases,
     }
 
 
 def main() -> None:
-    out = Path(__file__).resolve().parent / "vector.json"
-    out.write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
-    print(f"wrote {out}")
+    VECTOR.write_text(json.dumps(build(), indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {VECTOR}")
 
 
 if __name__ == "__main__":

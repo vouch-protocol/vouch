@@ -2622,6 +2622,17 @@ def _counter(
             "127.0.0.1"
         )
     owner_keys = _owner_keys(pinned, trusted)
+    for owner in trusted:
+        if owner not in owner_keys:
+            # Helpers sign with Ed25519 alone, and are counted only under the
+            # cards of an owner pinned with both keys.
+            logger.warning(
+                "vouch vitals: calls under the job cards of %s are refused until its ML-DSA "
+                "key is pinned: add --mldsa-key %s=KEY, with the key that "
+                "`vouch whoami --mldsa-key` prints for that owner",
+                owner,
+                owner,
+            )
     from vouch.job import FileJobStore
     from vouch.servers.vitals.count import VitalsCounter
 

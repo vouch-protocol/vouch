@@ -207,15 +207,18 @@ jobs:
           mkdir -p "$out"
 
           # The keys (a listed planner, an operator, and a planner that only
-          # has the operator's grant), and the trust JSON that tells the gate.
+          # has the operator's grant), the trust JSON that tells the gate, and
+          # the ML-DSA keys it checks their post-quantum proofs with.
           ros2 run vouch_ros2 vouch_gate_selftest keygen "$out/planner.json" \
-            --operators-out "$out/operators.json" > "$out/trusted.json"
-          cat "$out/trusted.json" "$out/operators.json"
+            --operators-out "$out/operators.json" \
+            --mldsa-keys-out "$out/mldsa.json" > "$out/trusted.json"
+          cat "$out/trusted.json" "$out/operators.json" "$out/mldsa.json"
           mkdir -p "$out/status-lists"
 
           ros2 launch vouch_ros2 vouch_action_gate.launch.py \
             trusted_planners_json:="$(cat "$out/trusted.json")" \
             trusted_operators_json:="$(cat "$out/operators.json")" \
+            mldsa_keys_json:="$(cat "$out/mldsa.json")" \
             status_list_dir:="$out/status-lists" fetch_status_lists:=false \
             blackbox_log_path:="$out/blackbox.jsonl" \
             model_name:="ci-planner" model_version:="2.0" \

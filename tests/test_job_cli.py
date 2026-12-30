@@ -16,7 +16,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import pytest
 
@@ -43,6 +43,21 @@ def home(tmp_path, monkeypatch):
     # could open it. VOUCH_VAULT=none makes vouch init use VOUCH_KEY_PASSPHRASE.
     monkeypatch.setenv("VOUCH_VAULT", "none")
     return tmp_path
+
+
+def _init(monkeypatch: Any, *flags: str) -> Optional[str]:
+    """``vouch init``, then the owner's ML-DSA public key handed to agent.py
+    in JOB_OWNER_MLDSA_KEY, for its guard to pin. Returns the key, or None
+    for an owner with an Ed25519 key alone (a test about something else)."""
+    assert cli.main(["init", "--yes", *flags]) == 0
+    owner = KeyManager().list_identities()[0]["did"]
+    passphrase = None if "--no-passphrase" in flags else PASS
+    key = KeyManager().post_quantum_public_key(owner, passphrase)
+    if key is None:
+        monkeypatch.delenv("JOB_OWNER_MLDSA_KEY", raising=False)
+    else:
+        monkeypatch.setenv("JOB_OWNER_MLDSA_KEY", key)
+    return key
 
 
 def _python_paths() -> list:
@@ -120,7 +135,7 @@ ARGS = [
 @pytest.mark.post_quantum_default
 def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    assert _init(monkeypatch) is not None
     asked = _unfenced(monkeypatch, home, "y", "y")
     capfd.readouterr()
     assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
@@ -180,7 +195,7 @@ def test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing
 
 def test_change_opens_the_card_text_and_shows_the_screen_again(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     editor = home / "editor.py"
     editor.write_text(
         "import sys\n"
@@ -201,7 +216,7 @@ def test_change_opens_the_card_text_and_shows_the_screen_again(home, monkeypatch
 @pytest.mark.post_quantum_default
 def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     _unfenced(monkeypatch, home, "y")
     assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
     said = capfd.readouterr().err
@@ -237,7 +252,7 @@ def test_revoking_the_card_file_stops_every_call_under_the_card(home, monkeypatc
 
 def test_the_agent_gets_none_of_your_secret_settings(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     _unfenced(monkeypatch, home, "y")
     monkeypatch.setenv("VOUCH_REPLAY_STORE", "redis://user:secret@db")
     monkeypatch.setenv("VOUCH_API_TOKEN", "tok")
@@ -265,7 +280,7 @@ def test_the_agent_gets_none_of_your_secret_settings(home, monkeypatch, capfd):
 
 def test_the_owner_key_is_let_go_before_the_agent_starts(home, monkeypatch):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     _unfenced(monkeypatch, home, "y")
     order = []
     forget, run = _job._forget, _job._run_agent
@@ -298,7 +313,7 @@ def test_approve_takes_its_words_after_an_option_on_every_python(home, monkeypat
 
 def test_a_card_file_the_agent_swapped_is_not_shown(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     _unfenced(monkeypatch, home, "y")
     assert cli.main([*ARGS, "--", sys.executable, "agent.py"]) == 0
     folder = next((home / ".vouch" / "jobs").iterdir())
@@ -336,7 +351,9 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
         sys.path.remove(str(DATA))
     assert cli.main(["init", "--yes", "--no-passphrase"]) == 0
     owner = KeyManager().list_identities()[0]["did"]
-    server = tool_server.serve(owner)
+    # The tool server pins the owner with both keys, as `vouch whoami
+    # --mldsa-key` prints the ML-DSA one.
+    server = tool_server.serve(owner, KeyManager().post_quantum_public_key(owner))
     work = tmp_path / "work"
     work.mkdir()
     (work / "agent.py").write_text((DATA / "fenced_agent.py").read_text("utf-8"), "utf-8")
@@ -403,7 +420,7 @@ def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
     from vouch.job._rules import issue_card, rule
 
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     _unfenced(monkeypatch, home)
     owner, _ = _job._owner(True, False)
     device, spare = rule("job.newIds")["storeId"], rule("job.newIds")["storeId"]
@@ -452,7 +469,7 @@ def test_revoke_writes_a_signed_stop_file_that_a_device_on_its_own_honours(
 
 def test_change_lets_the_owner_give_devices_their_shares_by_name(home, monkeypatch, capfd):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     editor = home / "editor.py"
     # Take the # off the ready-made device lines, and split the customers.
     editor.write_text(
@@ -486,7 +503,7 @@ def _device_job(home: Path, monkeypatch) -> Dict[str, Any]:
     from vouch.policy import Rules
 
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", PASS)
-    assert cli.main(["init", "--yes"]) == 0
+    _init(monkeypatch)
     _unfenced(monkeypatch, home, "y", "y")
     owner, _ = _job._owner(True, False)
     device = rule("job.newIds")["storeId"]

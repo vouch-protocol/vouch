@@ -1707,7 +1707,10 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
- * const result = await verify(credential, agent.publicKeyJwk);
+ * // A did:key names only the Ed25519 key, so give the ML-DSA key too.
+ * const result = await verify(credential, agent.publicKeyJwk, {
+ *   mldsaPublicKey: agent.signer.publicKeyMLDSA(),
+ * });
  * console.log(result.valid); // true
  * ```
  */

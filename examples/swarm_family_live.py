@@ -12,7 +12,9 @@ one job card, with every agent in this one process. The owner signs the card
 and the stop with two proofs (Ed25519 and ML-DSA), and every guard checks
 them under the owner's pinned keys. The helpers are made as the job runs, so
 nobody can pin their keys: they sign their grants and calls with Ed25519
-alone, and the guards take those. The terminal says what
+alone. The guards keep the post-quantum default and take those calls
+because they come under a card whose owner is pinned with both keys. The
+terminal says what
 each agent does; the page shows the family as it grows. It needs the vitals
 server packages: pip install "vouch-protocol[vitals]".
 
@@ -109,11 +111,10 @@ class Demo:
         while not self.server.started:
             time.sleep(0.05)
         url = f"http://127.0.0.1:{self.port}"
-        # The owner's card and stop: both proofs, under its pinned keys. The
-        # agents' own calls and grants: Ed25519 alone.
-        credential = {"requirePostQuantum": False, "requirePostQuantumJobCards": True}
-        rules = Rules(target=TARGET, roots=[self.owner.did], credential=credential)
-        rules = rules.trust_key(self.owner)
+        # The default policy, with the owner pinned with both keys. Its card
+        # and stop carry both proofs; the agents' own calls and grants under
+        # that card carry Ed25519 alone, and the guard takes them so.
+        rules = Rules(target=TARGET, roots=[self.owner.did]).trust_key(self.owner)
         for action in ("read_file", "run_tests", "crm_lookup", "send_email", "deploy", "payroll"):
             rules = rules.allow(action, resource="job:*/*")
         for _ in range(3):  # three servers, one count

@@ -173,7 +173,7 @@ public final class AgentIdentity {
     /** What {@link #helper(List, HelperOptions)} can also say. */
     public static final class HelperOptions {
         private String parentCredential;
-        private boolean postQuantum = true;
+        private boolean postQuantum;
 
         /**
          * The job card (or the chain down to this agent's grant) to make the
@@ -185,7 +185,13 @@ public final class AgentIdentity {
             return this;
         }
 
-        /** Sign the helper's grant with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+        /**
+         * Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+         * default: a helper is made while the job runs, so no guard can pin its
+         * ML-DSA key. Its calls are let through with Ed25519 alone only under a
+         * card whose owner the guard pins with both keys. Turn it on for an
+         * agent whose ML-DSA key the guard pins.
+         */
         public HelperOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
@@ -196,7 +202,7 @@ public final class AgentIdentity {
     public static final class SignCallOptions {
         private String target;
         private String parentCredential;
-        private boolean postQuantum = true;
+        private boolean postQuantum;
 
         /** The guard's target. Left out, it is the card's. */
         public SignCallOptions target(String value) {
@@ -210,7 +216,12 @@ public final class AgentIdentity {
             return this;
         }
 
-        /** Sign the call with the post-quantum keys too. Default: true. False signs with the Ed25519 key alone. */
+        /**
+         * Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
+         * for {@link HelperOptions#postQuantum(boolean)}. Turn it on for an
+         * agent whose ML-DSA key the guard pins: a pinned key always needs its
+         * proof.
+         */
         public SignCallOptions postQuantum(boolean value) {
             postQuantum = value;
             return this;
@@ -1247,7 +1258,7 @@ public final class AgentIdentity {
         AgentIdentity made = AgentIdentity.create((String) null);
         Map<String, Object> what = request("action", names, "target", own.get("target"), "resource",
                 own.get("resource"), "delegatee", made.did());
-        String grant = made(what, null, null, GuardNative.write(chain), options == null || options.postQuantum);
+        String grant = made(what, null, null, GuardNative.write(chain), options != null && options.postQuantum);
         made.held = chainWith(chain, JsonReader.parseStrict(grant));
         keep(chain, given);
         return made;

@@ -313,8 +313,28 @@ export function execute(params: Params): Answer {
   return strict('execute', params);
 }
 
+/** The post-quantum members of a {@link checkExecution} request. */
+export interface ExecutionCheckKeys {
+  /**
+   * The escrow's ML-DSA public key: a Multikey (`u...`) or the raw bytes.
+   * Given, the escrow's receipt needs both proofs, the ML-DSA one under this
+   * key.
+   */
+  escrowMldsaPublicKey?: Uint8Array | string;
+  /**
+   * `false` accepts an escrow receipt with the Ed25519 proof alone, when no
+   * `escrowMldsaPublicKey` is given. By default the receipt needs both proofs.
+   */
+  requirePostQuantum?: boolean;
+}
+
 /**
  * May the action run? {"ok", "reason"}. A witness of the announcement time is required unless "requireWitness" is false; "minClass" and "minWaitSeconds" are your own rule.
+ *
+ * An escrow's receipt needs both proofs by default, the ML-DSA one under
+ * `escrowMldsaPublicKey`. With `requirePostQuantum: false` and no
+ * `escrowMldsaPublicKey`, a receipt with the Ed25519 proof alone is taken.
+ * A receipt that does not hold up gives `escrow_receipt_invalid`.
  *
  * @example
  * ```ts
@@ -328,6 +348,12 @@ export function execute(params: Params): Answer {
  * console.log(answer.ok); // true
  * ```
  */
-export function checkExecution(params: Params): Answer {
-  return strict('checkExecution', params);
+export function checkExecution(params: Params & ExecutionCheckKeys): Answer {
+  const request: Params = { ...params };
+  // Left out (or null), the default; anything else goes to the core, which
+  // refuses it in its own words.
+  const given = params.requirePostQuantum as unknown;
+  request.requirePostQuantum = given === undefined || given === null ? requiresPostQuantum(undefined) : given;
+  if ('escrowMldsaPublicKey' in request) request.escrowMldsaPublicKey = mldsaCheckKey(request.escrowMldsaPublicKey);
+  return strict('checkExecution', request);
 }

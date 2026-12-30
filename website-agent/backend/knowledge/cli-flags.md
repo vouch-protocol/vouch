@@ -16,6 +16,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 - `--slh-dsa`: Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged.
 - `--post-quantum-suite SUITE`: Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep the default, ML-DSA-44, which is smaller and faster to check.
 - `--did DID`: Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env.
+- `--replace-old-identity`: Use it when vouch init says your identity was made before Vouch Protocol 5.0. It keeps the old file with .before-5.0 added to its name and makes the identity again with both keys.
 - `--yes, -y`: Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved.
 - `--no-passphrase`: Use it on a throwaway machine, such as a test container, with no OS vault, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set.
 

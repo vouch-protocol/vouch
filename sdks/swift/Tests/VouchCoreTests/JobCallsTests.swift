@@ -3,11 +3,14 @@ import XCTest
 
 @testable import VouchCore
 
-// A helper's key is made while the job runs, so no policy can pin its
-// ML-DSA key: what a helper signs is Ed25519 alone. The lead is pinned, so
-// what it signs keeps both proofs.
-private let ed25519Call = SignCallOptions(postQuantum: false)
-private let ed25519Helper = HelperOptions(postQuantum: false)
+// The default policy, with the owner alone pinned with both keys: a helper's
+// key is made while the job runs, so no policy can pin its ML-DSA key, and its
+// calls are let through with Ed25519 alone under the card of a pinned owner.
+// The lead is not pinned, and signs as a helper does.
+private func pinnedOwner(_ owner: AgentIdentity) throws -> String {
+    #"{"version":1,"target":"acme-dev","trust":{"roots":[""# + owner.did + #""],"keys":"#
+        + (try PinnedKeys.text(owner)) + "},"
+}
 
 /// A helper in one line, a call signed in one line, and the guard's check of
 /// it in one line, under one job card with one counter.
@@ -24,14 +27,14 @@ final class JobCallsTests: XCTestCase {
         return set.count
     }
 
-    func testHelperAndSignCallSignWithBothKeysUnlessToldOtherwise() throws {
-        for postQuantum in [true, false] {
+    func testHelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise() throws {
+        for postQuantum in [false, true] {
             let job = try family()
             var under = HelperOptions(parentCredential: job.card)
             var call = SignCallOptions()
-            if !postQuantum {
-                under.postQuantum = false
-                call.postQuantum = false
+            if postQuantum {
+                under.postQuantum = true
+                call.postQuantum = true
             }
             let helper = try job.lead.helper(["crm_lookup"], options: under)
             let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: call)
@@ -61,7 +64,7 @@ final class JobCallsTests: XCTestCase {
         let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
         let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
         let policy = """
-            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"],"keys":\(try PinnedKeys.text(owner, lead))},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
+            \(try pinnedOwner(owner))"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]\(try sessionPolicy(session))}
             """
         let gate = try Guard(
@@ -79,6 +82,44 @@ final class JobCallsTests: XCTestCase {
     private func message(_ error: Error) -> String {
         if case VouchError.Core(let said) = error { return said }
         return "\(error)"
+    }
+
+    /// Under the default policy, with only the owner pinned with both keys, a
+    /// helper's call under the owner's card runs. An Ed25519-only call under
+    /// no card, from a trusted did:key root with no ML-DSA pin, is refused, and
+    /// so is the helper's call when the guard does not pin the owner.
+    func testHelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased() throws {
+        let store = try MemoryJobStore()
+        let owner = try AgentIdentity.create()
+        let lead = try AgentIdentity.create()
+        let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
+        // A root of its own, with both keys, that signs under no card.
+        let root = try AgentIdentity.create()
+        func guardWith(_ keys: String) throws -> Guard {
+            let policy = #"{"version":1,"target":"acme-dev","trust":{"roots":[""# + owner.did + #"",""# + root.did
+                + #""],"keys":"# + keys + #"},"checks":{"revocation":false},"#
+                + #""rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}"#
+            return try Guard(
+                Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
+        }
+        let gate = try guardWith(try PinnedKeys.text(owner))
+        let helper = try lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: card))
+        let allowed = gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#))
+        XCTAssertTrue(allowed.allowed, "\(allowed.reason ?? "") \(allowed.detail ?? "")")
+        XCTAssertEqual(allowed.note, "the call under the job card is signed with Ed25519 alone")
+        // An Ed25519-only call under no card, from a trusted did:key root
+        // with no ML-DSA pin: refused.
+        let plain = try root.sign(
+            action: "crm_lookup", target: "acme-dev", resource: "db:customers", options: SignOptions(postQuantum: false))
+        XCTAssertFalse(gate.check(plain, Call("crm_lookup", "db:customers")).allowed)
+        // Signed with both keys and the root pinned, the same call runs: the
+        // rule above is what refused it.
+        let dual = try root.sign(action: "crm_lookup", target: "acme-dev", resource: "db:customers")
+        let both = try guardWith(try PinnedKeys.text(owner, root)).check(dual, Call("crm_lookup", "db:customers"))
+        XCTAssertTrue(both.allowed, "\(both.reason ?? "") \(both.detail ?? "")")
+        // The same helper's call, when the guard does not pin the owner.
+        XCTAssertFalse(
+            try guardWith("{}").checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
     }
 
     func testARefusalPrintsInFullAgainInEachNewWindow() {
@@ -111,7 +152,7 @@ final class JobCallsTests: XCTestCase {
         let lead = try AgentIdentity.create()
         let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
         let policy = try Policy.parse("""
-            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"],"keys":\(try PinnedKeys.text(owner, lead))},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
+            \(try pinnedOwner(owner))"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
             """)
         let said = NSMutableArray()
@@ -125,7 +166,7 @@ final class JobCallsTests: XCTestCase {
         }
         let lines = { said.compactMap { $0 as? String } }
         let attempt = { (helper: AgentIdentity, customer: String) throws -> Bool in
-            gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"\#(customer)"}"#, options: ed25519Call)).allowed
+            gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"\#(customer)"}"#)).allowed
         }
         // The card allows two customers; one helper then asks for a third
         // eight times: five lines in full, then counted.
@@ -153,7 +194,7 @@ final class JobCallsTests: XCTestCase {
             policy, replayStore: MemoryReplayStore(), log: { own.append($0) }, audit: .off, jobStore: store)
         XCTAssertNil(mine.denyLines)
         for (i, helper) in helpers.enumerated() {
-            _ = mine.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"D\#(i)"}"#, options: ed25519Call))
+            _ = mine.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"D\#(i)"}"#))
         }
         XCTAssertEqual(own.count, 20)
         // Left out, the guard groups its own lines.
@@ -165,20 +206,20 @@ final class JobCallsTests: XCTestCase {
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
         // Adversarial: the call states no amount, and the tool says it spends 10.
         let spent = job.gate.checkCall(
-            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call), amount: 10)
+            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#), amount: 10)
         XCTAssertFalse(spent.allowed)
         // Another target than the card's.
         let elsewhere = job.gate.checkCall(
-            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call), target: "another-app")
+            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#), target: "another-app")
         XCTAssertFalse(elsewhere.allowed)
-        let plain = job.gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call))
+        let plain = job.gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#))
         XCTAssertTrue(plain.allowed, "\(plain.reason ?? "") \(plain.detail ?? "")")
     }
 
     func testAHelperSignsACallAndTheGuardCountsIt() throws {
         let job = try family()
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
-        let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call)
+        let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
         let read = try JsonReader.read(request)
         XCTAssertEqual(read["action"]?.string, "crm_lookup")
         XCTAssertEqual(read["arguments"]?["customer_id"]?.string, "C1")
@@ -186,10 +227,10 @@ final class JobCallsTests: XCTestCase {
         XCTAssertTrue(first.allowed, "\(first.reason ?? "") \(first.detail ?? "")")
 
         // A helper of the helper needs no card: it remembers its chain.
-        let grand = try helper.helper(["crm_lookup"], options: ed25519Helper)
-        XCTAssertTrue(job.gate.checkCall(try grand.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#, options: ed25519Call)).allowed)
+        let grand = try helper.helper(["crm_lookup"])
+        XCTAssertTrue(job.gate.checkCall(try grand.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
         // The card allows two different customers for the whole family.
-        let third = job.gate.checkCall(try grand.signCall("crm_lookup", arguments: #"{"customer_id":"C3"}"#, options: ed25519Call))
+        let third = job.gate.checkCall(try grand.signCall("crm_lookup", arguments: #"{"customer_id":"C3"}"#))
         XCTAssertFalse(third.allowed)
         // The same request twice is a replay.
         XCTAssertFalse(job.gate.checkCall(request).allowed)
@@ -198,7 +239,7 @@ final class JobCallsTests: XCTestCase {
     func testATamperedArgumentIsRefused() throws {
         let job = try family()
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
-        let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call)
+        let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
         let tampered = request.replacingOccurrences(of: #""customer_id":"C1""#, with: #""customer_id":"C9""#)
         XCTAssertNotEqual(tampered, request)
         let decision = job.gate.checkCall(tampered)
@@ -229,20 +270,20 @@ final class JobCallsTests: XCTestCase {
     func testAHelperOrACallWiderThanItsGrantIsRefused() throws {
         let job = try family()
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
-        XCTAssertThrowsError(try helper.helper(["send_email"], options: ed25519Helper))
-        XCTAssertThrowsError(try helper.helper([], options: ed25519Helper)) {
+        XCTAssertThrowsError(try helper.helper(["send_email"]))
+        XCTAssertThrowsError(try helper.helper([])) {
             XCTAssertEqual(self.message($0), "actions must be a list of tool names")
         }
-        XCTAssertThrowsError(try helper.signCall("send_email", options: ed25519Call)) {
+        XCTAssertThrowsError(try helper.signCall("send_email")) {
             XCTAssertTrue(self.message($0).hasPrefix("cannot sign 'send_email': "), self.message($0))
         }
-        XCTAssertThrowsError(try helper.signCall("delete_all", options: ed25519Call)) {
+        XCTAssertThrowsError(try helper.signCall("delete_all")) {
             XCTAssertTrue(self.message($0).contains("is not on this job card"), self.message($0))
         }
         XCTAssertThrowsError(
             try helper.signCall(
-                "crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: SignCallOptions(target: "prod", postQuantum: false)))
-        XCTAssertThrowsError(try helper.signCall("crm_lookup", arguments: "not json", options: ed25519Call))
+                "crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: SignCallOptions(target: "prod")))
+        XCTAssertThrowsError(try helper.signCall("crm_lookup", arguments: "not json"))
         XCTAssertThrowsError(try job.owner.signCall("crm_lookup")) {
             XCTAssertTrue(self.message($0).contains("holds no job card"), self.message($0))
         }
@@ -269,12 +310,12 @@ final class JobCallsTests: XCTestCase {
             action: "crm_lookup", target: "acme-dev", resource: job.cardResource, options: ReplicaOptions(postQuantum: false))
         guard case .array(let grants) = try JsonReader.read(chain) else { return XCTFail("not a chain") }
         XCTAssertEqual(grants.count, 3)
-        let call = try replica.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call)
+        let call = try replica.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
         XCTAssertTrue(job.gate.checkCall(call).allowed)
         // A copy may make helpers under a card, never another copy.
         XCTAssertTrue(
-            job.gate.checkCall(try replica.helper(["crm_lookup"], options: ed25519Helper).signCall(
-                "crm_lookup", arguments: #"{"customer_id":"C2"}"#, options: ed25519Call)).allowed)
+            job.gate.checkCall(try replica.helper(["crm_lookup"]).signCall(
+                "crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
         XCTAssertThrowsError(
             try replica.issueReplica(action: "crm_lookup", target: "acme-dev", resource: job.cardResource))
     }
@@ -334,7 +375,7 @@ final class JobCallsTests: XCTestCase {
         XCTAssertNotNil(job.lead.held)
         // The second helper needs no card, and its call is allowed.
         let second = try job.lead.helper(["crm_lookup"])
-        XCTAssertTrue(job.gate.checkCall(try second.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call)).allowed)
+        XCTAssertTrue(job.gate.checkCall(try second.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)).allowed)
         // signCall keeps the card the same way.
         let other = try family()
         let first = try other.lead.signCall(
@@ -369,13 +410,13 @@ final class JobCallsTests: XCTestCase {
     func testTheLivePassGoesBesideTheSignedCall() throws {
         let job = try family(session: true)
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
-        let none = job.gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call))
+        let none = job.gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#))
         XCTAssertFalse(none.allowed)
         XCTAssertEqual(none.reason, GuardReason.noSession)
         XCTAssertEqual(none.detail, "no live pass came with the call")
         // A pass that came reaches the check: this one does not verify.
         let bad = job.gate.checkCall(
-            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: ed25519Call), livePass: #"{"a":1}"#)
+            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#), livePass: #"{"a":1}"#)
         XCTAssertFalse(bad.allowed)
         XCTAssertEqual(bad.reason, GuardReason.noSession)
         XCTAssertNotNil(bad.detail)

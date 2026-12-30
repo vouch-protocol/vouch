@@ -24,32 +24,33 @@ public sealed class JobCallsTests : IDisposable
 
     public void Dispose() => _dir.Dispose();
 
-    // A helper's key is made while the job runs, so no policy can pin its ML-DSA key: what a
-    // helper signs is Ed25519 alone. The lead is pinned, so what it signs keeps both proofs.
-    private static readonly SignCallOptions Ed25519Call = new() { PostQuantum = false };
-    private static readonly HelperOptions Ed25519Helper = new() { PostQuantum = false };
-
     // How many proofs a signed grant or credential carries.
     private static int Proofs(JsonNode document) => document["proof"] is JsonArray set ? set.Count : 1;
 
     [Theory]
-    [InlineData(true)]
     [InlineData(false)]
-    public void HelperAndSignCallSignWithBothKeysUnlessToldOtherwise(bool postQuantum)
+    [InlineData(true)]
+    public void HelperAndSignCallSignWithEd25519AloneUnlessToldOtherwise(bool postQuantum)
     {
         var f = new Family();
         AgentIdentity helper = postQuantum
-            ? f.Helper("crm_lookup")
-            : f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = false });
+            ? f.Lead.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = f.Card, PostQuantum = true })
+            : f.Helper("crm_lookup");
         string request = postQuantum
-            ? helper.SignCall("crm_lookup", """{"customer_id":"C1"}""")
-            : helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call);
+            ? helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", new SignCallOptions { PostQuantum = true })
+            : helper.SignCall("crm_lookup", """{"customer_id":"C1"}""");
         JsonNode credential = JobTesting.Obj(request)["credential"]!;
         int want = postQuantum ? 2 : 1;
         Assert.Equal(want, Proofs(credential));
         JsonArray links = credential["credentialSubject"]!["delegationChain"]!.AsArray();
         Assert.Equal(want, Proofs(links[links.Count - 1]!["parentCredential"]!));
     }
+
+    // The default policy, with the owner alone pinned with both keys: a helper's key is made while
+    // the job runs, so no policy can pin its ML-DSA key, and its calls are let through with Ed25519
+    // alone under the card of a pinned owner. The lead is not pinned, and signs as a helper does.
+    private static string Pinned(AgentIdentity owner)
+        => "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.Did + "\"],\"keys\":" + PinnedKeys.Text(owner) + "},";
 
     private sealed class Family
     {
@@ -62,7 +63,7 @@ public sealed class JobCallsTests : IDisposable
         internal Family()
         {
             Card = JobGuardTests.IssueCard(Owner, Lead.Did, Body, Store.StoreId);
-            Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"],\"keys\":" + PinnedKeys.Text(Owner, Lead) + "},\"credential\":{\"requirePostQuantum\":false},"
+            Policy policy = Policy.FromJson(Pinned(Owner)
                 + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             Guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = Store });
         }
@@ -71,11 +72,44 @@ public sealed class JobCallsTests : IDisposable
             => Lead.Helper(actions, new HelperOptions { ParentCredential = Card });
     }
 
+    /// <summary>
+    /// Under the default policy, with only the owner pinned with both keys, a helper's call under
+    /// the owner's card runs. An Ed25519-only call under no card, from a trusted did:key root with no
+    /// ML-DSA pin, is refused, and so is the helper's call when the guard does not pin the owner.
+    /// </summary>
+    [Fact]
+    public void HelpersWorkUnderTheDefaultPolicyAndNothingElseIsEased()
+    {
+        var f = new Family();
+        // A root of its own, with both keys, that signs under no card.
+        AgentIdentity root = AgentIdentity.Create();
+        Guard GuardWith(string keys) => new(Policy.FromJson(
+            "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\",\"" + root.Did + "\"],\"keys\":" + keys + "},"
+            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}"),
+            new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = f.Store });
+        Guard guard = GuardWith(PinnedKeys.Text(f.Owner));
+        AgentIdentity helper = f.Helper("crm_lookup");
+        Decision allowed = guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}"""));
+        Assert.True(allowed.Allowed, allowed.Reason + " " + allowed.Detail);
+        Assert.Equal("the call under the job card is signed with Ed25519 alone", allowed.Note);
+        // An Ed25519-only call under no card, from a trusted did:key root with no ML-DSA pin:
+        // refused.
+        string plain = root.Sign("crm_lookup", "acme-dev", "db:customers", new SignOptions { PostQuantum = false });
+        Assert.False(guard.Check(plain, new Call("crm_lookup", "db:customers")).Allowed);
+        // Signed with both keys and the root pinned, the same call runs: the rule above is what
+        // refused it.
+        Decision both = GuardWith(PinnedKeys.Text(f.Owner, root))
+            .Check(root.Sign("crm_lookup", "acme-dev", "db:customers"), new Call("crm_lookup", "db:customers"));
+        Assert.True(both.Allowed, both.Reason + " " + both.Detail);
+        // The same helper's call, when the guard does not pin the owner.
+        Assert.False(GuardWith("{}").CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C2"}""")).Allowed);
+    }
+
     [Fact]
     public void OneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows()
     {
         var f = new Family();
-        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\"],\"keys\":" + PinnedKeys.Text(f.Owner, f.Lead) + "},\"credential\":{\"requirePostQuantum\":false},"
+        Policy policy = Policy.FromJson(Pinned(f.Owner)
             + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         // The default log, to standard error.
         var guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, JobStore = f.Store });
@@ -88,7 +122,7 @@ public sealed class JobCallsTests : IDisposable
             for (int i = 0; i < helpers.Length; i++) helpers[i] = f.Helper("crm_lookup");
             string[] Lines() => said.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
             bool Try(AgentIdentity h, string customer)
-                => guard.CheckCall(h.SignCall("crm_lookup", "{\"customer_id\":\"" + customer + "\"}", Ed25519Call)).Allowed;
+                => guard.CheckCall(h.SignCall("crm_lookup", "{\"customer_id\":\"" + customer + "\"}")).Allowed;
             // The card allows two customers; one helper then asks for a third
             // eight times: five lines in full, then counted.
             Assert.True(Try(helpers[0], "C0"));
@@ -112,7 +146,7 @@ public sealed class JobCallsTests : IDisposable
             // A Log of your own gets every line.
             var own = new System.Collections.Generic.List<string>();
             var mine = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, JobStore = f.Store, Log = own.Add });
-            for (int i = 0; i < helpers.Length; i++) mine.CheckCall(helpers[i].SignCall("crm_lookup", "{\"customer_id\":\"D" + i + "\"}", Ed25519Call));
+            for (int i = 0; i < helpers.Length; i++) mine.CheckCall(helpers[i].SignCall("crm_lookup", "{\"customer_id\":\"D" + i + "\"}"));
             Assert.Equal(20, own.Count);
         }
         finally
@@ -167,7 +201,7 @@ public sealed class JobCallsTests : IDisposable
     {
         var f = new Family();
         AgentIdentity helper = f.Helper("crm_lookup");
-        string request = helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call);
+        string request = helper.SignCall("crm_lookup", """{"customer_id":"C1"}""");
         JsonObject read = JobTesting.Obj(request);
         Assert.Equal("crm_lookup", read["action"]!.GetValue<string>());
         Assert.Equal("C1", read["arguments"]!["customer_id"]!.GetValue<string>());
@@ -178,14 +212,14 @@ public sealed class JobCallsTests : IDisposable
         Assert.Equal(GuardReason.AlreadyUsed, f.Guard.CheckCall(request).Reason);
 
         // A helper of the helper needs no card: it holds the chain.
-        AgentIdentity grand = helper.Helper(new[] { "crm_lookup" }, Ed25519Helper);
-        Assert.True(f.Guard.CheckCall(grand.SignCall("crm_lookup", """{"customer_id":"C2"}""", Ed25519Call)).Allowed);
+        AgentIdentity grand = helper.Helper(new[] { "crm_lookup" });
+        Assert.True(f.Guard.CheckCall(grand.SignCall("crm_lookup", """{"customer_id":"C2"}""")).Allowed);
         // The card's limit is the whole family's: a third customer is full.
-        Decision full = f.Guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C3"}""", Ed25519Call));
+        Decision full = f.Guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C3"}"""));
         Assert.False(full.Allowed);
         Assert.Equal("job_full", full.Code);
         // Sign with the held chain works too.
-        Assert.True(f.Guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call)).Allowed);
+        Assert.True(f.Guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}""")).Allowed);
     }
 
     [Fact]
@@ -239,16 +273,16 @@ public sealed class JobCallsTests : IDisposable
     {
         var f = new Family();
         AgentIdentity helper = f.Helper("crm_lookup");
-        Assert.Throws<VouchException>(() => helper.Helper(new[] { "run_tests" }, Ed25519Helper));
-        Assert.Throws<VouchException>(() => helper.Helper(Array.Empty<string>(), Ed25519Helper));
-        Assert.Throws<VouchException>(() => helper.Helper(new[] { "" }, Ed25519Helper));
-        var off = Assert.Throws<VouchException>(() => helper.SignCall("send_email", "{}", Ed25519Call));
+        Assert.Throws<VouchException>(() => helper.Helper(new[] { "run_tests" }));
+        Assert.Throws<VouchException>(() => helper.Helper(Array.Empty<string>()));
+        Assert.Throws<VouchException>(() => helper.Helper(new[] { "" }));
+        var off = Assert.Throws<VouchException>(() => helper.SignCall("send_email", "{}"));
         Assert.StartsWith("cannot sign 'send_email': ", off.Message);
-        var notGranted = Assert.Throws<VouchException>(() => helper.SignCall("run_tests", "{}", Ed25519Call));
+        var notGranted = Assert.Throws<VouchException>(() => helper.SignCall("run_tests", "{}"));
         Assert.Contains("does not give it 'run_tests'", notGranted.Message);
         Assert.Throws<VouchException>(() => helper.SignCall("crm_lookup", """{"customer_id":"C1"}""",
-            new SignCallOptions { PostQuantum = false, Target = "prod" }));
-        Assert.Throws<ArgumentException>(() => helper.SignCall("crm_lookup", "[1]", Ed25519Call));
+            new SignCallOptions { Target = "prod" }));
+        Assert.Throws<ArgumentException>(() => helper.SignCall("crm_lookup", "[1]"));
         // No card held: an agent never given one, and the owner.
         AgentIdentity bare = AgentIdentity.Create();
         var none = Assert.Throws<VouchException>(() => bare.SignCall("crm_lookup", "{}"));
@@ -267,7 +301,7 @@ public sealed class JobCallsTests : IDisposable
         f.Helper("crm_lookup");
         // No card argument from now on: the lead remembers it.
         AgentIdentity second = f.Lead.Helper(new[] { "crm_lookup" });
-        Decision d = f.Guard.CheckCall(second.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call));
+        Decision d = f.Guard.CheckCall(second.SignCall("crm_lookup", """{"customer_id":"C1"}"""));
         Assert.True(d.Allowed, d.Reason + " " + d.Detail);
         Assert.True(f.Guard.CheckCall(f.Lead.SignCall("crm_lookup", """{"customer_id":"C2"}""")).Allowed);
         // A chain it already holds is kept: another card given for one call does not replace it.
@@ -302,24 +336,24 @@ public sealed class JobCallsTests : IDisposable
     {
         var f = new Family();
         AgentIdentity vitals = AgentIdentity.Create();
-        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\"],\"keys\":" + PinnedKeys.Text(f.Owner, f.Lead) + "},\"credential\":{\"requirePostQuantum\":false},"
+        Policy policy = Policy.FromJson(Pinned(f.Owner)
             + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}],"
             + "\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"" + vitals.Did + "\"],\"quorum\":1}}");
         var guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = f.Store });
         AgentIdentity helper = f.Helper("crm_lookup");
-        Decision none = guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call));
+        Decision none = guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}"""));
         Assert.False(none.Allowed);
         Assert.Equal(GuardReason.NoSession, none.Reason);
         Assert.Equal("no live pass came with the call", none.Detail);
         // A pass that came is checked: this one is no pass the vitals service signed.
-        Decision given = guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C2"}""", Ed25519Call),
+        Decision given = guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C2"}"""),
             new CheckCallOptions { LivePass = """{"type":"VouchLivePass"}""" });
         Assert.False(given.Allowed);
         Assert.Equal(GuardReason.NoSession, given.Reason);
         Assert.NotNull(given.Detail);
         Assert.NotEqual("no live pass came with the call", given.Detail);
         // Another target than the card's is refused.
-        Assert.False(f.Guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call),
+        Assert.False(f.Guard.CheckCall(helper.SignCall("crm_lookup", """{"customer_id":"C1"}"""),
             new CheckCallOptions { Target = "prod" }).Allowed);
     }
 
@@ -339,11 +373,11 @@ public sealed class JobCallsTests : IDisposable
         JsonArray chain = JsonNode.Parse(grant)!.AsArray();
         Assert.Equal(3, chain.Count);
         Assert.Equal(copy.Did, chain[2]!["credentialSubject"]!["intent"]!["delegatee"]!.GetValue<string>());
-        Decision d = f.Guard.CheckCall(copy.SignCall("crm_lookup", """{"customer_id":"C1"}""", Ed25519Call));
+        Decision d = f.Guard.CheckCall(copy.SignCall("crm_lookup", """{"customer_id":"C1"}"""));
         Assert.True(d.Allowed, d.Reason + " " + d.Detail);
         // Under a card a copy may make a helper, never another copy.
-        AgentIdentity under = copy.Helper(new[] { "crm_lookup" }, Ed25519Helper);
-        Assert.True(f.Guard.CheckCall(under.SignCall("crm_lookup", """{"customer_id":"C2"}""", Ed25519Call)).Allowed);
+        AgentIdentity under = copy.Helper(new[] { "crm_lookup" });
+        Assert.True(f.Guard.CheckCall(under.SignCall("crm_lookup", """{"customer_id":"C2"}""")).Allowed);
         Assert.Throws<VouchException>(() => copy.IssueReplica("crm_lookup", "acme-dev", resource));
         Assert.Throws<VouchException>(() => under.IssueReplica("crm_lookup", "acme-dev", resource));
     }

@@ -11,9 +11,20 @@ card = json.load(open(os.environ["VOUCH_GRANT"]))
 owner = card["issuer"] if isinstance(card["issuer"], str) else card["issuer"]["id"]
 # The agent is a did:key that `vouch job` made just now, and a did:key names
 # only its Ed25519 key, so no guard can know its ML-DSA key. Its calls are
-# signed with Ed25519 alone, and this guard accepts that. A card that names
-# the owner's ML-DSA key still needs its ML-DSA proof.
-rules = Rules(target="acme-dev", roots=[owner], credential={"requirePostQuantum": False})
+# signed with Ed25519 alone. The guard keeps the post-quantum default and
+# pins the owner with both keys: its Ed25519 key is in its did:key, and its
+# ML-DSA key is the one `vouch whoami --mldsa-key` prints (the test hands it
+# over in JOB_OWNER_MLDSA_KEY). Under that owner's card, with both proofs,
+# the agent's Ed25519 calls are then let through.
+owner_mldsa = os.environ.get("JOB_OWNER_MLDSA_KEY")
+if owner_mldsa:
+    rules = Rules(target="acme-dev", roots=[owner]).trust_key(
+        owner, owner[len("did:key:") :], owner_mldsa
+    )
+else:
+    # An owner with an Ed25519 key alone signs its card with that proof
+    # alone, so this guard opts out of the post-quantum checks.
+    rules = Rules(target="acme-dev", roots=[owner], credential={"requirePostQuantum": False})
 for a in ("crm_lookup", "send_email", "deploy"):
     rules = rules.allow(a, resource="job:*/*")
 # Count at the store the card names, in the jobs folder `vouch job` made

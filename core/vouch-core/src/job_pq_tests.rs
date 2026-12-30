@@ -1069,3 +1069,83 @@ fn by_default_the_guard_asks_both_pins_and_both_proofs() {
     let answer = guard_says(&policy(both), &plain, &args);
     assert_eq!(answer["decision"]["allowed"], false, "{answer}");
 }
+
+/// With the post-quantum default, a call with the Ed25519 proof alone is let
+/// through only under a card whose owner the guard pins with the ML-DSA key
+/// the card names. The same call under no card, under a card whose owner is
+/// not pinned, or under a card that names another key, is refused.
+#[test]
+fn only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone() {
+    let (o, agent) = (owner(1), who(2));
+    let card = dual_card(&o, &agent, CARD_ID);
+    let args = json!({"customer_id": "C1"});
+    let call = call_cred(&agent, core::slice::from_ref(&card), "crm_lookup", &args);
+    let ed = |w: &Who| {
+        crate::multikey::encode_ed25519_public(
+            &crate::keys::Ed25519KeyPair::from_seed_slice(&w.seed)
+                .unwrap()
+                .public_key(),
+        )
+        .unwrap()
+    };
+    let policy = |pins: Value| {
+        json!({"version": 1, "target": "acme-dev",
+               "trust": {"roots": [o.who.did, agent.did], "keys": pins},
+               "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"},
+                                                {"action": "*", "resource": "db:customers"}]}]})
+    };
+    let took = |answer: &Value| answer["next"] == "mark" || answer["next"] == "take";
+    let pinned = json!({o.who.did.clone(): {"ed25519": ed(&o.who), "mldsa": o.key}});
+    let answer = guard_says(&policy(pinned.clone()), &call, &args);
+    assert!(took(&answer), "{answer}");
+    // Not pinned, or pinned under another key: refused.
+    let refused = |pins: Value| {
+        let answer = guard_says(&policy(pins), &call, &args);
+        assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+    };
+    refused(json!({}));
+    refused(json!({o.who.did.clone(): {"ed25519": ed(&o.who)}}));
+    refused(json!({o.who.did.clone(): {"ed25519": ed(&o.who), "mldsa": owner(1).key}}));
+    // An Ed25519-only call under no card, from a trusted did:key root with no
+    // ML-DSA pin, under the same helper-friendly policy: refused.
+    let plain = sign(
+        &agent,
+        json!({"action": "crm_lookup", "target": "acme-dev", "resource": "db:customers"}),
+        None,
+        300,
+    );
+    let answer = crate::guard::rules_json(&json!({
+        "fn": "step", "policy": policy(pinned).to_string(), "credential": plain.to_string(),
+        "call": {"action": "crm_lookup", "resource": "db:customers", "target": "acme-dev"},
+        "now": NOW, "revokedList": null, "can": [], "answers": {},
+    }))
+    .unwrap();
+    assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+    assert_eq!(
+        answer["decision"]["reason"], "credential did not verify",
+        "{answer}"
+    );
+    // The server's own log note names the missing pin and how to add it; the
+    // caller's detail says no more than before.
+    let note = answer["decision"]["note"].as_str().unwrap_or_default();
+    assert!(
+        note.starts_with(crate::guard::NOTE_NO_MLDSA_PIN),
+        "{answer}"
+    );
+    assert!(
+        note.contains(&format!("\"{}\": {{\"ed25519\"", agent.did)),
+        "{answer}"
+    );
+    assert_eq!(
+        answer["decision"]["detail"],
+        crate::guard::DETAIL_FAILED,
+        "{answer}"
+    );
+    assert!(
+        answer["decision"]["log"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("trust.keys"),
+        "{answer}"
+    );
+}

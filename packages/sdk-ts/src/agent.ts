@@ -49,7 +49,7 @@ import { MLDSA44_CRYPTOSUITE_ID, mldsaLevelOfSuite } from './data-integrity-hybr
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantResourceProblem } from './grant-chain';
 import { encodeMLDSAPublic, mldsaAlgorithmOfLength } from './multikey';
-import { POST_QUANTUM_DEFAULTS, signsPostQuantum } from './pq-defaults';
+import { POST_QUANTUM_DEFAULTS, signsPostQuantum, underCardPostQuantum } from './pq-defaults';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import {
   heartbeat as makeHeartbeat,
@@ -652,8 +652,11 @@ export class AgentIdentity {
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
    * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins both of the owner's keys: calls under the owner's card
+   * // then need the Ed25519 proof alone, as helpers and signCall sign them.
+   * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
-   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
    *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
    * }), { jobStore: store, audit: false });
    * const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
@@ -666,8 +669,10 @@ export class AgentIdentity {
     actions: string[];
     parentCredential?: ParentCredential;
     /**
-     * Add the post-quantum proof to the helper's grant (true by default), like
-     * `sign`. `false` signs it with Ed25519 alone.
+     * Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+     * default: a helper is made while the job runs, so no guard knows its
+     * ML-DSA key. Its calls are let through with Ed25519 alone only under a
+     * card whose owner the guard pins with both keys.
      */
     postQuantum?: boolean;
   }): Promise<AgentIdentity> {
@@ -679,7 +684,7 @@ export class AgentIdentity {
     ) {
       throw new Error('actions must be a list of tool names, such as ["crm_lookup"]');
     }
-    const postQuantum = signsPostQuantum(opts.postQuantum);
+    const postQuantum = underCardPostQuantum(opts.postQuantum);
     const chain = await this.heldChain(opts.parentCredential);
     const rootPolicy = (chain[0]?.credentialSubject as { intent?: { policy?: unknown } } | undefined)?.intent
       ?.policy;
@@ -719,7 +724,10 @@ export class AgentIdentity {
    * credential}`: send it to the tool's server as it is, which checks it with
    * `guard.checkCall(request)` and then runs the tool with exactly these
    * arguments. The card is found as {@link helper} finds it. The call is
-   * signed with both keys unless `postQuantum: false`, as `sign` does.
+   * signed with the Ed25519 key alone by default, as {@link helper}'s grant
+   * is: a guard lets it through under a card whose owner it pins with both
+   * keys. Give `postQuantum: true` for an agent whose ML-DSA key the guard
+   * pins, since a pinned key always needs its proof.
    *
    * @throws Error this agent holds no job card, the action is not on the card
    *   or not in this agent's grant, or an argument has no JSON form.
@@ -733,8 +741,11 @@ export class AgentIdentity {
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
    * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins both of the owner's keys: calls under the owner's card
+   * // then need the Ed25519 proof alone, as helpers and signCall sign them.
+   * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
-   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
    *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
    * }), { jobStore: store, audit: false });
    * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
@@ -761,7 +772,7 @@ export class AgentIdentity {
     const credential = await this.sign({
       intent: intent as never,
       parentCredential: chain,
-      postQuantum: signsPostQuantum(opts.postQuantum),
+      postQuantum: underCardPostQuantum(opts.postQuantum),
     });
     this.keep(chain, opts.parentCredential);
     return { action, arguments: given, credential };

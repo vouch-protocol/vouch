@@ -757,16 +757,22 @@ struct HelperOptions {
   // the helper under. Empty: the chain this identity was made with, else the
   // grant VOUCH_GRANT names.
   std::string parent_credential;
-  // Both proofs on the helper's grant, as sign makes them. false: Ed25519 alone.
-  bool post_quantum = true;
+  // Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+  // default: a helper is made while the job runs, so no guard can pin its
+  // ML-DSA key. Its calls are let through with Ed25519 alone only under a card
+  // whose owner the guard pins with both keys. Turn it on for an agent whose
+  // ML-DSA key the guard pins.
+  bool post_quantum = false;
 };
 
 // What AgentIdentity::sign_call can also say.
 struct SignCallOptions {
   std::string target;             // The guard's target. Empty: the card's.
   std::string parent_credential;  // As for HelperOptions::parent_credential.
-  // Both proofs on the call, as sign makes them. false: Ed25519 alone.
-  bool post_quantum = true;
+  // Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for
+  // HelperOptions::post_quantum. Turn it on for an agent whose ML-DSA key the
+  // guard pins: a pinned key always needs its proof.
+  bool post_quantum = false;
 };
 
 struct ReplicaOptions;

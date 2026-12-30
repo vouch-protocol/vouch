@@ -11,11 +11,14 @@ public struct HelperOptions {
     /// helper under, as JSON. Left out, it is the chain this identity was made
     /// with, else the grant VOUCH_GRANT names.
     public var parentCredential: String?
-    /// Sign the helper's grant with the post-quantum keys too. On by default;
-    /// false signs with the Ed25519 key alone.
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+    /// default: a helper is made while the job runs, so no guard can pin its
+    /// ML-DSA key. Its calls are let through with Ed25519 alone only under a
+    /// card whose owner the guard pins with both keys. Turn it on for an agent
+    /// whose ML-DSA key the guard pins.
     public var postQuantum: Bool
 
-    public init(parentCredential: String? = nil, postQuantum: Bool = true) {
+    public init(parentCredential: String? = nil, postQuantum: Bool = false) {
         self.parentCredential = parentCredential
         self.postQuantum = postQuantum
     }
@@ -27,11 +30,12 @@ public struct SignCallOptions {
     public var target: String?
     /// As for ``HelperOptions/parentCredential``.
     public var parentCredential: String?
-    /// Sign the call with the post-quantum keys too. On by default; false
-    /// signs with the Ed25519 key alone.
+    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
+    /// for ``HelperOptions/postQuantum``. Turn it on for an agent whose ML-DSA
+    /// key the guard pins: a pinned key always needs its proof.
     public var postQuantum: Bool
 
-    public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = true) {
+    public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = false) {
         self.target = target
         self.parentCredential = parentCredential
         self.postQuantum = postQuantum

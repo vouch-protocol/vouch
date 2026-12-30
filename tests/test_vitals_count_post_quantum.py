@@ -2,11 +2,13 @@
 
 The owner's card, yes, stop and reads carry an Ed25519 proof and an ML-DSA
 proof. The counter checks the ML-DSA proof under the owner's pinned keys
-(``owner_keys``, ``vouch vitals --mldsa-key``), or, with no pin, under the
-ML-DSA key the card names once the card's own proofs hold under it. The
-agents' own calls are counted with Ed25519 alone: a helper made at run time
-has no ML-DSA key anyone could pin, and one that signs with both keys is
-refused.
+(``owner_keys``, ``vouch vitals --mldsa-key``). The agents' own calls are
+counted with Ed25519 alone, under the post-quantum default, because their
+card's owner is pinned with both keys: a helper made at run time has no
+ML-DSA key anyone could pin, and one that signs with both keys is refused.
+A card from an owner with no ML-DSA pin counts nothing. That owner's reads
+are still checked under the ML-DSA key its card names, once the card's own
+proofs hold under it.
 
 Each test is adversarial: a proof taken off, a key swapped, a pin that does
 not fit, a read signed with Ed25519 alone where an ML-DSA key is known.
@@ -53,8 +55,6 @@ BODY: Dict[str, Any] = {
         {"action": "deploy", "ask": True},
     ],
 }
-#: The swarm setup at a guard: the owner's proofs under its pin, the agents' calls Ed25519 alone.
-SWARM = {"requirePostQuantum": False, "requirePostQuantumJobCards": True}
 
 
 @pytest.fixture(autouse=True)
@@ -139,7 +139,8 @@ class Job:
         return VitalsJobStore(url, vitals=self.vitals.did, store_id=self.store.store_id)
 
     def guard(self, url: str) -> Guard:
-        rules = Rules(target=TARGET, roots=[self.owner.did], credential=SWARM).trust_key(self.owner)
+        # The default policy, with the owner pinned with both keys.
+        rules = Rules(target=TARGET, roots=[self.owner.did]).trust_key(self.owner)
         rules = rules.allow("crm_lookup", resource="job:*/*").allow("deploy", resource="job:*/*")
         return Guard(
             rules, job_store=self.client(url), replay_store=MemoryReplayStore(), audit=False
@@ -210,9 +211,9 @@ def test_owner_keys_are_checked_when_the_counter_is_made():
 # --- counting -----------------------------------------------------------------
 
 
-@pytest.mark.parametrize("pinned", [True, False], ids=["owner pinned", "key the card names"])
-def test_the_agents_ed25519_calls_count_under_the_owners_two_proofs(pinned):
-    job = Job() if pinned else Job(owner_keys=None)
+def test_the_agents_ed25519_calls_count_under_the_owners_two_proofs():
+    job = Job()
+    assert job.counter.count_rules(TARGET).policy().credential.require_post_quantum is True
     with serving(job.app) as url:
         guards = [job.guard(url) for _ in range(2)]
         for n in range(3):
@@ -227,6 +228,20 @@ def test_the_agents_ed25519_calls_count_under_the_owners_two_proofs(pinned):
             )
             assert decision.allowed, decision
     assert sum(line["n"] for line in job.store.read()["lines"]) == 3
+
+
+def test_a_card_from_an_owner_with_no_ml_dsa_pin_counts_nothing(caplog):
+    """Its card names the owner's ML-DSA key, but nobody pinned it: the
+    counter keeps the post-quantum default for the agents' Ed25519 calls,
+    and its log says how to pin the owner."""
+    job = Job(owner_keys=None)
+    with serving(job.app) as url:
+        with caplog.at_level("WARNING", logger="vouch.guard"):
+            credential = job.sign("crm_lookup", customer_id="C1")
+            assert job.count(url, credential, customer_id="C1") == 422
+    assert sum(line["n"] for line in job.store.read()["lines"]) == 0
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("DENY")]
+    assert any(f"pins no ML-DSA key for {job.owner.did}:" in line for line in lines)
 
 
 def test_an_agent_that_signs_both_proofs_unpinned_is_refused_at_the_counter():
@@ -299,9 +314,8 @@ def test_a_pinned_owner_whose_card_has_ed25519_alone_counts_nothing():
 # --- the owner's yes, stop and reads --------------------------------------------
 
 
-@pytest.mark.parametrize("pinned", [True, False], ids=["owner pinned", "key the card names"])
-def test_the_owner_reads_approves_stops_and_opens_the_family_page(pinned):
-    job = Job() if pinned else Job(owner_keys=None)
+def test_the_owner_reads_approves_stops_and_opens_the_family_page():
+    job = Job()
     with serving(job.app) as url:
         guard = job.guard(url)
         asked = job.sign("deploy", env="prod")

@@ -97,8 +97,11 @@ def test_missing_mldsa_key_is_a_clear_error(pq):
     signer, cred = pq
     with pytest.raises(MissingMLDSAKeyError, match="ML-DSA post-quantum proof"):
         Verifier.verify(cred, public_key=signer.get_public_key_multikey())
-    with pytest.raises(MissingMLDSAKeyError, match="mldsa_public_key"):
-        vouch.verify(cred, signer.get_public_key_multikey())
+    # The one-line verify refuses it instead, as AgentIdentity.verify and the
+    # other languages do.
+    outcome = vouch.verify(cred, signer.get_public_key_multikey())
+    assert outcome == (False, None)
+    assert outcome.reason == "no ML-DSA key to check the post-quantum proof with"
 
 
 def test_stripped_proof_set_fails(pq):

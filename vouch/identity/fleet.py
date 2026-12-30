@@ -425,6 +425,8 @@ def _verify_delegated_chain(
                 require_pinned_did_key=False,
                 as_grant=is_grant,
                 _list_ends=ends,
+                # Say which credential needs its ML-DSA key.
+                _mldsa_key_error=True,
             )
         except MissingMLDSAKeyError:
             return FleetResult(

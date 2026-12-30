@@ -23,9 +23,12 @@ type HelperOptions struct {
 	// the chain this identity was made with, else the grant VOUCH_GRANT
 	// names.
 	ParentChain []map[string]any
-	// PostQuantum says whether the helper's grant carries the post-quantum
-	// proofs too. nil, the default, means yes; Bool(false) signs it with the
-	// Ed25519 key alone (as SignOptions.PostQuantum).
+	// PostQuantum says whether the helper's grant carries the ML-DSA proof
+	// too. nil, the default, means no: the grant is signed with the Ed25519
+	// key alone. A helper is made while the job runs, so no guard can pin its
+	// ML-DSA key. Its calls are let through with Ed25519 alone only under a
+	// card whose owner the guard pins with both keys. Bool(true) signs with
+	// both keys, for an agent whose ML-DSA key the guard pins.
 	PostQuantum *bool
 }
 
@@ -35,10 +38,20 @@ type SignCallOptions struct {
 	Target string
 	// ParentChain is as for HelperOptions.ParentChain.
 	ParentChain []map[string]any
-	// PostQuantum says whether the call carries the post-quantum proofs too.
-	// nil, the default, means yes; Bool(false) signs it with the Ed25519 key
-	// alone (as SignOptions.PostQuantum).
+	// PostQuantum says whether the call carries the ML-DSA proof too. nil,
+	// the default, means no, as for HelperOptions.PostQuantum. Bool(true)
+	// signs with both keys: use it for an agent whose ML-DSA key the guard
+	// pins, because a pinned key always needs its proof.
 	PostQuantum *bool
+}
+
+// underCard is the post-quantum choice for a helper or a call under a card:
+// Ed25519 alone unless the caller turned it on.
+func underCard(postQuantum *bool) *bool {
+	if postQuantum == nil {
+		return Bool(false)
+	}
+	return postQuantum
 }
 
 // noJobCard is the refusal for an agent that holds no job card.
@@ -111,7 +124,7 @@ func (a *AgentIdentity) Helper(actions []string, opts HelperOptions) (*AgentIden
 			"action": unique, "target": own["target"], "resource": own["resource"], "delegatee": made.DID(),
 		},
 		ParentChain: chain,
-		PostQuantum: opts.PostQuantum,
+		PostQuantum: underCard(opts.PostQuantum),
 	})
 	if err != nil {
 		return nil, err
@@ -181,7 +194,7 @@ func (a *AgentIdentity) SignCall(action string, arguments map[string]any, opts S
 	if intent == nil {
 		return nil, fmt.Errorf("cannot sign %s: the core gave no intent", quoteName(action))
 	}
-	credential, err := a.signer.Sign(SignOptions{Intent: intent, ParentChain: chain, PostQuantum: opts.PostQuantum})
+	credential, err := a.signer.Sign(SignOptions{Intent: intent, ParentChain: chain, PostQuantum: underCard(opts.PostQuantum)})
 	if err != nil {
 		return nil, err
 	}

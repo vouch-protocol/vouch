@@ -82,8 +82,11 @@ export interface RuleOptions {
  * import { AgentIdentity, Guard, Rules } from '@vouch-protocol-official/sdk';
  *
  * const boss = await AgentIdentity.create(undefined, { persist: false });
+ * // A did:key names only its Ed25519 key, so pin the boss's ML-DSA key too.
+ * const ed25519 = await boss.signer.getPublicKeyMultikey();
  * const guard = new Guard(
  *   new Rules({ target: 'crm', trustedRoot: boss.did })
+ *     .trustKey(boss.did, ed25519, boss.signer.publicKeyMLDSAMultikey())
  *     .allow('read_customer', { resource: 'customers/**' })
  *     .allow('send_email', { resource: 'mail/**', tier: 'sensitive' }),
  * );

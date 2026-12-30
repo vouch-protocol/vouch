@@ -104,6 +104,9 @@ DEFAULT_MAX_REPLAY_WINDOW_SECONDS = 12 * 60 * 60
 #: The refusal when the issuer's key cannot be established.
 REASON_NO_KEY = "no key to check the signature with"
 _NO_KEY_REASONS = (REASON_NO_KEY, "delegation_issuer_key_unresolved")
+#: The refusal when a credential carries an ML-DSA proof and no ML-DSA key
+#: for its issuer is known (the Rust core's decision::REASON_NO_MLDSA_KEY).
+_REASON_NO_MLDSA_KEY = "no ML-DSA key to check the post-quantum proof with"
 #: The refusal when a chained credential arrives and no trusted roots are known.
 #: A refusal names the chain's starting point in place of "<root DID>" (see
 #: untrusted_root_reason).
@@ -2693,6 +2696,7 @@ def verify(
     revoked_list: Optional[str] = None,
     fetch_hosts: Collection[str] = (),
     _list_ends: Optional[Dict[str, int]] = None,
+    _mldsa_key_error: bool = False,
 ) -> VerifyOutcome:
     """Verify a Vouch Credential in one line.
 
@@ -2787,6 +2791,10 @@ def verify(
         from. With a policy that names some too, a host must be in both.
       _list_ends: private, for the chain checks in this package only (not a
         supported option); see :meth:`Verifier.verify`.
+      _mldsa_key_error: private, for the callers in this package that say
+        themselves which ML-DSA key is missing (not a supported option): the
+        Ed25519 key was given and no ML-DSA key, so raise
+        :class:`MissingMLDSAKeyError` as :meth:`Verifier.verify` does.
 
     Which signatures: the Ed25519 signature is always needed, and every other
     signature the credential carries (ML-DSA, SLH-DSA) must check out too.
@@ -2799,7 +2807,11 @@ def verify(
     (true unless the file says false). Pass ``require_post_quantum=False``
     to accept a credential with the Ed25519 proof alone from an issuer whose
     post-quantum key is not known. ``require_suites`` names the proofs
-    needed.
+    needed. A credential that carries an ML-DSA proof is checked with its
+    key, also with the opt-out: when no ML-DSA key for its issuer is given
+    or published, it is refused with "no ML-DSA key to check the
+    post-quantum proof with" (:class:`Verifier` raises
+    :class:`MissingMLDSAKeyError` there instead).
 
     Returns:
       ``(is_valid, CredentialPassport | None)``, with ``.reason`` when not
@@ -2935,12 +2947,19 @@ def verify(
     )
 
     def decide() -> VerifyOutcome:
-        if rules is not None:
-            outcome = _verified_under_rules(
-                credential, given, rules, freshness, target, now, replay_store, as_grant
-            )
-        else:
-            outcome = Verifier.verify(credential, now=now, replay_store=replay_store, **given)
+        try:
+            if rules is not None:
+                outcome = _verified_under_rules(
+                    credential, given, rules, freshness, target, now, replay_store, as_grant
+                )
+            else:
+                outcome = Verifier.verify(credential, now=now, replay_store=replay_store, **given)
+        except MissingMLDSAKeyError:
+            if _mldsa_key_error:
+                raise
+            # The one-line verify refuses it, as vouch.AgentIdentity.verify
+            # and the other languages do, with or without the opt-out.
+            return _refuse(_REASON_NO_MLDSA_KEY)
         return _held_to_grant_limit(outcome, grant_limit, too_long, as_grant)
 
     if rules is not None:

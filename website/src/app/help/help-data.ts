@@ -1592,7 +1592,8 @@ A key fixed here checks that suite's proof, and the issuer's credentials must th
 In Python, \`vouch.verify(credential, mldsa_public_key=...)\` checks the whole proof set.
 
 - Leave the key out, with no key in the issuer's DID document, and the answer is not valid ("no ML-DSA-44 key to check the post-quantum proof with").
-- Pass only the Ed25519 key and it raises \`MissingMLDSAKeyError\`.
+- Pass only the Ed25519 key and \`vouch.verify\` gives the same answer. \`Verifier.verify\` raises \`MissingMLDSAKeyError\` instead.
+- An ML-DSA signature checked with a key of the other size says so, for example "the ML-DSA proof is ML-DSA-65 and the issuer's ML-DSA key is ML-DSA-44".
 
 In TypeScript, pass \`mldsaPublicKey\` to \`Verifier.verify\`.
 
@@ -1618,13 +1619,13 @@ The pin is the key. A card that names another key is refused with \`job_no_card\
 
 ### Helper calls
 
-Helper calls under a card are Ed25519 for now, because helpers are made while the job runs and no guard can pin their ML-DSA keys ahead of time. Pin yourself, the owner, and set:
+Helpers work under the default policy. \`helper\` and \`sign_call\` (\`helper\` and \`signCall\` in TypeScript) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
 
-\`\`\`json
-"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}
-\`\`\`
+The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
 
-Your card is still checked with both signatures. Pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript). The guard's log line says so when it lets such a call through.
+If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
+
+A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
 ### What stays Ed25519
 
@@ -1632,7 +1633,7 @@ Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay 
 
 ### The vitals counter
 
-The vitals counter takes your pins too: \`vouch vitals --counter --mldsa-key DID=KEY\`, or \`VitalsCounter(..., owner_keys={did: {"ed25519": ..., "mldsa": ...}})\` in Python. With a pin, your card, reads and family codes are checked with both keys.
+The vitals counter takes your pins too: \`vouch vitals --counter --mldsa-key DID=KEY\`, or \`VitalsCounter(..., owner_keys={did: {"ed25519": ..., "mldsa": ...}})\` in Python. With a pin, your card, reads and family codes are checked with both keys. Calls under a card are counted only for an owner pinned this way, and the counter warns at start-up about an owner with no ML-DSA pin.
 
 ## Each proof names the issuer
 
@@ -1667,6 +1668,8 @@ The ML-DSA-44 key uses the registered key-type code \`mldsa-44-pub\` (\`0x1210\`
 ## ML-DSA-65
 
 ML-DSA-65 is a stronger, bigger size of the same signature. Pick it when you make the identity: \`vouch init --post-quantum-suite mldsa65-jcs-2024\`. Its cryptosuite is \`mldsa65-jcs-2024\`. ML-DSA-87 is refused until the W3C draft defines it.
+
+An identity saved before 5.0 has to be made again. \`vouch init\` says so and prints the command, \`vouch init --replace-old-identity\`. It keeps the old file with \`.before-5.0\` added to its name.
 
 A credential with the proof set is too big for most HTTP header limits, so send it in the request body (Specification §13.4).
 `,
@@ -2611,7 +2614,7 @@ You can also give the grant a status list entry when you issue it (\`credential_
 
 Outside a job card, a signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
 
-Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"], post_quantum=False)\` works. (Helper calls are [Ed25519 for now](#hybrid-pq).) A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
+Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"])\` works. (See [helper calls and post-quantum signatures](#hybrid-pq).) A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
 
 \`issue_replica_identity\` gives back the copy as an \`AgentIdentity\` that remembers its grant, so \`copy.sign(...)\` and \`copy.sign_call(...)\` need no \`parent_credential\`.
 
@@ -3900,6 +3903,8 @@ The verifier checks the closing time on its own clock, and counts the wait from 
 The class is the agent's word. Pass your own rule for that kind of action as \`min_class\`, and a safer-looking class is refused (\`class_below_minimum\`).
 
 Write down when you first saw each announcement, and pass that time as \`seen_at\`. The wait then counts from your own record. An escrow receipt or a transparency log receipt for the announcement works too, from an escrow or log that somebody other than the agent runs. An escrow receipt fixes only the time the announcement existed, so still send the announcement itself to the people who may object. A witness is needed by default: an action that is risky, or that sets a wait, and comes with none of these is refused (\`window_not_witnessed\`). The wait must then be over on your own clock, and the closing time the agent wrote must be a full wait after the witness too, so no clock skew shortens it. To count the wait from the opening time the agent wrote instead, pass \`require_witness=False\`.
+
+If you pass an \`escrow_receipt\` to \`check_execution\`, pass the escrow's ML-DSA key too, as \`escrow_mldsa_public_key=\` (\`escrowMldsaPublicKey\` in TypeScript). The receipt needs both signatures. A receipt with the Ed25519 signature alone is taken only with \`require_post_quantum=False\` and no escrow ML-DSA key.
 
 Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/deliberation/).
 

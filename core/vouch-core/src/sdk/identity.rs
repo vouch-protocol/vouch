@@ -686,6 +686,23 @@ impl AgentIdentity {
             sign["credentialStatus"] = status.clone();
         }
         let delegatee = sign.get("delegatee").is_some();
+        // A policy that says more than a spending cap (a job card's) is not
+        // one the sign rule takes: sign the request as it is, so that nothing
+        // of it is lost.
+        let more = sign
+            .get("policy")
+            .and_then(Value::as_object)
+            .is_some_and(|p| p.keys().any(|name| name != "maxSpend"));
+        if more {
+            let keys = crate::identity::Keys::read(&self.keys_json(key))?;
+            let credential = crate::issuance::issue_credential_set_with(
+                &request,
+                &keys.ed25519,
+                keys.mldsa.as_ref(),
+                keys.slhdsa128.as_ref(),
+            )?;
+            return Ok(credential.to_string());
+        }
         if let Some(cap) = sign.get("policy").and_then(|p| p.get("maxSpend")).cloned() {
             sign["maxSpend"] = cap;
         }

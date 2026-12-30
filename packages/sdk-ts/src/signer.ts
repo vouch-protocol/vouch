@@ -931,7 +931,9 @@ export async function generateDidKeyIdentity(opts?: { postQuantum?: boolean; pos
  *
  * const keys = await generateIdentity('agent.example.com');
  * const credential = await sign(keys, { action: 'read', target: 'reports-api', resource: 'reports/q3' });
- * console.log((await verify(credential, keys.publicKeyJwk)).valid); // true
+ * // Two signatures, so the verifier gets both public keys (the ML-DSA one is `#key-2`).
+ * const mldsaPublicKey = keys.additionalKeys[0].publicKey;
+ * console.log((await verify(credential, keys.publicKeyJwk, { mldsaPublicKey })).valid); // true
  * ```
  */
 export async function sign(

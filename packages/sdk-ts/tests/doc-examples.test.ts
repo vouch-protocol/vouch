@@ -54,6 +54,28 @@ function docExamples(): DocExample[] {
   return found;
 }
 
+/**
+ * An example line `console.log(x); // true` (or `// false`) says what it
+ * prints: the module checks that it prints exactly that.
+ */
+const PRINTS = /^(\s*)console\.log\((.+)\);\s*\/\/\s*(true|false)\s*$/;
+
+/** The check a line that says what it prints runs, in each module. */
+const SAYS = [
+  'function __prints(value: unknown, said: string, line: string): void {',
+  '  console.log(value);',
+  '  if (String(value) !== said) throw new Error(`the example says ${said}, and it prints ${String(value)}: ${line}`);',
+  '}',
+].join('\n');
+
+/** The line, with its printed value checked when it says what it prints. */
+function saysWhatItPrints(line: string): string {
+  const found = PRINTS.exec(line);
+  if (!found) return line;
+  const [, indent, value, said] = found;
+  return `${indent}__prints((${value}), '${said}', ${JSON.stringify(line.trim())});`;
+}
+
 /** A module that runs one example: its imports at the top, the rest in run(). */
 function moduleFor(example: DocExample, modulePath: string): string {
   const index = path.relative(path.dirname(modulePath), path.join(SRC, 'index')).split(path.sep).join('/');
@@ -61,9 +83,9 @@ function moduleFor(example: DocExample, modulePath: string): string {
   const body: string[] = [];
   for (const line of example.code.split('\n')) {
     if (/^import\s/.test(line)) imports.push(line.replace(`'${PACKAGE}'`, `'${index}'`));
-    else body.push(line);
+    else body.push(saysWhatItPrints(line));
   }
-  return `${imports.join('\n')}\n\nexport async function run(): Promise<void> {\n${body.join('\n')}\n}\n`;
+  return `${imports.join('\n')}\n\n${SAYS}\n\nexport async function run(): Promise<void> {\n${body.join('\n')}\n}\n`;
 }
 
 const examples = docExamples();

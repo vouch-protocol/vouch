@@ -67,6 +67,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved more than one identity and need to say which one: to add "
             "the post-quantum key to it, or to print it with --env."
         ),
+        "--replace-old-identity": (
+            "Use it when vouch init says your identity was made before Vouch Protocol 5.0. It "
+            "keeps the old file with .before-5.0 added to its name and makes the identity again "
+            "with both keys."
+        ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
             "asks no questions. The key's lock goes to the OS vault; with no vault, set "

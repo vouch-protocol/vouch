@@ -11,7 +11,10 @@ import { describe, expect, test } from 'vitest';
 
 import {
   Guard,
+  checkExecution,
   checkIntentFreshness,
+  commitIntent,
+  execute,
   checkReasonedAction,
   decodeMultikey,
   encodeEd25519Public,
@@ -189,5 +192,78 @@ describe('intent seals', () => {
       expect(got).toEqual(['intent not fresh', 'escrow_receipt_invalid']);
     }
     expect(refusal(undefined, receiptAlone.credential, off)).toBeUndefined();
+  });
+});
+
+describe('an escrow receipt in checkExecution', () => {
+  // The vector's escrow receipts: one with both proofs, one with the Ed25519
+  // proof alone. They are for another announcement, so a receipt that holds
+  // up still gives a reason of its own, never escrow_receipt_invalid.
+  const receiptOf = (name: string) => {
+    const found = INTENT.cases.find((c: any) => c.name === name);
+    const credential = typeof found.credential === 'string' ? JSON.parse(found.credential) : found.credential;
+    return credential.credentialSubject.justification.escrowReceipt;
+  };
+  const dual = receiptOf('accept_fresh_seal_in_window');
+  const alone = receiptOf('reject_receipt_with_the_ed25519_proof_alone');
+  const escrowPublicKey = encodeEd25519Public(Uint8Array.from(Buffer.from(INTENT.escrow_public_key_hex, 'hex')));
+  const escrowMldsa: string = INTENT.escrow_mldsa_public_key;
+
+  async function asked(more: Record<string, unknown>): Promise<string | null> {
+    const keys = await generateIdentity('agent.example');
+    const seed = Buffer.from(JSON.parse(keys.privateKeyJwk).d, 'base64url').toString('base64');
+    const signer = { did: AGENT, verificationMethod: `${AGENT}#key-1`, created: '2026-01-01T00:00:00Z', seed };
+    const { document: intentCredential } = commitIntent({
+      signer,
+      intent: { action: 'transfer_funds', target: 'acct:vendor-1' },
+      reversibilityClass: 'irreversible-financial',
+      minSeconds: 3600,
+      opensAt: '2026-01-01T00:00:00Z',
+    });
+    const { document: executeCredential } = execute({ signer, intentCredential, closedAt: '2026-01-01T01:00:00Z' });
+    const base = {
+      executeCredential,
+      intentCredential,
+      executorPublicKey: keys.publicKeyMultikey,
+      now: '2026-01-01T01:00:00Z',
+      escrowPublicKey,
+    };
+    return checkExecution({ ...base, ...more }).reason as string | null;
+  }
+
+  test('a receipt with both proofs holds up under the escrow ML-DSA key, as text or raw bytes', async () => {
+    for (const key of [escrowMldsa, decodeMultikey(escrowMldsa).rawKey]) {
+      const reason = await asked({ escrowReceipt: dual, escrowMldsaPublicKey: key });
+      expect(reason).not.toBe('escrow_receipt_invalid');
+      expect(reason).not.toBeNull();
+    }
+  });
+
+  test('is refused without the escrow ML-DSA key, or under another one', async () => {
+    expect(await asked({ escrowReceipt: dual })).toBe('escrow_receipt_invalid');
+    expect(await asked({ escrowReceipt: dual, escrowMldsaPublicKey: INTENT.mldsa_public_key })).toBe('escrow_receipt_invalid');
+  });
+
+  test('a receipt with the Ed25519 proof alone passes only with requirePostQuantum false and no escrow ML-DSA key', async () => {
+    expect(await asked({ escrowReceipt: alone })).toBe('escrow_receipt_invalid');
+    expect(await asked({ escrowReceipt: alone, requirePostQuantum: true })).toBe('escrow_receipt_invalid');
+    expect(await asked({ escrowReceipt: alone, escrowMldsaPublicKey: escrowMldsa })).toBe('escrow_receipt_invalid');
+    expect(
+      await asked({ escrowReceipt: alone, escrowMldsaPublicKey: escrowMldsa, requirePostQuantum: false }),
+    ).toBe('escrow_receipt_invalid');
+    const off = await asked({ escrowReceipt: alone, requirePostQuantum: false });
+    expect(off).not.toBe('escrow_receipt_invalid');
+    expect(off).not.toBeNull();
+    // null reads as left out: the default.
+    expect(await asked({ escrowReceipt: alone, requirePostQuantum: null })).toBe('escrow_receipt_invalid');
+  });
+
+  test('refuses a bad escrowMldsaPublicKey or requirePostQuantum in the core\'s words', async () => {
+    await expect(asked({ escrowReceipt: dual, escrowMldsaPublicKey: 'zNotAKey' })).rejects.toThrow(
+      'escrowMldsaPublicKey must be an ML-DSA Multikey ("u", base64url)',
+    );
+    await expect(asked({ escrowReceipt: dual, requirePostQuantum: 'yes' })).rejects.toThrow(
+      'requirePostQuantum must be true, false or null',
+    );
   });
 });

@@ -551,20 +551,6 @@
       ]
     },
     {
-      "id": "cl-helper-calls-are-ed25519-for-now",
-      "source": "CHANGELOG.md",
-      "text": "**Helper calls are Ed25519 for now.** Helpers are made while the job runs, so no guard can pin their ML-DSA keys ahead of time, and a guard refuses an ML-DSA signature whose key it does not know.",
-      "tests": [
-        "tests/test_job_helper_post_quantum.py::test_the_default_guard_refuses_an_ed25519_alone_call",
-        "tests/test_job_helper_post_quantum.py::test_an_unpinned_agent_that_signs_both_proofs_is_refused_even_under_the_opt_out",
-        "tests/test_job_helper_post_quantum.py::test_a_swarm_works_with_the_owner_pinned_and_the_agents_on_ed25519",
-        "tests/test_job_helper_post_quantum.py::test_the_log_line_says_a_job_call_is_ed25519_alone"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "cl-robot-7-in-typescript-a-limit-set-to-undefined-i",
       "source": "CHANGELOG.md",
       "text": "**In TypeScript, a limit set to `undefined` is refused the same way as Python's `None`.** A member set to `undefined` inside a scope, a domain, an envelope or any other limit goes to the shared core as `null`, for a plain object or a class instance alike.",
@@ -2622,6 +2608,17 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-escrow-receipt-ed25519-alone-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A receipt with the Ed25519 signature alone is now refused.",
+      "tests": [
+        "tests/test_deliberation_checks.py::test_the_escrow_receipt_needs_both_proofs"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -12187,20 +12184,6 @@
       ]
     },
     {
-      "id": "cl-spec-helper-calls-are-ed25519-in-this-revision",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "Calls that helpers sign under a card are Ed25519 only in this revision, because helpers are made while the job runs and no guard can pin their ML-DSA keys ahead of time, and a guard refuses an ML-DSA proof for which it has no key.",
-      "tests": [
-        "tests/test_job_helper_post_quantum.py::test_the_default_guard_refuses_an_ed25519_alone_call",
-        "tests/test_job_helper_post_quantum.py::test_an_unpinned_agent_that_signs_both_proofs_is_refused_even_under_the_opt_out",
-        "tests/test_job_helper_post_quantum.py::test_a_swarm_works_with_the_owner_pinned_and_the_agents_on_ed25519",
-        "tests/test_job_helper_post_quantum.py::test_the_log_line_says_a_job_call_is_ed25519_alone"
-      ],
-      "languages": [
-        "python"
-      ]
-    },
-    {
       "id": "spec-1004-quorum-policy-section-11-6-is-m-of-n-a-verifier",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Compromised intermediate validator in a heartbeat federation issues unauthorized Session Vouchers. | Each Validator signs independently with its own key. Quorum policy (Section 11.6) is M-of-N: a verifier that expects several Validators refuses a voucher signed by fewer than M of them, and one key counts for one Validator.",
@@ -13174,6 +13157,17 @@
       ]
     },
     {
+      "id": "cl-spec-job-card-is-the-first-grant-under-the-exception",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The card MUST be the first grant of the chain.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_self_made_card_under_an_ordinary_grant_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-1236-the-comparison-is-equality-a-grant-behind-the-kn",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The comparison is equality: a grant behind the known epoch has ended, and a grant ahead of it is refused until the guard learns the newer state.",
@@ -13800,6 +13794,20 @@
         "typescript",
         "rust",
         "go"
+      ]
+    },
+    {
+      "id": "cl-spec-missing-pin-note-is-for-the-log-alone",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When a call fails because the policy pins no ML-DSA key for a `did:key` it names (the caller or the card's owner), the log line SHOULD say which key to pin, and the caller MUST NOT be told more for it.",
+      "tests": [
+        "tests/test_job_helper_post_quantum.py::test_an_ed25519_call_outside_any_card_is_refused_with_a_note_on_the_pin",
+        "tests/test_job_helper_post_quantum.py::test_a_helper_call_under_a_card_whose_owner_is_not_pinned_with_its_key_is_refused",
+        "core/vouch-core/src/job_pq_tests.rs::only_a_call_under_a_pinned_owners_card_may_carry_ed25519_alone"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {

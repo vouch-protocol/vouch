@@ -944,6 +944,9 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	// This server's revoked list: read once, so that the whole call is decided
 	// on one reading of it.
 	listed := readRevokedList(p.Revoked)
+	// A call under a card whose owner this policy pins with both keys may
+	// carry the Ed25519 proof alone; the job step then checks the owner.
+	cardPinned := g.cardOwnerPinned(credential)
 
 	// 5. The rules on the claimed values. A credential they refuse is still
 	// verified (without being used up), so a forged one gets its
@@ -961,7 +964,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport, _, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
+		failed, passport, _, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{}, cardPinned)
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
@@ -973,7 +976,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	// 6. Verify, without marking. listEnds keeps, for each status list used,
 	// the last moment it counts, to judge it again below.
 	listEnds := map[string]time.Time{}
-	failed, passport, issuerKey, issuerMLDSA := g.verified(credential, text, claimed, statusTier, listed, listEnds)
+	failed, passport, issuerKey, issuerMLDSA := g.verified(credential, text, claimed, statusTier, listed, listEnds, cardPinned)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -1118,7 +1121,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	jobDone := map[string]any{}
 	var job map[string]any
 	if maybeJob(credential, call.Resource) {
-		job = g.jobStep(text, call, target, spend, jobDone)
+		job = g.jobStep(text, call, target, spend, jobDone, cardPinned)
 		if job["next"] == "done" {
 			if job["job"] != true {
 				job = nil
@@ -1128,6 +1131,14 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				return d
 			}
 		}
+	}
+
+	// A call let through on its card's pinned owner must be one the card's
+	// lines decide.
+	if cardPinned && job == nil {
+		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
+		d.Note, d.Issuer, d.Passport = noteNotDecidedByCard, shown, passport
+		return d
 	}
 
 	// The last check runs once, before the mark and, for a call under a job
@@ -1162,7 +1173,13 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				if call.Amount == nil && call.AmountFunc == nil {
 					g.sayUncounted(call.Action, credential)
 				}
-				return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+				allowed := GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+				if !carriesMLDSAProof(credential) {
+					// Helpers made while the job runs cannot be pinned: the
+					// log says their calls carry the Ed25519 proof alone.
+					allowed.Note = noteJobCallEd25519Alone
+				}
+				return allowed
 			case "mark":
 				// A call the trail cannot record is refused before its
 				// credential is used up, so it can be sent again.
@@ -1190,7 +1207,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 			default:
 				break steps
 			}
-			job = g.jobStep(text, call, target, spend, jobDone)
+			job = g.jobStep(text, call, target, spend, jobDone, cardPinned)
 		}
 		d := GuardDecision{Reason: jobReason("job_store_unavailable"), Detail: "the job steps did not end", Code: "job_store_unavailable"}
 		d.Issuer, d.Passport = shown, passport
@@ -1469,7 +1486,7 @@ var windowCauses = map[string]bool{"the signature holds": true, "the signature d
 //
 // listEnds is filled with the last moment each status list used still counts:
 // its own end, or the tier's statusMaxAge, whichever comes first.
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey, sign.PublicKey) {
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time, cardPinned bool) (*GuardDecision, *CredentialPassport, ed25519.PublicKey, sign.PublicKey) {
 	p := g.policy
 	// The moment each list handed on becomes older than the tier accepts, and
 	// each list's own end.
@@ -1528,7 +1545,10 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if key := slh[claimed]; key != nil {
 		opts = append(opts, WithSLHDSA128PublicKey(key))
 	}
-	opts = append(opts, WithRequirePostQuantum(p.requirePostQuantum()))
+	// Only a call under a card from a pinned owner may carry the Ed25519
+	// proof alone; every other call follows the policy.
+	postQuantum := p.requirePostQuantum() && !cardPinned
+	opts = append(opts, WithRequirePostQuantum(postQuantum))
 	if len(p.RequireSuites) > 0 {
 		opts = append(opts, WithRequireSuites(p.RequireSuites...))
 	}
@@ -1606,6 +1626,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		if !errors.Is(err, ErrMissingMLDSAKey) {
 			d.Note = "error"
 		}
+		if note := g.unpinnedNote(credential, claimed, postQuantum); note != "" {
+			d.Note = note
+		}
 		return &d, nil, nil, nil
 	}
 	if !ok || passport == nil {
@@ -1638,6 +1661,14 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// was refused.
 		if (d.Note == "" || windowCauses[d.Note]) && endReasons[reason] && !hasEnded(credential, g.skew, started) {
 			d.Note = noteEnded
+		}
+		// A did:key this policy trusts with no ML-DSA key pinned, while the
+		// check needed one: the log says how to pin it. The caller is told no
+		// more than before.
+		if d.Reason == GuardReasonDidNotVerify && d.Detail == GuardDetailFailed {
+			if note := g.unpinnedNote(credential, claimed, postQuantum); note != "" {
+				d.Note = note
+			}
 		}
 		return &d, nil, nil, nil
 	}
@@ -2068,6 +2099,9 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 				resource = "<unprintable>"
 			}
 		}
+		if decision.Note == noteJobCallEd25519Alone {
+			resource += " [" + noteJobCallEd25519Alone + "]"
+		}
 		line = strings.TrimRight(fmt.Sprintf("ALLOW  %s  %s  %s", loggable(issuer), loggable(call.Action), resource), " ")
 	} else {
 		// A refused call's claimed issuer, action and resource are the
@@ -2084,10 +2118,10 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		}
 		if decision.Note != "" {
 			note := refusedNote(decision.Note)
-			if _, owners := g.fenceNotes.Load(decision.Note); owners {
+			if _, owners := g.fenceNotes.Load(decision.Note); owners || g.isUnpinnedNote(decision.Note) {
 				note = decision.Note
 			}
-			detail += " [" + loggable(note) + "]"
+			detail += " [" + loggableUpTo(note, 400) + "]"
 		}
 		// The exact code, only when it says more than the reason and the
 		// detail do.
@@ -2138,13 +2172,18 @@ func cutTo(text string, limit int) string {
 // loggable is a caller's text for a log line, cut when it is long. Text with a
 // newline or a control code in it, which could forge a line, is left out.
 func loggable(text string) string {
+	return loggableUpTo(text, 160)
+}
+
+// loggableUpTo is loggable with a limit of its own: a note may be longer.
+func loggableUpTo(text string, limit int) string {
 	for _, r := range text {
 		if !unicode.IsPrint(r) {
 			return "<unprintable>"
 		}
 	}
-	if runes := []rune(text); len(runes) > 160 {
-		return string(runes[:157]) + "..."
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-3]) + "..."
 	}
 	return text
 }

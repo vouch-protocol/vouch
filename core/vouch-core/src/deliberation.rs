@@ -590,8 +590,15 @@ fn no(reason: &str) -> Witness {
     Err(reason.to_string())
 }
 
-/// When an escrow took in the announcement's digest.
-fn escrow_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
+/// When an escrow took in the announcement's digest. The receipt is checked
+/// under `rule`: both proofs when the escrow's ML-DSA key is known, and by
+/// default a receipt with the Ed25519 proof alone is refused.
+fn escrow_time(
+    receipt: &Value,
+    key: Option<&Key>,
+    intent: &Value,
+    rule: crate::hybrid::RecordRule<'_>,
+) -> Witness {
     use crate::reasoning::{
         REASON_ESCROW_AGENT_MISMATCH, REASON_ESCROW_DIGEST_MISMATCH, REASON_ESCROW_INVALID,
     };
@@ -601,25 +608,7 @@ fn escrow_time(receipt: &Value, key: Option<&Key>, intent: &Value) -> Witness {
     if !receipt.is_object() || too_deep(receipt) {
         return no(REASON_ESCROW_INVALID);
     }
-    // A deliberation checks the Ed25519 proofs of its records, a member of a
-    // proof set on a copy that carries it alone, and the escrow's receipt
-    // the same way.
-    let ed25519_only = crate::hybrid::RecordRule {
-        require_post_quantum: false,
-        mldsa_public: None,
-    };
-    let single = match receipt.get("proof") {
-        Some(Value::Array(items)) => match crate::hybrid::set_members(items) {
-            Some(members) => {
-                let mut one = receipt.clone();
-                one["proof"] = members.eddsa.clone();
-                one
-            }
-            None => return no(REASON_ESCROW_INVALID),
-        },
-        _ => receipt.clone(),
-    };
-    let (ok, subject) = crate::reasoning::verify_escrow_receipt_with(&single, raw, ed25519_only);
+    let (ok, subject) = crate::reasoning::verify_escrow_receipt_with(receipt, raw, rule);
     let Some(subject) = subject.filter(|_| ok) else {
         return no(REASON_ESCROW_INVALID);
     };
@@ -721,10 +710,10 @@ type Receipt<'a> = (Option<&'a Value>, Option<&'a Key>);
 struct Witnesses<'a> {
     seen_at: Option<&'a Value>,
     escrow: Receipt<'a>,
+    /// How the escrow's receipt is checked: its post-quantum rule.
+    escrow_rule: crate::hybrid::RecordRule<'a>,
     log: Receipt<'a>,
 }
-
-type Reader = fn(&Value, Option<&Key>, &Value) -> Witness;
 
 /// The latest time a witness gives: `Ok(None)` with no witness, `Err` with
 /// the reason when a witness does not hold up. The agent cannot be its own
@@ -742,13 +731,15 @@ fn witnessed(
         times.push(protocol_time_ns(seen, "seenAt")?);
     }
     let agent = issuer(intent);
-    let readers: [(Receipt, Reader, bool); 2] =
-        [(w.escrow, escrow_time, true), (w.log, log_time, false)];
-    for ((receipt, key), read, is_escrow) in readers {
+    for ((receipt, key), is_escrow) in [(w.escrow, true), (w.log, false)] {
         let Some(receipt) = receipt else {
             continue;
         };
-        let when = match read(receipt, key, intent) {
+        let read = match is_escrow {
+            true => escrow_time(receipt, key, intent, w.escrow_rule),
+            false => log_time(receipt, key, intent),
+        };
+        let when = match read {
             Ok(when) => when,
             Err(reason) => return Ok(Err(reason)),
         };
@@ -918,7 +909,7 @@ fn weakened(intent: &Value, intent_digest: &str, others: &[Value], key: &Key) ->
     None
 }
 
-const CHECK_MEMBERS: [&str; 18] = [
+const CHECK_MEMBERS: [&str; 20] = [
     "fn",
     "executeCredential",
     "intentCredential",
@@ -931,6 +922,8 @@ const CHECK_MEMBERS: [&str; 18] = [
     "seenAt",
     "escrowReceipt",
     "escrowPublicKey",
+    "escrowMldsaPublicKey",
+    "requirePostQuantum",
     "logReceipt",
     "logPublicKey",
     "otherIntents",
@@ -970,7 +963,10 @@ fn object_records(request: &Map<String, Value>, name: &str, what: &str) -> Resul
 /// 7. The closing time is no later than `now` plus the skew
 ///    (`closed_in_future`).
 /// 8. Each witness given holds up (the escrow and log reasons), and the
-///    agent is not its own witness (`window_not_witnessed`). An action that
+///    escrow's receipt carries both proofs, the ML-DSA one under
+///    `escrowMldsaPublicKey`. With `requirePostQuantum` false, a receipt with
+///    the Ed25519 proof alone is taken from an escrow whose ML-DSA key is not
+///    given. The agent is not its own witness (`window_not_witnessed`). An action that
 ///    is risky or sets a wait, with no witness, is `window_not_witnessed`
 ///    while witnesses are required.
 /// 9. The wait is over (`challenge_window_not_elapsed`). It starts at the
@@ -1026,6 +1022,17 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     let executor_key = required_key(r, "executorPublicKey")?;
     let intent_key = key_member(r, "intentPublicKey")?;
     let escrow_key = key_member(r, "escrowPublicKey")?;
+    let escrow_mldsa = match present(r, "escrowMldsaPublicKey") {
+        None => None,
+        Some(v) => Some(crate::decision::mldsa_key_from_json(v).ok_or_else(|| {
+            refused("escrowMldsaPublicKey must be an ML-DSA Multikey (\"u\", base64url)")
+        })?),
+    };
+    let require_post_quantum = match present(r, "requirePostQuantum") {
+        None => true,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err(refused("requirePostQuantum must be true, false or null")),
+    };
     let log_key = key_member(r, "logPublicKey")?;
     let empty = Map::new();
     let veto_keys = match present(r, "vetoPublicKeys") {
@@ -1121,6 +1128,10 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
     let witnesses = Witnesses {
         seen_at: present(r, "seenAt"),
         escrow: (escrow_receipt.as_ref(), escrow_key.as_ref()),
+        escrow_rule: crate::hybrid::RecordRule {
+            require_post_quantum,
+            mldsa_public: escrow_mldsa.as_deref(),
+        },
         log: (log_receipt.as_ref(), log_key.as_ref()),
     };
     match witnessed(
@@ -1162,7 +1173,8 @@ fn check_execution(r: &Map<String, Value>) -> Result<Option<String>> {
 /// `{"executeCredential": text, "intentCredential": text,
 /// "executorPublicKey", "intentPublicKey"?, "vetoes"? [text],
 /// "vetoPublicKeys"? {did: key}, "now", "clockSkewSeconds"? (30), "seenAt"?,
-/// "escrowReceipt"? text, "escrowPublicKey"?, "logReceipt"? text of {index,
+/// "escrowReceipt"? text, "escrowPublicKey"?, "escrowMldsaPublicKey"?,
+/// "requirePostQuantum"? (true), "logReceipt"? text of {index,
 /// proof, sth}, "logPublicKey"?, "otherIntents"? [text], "requireWitness"?
 /// (true), "minClass"?, "minWaitSeconds"?}` to `{"ok", "reason"}`. `ok` is
 /// true only when there is no reason. A request that cannot be used is an error.

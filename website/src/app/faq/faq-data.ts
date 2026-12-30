@@ -224,7 +224,7 @@ The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScr
 
 A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`.
 
-Under a job card, a copy may make helpers, as the lead does: \`copy.helper(actions=[...], post_quantum=False)\`. Each helper gets no more than the copy holds, counts against the same card, and stops with the same stop. A copy can never make another copy.
+Under a job card, a copy may make helpers, as the lead does: \`copy.helper(actions=[...])\`. Each helper gets no more than the copy holds, counts against the same card, and stops with the same stop. A copy can never make another copy.
 
 To give permission to another agent outside a job, issue the grant from your original agent.`,
         helpLinks: [
@@ -245,12 +245,12 @@ Put the did:key the vitals service prints when it starts in place of \`VITALS_DI
         a: `One line each.
 
 \`\`\`python
-helper = lead.helper(actions=["look_up_customer"], parent_credential=card, post_quantum=False)
-request = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=False)
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)
 \`\`\`
 
-Helper calls are Ed25519 for now, which is why both lines say \`post_quantum=False\`. Set the guard's \`credential\` policy as in "Are helper calls under a job card post-quantum?".
+Both lines sign with Ed25519 alone by default. The guard needs one thing: your keys, both of them, in its \`trust.keys\`. See "Are helper calls under a job card post-quantum?".
 
 \`helper\` makes a new identity with a grant for those actions under the card. Its calls count against the card's limits with the whole family's. \`sign_call\` finds the card and signs the call for exactly these arguments. On the tool's server, \`check_call\` gives the same answer as \`check\`, and a changed argument is refused.
 
@@ -1715,8 +1715,28 @@ ML-DSA-87 is built, but every verifier refuses it for now. The W3C draft does no
         q: 'Why do ML-DSA keys now start with u?',
         a: `Because that is how the W3C draft writes them: base64url, which starts with \`u\`. Ed25519 keys still start with \`z\`.
 
-An ML-DSA key starting with \`z\` is refused. So an identity saved before 5.0 has to be made again, for example with \`vouch init\`.`,
+An ML-DSA key starting with \`z\` is refused. So an identity saved before 5.0 has to be made again.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'vouch init says my identity was made before 5.0. What do I do?',
+        a: `Run the command it prints:
+
+\`\`\`bash
+vouch init --replace-old-identity
+\`\`\`
+
+It makes the identity again. The old file is kept, with \`.before-5.0\` added to its name.
+
+A did:key gets a new DID, so update anything that names the old one. A did:web keeps its DID with new keys, so publish its new DID document.`,
+        helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
+      },
+      {
+        q: 'Does checking a waited action need the escrow\'s post-quantum key?',
+        a: `Yes, when you give the check an escrow receipt. Pass the escrow's ML-DSA key to \`check_execution\` as \`escrow_mldsa_public_key\` (\`escrowMldsaPublicKey\` in TypeScript).
+
+The receipt then needs both signatures. A receipt with the Ed25519 signature alone is taken only if you pass \`require_post_quantum=False\` and no escrow ML-DSA key.`,
+        helpLinks: [{ label: 'Accountable autonomy', href: '/help/#accountable-autonomy-overview' }],
       },
       {
         q: 'Why does Vouch Protocol care about post-quantum?',
@@ -1781,15 +1801,17 @@ The key a card names for itself counts only when the guard opts out with \`"cred
       },
       {
         q: 'Are helper calls under a job card post-quantum?',
-        a: `Helper calls are Ed25519 for now. Helpers are made while the job runs, so no guard can pin their ML-DSA keys ahead of time.
+        a: `No. Helper calls are signed with Ed25519 alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key.
 
-Set the guard up like this, with you, the owner, pinned in \`trust.keys\`:
+They work under the default policy. The only setup is your own pin in the guard's policy, with both keys:
 
 \`\`\`json
-"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}
+"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
 \`\`\`
 
-Then pass \`post_quantum=False\` to \`helper\` and \`sign_call\` (\`postQuantum: false\` in TypeScript). Your card is still checked with both signatures. The guard's log line says so when it lets such a call through.`,
+The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+
+If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {
@@ -1807,7 +1829,9 @@ They last seconds and are checked within seconds. Post-quantum signatures protec
 vouch vitals --counter --trusted-authority YOUR_DID --mldsa-key YOUR_DID=KEY
 \`\`\`
 
-\`vouch whoami --mldsa-key\` prints the key. In Python, pass \`owner_keys={did: {"ed25519": ..., "mldsa": ...}}\` to \`VitalsCounter\`. With a pin, the owner's card, reads and family codes are checked with both keys.`,
+\`vouch whoami --mldsa-key\` prints the key. In Python, pass \`owner_keys={did: {"ed25519": ..., "mldsa": ...}}\` to \`VitalsCounter\`. With a pin, the owner's card, reads and family codes are checked with both keys.
+
+Calls under a card are counted only for an owner pinned this way. The counter warns at start-up about an owner with no ML-DSA pin.`,
         helpLinks: [{ label: 'Watch a swarm', href: '/help/#watch-a-swarm' }],
       },
       {

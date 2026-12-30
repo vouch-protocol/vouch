@@ -1121,6 +1121,25 @@ fn check_proofs(
             }
             return ProofCheck::Refused(REASON_NO_MLDSA_KEY.into());
         }
+        // An ML-DSA proof is checked only with a key of its own level: say
+        // which two levels differ.
+        if let (Some(proof), Some(key)) = (proofs.mldsa.as_ref(), keys.mldsa.as_deref()) {
+            let claimed = proof
+                .get("cryptosuite")
+                .and_then(Value::as_str)
+                .and_then(hybrid::Suite::of)
+                .and_then(hybrid::Suite::mldsa_level);
+            let held = crate::pq::MlDsaLevel::of_public_len(key.len());
+            if let (Some(claimed), Some(held)) = (claimed, held) {
+                if claimed != held {
+                    return ProofCheck::Refused(format!(
+                        "the ML-DSA proof is {} and the issuer's ML-DSA key is {}",
+                        claimed.name(),
+                        held.name()
+                    ));
+                }
+            }
+        }
         if proofs.slhdsa.is_some() && keys.slhdsa128.is_none() {
             return ProofCheck::Refused(
                 "no SLH-DSA key to check the post-quantum proof with".into(),

@@ -17,8 +17,10 @@ pub struct HelperOptions<'a> {
     /// helper under. Left out, it is the chain this identity was made with,
     /// else the grant `VOUCH_GRANT` names.
     pub parent_credential: Option<&'a str>,
-    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA (the
-    /// default). `false` signs it with Ed25519 alone.
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+    /// default: a helper is made while the job runs, so no guard knows its
+    /// ML-DSA key. Its calls are let through with Ed25519 alone only under a
+    /// card whose owner the guard pins with both keys.
     pub post_quantum: bool,
 }
 
@@ -26,7 +28,7 @@ impl Default for HelperOptions<'_> {
     fn default() -> Self {
         Self {
             parent_credential: None,
-            post_quantum: true,
+            post_quantum: false,
         }
     }
 }
@@ -38,8 +40,9 @@ pub struct SignCallOptions<'a> {
     pub target: Option<&'a str>,
     /// As for [`HelperOptions::parent_credential`].
     pub parent_credential: Option<&'a str>,
-    /// Sign the call with both keys, Ed25519 and ML-DSA (the default).
-    /// `false` signs it with Ed25519 alone, for a guard that opts out.
+    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as
+    /// for [`HelperOptions::post_quantum`]. Turn it on for an agent whose
+    /// ML-DSA key the guard pins: a pinned key always needs its proof.
     pub post_quantum: bool,
 }
 
@@ -48,7 +51,7 @@ impl Default for SignCallOptions<'_> {
         Self {
             target: None,
             parent_credential: None,
-            post_quantum: true,
+            post_quantum: false,
         }
     }
 }
@@ -219,20 +222,124 @@ mod tests {
     use super::super::JobStore;
     use super::*;
 
-    // These tests are about the card and the count, with Ed25519 alone: the
-    // calls opt out, and so do the guards.
+    // Most of these tests are about the card and the count, with an owner
+    // who signs with Ed25519 alone, so their guards opt out.
     fn call_ed25519() -> SignCallOptions<'static> {
-        SignCallOptions {
-            post_quantum: false,
-            ..Default::default()
-        }
+        SignCallOptions::default()
     }
 
     fn helper_ed25519() -> HelperOptions<'static> {
-        HelperOptions {
-            post_quantum: false,
+        HelperOptions::default()
+    }
+
+    /// The owner's card for `lead`, with both proofs, naming the owner's
+    /// ML-DSA key; and the guard's pin of both of the owner's keys.
+    fn dual_card(owner: &AgentIdentity, lead: &AgentIdentity, store: &str) -> (String, Value) {
+        let mldsa =
+            crate::multikey::encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
+        let ed25519 = crate::multikey::encode_ed25519_public(&owner.public_key()).unwrap();
+        let body = json!({"title": "Look up customers", "endsIn": 3600,
+                          "lines": [{"action": "crm_lookup", "different": "customer_id", "max": 20}]});
+        let ids = crate::job::new_ids().unwrap();
+        let issued = crate::job::issue_signed_by(
+            &body,
+            ids["cardId"].as_str().unwrap(),
+            store,
+            &super::super::protocol_time(std::time::SystemTime::now()),
+            owner.did(),
+            lead.did(),
+            "shop",
+            Some(&mldsa),
+        )
+        .unwrap();
+        let card = owner
+            .issue(issued["intent"].clone(), Some(3600), None, true)
+            .unwrap();
+        (card, json!({"ed25519": ed25519, "mldsa": mldsa}))
+    }
+
+    /// With the post-quantum default and only the owner pinned, a helper's
+    /// calls under the owner's card work, and an Ed25519-only call that is
+    /// under no card, or under a card whose owner is not pinned, is refused.
+    #[test]
+    fn helpers_work_under_the_default_policy_and_nothing_else_is_eased() {
+        let owner = AgentIdentity::create().unwrap();
+        let lead = AgentIdentity::create().unwrap();
+        let store: std::sync::Arc<dyn super::super::JobStore> =
+            std::sync::Arc::new(super::super::MemoryJobStore::new().unwrap());
+        let (card, pin) = dual_card(&owner, &lead, &store.store_id());
+        let guard_with = |keys: Value| {
+            let policy = super::super::Policy::from_json(
+                &json!({
+                    "version": 1, "target": "shop",
+                    "trust": {"roots": [owner.did(), lead.did()], "keys": keys},
+                    "checks": {"revocation": false},
+                    "rules": [{"did": "*", "allow": [
+                        {"action": "crm_lookup", "resource": "job:*/*"},
+                        {"action": "crm_lookup", "resource": "db:customers"},
+                    ]}],
+                })
+                .to_string(),
+            )
+            .unwrap();
+            let options = super::super::GuardOptions::new()
+                .replay_store(super::super::MemoryReplayStore::new())
+                .job_store(store.clone());
+            Guard::with_options(policy, options).unwrap()
+        };
+        let guard = guard_with(json!({owner.did(): pin.clone()}));
+        let under = HelperOptions {
+            parent_credential: Some(&card),
             ..Default::default()
-        }
+        };
+        let helper = lead.helper(&["crm_lookup"], under).unwrap();
+        let request = helper
+            .sign_call("crm_lookup", &json!({"customer_id": "C1"}), call_ed25519())
+            .unwrap();
+        let decision = guard.check_call(&request, CheckCallOptions::default());
+        assert!(decision.allowed, "{decision:?}");
+        assert_eq!(
+            decision.note.as_deref(),
+            Some(crate::guard::NOTE_JOB_CALL_ED25519_ALONE)
+        );
+        // The lead's own Ed25519-only call, under no card, from a trusted
+        // did:key root with no ML-DSA pin: refused.
+        let plain = lead
+            .sign_with(
+                "crm_lookup",
+                "shop",
+                "db:customers",
+                super::super::SignOptions {
+                    post_quantum: false,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+        let refused = guard.check(&plain, &Call::new("crm_lookup", "db:customers"));
+        assert!(!refused.allowed, "{refused:?}");
+        // Signed with both keys and the lead pinned, the same call is fine:
+        // the rule above is what refused it.
+        let pins = json!({
+            owner.did(): pin,
+            lead.did(): {
+                "ed25519": crate::multikey::encode_ed25519_public(&lead.public_key()).unwrap(),
+                "mldsa": crate::multikey::encode_mldsa_public(&lead.mldsa_public_key().unwrap())
+                    .unwrap(),
+            },
+        });
+        let dual = lead.sign("crm_lookup", "shop", "db:customers").unwrap();
+        let allowed = guard_with(pins).check(&dual, &Call::new("crm_lookup", "db:customers"));
+        assert!(allowed.allowed, "{allowed:?}");
+        // The same helper's call, when the guard does not pin the owner.
+        let unpinned = guard_with(json!({}));
+        let request = helper
+            .sign_call("crm_lookup", &json!({"customer_id": "C2"}), call_ed25519())
+            .unwrap();
+        assert!(
+            !unpinned
+                .check_call(&request, CheckCallOptions::default())
+                .allowed
+        );
     }
 
     #[test]

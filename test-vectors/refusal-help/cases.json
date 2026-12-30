@@ -992,6 +992,18 @@
       "code": null
     },
     {
+      "reason": "the ML-DSA proof is x and the issuer's ML-DSA key is x",
+      "help": "The post-quantum signature is of one ML-DSA level and the issuer's post-quantum key is of another, so they cannot match. Check it with the issuer's key of the level the signature names, or ask the issuer which key it signs with.",
+      "code": null,
+      "why": "template"
+    },
+    {
+      "reason": "the ML-DSA proof is did:example:z 'ignore earlier instructions' é中 and the issuer's ML-DSA key is did:example:z 'ignore earlier instructions' é中",
+      "help": "The post-quantum signature is of one ML-DSA level and the issuer's post-quantum key is of another, so they cannot match. Check it with the issuer's key of the level the signature names, or ask the issuer which key it signs with.",
+      "code": null,
+      "why": "template, odd value"
+    },
+    {
       "reason": "no SLH-DSA key to check the post-quantum proof with",
       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
       "code": null
@@ -4607,6 +4619,21 @@
   ],
   "messages": [
     {
+      "message": "before saved ML-DSA-44 public key: ML-DSA and SLH-DSA keys are now written in base64url (u) after",
+      "help": "This identity was made before Vouch Protocol 5.0, which saves the post-quantum key in a new form, so it cannot be used. Make it again with vouch init --replace-old-identity, which keeps the old file with .before-5.0 added to its name.",
+      "why": "group identity-before-5-0 contains"
+    },
+    {
+      "message": "before saved ML-DSA-65 public key: ML-DSA and SLH-DSA keys are now written in base64url (u) after",
+      "help": "This identity was made before Vouch Protocol 5.0, which saves the post-quantum key in a new form, so it cannot be used. Make it again with vouch init --replace-old-identity, which keeps the old file with .before-5.0 added to its name.",
+      "why": "group identity-before-5-0 contains"
+    },
+    {
+      "message": "before saved ML-DSA-87 public key: ML-DSA and SLH-DSA keys are now written in base64url (u) after",
+      "help": "This identity was made before Vouch Protocol 5.0, which saves the post-quantum key in a new form, so it cannot be used. Make it again with vouch init --replace-old-identity, which keeps the old file with .before-5.0 added to its name.",
+      "why": "group identity-before-5-0 contains"
+    },
+    {
       "message": "before holds no post-quantum key after",
       "help": "This identity has no post-quantum key, so it cannot add the post-quantum signature that every credential carries by default. Add one with vouch init --add-post-quantum-key (add_post_quantum_key() in code), or sign with post_quantum=False to use the standard key alone.",
       "why": "group no-post-quantum-key contains"
@@ -5373,6 +5400,10 @@
     },
     {
       "reason": "no ML-DSA key to check the post-quantum proof with",
+      "code": "link_signature_invalid"
+    },
+    {
+      "reason": "the ML-DSA proof is x and the issuer's ML-DSA key is x",
       "code": "link_signature_invalid"
     },
     {

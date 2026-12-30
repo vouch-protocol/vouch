@@ -134,6 +134,7 @@ var reasonRows = []pair{
 	{"the credential has no proof", "The credential is not signed. Sign it, then send it."},
 	{"a post-quantum proof is required", "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures."},
 	{"no ML-DSA key to check the post-quantum proof with", "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust."},
+	{"the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>", "The post-quantum signature is of one ML-DSA level and the issuer's post-quantum key is of another, so they cannot match. Check it with the issuer's key of the level the signature names, or ask the issuer which key it signs with."},
 	{"no SLH-DSA key to check the post-quantum proof with", "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust."},
 	{"the signature does not verify", "The signature does not match the credential: it was changed after signing, or signed with another key. Send the credential exactly as it was signed, with the issuer's current key."},
 	{"the credential is malformed (<value>)", "Part of the credential cannot be read. Sign it again with a current Vouch Protocol SDK, and send it unchanged."},
@@ -590,6 +591,7 @@ var templateRows = []template{
 	{[]string{"the policy does not allow this sidecar to sign that (", ")"}, "the policy does not allow this sidecar to sign that (<rule reason>)"},
 	{[]string{"", " was not sent: the policy (", ") needs a grant for this: ", ""}, "<name> was not sent: the policy (<file>) needs a grant for this: <why>"},
 	{[]string{"", " was not sent: the server lists no tool of that name"}, "<name> was not sent: the server lists no tool of that name"},
+	{[]string{"the ML-DSA proof is ", " and the issuer's ML-DSA key is ", ""}, "the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>"},
 	{[]string{"", " was not sent: its arguments are not a JSON object"}, "<name> was not sent: its arguments are not a JSON object"},
 	{[]string{"", " was not sent: the policy (", ") does not allow it: ", ". ", ""}, "<name> was not sent: the policy (<file>) does not allow it: <reason>. <how to allow it>"},
 	{[]string{"Vouch Signer requires 'did' to be a DID (did:", ":...)"}, "Vouch Signer requires 'did' to be a DID (did:<method>:...)"},
@@ -706,6 +708,7 @@ var toolPrefixes = []string{"vouch-sidecar: ", "vouch-sidecar-ts: "}
 
 // groupRows are tried in order.
 var groupRows = []group{
+	{"identity-before-5-0", "This identity was made before Vouch Protocol 5.0, which saves the post-quantum key in a new form, so it cannot be used. Make it again with vouch init --replace-old-identity, which keeps the old file with .before-5.0 added to its name.", []string{}, []string{"saved ML-DSA-44 public key: ML-DSA and SLH-DSA keys are now written in base64url (u)", "saved ML-DSA-65 public key: ML-DSA and SLH-DSA keys are now written in base64url (u)", "saved ML-DSA-87 public key: ML-DSA and SLH-DSA keys are now written in base64url (u)"}, []int{}},
 	{"no-post-quantum-key", "This identity has no post-quantum key, so it cannot add the post-quantum signature that every credential carries by default. Add one with vouch init --add-post-quantum-key (add_post_quantum_key() in code), or sign with post_quantum=False to use the standard key alone.", []string{}, []string{"holds no post-quantum key"}, []int{}},
 	{"key-held-elsewhere", "This identity's key is kept in a key service, which signs with the standard key alone. Sign with post_quantum=False, and have the verifier accept it with require_post_quantum=False.", []string{}, []string{"is held elsewhere, so this identity signs with the Ed25519 key alone", "a key held elsewhere signs with the Ed25519 key alone"}, []int{}},
 	{"post-quantum-option", "The post_quantum option takes True or False. True signs with the standard and post-quantum keys, and False with the standard key alone.", []string{}, []string{"post_quantum is True or False"}, []int{}},

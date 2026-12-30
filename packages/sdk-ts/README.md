@@ -352,6 +352,8 @@ await callMcpTool(agent, client, 'crm_lookup', { customer_id: 'C1' }, { parentCr
 - `store.read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card)`.
 - `jobCardText`, `jobCardFromText` and `showJobCard` give the card's text and the screen the owner reads.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+- `agent.helper(...)` and `agent.signCall(...)` sign with the Ed25519 key alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. A guard lets such a call through, with the post-quantum default left on, only under a card whose owner it pins with both keys in `trust.keys`: `"<owner DID>": {"ed25519": "z6Mk...", "mldsa": "u..."}`. Give `postQuantum: true` for an agent whose ML-DSA key the guard pins, since a pinned key always needs its proof.
+- When a guard refuses a credential because it trusts a did:key with no ML-DSA key pinned, its log line says so and shows the pin to add. The caller is told no more than before.
 
 ### Stop an agent from code (new in 4.5.0)
 

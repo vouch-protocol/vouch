@@ -54,17 +54,6 @@ class JobCallsTest {
         AgentIdentity.environmentSource = before;
     }
 
-    // A helper's key is made while the job runs, so no policy can pin its
-    // ML-DSA key: what a helper signs is Ed25519 alone. The lead is pinned, so
-    // what it signs keeps both proofs.
-    private static AgentIdentity.SignCallOptions ed25519Call() {
-        return new AgentIdentity.SignCallOptions().postQuantum(false);
-    }
-
-    private static AgentIdentity.HelperOptions ed25519Helper() {
-        return new AgentIdentity.HelperOptions().postQuantum(false);
-    }
-
     // How many proofs a signed grant or credential carries.
     private static int proofs(Object document) {
         Object proof = map(document).get("proof");
@@ -72,14 +61,14 @@ class JobCallsTest {
     }
 
     @Test
-    void helperAndSignCallSignWithBothKeysUnlessToldOtherwise() {
-        for (boolean postQuantum : new boolean[] {true, false}) {
+    void helperAndSignCallSignWithEd25519AloneUnlessToldOtherwise() {
+        for (boolean postQuantum : new boolean[] {false, true}) {
             Family f = new Family();
             AgentIdentity.HelperOptions under = new AgentIdentity.HelperOptions().parentCredential(f.card);
             AgentIdentity.SignCallOptions call = new AgentIdentity.SignCallOptions();
-            if (!postQuantum) {
-                under.postQuantum(false);
-                call.postQuantum(false);
+            if (postQuantum) {
+                under.postQuantum(true);
+                call.postQuantum(true);
             }
             AgentIdentity helper = f.lead.helper(List.of("crm_lookup"), under);
             String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", call);
@@ -89,6 +78,18 @@ class JobCallsTest {
             List<?> links = list(map(map(credential).get("credentialSubject")).get("delegationChain"));
             assertEquals(want, proofs(map(links.get(links.size() - 1)).get("parentCredential")));
         }
+    }
+
+    // The default policy, with the owner alone pinned with both keys: a
+    // helper's key is made while the job runs, so no policy can pin its ML-DSA
+    // key, and its calls are let through with Ed25519 alone under the card of
+    // a pinned owner. The lead is not pinned, and signs as a helper does.
+    private static String pinned(AgentIdentity owner, String... roots) {
+        StringBuilder trusted = new StringBuilder("\"" + owner.did() + "\"");
+        for (String root : roots) {
+            trusted.append(",\"").append(root).append("\"");
+        }
+        return "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[" + trusted + "],\"keys\":";
     }
 
     private static final class Family {
@@ -104,8 +105,7 @@ class JobCallsTest {
 
         /** {@code more}: more members of the policy, each with a comma in front. */
         Family(String more) {
-            Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                    + owner.did() + "\"],\"keys\":" + PinnedKeys.text(owner, lead) + "},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
+            Policy policy = Policy.fromJson(pinned(owner) + PinnedKeys.text(owner) + "},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]" + more
                     + "}");
             guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
@@ -115,6 +115,41 @@ class JobCallsTest {
         AgentIdentity helper(String... actions) {
             return lead.helper(List.of(actions), new AgentIdentity.HelperOptions().parentCredential(card));
         }
+    }
+
+    /**
+     * Under the default policy, with only the owner pinned with both keys, a
+     * helper's call under the owner's card runs. An Ed25519-only call under no
+     * card, from a trusted did:key root with no ML-DSA pin, is refused, and so
+     * is the helper's call when the guard does not pin the owner.
+     */
+    @Test
+    void helpersWorkUnderTheDefaultPolicyAndNothingElseIsEased() {
+        Family f = new Family();
+        // A root of its own, with both keys, that signs under no card.
+        AgentIdentity root = AgentIdentity.create(null);
+        Function<String, Guard> guardWith = keys -> new Guard(Policy.fromJson(pinned(f.owner, root.did()) + keys
+                + "},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}"),
+                new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+                        .log((line, d) -> { }).jobStore(f.store));
+        Guard guard = guardWith.apply(PinnedKeys.text(f.owner));
+        AgentIdentity helper = f.helper("crm_lookup");
+        Decision allowed = guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
+        assertTrue(allowed.allowed(), allowed.log());
+        assertEquals("the call under the job card is signed with Ed25519 alone", allowed.note());
+        // An Ed25519-only call under no card, from a trusted did:key root
+        // with no ML-DSA pin: refused.
+        String plain = root.sign("crm_lookup", "acme-dev", "db:customers",
+                new AgentIdentity.SignOptions().postQuantum(false));
+        assertFalse(guard.check(plain, new Call("crm_lookup", "db:customers")).allowed());
+        // Signed with both keys and the root pinned, the same call runs: the
+        // rule above is what refused it.
+        Decision both = guardWith.apply(PinnedKeys.text(f.owner, root))
+                .check(root.sign("crm_lookup", "acme-dev", "db:customers"), new Call("crm_lookup", "db:customers"));
+        assertTrue(both.allowed(), both.log());
+        // The same helper's call, when the guard does not pin the owner.
+        assertFalse(guardWith.apply("{}").checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C2\"}")).allowed());
     }
 
     @Test
@@ -147,8 +182,7 @@ class JobCallsTest {
     @Test
     void oneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows() {
         Family f = new Family();
-        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                + f.owner.did() + "\"],\"keys\":" + PinnedKeys.text(f.owner, f.lead) + "},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
+        Policy policy = Policy.fromJson(pinned(f.owner) + PinnedKeys.text(f.owner) + "},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         java.util.List<String> said = new java.util.ArrayList<>();
         java.util.logging.Handler handler = new java.util.logging.Handler() {
@@ -180,10 +214,10 @@ class JobCallsTest {
             }
             // The card allows two customers; one helper then asks for a third
             // eight times: five lines in full, then counted.
-            assertTrue(guard.checkCall(helpers.get(0).signCall("crm_lookup", "{\"customer_id\":\"C0\"}", ed25519Call())).allowed());
-            assertTrue(guard.checkCall(helpers.get(1).signCall("crm_lookup", "{\"customer_id\":\"C1\"}", ed25519Call())).allowed());
+            assertTrue(guard.checkCall(helpers.get(0).signCall("crm_lookup", "{\"customer_id\":\"C0\"}")).allowed());
+            assertTrue(guard.checkCall(helpers.get(1).signCall("crm_lookup", "{\"customer_id\":\"C1\"}")).allowed());
             for (int i = 0; i < 8; i++) {
-                assertFalse(guard.checkCall(helpers.get(2).signCall("crm_lookup", "{\"customer_id\":\"C2\"}", ed25519Call())).allowed());
+                assertFalse(guard.checkCall(helpers.get(2).signCall("crm_lookup", "{\"customer_id\":\"C2\"}")).allowed());
             }
             // Twenty helpers made in memory say nothing each.
             assertFalse(said.stream().anyMatch(line -> line.contains("minted identity")), said.toString());
@@ -193,7 +227,7 @@ class JobCallsTest {
             // even after the first used up its five lines.
             said.clear();
             for (int i = 3; i < helpers.size(); i++) {
-                String request = helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}", ed25519Call());
+                String request = helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}");
                 assertFalse(guard.checkCall(request).allowed());
             }
             assertEquals(17, said.stream().filter(line -> line.startsWith("DENY   ")).count(), said.toString());
@@ -208,7 +242,7 @@ class JobCallsTest {
             guardLog.setLevel(java.util.logging.Level.FINE);
             try {
                 for (int i = 0; i < 3; i++) {
-                    guard.checkCall(helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"E" + i + "\"}", ed25519Call()));
+                    guard.checkCall(helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"E" + i + "\"}"));
                 }
             } finally {
                 guardLog.setLevel(level);
@@ -219,7 +253,7 @@ class JobCallsTest {
             Guard mine = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore())
                     .audit(Audit.off()).jobStore(f.store).log((line, d) -> own.add(line)));
             for (int i = 0; i < helpers.size(); i++) {
-                mine.checkCall(helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"D" + i + "\"}", ed25519Call()));
+                mine.checkCall(helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"D" + i + "\"}"));
             }
             assertEquals(20, own.size());
         } finally {
@@ -231,7 +265,7 @@ class JobCallsTest {
     void aHelperSignsCallsUnderTheCardAndTheFamilyIsCounted() {
         Family f = new Family();
         AgentIdentity helper = f.helper("crm_lookup");
-        String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", ed25519Call());
+        String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
         Map<String, Object> read = JsonReader.objectStrict(request);
         assertEquals("crm_lookup", read.get("action"));
         assertEquals("C1", map(read.get("arguments")).get("customer_id"));
@@ -241,10 +275,10 @@ class JobCallsTest {
         // The same request again is a replay.
         assertFalse(f.guard.checkCall(request).allowed());
         // A helper of the helper needs no card: it remembers its chain.
-        AgentIdentity grand = helper.helper(List.of("crm_lookup"), ed25519Helper());
-        assertTrue(f.guard.checkCall(grand.signCall("crm_lookup", "{\"customer_id\":\"C2\"}", ed25519Call())).allowed());
+        AgentIdentity grand = helper.helper(List.of("crm_lookup"));
+        assertTrue(f.guard.checkCall(grand.signCall("crm_lookup", "{\"customer_id\":\"C2\"}")).allowed());
         // The card allows two different customers, counted for the whole family.
-        Decision full = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C3\"}", ed25519Call()));
+        Decision full = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C3\"}"));
         assertFalse(full.allowed());
         assertEquals("job_full", full.code());
     }
@@ -283,15 +317,15 @@ class JobCallsTest {
     void aHelperCannotBeWiderThanItsGrant() {
         Family f = new Family();
         AgentIdentity helper = f.helper("crm_lookup");
-        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of("run_tests"), ed25519Helper()));
-        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of(), ed25519Helper()));
-        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of(""), ed25519Helper()));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of("run_tests")));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of()));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of("")));
         RuntimeException off = assertThrows(AgentIdentity.AgentIdentityException.class,
-                () -> helper.signCall("run_tests", "{}", ed25519Call()));
+                () -> helper.signCall("run_tests", "{}"));
         assertTrue(off.getMessage().startsWith("cannot sign 'run_tests': "), off.getMessage());
-        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.signCall("send_email", "{}", ed25519Call()));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.signCall("send_email", "{}"));
         assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.signCall("crm_lookup",
-                "{\"customer_id\":\"C1\"}", new AgentIdentity.SignCallOptions().postQuantum(false).target("prod")));
+                "{\"customer_id\":\"C1\"}", new AgentIdentity.SignCallOptions().target("prod")));
         RuntimeException none = assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> f.owner.signCall("crm_lookup", "{}"));
         assertTrue(none.getMessage().contains("holds no job card"), none.getMessage());
@@ -311,7 +345,7 @@ class JobCallsTest {
         Map<String, Object> grant = JsonReader.objectStrict(made.getValue());
         assertEquals(helper.did(), map(map(grant.get("credentialSubject")).get("intent")).get("replicaOf"));
         // Under the helper's card: the copy signs a call with nothing given.
-        Decision d = f.guard.checkCall(copy.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", ed25519Call()));
+        Decision d = f.guard.checkCall(copy.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
         assertTrue(d.allowed(), d.log());
         // A copy may not make another copy under the card.
         assertThrows(RuntimeException.class, () -> copy.issueReplica("crm_lookup", "acme-dev", cardResource));
@@ -328,7 +362,7 @@ class JobCallsTest {
         f.helper("crm_lookup");
         // No card given this time: the lead kept it.
         AgentIdentity second = f.lead.helper(List.of("crm_lookup"));
-        Decision d = f.guard.checkCall(second.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", ed25519Call()));
+        Decision d = f.guard.checkCall(second.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
         assertTrue(d.allowed(), d.log());
         assertTrue(f.guard.checkCall(f.lead.signCall("run_tests", "{}")).allowed());
         // signCall with a card given keeps it too.
@@ -361,12 +395,12 @@ class JobCallsTest {
         Family f = new Family(",\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},"
                 + "\"heartbeat\":{\"vitals\":[\"" + vitals + "\"]}");
         AgentIdentity helper = f.helper("crm_lookup");
-        Decision none = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", ed25519Call()));
+        Decision none = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
         assertFalse(none.allowed());
         assertEquals("no live session", none.reason());
         assertEquals("no live pass came with the call", none.detail());
         // A pass that came reaches the check: this one does not verify.
-        Decision bad = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", ed25519Call()),
+        Decision bad = f.guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"),
                 new Guard.CheckCallOptions().livePass("{\"type\":\"LivePass\"}"));
         assertFalse(bad.allowed());
         assertEquals("no live session", bad.reason());

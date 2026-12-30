@@ -80,6 +80,7 @@ ARGUMENTS = [
     ('request_resource', 'request.resource', 'str'),
     ('max_request_valid_seconds', 'request.max_valid_seconds', 'int'),
     ('trusted_operators_json', 'request.trusted_operators_json', 'str'),
+    ('mldsa_keys_json', 'request.mldsa_keys_json', 'str'),
     ('max_grant_valid_seconds', 'request.max_grant_valid_seconds', 'int'),
     ('status_list_dir', 'request.status_list_dir', 'str'),
     ('fetch_status_lists', 'request.fetch_status_lists', 'bool'),
@@ -112,12 +113,18 @@ DESCRIPTIONS = {
         'JSON object {"<planner DID>": "<public key>"}; a did:key may map to "".'
     ),
     'trusted_operators_json': 'Operators whose grants let unlisted planners in; same format.',
+    'mldsa_keys_json': (
+        'JSON object {"<DID>": "<ML-DSA public key>"} for every planner, operator and '
+        'delegated planner: their post-quantum proofs are checked with these keys.'
+    ),
     'max_grant_valid_seconds': 'Longest grant lifetime accepted, in seconds (default 86400).',
     'status_list_dir': 'Directory of synced status lists, read before the network.',
     'fail_closed_on_unreachable_status': (
         'true to refuse a revocable grant when its status list cannot be reached.'
     ),
-    'robot_private_key_file': "File holding the robot's private key JWK (keep it 0600).",
+    'robot_private_key_file': (
+        "The robot's Vouch Protocol key file, with both of its keys (keep it 0600)."
+    ),
     'blackbox_key_file': 'File holding the 64-hex-character black-box key (keep it 0600).',
     'replay_store_path': 'File the gate remembers accepted requests in, across restarts.',
 }

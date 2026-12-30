@@ -163,12 +163,15 @@ _SET_SHAPE = (
     [
         ("type", "Ed25519Signature2020", ("a proof is not a DataIntegrityProof",) * 2),
         # The Ed25519 proof re-labelled leaves a set with no eddsa-jcs-2022
-        # proof. The ML-DSA-44 proof re-labelled as ML-DSA-65 is checked with
-        # a key of another level, and the core reads that as malformed.
+        # proof. The ML-DSA-44 proof re-labelled as ML-DSA-65 meets a key of
+        # another level, and the refusal names both levels.
         (
             "cryptosuite",
             "mldsa65-jcs-2024",
-            (_SET_SHAPE, "the credential is malformed (ValueError)"),
+            (
+                _SET_SHAPE,
+                "the ML-DSA proof is ML-DSA-65 and the issuer's ML-DSA key is ML-DSA-44",
+            ),
         ),
         # ML-DSA-87 is switched off, and the old composite suite is refused.
         ("cryptosuite", "mldsa87-jcs-2024", (_UNSUPPORTED,) * 2),

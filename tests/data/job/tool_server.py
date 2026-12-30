@@ -16,17 +16,22 @@ from vouch.guard import Refused, require
 from vouch.policy import Rules
 
 
-def serve(owner_did: str, store: Any = None) -> ThreadingHTTPServer:
+def serve(owner_did: str, owner_mldsa: str, store: Any = None) -> ThreadingHTTPServer:
     """Start the server on a free local port, in a thread.
 
-    ``store`` is the job counter. Without one, each call is counted at the
-    store its card names, in ``$VOUCH_DIR/jobs`` (the tests and the how-to set
-    VOUCH_DIR to a temporary folder first)."""
-    # The agent is a did:key that `vouch job` made just now, and a did:key names
-    # only its Ed25519 key, so no guard can know its ML-DSA key. Its calls are
-    # signed with Ed25519 alone, and this guard accepts that. A card that names
-    # the owner's ML-DSA key still needs its ML-DSA proof.
-    rules = Rules(target="acme-dev", roots=[owner_did], credential={"requirePostQuantum": False})
+    ``owner_mldsa`` is the owner's ML-DSA public key, the one
+    ``vouch whoami --mldsa-key`` prints. ``store`` is the job counter.
+    Without one, each call is counted at the store its card names, in
+    ``$VOUCH_DIR/jobs`` (the tests and the how-to set VOUCH_DIR to a
+    temporary folder first)."""
+    # The agent is a did:key that `vouch job` made just now, and a did:key
+    # names only its Ed25519 key, so no guard can know its ML-DSA key. Its
+    # calls are signed with Ed25519 alone. The guard keeps the post-quantum
+    # default and pins the owner with both keys: under that owner's card,
+    # with both proofs, the agent's Ed25519 calls are then let through.
+    rules = Rules(target="acme-dev", roots=[owner_did]).trust_key(
+        owner_did, owner_did[len("did:key:") :], owner_mldsa
+    )
     for action in ("crm_lookup", "send_email", "deploy"):
         rules = rules.allow(action, resource="job:*/*")
     guard = Guard(rules, audit=False, job_store=store)  # leaves nothing in the repo

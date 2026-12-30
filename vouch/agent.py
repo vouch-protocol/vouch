@@ -773,7 +773,7 @@ class AgentIdentity:
         *,
         actions: Sequence[str],
         parent_credential: Optional[ParentCredential] = None,
-        post_quantum: bool = True,
+        post_quantum: bool = False,
     ) -> "AgentIdentity":
         """Make a helper: a new identity, kept in memory, with a grant from
         this agent for ``actions`` under the job card this agent holds::
@@ -790,8 +790,12 @@ class AgentIdentity:
         signed the card yourself, give it once: ``parent_credential=card``.
         This agent keeps it, so later calls need no ``parent_credential``.
 
-        The grant carries both proofs by default, as :meth:`delegate` signs
-        it; ``post_quantum=False`` signs it with Ed25519 alone.
+        The grant is signed with Ed25519 alone by default. A helper is made
+        while the job runs, so no guard can pin its ML-DSA key. A guard lets
+        its calls through with Ed25519 alone only under a card whose owner it
+        pins with both keys, Ed25519 and ML-DSA. Pass ``post_quantum=True``
+        when this agent's own ML-DSA key is pinned at the guard: a pinned key
+        always needs its proof.
 
         Raises:
           ValueError: this agent holds no job card, the actions are not ones
@@ -833,7 +837,7 @@ class AgentIdentity:
         *,
         target: Optional[str] = None,
         parent_credential: Optional[ParentCredential] = None,
-        post_quantum: bool = True,
+        post_quantum: bool = False,
         **arguments: Any,
     ) -> Dict[str, Any]:
         """Sign one tool call under the job card this agent holds::
@@ -849,9 +853,11 @@ class AgentIdentity:
         these arguments. A tool argument may not be called ``target``,
         ``parent_credential``, ``post_quantum`` or ``credential``.
 
-        The card is found as :meth:`helper` finds it. The call carries both
-        proofs by default, as :meth:`sign` signs it; ``post_quantum=False``
-        signs it with Ed25519 alone.
+        The card is found as :meth:`helper` finds it. The call is signed
+        with Ed25519 alone by default, for the reason :meth:`helper` gives: a
+        guard lets it through only under a card whose owner it pins with both
+        keys. Pass ``post_quantum=True`` for an agent whose ML-DSA key the
+        guard pins: a pinned key always needs its proof.
 
         Raises:
           ValueError: this agent holds no job card, the action is not on the

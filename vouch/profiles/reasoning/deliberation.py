@@ -558,8 +558,19 @@ def execute(
     return _attach_proof(credential, signer)
 
 
-def _escrow_time(receipt: Any, public_key: Any, intent_credential: Dict[str, Any]) -> _Witness:
-    """When an escrow took in the announcement's digest."""
+def _escrow_time(
+    receipt: Any,
+    public_key: Any,
+    intent_credential: Dict[str, Any],
+    mldsa_public_key: Optional[bytes],
+    require_post_quantum: bool,
+) -> _Witness:
+    """When an escrow took in the announcement's digest.
+
+    The receipt is checked as a whole: both proofs when the escrow's ML-DSA
+    key is given. A receipt with the Ed25519 proof alone holds only with
+    ``require_post_quantum`` False and no ML-DSA key given, and a receipt
+    with an ML-DSA proof needs the key to check it."""
     from vouch.heartbeat.intent import (
         REASON_ESCROW_AGENT_MISMATCH,
         REASON_ESCROW_DIGEST_MISMATCH,
@@ -569,18 +580,12 @@ def _escrow_time(receipt: Any, public_key: Any, intent_credential: Dict[str, Any
 
     if public_key is None:
         return None, REASON_ESCROW_INVALID
-    # A deliberation checks the Ed25519 proofs of its records, a member of a
-    # proof set on a copy that carries it alone, and the escrow's receipt the
-    # same way.
-    proof = receipt.get("proof") if isinstance(receipt, dict) else None
-    if isinstance(proof, list):
-        from vouch.crypto.data_integrity_hybrid import proof_suites
-
-        if len(proof_suites(receipt)) < 2:
-            return None, REASON_ESCROW_INVALID
-        eddsa = [p for p in proof if p.get("cryptosuite") == "eddsa-jcs-2022"]
-        receipt = dict(receipt, proof=eddsa[0])
-    ok, subject = verify_escrow_receipt(receipt, public_key, require_post_quantum=False)
+    ok, subject = verify_escrow_receipt(
+        receipt,
+        public_key,
+        escrow_mldsa_public_key=mldsa_public_key,
+        require_post_quantum=require_post_quantum,
+    )
     if not ok or subject is None:
         return None, REASON_ESCROW_INVALID
     if subject.get("agent") != _issuer(intent_credential):
@@ -588,6 +593,29 @@ def _escrow_time(receipt: Any, public_key: Any, intent_credential: Dict[str, Any
     if subject.get("committedDigest") != announcement_digest(intent_credential):
         return None, REASON_ESCROW_DIGEST_MISMATCH
     return timefmt.parse_protocol_time_ns(subject["depositedAt"]), None
+
+
+def _escrow_mldsa_key(key: Any) -> Optional[bytes]:
+    """The escrow's ML-DSA public key, raw, from raw bytes or a "u" Multikey;
+    None when none is given.
+
+    Raises:
+        DeliberationError: it is given and is not an ML-DSA public key.
+    """
+    from vouch.verifier import _coerce_mldsa_public_key
+
+    if key is None:
+        return None
+    raw = (
+        _coerce_mldsa_public_key(key)
+        if isinstance(key, (bytes, bytearray)) or (isinstance(key, str) and key[:1] == "u")
+        else None
+    )
+    if raw is None:
+        raise DeliberationError(
+            'escrow_mldsa_public_key must be an ML-DSA Multikey ("u", base64url) or its raw bytes'
+        )
+    return raw
 
 
 def _log_time(receipt: Any, public_key: Any, intent_credential: Dict[str, Any]) -> _Witness:
@@ -630,9 +658,11 @@ def _witnessed_ns(
     seen_at: Optional[Union[str, datetime]],
     escrow: Tuple[Any, Any],
     log: Tuple[Any, Any],
+    escrow_rule: Tuple[Optional[bytes], bool],
 ) -> _Witness:
     """The latest time a witness gives, ``(None, None)`` with no witness, or
-    ``(None, reason)`` when a witness does not hold up."""
+    ``(None, reason)`` when a witness does not hold up. ``escrow_rule`` is
+    the escrow's ML-DSA key and whether a post-quantum proof is required."""
     times: List[int] = []
     if seen_at is not None:
         times.append(
@@ -644,7 +674,10 @@ def _witnessed_ns(
     for (receipt, key), read in ((escrow, _escrow_time), (log, _log_time)):
         if receipt is None:
             continue
-        when, reason = read(receipt, key, intent_credential)
+        if read is _escrow_time:
+            when, reason = _escrow_time(receipt, key, intent_credential, *escrow_rule)
+        else:
+            when, reason = read(receipt, key, intent_credential)
         if when is None:
             return None, reason
         # A witness is somebody else: the agent cannot vouch for its own time.
@@ -727,6 +760,8 @@ def check_execution(
     seen_at: Optional[Union[str, datetime]] = None,
     escrow_receipt: Optional[Dict[str, Any]] = None,
     escrow_public_key: Any = None,
+    escrow_mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = True,
     log_receipt: Optional[Dict[str, Any]] = None,
     log_public_key: Any = None,
     other_intents: Optional[Iterable[Dict[str, Any]]] = None,
@@ -758,7 +793,10 @@ def check_execution(
        ``escrow_agent_mismatch``, ``escrow_digest_mismatch``,
        ``invalid_signed_tree_head`` or ``inclusion_failed`` when it does not, and
        ``window_not_witnessed`` when the agent is its own witness, or when a
-       witness is needed and none is given.
+       witness is needed and none is given. The escrow's receipt carries both
+       proofs, the ML-DSA one under ``escrow_mldsa_public_key``. With
+       ``require_post_quantum=False``, a receipt with the Ed25519 proof alone
+       is taken from an escrow whose ML-DSA key is not given.
     9. The wait is over (``challenge_window_not_elapsed``). It starts at
        ``opensAt``, or at the witness time when that is later. With a witness,
        it must be over on your clock (``now``) with no skew allowed, and the
@@ -796,6 +834,14 @@ def check_execution(
         escrow_receipt: A receipt from an escrow you trust, for
             ``announcement_digest(intent_credential)``.
         escrow_public_key: That escrow's key.
+        escrow_mldsa_public_key: That escrow's ML-DSA public key (a "u"
+            Multikey or its raw bytes). Its receipt must then carry an ML-DSA
+            proof that this key verifies, next to the Ed25519 proof.
+        require_post_quantum: True (the default, also for None) refuses an
+            escrow receipt with the Ed25519 proof alone. False takes one from
+            an escrow whose ML-DSA key is not given. A receipt with an ML-DSA
+            proof always needs that key. The other records of a deliberation
+            are checked by their Ed25519 proofs either way.
         log_receipt: A receipt from a transparency log you trust:
             ``{"index": n, "proof": [...], "sth": <SignedTreeHead>}``, with the
             announcement as the log's entry. The time is the tree head's.
@@ -816,8 +862,9 @@ def check_execution(
             the skew is outside 0..120 (a caller error).
         DeliberationError: a veto or an other announcement is not a JSON object,
             ``veto_public_keys`` is not a dict,
-            ``require_witness`` is not True, False or None, or ``min_class`` is
-            not a known class.
+            ``require_witness`` or ``require_post_quantum`` is not True, False
+            or None, ``escrow_mldsa_public_key`` is not an ML-DSA public key,
+            or ``min_class`` is not a known class.
     """
     now_ns = timefmt.datetime_to_ns(timefmt.resolve_now(now))
     skew_ns = timefmt.check_clock_skew(clock_skew_seconds) * _NS
@@ -831,6 +878,11 @@ def check_execution(
         raise DeliberationError("require_witness is True, False or None")
     if min_class is not None and (not isinstance(min_class, str) or min_class not in _CLASS_RANK):
         raise DeliberationError(f"min_class is one of the class constants, not {min_class!r}")
+    if require_post_quantum is None:
+        require_post_quantum = True
+    if not isinstance(require_post_quantum, bool):
+        raise DeliberationError("require_post_quantum is True, False or None")
+    escrow_mldsa = _escrow_mldsa_key(escrow_mldsa_public_key)
 
     if EXECUTE_TYPE not in _type_list(execute_credential):
         return REASON_NOT_EXECUTE
@@ -886,6 +938,7 @@ def check_execution(
         seen_at,
         (escrow_receipt, escrow_public_key),
         (log_receipt, log_public_key),
+        (escrow_mldsa, require_post_quantum),
     )
     if reason is not None:
         return reason
@@ -923,6 +976,8 @@ def verify_execution(
     seen_at: Optional[Union[str, datetime]] = None,
     escrow_receipt: Optional[Dict[str, Any]] = None,
     escrow_public_key: Any = None,
+    escrow_mldsa_public_key: Any = None,
+    require_post_quantum: Optional[bool] = True,
     log_receipt: Optional[Dict[str, Any]] = None,
     log_public_key: Any = None,
     other_intents: Optional[Iterable[Dict[str, Any]]] = None,
@@ -949,6 +1004,8 @@ def verify_execution(
         seen_at=seen_at,
         escrow_receipt=escrow_receipt,
         escrow_public_key=escrow_public_key,
+        escrow_mldsa_public_key=escrow_mldsa_public_key,
+        require_post_quantum=require_post_quantum,
         log_receipt=log_receipt,
         log_public_key=log_public_key,
         other_intents=other_intents,

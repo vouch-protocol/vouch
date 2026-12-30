@@ -34,7 +34,7 @@
       "path": "init",
       "summary": "Generate a new agent identity (a did:key, or a did:web with --domain)",
       "description": "",
-      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--post-quantum-suite SUITE] [--did DID] [--yes] [--no-passphrase]",
+      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--post-quantum-suite SUITE] [--did DID] [--replace-old-identity] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -118,11 +118,24 @@
             "--did"
           ],
           "positional": false,
-          "help": "With --add-post-quantum-key: the saved identity to add the key to. With --env: the saved identity to print. Any DID method",
+          "help": "With --add-post-quantum-key: the saved identity to add the key to. With --env: the saved identity to print. With --replace-old-identity: the identity to make again. Any DID method",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env."
+        },
+        {
+          "name": "--replace-old-identity",
+          "flags": [
+            "--replace-old-identity"
+          ],
+          "positional": false,
+          "help": "Make again an identity saved by a Vouch Protocol version before 5.0, which this version cannot use. Its file is kept, renamed with .before-5.0 added. A did:key gets a new DID; a did:web (--domain or --did) keeps its DID with new keys",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when vouch init says your identity was made before Vouch Protocol 5.0. It keeps the old file with .before-5.0 added to its name and makes the identity again with both keys.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--yes, -y",
@@ -4224,7 +4237,7 @@
             "--mldsa-key"
           ],
           "positional": false,
-          "help": "With --counter: the ML-DSA public key of a --trusted-authority that owns job cards counted here (repeat for several). A did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Without it, the key the card names is used",
+          "help": "With --counter: the ML-DSA public key of a --trusted-authority that owns job cards counted here (repeat for several). A did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
           "required": false,
           "repeatable": true,
           "takesValue": true,

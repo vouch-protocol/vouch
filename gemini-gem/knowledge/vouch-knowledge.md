@@ -1546,7 +1546,13 @@ grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[
                        post_quantum=False)
 ```
 
-Helper calls are Ed25519 for now, because helpers are made while the job runs and no guard can pin their ML-DSA keys ahead of time. Pass `post_quantum=False` (TypeScript `postQuantum: false`) to `delegate`, `helper` and `sign_call`. In the guard's policy, pin the owner with both keys in `trust.keys` and set `"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}`. Job cards, yeses and stops keep both signatures. The guard's log line says so when it lets a call signed with Ed25519 alone through under a card.
+Helpers work under the default policy. `helper` and `sign_call` (TypeScript `helper` and `signCall`) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+
+The only setup is your pin. Pin the owner with both keys in `trust.keys`: `{"ed25519": "z6Mk...", "mldsa": "u..."}`. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. The card itself still needs both signatures, and so does every other call.
+
+`delegate` signs both by default, so pass `post_quantum=False` (TypeScript `postQuantum: false`) on a grant you write for a helper by hand, as above. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`, because a pinned key always needs its signature.
+
+If a call fails because your policy has no ML-DSA key for a `did:key` it trusts, the guard's log line says so and shows the `trust.keys` entry to add. The caller is not told.
 
 The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each.
 
@@ -1631,14 +1637,11 @@ from vouch.policy import Rules
 owner, lead, helper = (AgentIdentity(persist=False) for _ in range(3))
 store = MemoryJobStore()  # the counter for this job
 
-# Helpers are made while the job runs, so their calls are Ed25519 for now.
-# The card is still checked with both signatures, under the owner's pinned keys.
-rules = Rules(
-    target="acme-dev",
-    roots=[owner.did],
-    credential={"requirePostQuantum": False, "requirePostQuantumJobCards": True},
-).trust_key(owner.did, owner.signer.get_public_key_multikey(),
-            owner.signer.public_key_mldsa_multikey())
+# The only setup: pin the owner with both keys. Calls under this owner's card
+# may then carry the Ed25519 signature alone. The card still needs both.
+rules = Rules(target="acme-dev", roots=[owner.did]).trust_key(
+    owner.did, owner.signer.get_public_key_multikey(),
+    owner.signer.public_key_mldsa_multikey())
 rules = rules.allow("crm_lookup", resource="job:*/*")
 guard = Guard(rules, job_store=store, audit=False)
 
@@ -3466,6 +3469,9 @@ keys side by side:
   as the W3C draft writes it. It carries the registered multicodec
   `mldsa-44-pub` (`0x1210`; ML-DSA-65 is `0x1211`). A key starting with `z` is
   refused, so identities saved before 5.0 must be made again.
+  `vouch init` says so and prints the command:
+  `vouch init --replace-old-identity`. It keeps the old file with
+  `.before-5.0` added to its name.
 - The SDKs sign the Ed25519 proof as `#key-1` and the ML-DSA-44 proof as
   `#key-2`. A did:key names the Ed25519 key by its key value instead,
   `did:key:z6Mk...#z6Mk...`.
@@ -3685,8 +3691,13 @@ const result = await Verifier.verify(signed, edPublicKey, 30, { mldsaPublicKey: 
 
 Without an ML-DSA-44 key, and with none in the issuer's DID document, the
 answer is not valid ("no ML-DSA-44 key to check the post-quantum proof with").
-When you pass only the Ed25519 key, Python raises `MissingMLDSAKeyError`,
-which says which key to supply.
+`vouch.verify` in Python gives that answer too, as a refusal you can read.
+`Verifier.verify` raises `MissingMLDSAKeyError` there, which says which key
+to supply.
+
+An ML-DSA signature of one size cannot be checked with a key of the other.
+The reason says so, for example "the ML-DSA proof is ML-DSA-65 and the
+issuer's ML-DSA key is ML-DSA-44".
 
 The verifier also refuses a downgrade. A credential with only a classical proof
 is refused ("a post-quantum proof is required") by default. It is refused even
@@ -3862,18 +3873,27 @@ The JSON rules that check a card, a yes or a stop on their own take
 
 #### Helper calls
 
-Helper calls under a card are Ed25519 for now, because helpers are made
-while the job runs and no guard can pin their ML-DSA keys ahead of time.
-The setup, with the owner pinned:
+Helpers work under the default policy. `helper` and `sign_call` (TypeScript
+`helper` and `signCall`) sign with Ed25519 alone by default, because a helper
+is made while the job runs and no guard can pin its ML-DSA key.
 
-```json
-"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}
-```
+The only setup is the owner's pin, with both keys, as above. A guard then
+takes a call with the Ed25519 signature alone only under a card whose owner
+is pinned this way, and only when the card names that same ML-DSA key. The
+card itself still needs both signatures. Every other call follows
+`requirePostQuantum`, which stays on.
 
-The card is still checked with both signatures. Sign the agents' calls with
-`post_quantum=False` on `helper` and `sign_call` (TypeScript
-`postQuantum: false`). The guard's log line says so when it lets such a call
-through.
+An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
+`sign_call`. A pinned key always needs its signature.
+
+`requirePostQuantumJobCards` is for a guard that turns
+`requirePostQuantum` off and still wants card owners pinned.
+
+### The guard log says which key to pin
+
+A call can fail because your policy has no ML-DSA key for a `did:key` it
+trusts: the caller, or the owner of the card. The guard's log line then says
+so and shows the `trust.keys` entry to add. The caller is not told.
 
 #### What stays Ed25519
 
@@ -3886,7 +3906,10 @@ years.
 
 The vitals counter takes the owners' pins:
 `VitalsCounter(..., owner_keys={did: {"ed25519": ..., "mldsa": ...}})`, or
-`vouch vitals --counter --mldsa-key DID=KEY`. With a pin, the owner's card,
+`vouch vitals --counter --mldsa-key DID=KEY` (`vouch whoami --mldsa-key`
+prints the key). Calls under a card are counted only for an owner pinned
+this way, and the counter warns at start-up about an owner with no ML-DSA
+pin. With a pin, the owner's card,
 reads and family codes are checked with both keys.
 
 Every count, request id, yes and stop names the card by its digest, which
@@ -8044,6 +8067,12 @@ reason = check_execution(ex, intent, k.public_key_jwk,
                          min_class=CLASS_IRREVERSIBLE_FINANCIAL)  # your rule for transfers
 # None, or challenge_window_not_elapsed / vetoed
 ```
+
+If you pass an `escrow_receipt` to `check_execution`, pass the escrow's
+ML-DSA key too, as `escrow_mldsa_public_key=` (TypeScript
+`escrowMldsaPublicKey`). The receipt needs both signatures. A receipt with the
+Ed25519 signature alone is taken only with `require_post_quantum=False`
+(TypeScript `requirePostQuantum: false`) and no escrow ML-DSA key.
 
 Structured reasons: `challenge_window_not_elapsed`, `closed_in_future`,
 `window_missing`, `window_not_witnessed`, `class_below_minimum`, `vetoed`,
@@ -14506,13 +14535,12 @@ Without `limits`, give `tools=` and the prompt gives a draft card for the owner 
 Under the card, a lead makes helpers and each one signs calls in one line:
 
 ```python
-helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card,
-                     post_quantum=False)
-request = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=False)
+helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)   # on the tool's server
 ```
 
-- Helper calls are Ed25519 for now, because helpers are made while the job runs and no guard can pin their ML-DSA keys ahead of time. Pass `post_quantum=False` to `helper` and `sign_call`, pin the owner in `trust.keys`, and set `"credential": {"requirePostQuantum": false, "requirePostQuantumJobCards": true}` in the guard's policy.
+- `helper` and `sign_call` sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key. Pin the owner with both keys in the guard's `trust.keys`. Nothing else to set: such a call is taken only under that owner's card. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`.
 - `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
 - `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
 - `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.

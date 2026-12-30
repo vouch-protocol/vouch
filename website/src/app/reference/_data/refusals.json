@@ -1213,6 +1213,17 @@
           ]
         },
         {
+          "reason": "the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>",
+          "meaning": "The ML-DSA proof is of one level (ML-DSA-44 or ML-DSA-65) and the issuer's ML-DSA key is of another, so the key cannot check it.",
+          "fix": "Check it with the issuer's ML-DSA key of the level the proof names, or ask the issuer which key it signs with.",
+          "help": "The post-quantum signature is of one ML-DSA level and the issuer's post-quantum key is of another, so they cannot match. Check it with the issuer's key of the level the signature names, or ask the issuer which key it signs with.",
+          "code": null,
+          "sources": [
+            "core/vouch-core/src/decision.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
           "reason": "the credential is malformed (<value>)",
           "meaning": "Part of the credential cannot be read; the error name in brackets says what kind of problem it is.",
           "fix": "Sign the credential again with a current SDK, and send it unchanged.",

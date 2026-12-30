@@ -391,14 +391,18 @@ class VitalsCounter:
       owner_keys: the owners' pinned keys, as a policy's ``trust.keys``
         holds them: ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. An
         owner pinned with an ML-DSA key must sign its cards, yeses, stops
-        and reads with that key too. An owner with no pin is checked under
-        the ML-DSA key its card names.
+        and reads with that key too. Calls are counted only under the cards
+        of an owner pinned this way: see below. An owner with no pin has its
+        reads, yeses and stops checked under the ML-DSA key its card names.
 
     The agents' own calls and grants are counted with their Ed25519 proof
-    alone (``credential.requirePostQuantum`` off for them), since helpers
-    made at run time have no ML-DSA key anyone could pin. An agent that
-    signs with both keys is still refused here, because its ML-DSA key is
-    not known.
+    alone, since helpers made at run time have no ML-DSA key anyone could
+    pin. The counter's guard keeps the post-quantum default and lets such a
+    call through only under a card whose owner is pinned with both keys,
+    and only when the card names that same ML-DSA key. A call under the
+    card of an owner with no ML-DSA pin is refused: pin it with
+    ``vouch vitals --mldsa-key DID=KEY``. An agent that signs with both
+    keys is still refused here, because its ML-DSA key is not known.
     """
 
     def __init__(
@@ -484,14 +488,15 @@ class VitalsCounter:
         """The rules a call under a card is counted under at ``target``:
         every action, under a card from a trusted owner.
 
-        The card and the owner's words carry both proofs, checked under the
-        owner's pinned keys, or under the ML-DSA key the card names. The
-        agent's own call and grants are taken with Ed25519 alone. When every
-        owner is pinned with an ML-DSA key, a card must name that very key
-        (``credential.requirePostQuantumJobCards``)."""
+        The post-quantum default stays on. The card carries both proofs,
+        checked under the owner's pinned keys. The agent's own call and
+        grants are taken with Ed25519 alone only because the guard lets
+        such a call through under a card whose owner is pinned with both
+        keys, when the card names that same ML-DSA key. A card from an
+        owner with no ML-DSA pin counts nothing."""
         from vouch.policy import Rules
 
-        credential: Dict[str, Any] = {"requirePostQuantum": False}
+        credential: Dict[str, Any] = {}
         if all("mldsa" in self._owner_keys.get(o, {}) for o in self._owners):
             credential["requirePostQuantumJobCards"] = True
         rules = Rules(target=target, roots=list(self._owners), credential=credential)
@@ -506,9 +511,10 @@ class VitalsCounter:
 
         The owner's ML-DSA proof is checked under the owner's pinned keys,
         else under the ML-DSA key the card names, once the card's own proofs
-        hold under that key. An owner with no ML-DSA key known either way
-        signs with Ed25519 alone, and is taken so, as its card is counted.
-        A known ML-DSA key always needs its proof."""
+        hold under that key. The post-quantum default stays on, so the word
+        of an owner with no ML-DSA key known either way, which carries the
+        Ed25519 proof alone, is refused. A known ML-DSA key always needs its
+        proof."""
         from vouch.exceptions import PolicyError
         from vouch.policy import Rules
 
@@ -521,11 +527,8 @@ class VitalsCounter:
         named = (_job_of(card) or {}).get("mldsaPublicKey")
         if pin is None and isinstance(named, str) and owner.startswith("did:key:"):
             pin = {"ed25519": owner[len("did:key:") :], "mldsa": named}
-        sections: Dict[str, Any] = {}
-        if pin is None or "mldsa" not in pin:
-            sections["credential"] = {"requirePostQuantum": False}
         try:
-            rules = Rules(target=target, issuers=[owner], **sections)
+            rules = Rules(target=target, issuers=[owner])
             if pin is not None:
                 rules = rules.trust_key(owner, pin["ed25519"], pin.get("mldsa"))
             if not _card_holds(card, rules.policy()):

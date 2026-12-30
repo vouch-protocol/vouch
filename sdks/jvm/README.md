@@ -180,6 +180,8 @@ String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
 Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
 ```
 
+- A helper's grant and its calls carry the Ed25519 proof alone by default. A helper is made while the job runs, so no guard can pin its ML-DSA key. The guard lets these calls through under its default policy when it pins the card's owner with both keys in `trust.keys`, and the card itself still needs both proofs. Use `.postQuantum(true)` on `HelperOptions` or `SignCallOptions` for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof.
+
 - A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
 - The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
 - A live pass or anything else that came with the call goes in `gate.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`.

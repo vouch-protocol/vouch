@@ -250,6 +250,15 @@ impl Keys {
     /// Read `K` with the one reader every function uses
     /// (`identity_file::keys_from_json`), and hold its keys ready to sign.
     pub(crate) fn read(value: &Value) -> Result<Self> {
+        let keys = Self::read_keys(value);
+        // Reading made copies of the secret keys in stack frames that are
+        // gone now. Wipe them before anything else is built on that stack.
+        scrub_stack();
+        keys
+    }
+
+    #[inline(never)]
+    fn read_keys(value: &Value) -> Result<Self> {
         let k = identity_file::keys_from_json(value)?;
         // What signs must be checkable: a file may name any DID, an
         // identity that signs only one a verifier takes.
@@ -322,6 +331,20 @@ impl Keys {
     pub(crate) fn mldsa_suite(&self) -> Option<&'static str> {
         self.mldsa.as_ref().map(|pair| mldsa_suite(pair.level()))
     }
+}
+
+/// Overwrite the stack below the caller with zeros.
+///
+/// Moving or signing with a secret key leaves copies of it in stack frames
+/// that have returned. A later value built on that stack can carry those
+/// bytes into the heap as padding, where they outlive the call. Call this
+/// right after a step that held a secret key, from the frame that goes on.
+#[inline(never)]
+pub(crate) fn scrub_stack() {
+    use zeroize::Zeroize;
+    let mut area = [0u8; 64 * 1024];
+    area.zeroize();
+    core::hint::black_box(&mut area);
 }
 
 /// The public keys of an identity: `K` without its secrets, as a verifier

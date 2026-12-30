@@ -1889,7 +1889,7 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Sign the helper's grant with the post-quantum keys too. On by default; false signs with the Ed25519 key alone."
+              "summary": "Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by default: a helper is made while the job runs, so no guard can pin its ML-DSA key. Its calls are let through with Ed25519 alone only under a card whose owner the guard pins with both keys. Turn it on for an agent whose ML-DSA key the guard pins."
             }
           ],
           "file": "sdks/dotnet/VouchCore/JobCalls.cs",
@@ -1910,7 +1910,7 @@
             },
             {
               "signature": "public bool PostQuantum",
-              "summary": "Sign the call with the post-quantum keys too. On by default; false signs with the Ed25519 key alone."
+              "summary": "Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for `HelperOptions.PostQuantum`. Turn it on for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof."
             }
           ],
           "file": "sdks/dotnet/VouchCore/JobCalls.cs",
@@ -14422,10 +14422,10 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign the helper's grant with the post-quantum keys too. On by default; false signs with the Ed25519 key alone."
+              "summary": "Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by default: a helper is made while the job runs, so no guard can pin its ML-DSA key. Its calls are let through with Ed25519 alone only under a card whose owner the guard pins with both keys. Turn it on for an agent whose ML-DSA key the guard pins."
             },
             {
-              "signature": "public init(parentCredential: String? = nil, postQuantum: Bool = true)",
+              "signature": "public init(parentCredential: String? = nil, postQuantum: Bool = false)",
               "summary": ""
             }
           ],
@@ -14447,10 +14447,10 @@
             },
             {
               "signature": "public var postQuantum: Bool",
-              "summary": "Sign the call with the post-quantum keys too. On by default; false signs with the Ed25519 key alone."
+              "summary": "Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for `HelperOptions/postQuantum`. Turn it on for an agent whose ML-DSA key the guard pins: a pinned key always needs its proof."
             },
             {
-              "signature": "public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = true)",
+              "signature": "public init(target: String? = nil, parentCredential: String? = nil, postQuantum: Bool = false)",
               "summary": ""
             }
           ],

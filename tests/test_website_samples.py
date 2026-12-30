@@ -70,7 +70,8 @@ PENDING = {
 
 #: text only that sample holds -> setup of its own, where the shared names differ.
 OWN_SETUP = {
-    'lead.helper(actions=["look_up_customer"], parent_credential=card, post_quantum=False)': (
+    # The FAQ's helper sample, with or without post_quantum=False (the default).
+    'lead.helper(actions=["look_up_customer"], parent_credential=card': (
         "from vouch import AgentIdentity, Guard\n"
         "from vouch.job import MemoryJobStore\n"
         "from vouch.policy import Rules\n"
@@ -79,8 +80,7 @@ OWN_SETUP = {
         "card = owner.job_card('Look up 20 customers', to=lead.did, "
         "tools=[{'name': 'look_up_customer', 'arguments': ['customer_id']}], target='shop', "
         "approve=lambda screen, body: True, store=store)\n"
-        "guard = Guard(Rules(target='shop', roots=[owner.did], "
-        "credential={'requirePostQuantum': False, 'requirePostQuantumJobCards': True})"
+        "guard = Guard(Rules(target='shop', roots=[owner.did])"
         ".trust_key(owner.did, owner.signer.get_public_key_multikey(), "
         "owner.signer.public_key_mldsa_multikey())"
         ".allow('look_up_customer', resource='job:*/*'), job_store=store, audit=False)"

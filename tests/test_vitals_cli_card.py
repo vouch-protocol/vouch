@@ -7,9 +7,10 @@ somewhere else, and it keeps the counts, and the stop, across a restart.
 
 Every identity holds an ML-DSA key, as by default. The owner signs the card,
 its yes, its stop and its reads with both proofs; the counter checks them
-under the owner's pin (``--mldsa-key``) or, with no pin, under the key the
-card names. The agent signs its own calls with Ed25519 alone, and the guards
-opt out for those, as a swarm does.
+under the owner's pin (``--mldsa-key``). The agent signs its own calls with
+Ed25519 alone. The guards and the counter keep the post-quantum default and
+take those calls because the card's owner is pinned with both keys. With no
+pin, the counter says at start how to pin the owner, and counts nothing.
 """
 
 from __future__ import annotations
@@ -73,6 +74,8 @@ class Service:
         self.port = _free_port()
         self.proc: Optional[subprocess.Popen] = None
         self.said: Dict[str, Any] = {}
+        #: What the last run wrote to stderr, once it stopped.
+        self.err = ""
 
     @property
     def url(self) -> str:
@@ -145,6 +148,8 @@ class Service:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
                 self.proc.wait(5)
+        if self.proc is not None and self.proc.stderr is not None:
+            self.err = self.proc.stderr.read()
         self.proc = None
 
 
@@ -158,9 +163,9 @@ def home(tmp_path, monkeypatch) -> Iterator[str]:
 
 
 def _guard(owner: Any, url: str, card: Dict[str, Any]) -> Guard:
-    # The owner's proofs under its pinned keys; the agent's calls Ed25519 alone.
-    credential = {"requirePostQuantum": False, "requirePostQuantumJobCards": True}
-    rules = Rules(target=TARGET, roots=[owner.did], credential=credential).trust_key(owner)
+    # The default policy, with the owner pinned with both keys: the agent's
+    # calls under its card may carry Ed25519 alone.
+    rules = Rules(target=TARGET, roots=[owner.did]).trust_key(owner)
     for action in ACTIONS:
         rules = rules.allow(action, resource="job:*/*")
     return Guard(
@@ -204,12 +209,11 @@ def _beat(agent: Any, url: str, card: Dict[str, Any]) -> None:
     raise AssertionError("no job pass from the vitals service")
 
 
-@pytest.mark.parametrize("pinned", [True, False], ids=["owner pinned", "key the card names"])
-def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop(home, pinned):
+def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop(home):
     owner = AgentIdentity(persist=False)
     lead = AgentIdentity(persist=False)
     mldsa = owner.signer.public_key_mldsa_multikey()
-    service = Service(home, owner.did, mldsa if pinned else None)
+    service = Service(home, owner.did, mldsa)
     agents: List[Any] = [lead]
     try:
         said = service.start()
@@ -274,3 +278,34 @@ def test_the_command_line_counter_counts_a_card_that_names_it_from_start_to_stop
         for agent in agents:
             agent.stop_heartbeats()
         service.stop()
+
+
+def test_a_counter_with_an_unpinned_owner_says_how_to_pin_it_and_counts_nothing(home):
+    import httpx
+
+    from vouch.job._rules import rule
+
+    owner = AgentIdentity(persist=False)
+    lead = AgentIdentity(persist=False)
+    service = Service(home, owner.did)
+    try:
+        vitals = service.start()["vitals"]
+        card = issue_card(
+            owner, lead.did, _body(vitals), store_id=new_ids()["storeId"], target=TARGET
+        )
+        card_id = card["credentialSubject"]["intent"]["resource"].split(":", 1)[1]
+        arguments = {"customer_id": "C1"}
+        credential = lead.sign(
+            action="crm_lookup",
+            target=TARGET,
+            resource=call_resource(card_id, arguments),
+            parent_credential=card,
+            post_quantum=False,
+        )
+        body = rule("job.countRequest", credential=credential, arguments=arguments)["request"]
+        with httpx.Client(trust_env=False, timeout=15) as client:
+            answer = client.post(service.url + "/count", json=body)
+        assert answer.status_code == 422, answer.text
+    finally:
+        service.stop()
+    assert f"add --mldsa-key {owner.did}=KEY" in service.err, service.err
