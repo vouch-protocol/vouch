@@ -121,6 +121,10 @@ def test_a_hundred_helpers_on_a_file_store(tmp_path):
 
 def _one_process(args: Tuple[Any, ...]) -> Tuple[bool, Any, Any, float]:
     owner, store_id, folder, credential, arguments, barrier = args
+    # A process of its own: the same Ed25519-alone defaults as this test.
+    import _classical
+
+    _classical.apply_here()
     guard = _guard(owner, FileJobStore(store_id, folder=folder))
     barrier.wait()
     started = time.perf_counter()

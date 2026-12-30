@@ -27,6 +27,17 @@ public class AgentIdentityVerifyTests
         return (Text(kp.RootElement, "seed_b64"), Text(kp.RootElement, "public_b64"), Text(kp.RootElement, "did_key"));
     }
 
+    // Signs with the Ed25519 key alone.
+    private static readonly SignOptions Classical = new() { PostQuantum = false };
+
+    // An Ed25519-only credential checks only with the post-quantum opt-out.
+    private static bool VerifiesClassical(string credential, string publicB64)
+    {
+        using var answer = System.Text.Json.JsonDocument.Parse(Vouch.VerifyWithKeys(credential,
+            new VerifyOptions { PublicKeyB64 = publicB64, RequirePostQuantum = false }));
+        return answer.RootElement.GetProperty("valid").GetBoolean();
+    }
+
     [Fact]
     public void WhichKeysMakeAnIdentity()
     {
@@ -38,8 +49,18 @@ public class AgentIdentityVerifyTests
             {
                 AgentIdentity agent = Load();
                 // The core does not take every DID as a trusted name, so the
-                // credential is checked under the agent's own key.
-                Assert.True(AgentIdentity.VerifyWith(agent.Sign("read", "t", "r"), agent.PublicKeyB64), name);
+                // credential is checked under the agent's own key, and it signs
+                // nothing for a DID no verifier takes.
+                string? made = null;
+                try
+                {
+                    made = agent.Sign("read", "t", "r", Classical);
+                }
+                catch (VouchException e)
+                {
+                    Assert.True(e.Message.Contains("the identity's DID is not one a verifier takes"), name + ": " + e.Message);
+                }
+                if (made is not null) Assert.True(VerifiesClassical(made, agent.PublicKeyB64), name);
             }
             else
             {
@@ -67,15 +88,18 @@ public class AgentIdentityVerifyTests
             if (check == "lists")
                 foreach (JsonProperty list in c.GetProperty("statusLists").EnumerateObject())
                     lists[list.Name] = list.Value.GetString()!;
+            // The credentials carry the Ed25519 proof alone; each case says
+            // whether the post-quantum proof is required (left out: it is).
+            bool requirePq = !c.TryGetProperty("requirePostQuantum", out JsonElement pq) || pq.GetBoolean();
             VerifyOutcome outcome = agent.Verify(credential,
-                check == "byCaller" ? StatusCheck.ByCaller : StatusCheck.Lists(lists));
+                check == "byCaller" ? StatusCheck.ByCaller : StatusCheck.Lists(lists), requirePq);
             bool valid = c.GetProperty("expect").GetProperty("valid").GetBoolean();
             Assert.True(valid == outcome.Valid, name + ": " + outcome.Reason);
             Assert.True(Text(c.GetProperty("expect"), "reason") == outcome.Reason, name + ": " + outcome.Reason);
             if (check != "none") continue;
-            Assert.True(valid == agent.Verify(credential), name);
+            Assert.True((valid && requirePq) == agent.Verify(credential), name);
             // No StatusCheck at all never means that the status is skipped.
-            Assert.True(valid == agent.Verify(credential, null!).Valid, name);
+            Assert.True(valid == agent.Verify(credential, null!, requirePq).Valid, name);
         }
     }
 
@@ -120,9 +144,11 @@ public class AgentIdentityVerifyTests
         var (seed, pub, did) = Key();
         AgentIdentity agent = AgentIdentity.Load(did, seed, pub);
         string credential = NamesAList(seed, did);
-        Assert.False(agent.Verify(credential));
-        Assert.True(agent.Verify(credential, StatusCheck.ByCaller).Valid);
-        VerifyOutcome again = agent.Verify(credential, StatusCheck.ByCaller);
+        // It carries the Ed25519 proof alone, so these opt out.
+        Assert.False(agent.Verify(credential, StatusCheck.NoLists, requirePostQuantum: false).Valid);
+        Assert.False(agent.Verify(credential, StatusCheck.ByCaller).Valid);
+        Assert.True(agent.Verify(credential, StatusCheck.ByCaller, requirePostQuantum: false).Valid);
+        VerifyOutcome again = agent.Verify(credential, StatusCheck.ByCaller, requirePostQuantum: false);
         Assert.False(again.Valid);
         Assert.Equal("this credential was already used", again.Reason);
     }
@@ -144,7 +170,7 @@ public class AgentIdentityVerifyTests
         string url = pub.Replace('+', '-').Replace('/', '_').TrimEnd('=');
         AgentIdentity agent = AgentIdentity.Load(did, seed, url);
         Assert.Equal(url, agent.PublicKeyB64);
-        Assert.True(agent.Verify(agent.Sign("read", "t", "r")));
+        Assert.True(agent.Verify(agent.Sign("read", "t", "r", Classical), StatusCheck.NoLists, requirePostQuantum: false).Valid);
     }
 
     [Theory]
@@ -159,9 +185,14 @@ public class AgentIdentityVerifyTests
             System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
             var (seed, pub, did) = Key();
             AgentIdentity agent = AgentIdentity.Load(did, seed, pub);
-            string credential = agent.Sign("read", "t", "r");
+            string credential = agent.Sign("read", "t", "r", Classical);
             Assert.Matches("\"validFrom\":\"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\"", credential);
-            Assert.True(agent.Verify(credential), culture);
+            Assert.True(agent.Verify(credential, StatusCheck.NoLists, requirePostQuantum: false).Valid, culture);
+            // An identity made here signs post-quantum, with the same dates.
+            AgentIdentity made = AgentIdentity.Create();
+            string both = made.Sign("read", "t", "r");
+            Assert.Matches("\"validFrom\":\"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\"", both);
+            Assert.True(made.Verify(both), culture);
         }
         finally
         {
@@ -187,7 +218,9 @@ public class AgentIdentityVerifyTests
     {
         // Create takes any domain: the keys are its own.
         Assert.Equal("did:web:agent.example/x", AgentIdentity.Create("agent.example/x").Did);
-        Assert.False(string.IsNullOrEmpty(AgentIdentity.Create("a.example", 0).Sign("read", "t", "r")));
+        Assert.False(string.IsNullOrEmpty(AgentIdentity.Create("a.example").Sign("read", "t", "r")));
+        // A credential must last at least a second.
+        Assert.Throws<VouchException>(() => AgentIdentity.Create("a.example", 0).Sign("read", "t", "r"));
     }
 
     [Fact]

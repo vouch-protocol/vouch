@@ -304,6 +304,9 @@ final class GuardExtrasTests: XCTestCase {
                 if let roots = item["trustedRoot"], !roots.isNull {
                     request.append(Json.Member("trustedRoot", roots))
                 }
+                if let pq = item["requirePostQuantum"], !pq.isNull {
+                    request.append(Json.Member("requirePostQuantum", pq))
+                }
                 let answer = try Vouch.verifyDecision(Json.object(request).text)
                 let said = try JsonReader.read(answer)
                 let valid = said["valid"]?.text == "true"
@@ -348,7 +351,7 @@ final class GuardExtrasTests: XCTestCase {
     // MARK: Ways round, on the real core
 
     private func rules(_ agent: AgentIdentity) throws -> Rules {
-        try Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "a/**")
+        try Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent)).allow("read", resource: "a/**")
     }
 
     private func signed(_ agent: AgentIdentity, _ resource: String = "a/1") throws -> String {
@@ -415,7 +418,7 @@ final class GuardExtrasTests: XCTestCase {
         let agent = try AgentIdentity.create()
         let other = try AgentIdentity.create()
         let gate = try Guard(
-            Rules(target: "crm", issuers: [agent.did]).allow("read", resource: "**"), replayStore: MemoryReplayStore(),
+            Rules(target: "crm", issuers: [agent.did], sections: PinnedKeys.sections(agent)).allow("read", resource: "**"), replayStore: MemoryReplayStore(),
             log: { _ in })
         let toolCall = #"{"function":{"name":"read","arguments":"{\"id\":7}"}}"#
         let credential = try signed(agent, "a/7")
@@ -438,7 +441,7 @@ final class GuardExtrasTests: XCTestCase {
     func testTheWebhookTakesOneGoodCredentialOnce() throws {
         let agent = try AgentIdentity.create()
         let gate = try Guard(
-            Rules(target: "hasura", issuers: [agent.did]).allow("hasura.request", resource: "gql"),
+            Rules(target: "hasura", issuers: [agent.did], sections: PinnedKeys.sections(agent)).allow("hasura.request", resource: "gql"),
             replayStore: MemoryReplayStore(), log: { _ in })
         let hook = try HasuraWebhook(gate, resource: "gql")
         let credential = try agent.sign(action: "hasura.request", target: "hasura", resource: "gql")

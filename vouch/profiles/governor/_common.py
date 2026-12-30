@@ -6,19 +6,16 @@ from __future__ import annotations
 
 import hashlib
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 from vouch import timefmt
 from vouch.crypto import data_integrity, jcs
 from vouch.profiles.reasoning import build_justification, justification_digest, sign_reasoned_action
 
 
-#: The one cryptosuite :func:`with_justification` re-signs with.
+#: The Ed25519 cryptosuite, the proof every governed record carries.
 ED25519_SUITE = "eddsa-jcs-2022"
-_NO_HYBRID = (
-    "hybrid signers are not supported on governed calls yet: adding the justification "
-    "would re-sign with Ed25519 alone and drop the post-quantum proof"
-)
+_NOT_SIGNED = "the credential carries neither an Ed25519 proof nor a proof set"
 
 
 class Malformed(Exception):
@@ -51,26 +48,39 @@ def content_hash(value: Any) -> str:
 
 
 def ed25519_key(signer: Any) -> Any:
-    """The signer's local Ed25519 key, for re-signing.
-
-    The signer of an :class:`~vouch.agent.AgentIdentity` is taken, also when its
-    identity holds post-quantum keys: those keys stay with the identity, and a
-    governed call carries the Ed25519 proof alone. The answer is the same
-    before and after the Agent signs post-quantum.
+    """The signer's local Ed25519 key, for re-signing. Its post-quantum keys
+    stay with the signer, which signs the proof set again itself.
 
     Raises:
-      ValueError: the signer holds no local Ed25519 key, or holds or can
-        fetch a post-quantum key of its own (a hybrid signer).
+      ValueError: the signer holds no local Ed25519 key.
     """
     raw = getattr(signer, "_raw_priv", None)
     if raw is None:
         raise ValueError("signing needs a Signer that holds its Ed25519 key")
-    if getattr(signer, "_no_key_of_its_own", None) is not None:
-        return raw  # an AgentIdentity's signer
-    pq_keys = ("_mldsa44_provider", "_slhdsa128_secret", "_mldsa44_secret")
-    if any(getattr(signer, name, None) is not None for name in pq_keys):
-        raise ValueError(_NO_HYBRID)
     return raw
+
+
+def _signed_with(credential: Dict[str, Any]) -> str:
+    """``"ed25519"`` for one Ed25519 proof, ``"set"`` for a proof set.
+
+    Raises:
+      ValueError: any other proof.
+    """
+    proof = credential.get("proof")
+    if isinstance(proof, dict) and proof.get("cryptosuite") == ED25519_SUITE:
+        return "ed25519"
+    if isinstance(proof, list) and proof:
+        return "set"
+    raise ValueError(_NOT_SIGNED)
+
+
+def policy_trust(owner_did: str, keys: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """The ``trust`` section of a governor policy: the owner as root, and the
+    pinned keys when there are any."""
+    trust: Dict[str, Any] = {"roots": [owner_did]}
+    if keys:
+        trust["keys"] = dict(keys)
+    return trust
 
 
 def _now(clock: Optional[Callable[[], datetime]]) -> datetime:
@@ -132,26 +142,24 @@ def attach_justification(
 ) -> Dict[str, Any]:
     """``credential`` with the Reasoned Action Proof's ``justification``
     block in its ``credentialSubject`` (where the guard's intent seal check
-    reads it), signed again by the same key with one Ed25519 proof.
-
-    Re-signing would drop a post-quantum proof, so a hybrid signer, or a
-    credential with any proof but one ``eddsa-jcs-2022`` proof, is refused,
-    never downgraded.
+    reads it), signed again by the same signer the same way: a proof set
+    again as a proof set, so the ML-DSA proof is never dropped, and one
+    Ed25519 proof again as one.
 
     Raises:
-      ValueError: the signer or the credential is hybrid, or the proof says
-        a different intent.
+      ValueError: the signer holds no local Ed25519 key, the credential
+        carries some other proof, or the proof says a different intent.
     """
     raw = ed25519_key(signer)
-    proof = credential.get("proof")
-    if not (isinstance(proof, dict) and proof.get("cryptosuite") == ED25519_SUITE):
-        raise ValueError(_NO_HYBRID)
+    kind = _signed_with(credential)
     if reasoned["credentialSubject"]["intent"] != credential["credentialSubject"]["intent"]:
         raise ValueError("the Reasoned Action Proof is for another intent")
     body = {k: v for k, v in credential.items() if k != "proof"}
     subject = dict(body["credentialSubject"])
     subject["justification"] = reasoned["credentialSubject"]["justification"]
     body["credentialSubject"] = subject
+    if kind == "set":
+        return signer.attach_proof_set(body)
     body["proof"] = data_integrity.build_proof(body, raw, signer.verification_method_id())
     return body
 
@@ -170,13 +178,12 @@ def with_justification(
     Returns ``(credential, reasoned_action)``.
 
     Raises:
-      ValueError: the signer or the credential is hybrid, or the anchors are
-        not a valid justification.
+      ValueError: the signer holds no local Ed25519 key, the credential
+        carries some other proof, or the anchors are not a valid
+        justification.
     """
     ed25519_key(signer)
-    proof = credential.get("proof")
-    if not (isinstance(proof, dict) and proof.get("cryptosuite") == ED25519_SUITE):
-        raise ValueError(_NO_HYBRID)
+    _signed_with(credential)
     intent = credential["credentialSubject"]["intent"]
     reasoned, _ = reasoned_action(signer, intent, anchors, commitment_level=commitment_level)
     return attach_justification(credential, signer, reasoned), reasoned

@@ -72,7 +72,6 @@ def _recheck(
     code, action}`` when it is a try by ``member`` under the card with digest
     ``digest``, else None."""
     from vouch.guard import Call, Guard
-    from vouch.policy import Rules
     from vouch.replay import MemoryReplayStore
     from vouch.servers.vitals.count import _issuer, _root_card, job_pass_refusal
 
@@ -116,9 +115,7 @@ def _recheck(
     at = now_text(when)
     if job_pass_refusal(live_pass, proof, credential, counter.vitals, at) is not None:
         return None
-    rules = Rules(target=intent["target"], roots=list(counter._owners)).allow(
-        "*", resource="job:*/*"
-    )
+    rules = counter.count_rules(intent["target"])
     dry = _Dry(counter.store_id)
     guard = Guard(
         rules,

@@ -6,14 +6,14 @@
 
 use serde_json::json;
 
-use vouch_core::pq::MlDsa44KeyPair;
+use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::robotics_json as rj;
 
 const NOW: &str = "2026-06-01T00:00:00Z";
 
-fn key_starting_with(byte: u8) -> MlDsa44KeyPair {
+fn key_starting_with(byte: u8) -> MlDsaKeyPair {
     for _ in 0..50_000 {
-        let k = MlDsa44KeyPair::generate().unwrap();
+        let k = MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44).unwrap();
         if k.public_key()[0] == byte {
             return k;
         }
@@ -21,7 +21,7 @@ fn key_starting_with(byte: u8) -> MlDsa44KeyPair {
     panic!("no ML-DSA-44 key starting with {byte:#04x} in 50,000 tries");
 }
 
-fn signed_with(ml: &MlDsa44KeyPair) -> (String, Vec<u8>) {
+fn signed_with(ml: &MlDsaKeyPair) -> (String, Vec<u8>) {
     let seed = [7u8; 32];
     let ed_public = ed25519_dalek::SigningKey::from_bytes(&seed)
         .verifying_key()
@@ -55,6 +55,7 @@ fn a_raw_key_starting_with_a_brace_verifies() {
         Some(&ml.public_key()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     assert!(ok);
@@ -71,6 +72,7 @@ fn a_raw_key_starting_with_a_brace_still_refuses_a_tampered_credential() {
         Some(&ml.public_key()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     assert!(!ok);
@@ -80,7 +82,7 @@ fn a_raw_key_starting_with_a_brace_still_refuses_a_tampered_credential() {
 fn a_key_map_still_picks_the_issuers_entry() {
     let ml = key_starting_with(b'{');
     let (signed, ed) = signed_with(&ml);
-    let multikey = vouch_core::multikey::encode_mldsa44_public(&ml.public_key()).unwrap();
+    let multikey = vouch_core::multikey::encode_mldsa_public(&ml.public_key()).unwrap();
     let map = json!({"did:web:robot.example.com": multikey}).to_string();
     let ok = rj::verify_robot_credential(
         &signed,
@@ -88,6 +90,7 @@ fn a_key_map_still_picks_the_issuers_entry() {
         Some(map.as_bytes()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     // A map naming another issuer never verifies.
@@ -98,6 +101,7 @@ fn a_key_map_still_picks_the_issuers_entry() {
         Some(wrong.as_bytes()),
         Some("did:web:robot.example.com"),
         NOW,
+        true,
     )
     .unwrap();
     assert!(!wrong_ok);

@@ -178,7 +178,12 @@ describe('a geoscoped sub-grant is checked against its signed parent', () => {
         validFrom: start,
         ...opts,
       });
-    const parent = await grant('g-parent', { region: SPHERE, physicalScope: { maxForceN: 10 }, parentGrantId: undefined });
+    const parent = await grant('g-parent', {
+      region: SPHERE,
+      physicalScope: { maxForceN: 10 },
+      parentGrantId: undefined,
+      validSeconds: 600,
+    });
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-1'), parent, { rootKeys: keys })?.grantId).toBe('g-1');
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-2', { validSeconds: 30 * 24 * 3600 }), parent, { rootKeys: keys })).toBeUndefined();
     expect(dtn.verifyGeoscopedSubGrant(await grant('g-3', { parentGrantId: 'OTHER' }), parent, { rootKeys: keys })).toBeUndefined();

@@ -679,7 +679,7 @@ def test_public_material_is_not_reported(text):
 
 
 def test_public_did_documents_are_not_reported():
-    pq = multikey.encode_mldsa44_public(MLDSA_SECRET[:1312])
+    pq = multikey.encode_mldsa_public(MLDSA_SECRET[:1312])
     slh = multikey.encode_slhdsa128_public(SLH_SECRET[:32])
     ed = multikey.encode_ed25519_public(SEED)
     doc = {

@@ -36,6 +36,7 @@ from vouch.profiles.governor._common import (
     Malformed,
     content_bytes,
     content_hash,
+    policy_trust,
     with_justification,
 )
 
@@ -110,18 +111,27 @@ def input_resource(value: Any) -> str:
 
 
 def input_policy(
-    *, governor_did: str, owner_did: str, max_lifetime: str = "10m", **sections: Any
+    *,
+    governor_did: str,
+    owner_did: str,
+    max_lifetime: str = "10m",
+    keys: Optional[Mapping[str, Any]] = None,
+    **sections: Any,
 ) -> Policy:
     """The guard policy for a governor's inputs: target the governor, trust
     the owner as root, ``request`` for the owner alone, the peer scopes for
-    the owner's delegates, and credentials of at most ``max_lifetime``. Other
-    policy sections (``checks``, ``network``, ...) pass through."""
+    the owner's delegates, and credentials of at most ``max_lifetime``. A
+    credential needs both proofs, Ed25519 and ML-DSA, under the default
+    rule. ``keys`` pins the owner's and the peers' keys (as ``trust.keys``):
+    a did:key names only its Ed25519 key, so the guard finds a did:key's
+    ML-DSA key here. Other policy sections (``checks``, ``network``, ...)
+    pass through."""
     pattern = INPUT_RESOURCE + "/**"
     return Policy.from_dict(
         {
             "version": 1,
             "target": governor_did,
-            "trust": {"roots": [owner_did]},
+            "trust": policy_trust(owner_did, keys),
             "credential": {"maxLifetime": max_lifetime},
             "rules": [
                 {"did": owner_did, "allow": [{"action": OWNER_ACTION, "resource": pattern}]},

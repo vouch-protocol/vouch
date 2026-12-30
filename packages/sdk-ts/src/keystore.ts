@@ -41,9 +41,9 @@ import { aboutIdentity, linkOwnerProblem, privateFileProblem } from './file-mode
 import { inFolder, realPath } from './paths';
 import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
-import { mldsa44KeysMatch } from './mldsa44-check';
+import { mldsaKeysMatch } from './mldsa-check';
 import { findSidecarBinary } from './sidecar/launcher';
-import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
+import { decode as decodeMultikey, REASON_PQ_KEY_NOT_BASE64URL } from './multikey';
 import {
   allTextWellFormed,
   isJsonInteger,
@@ -59,12 +59,28 @@ import {
   strictB64url,
 } from './pycompat';
 
-/** The algorithm name of an identity's post-quantum key. */
+/**
+ * The algorithm names of an identity's post-quantum key: one ML-DSA key, of
+ * one level. Its row names its level.
+ */
 export const MLDSA44 = 'ML-DSA-44';
+export const MLDSA65 = 'ML-DSA-65';
+export const MLDSA87 = 'ML-DSA-87';
+/** The ML-DSA algorithm names, one per level. */
+export const MLDSA_ALGORITHMS: readonly string[] = [MLDSA44, MLDSA65, MLDSA87];
 /** The DID slot of an identity's post-quantum key, next to the Ed25519 "#key-1". */
-export const MLDSA44_KEY_ID = '#key-2';
-const MLDSA44_PUBLIC_KEY_SIZE = 1312;
-const MLDSA44_SECRET_KEY_SIZE = 2560;
+export const MLDSA_KEY_ID = '#key-2';
+/** The (public, secret) key sizes of each ML-DSA level (FIPS 204). */
+const MLDSA_KEY_SIZES: Readonly<Record<string, readonly [number, number]>> = {
+  [MLDSA44]: [1312, 2560],
+  [MLDSA65]: [1952, 4032],
+  [MLDSA87]: [2592, 4896],
+};
+
+/** True when `alg` names an ML-DSA key of any level. */
+export function isMlDsaAlgorithm(alg: unknown): boolean {
+  return typeof alg === 'string' && MLDSA_ALGORITHMS.includes(alg);
+}
 
 /**
  * The algorithm name of an identity's optional second post-quantum key:
@@ -78,7 +94,9 @@ const SLHDSA128_SECRET_KEY_SIZE = 64;
 
 /** The slot each further key of an identity is saved in. */
 const KEY_SLOTS: Record<string, string> = {
-  [MLDSA44]: MLDSA44_KEY_ID,
+  [MLDSA44]: MLDSA_KEY_ID,
+  [MLDSA65]: MLDSA_KEY_ID,
+  [MLDSA87]: MLDSA_KEY_ID,
   [SLHDSA128]: SLHDSA128_KEY_ID,
 };
 
@@ -91,7 +109,7 @@ const SCRYPT_P = 1;
 export interface StoredKey {
   /** The key's slot on the identity's DID, such as "#key-2". */
   id: string;
-  /** The algorithm, such as "ML-DSA-44". */
+  /** The algorithm, such as "ML-DSA-44" or "ML-DSA-65". */
   alg: string;
   /** The public key as a Multikey string. */
   publicKey: string;
@@ -104,7 +122,7 @@ export interface StoredIdentity {
   privateKeyJwk: string;
   publicKeyJwk: string;
   did: string;
-  /** Further keys of the identity, such as its ML-DSA-44 key in "#key-2". */
+  /** Further keys of the identity, such as its ML-DSA key in "#key-2". */
   additionalKeys?: StoredKey[];
   /**
    * Rows of key types this release does not know, kept as they were read so
@@ -784,8 +802,8 @@ function checkSlhDsa128Key(key: StoredKey): void {
 /**
  * Check that a saved key is whole and that its two halves belong together.
  *
- * An ML-DSA-44 private key must be exactly the one key generation makes for
- * its public key: the shared, deterministic check in `./mldsa44-check` (a
+ * An ML-DSA private key must be exactly the one key generation makes for
+ * its public key: the shared, deterministic check in `./mldsa-check` (a
  * port of `vouch/mldsa_check.py`, which the Rust core and the Go sidecar
  * follow too). It needs no post-quantum package and makes no signature, so
  * every reader gives the same answer for every key.
@@ -798,21 +816,26 @@ export function checkStoredKey(key: StoredKey): void {
     checkSlhDsa128Key(key);
     return;
   }
-  if (key.alg !== MLDSA44) return;
+  if (!isMlDsaAlgorithm(key.alg)) return;
+  const [publicSize, secretSize] = MLDSA_KEY_SIZES[key.alg];
   let algorithm: string;
   let publicKey: Uint8Array;
   try {
     ({ algorithm, rawKey: publicKey } = decodeMultikey(key.publicKey));
-  } catch {
+  } catch (e) {
+    if (e instanceof Error && e.message === REASON_PQ_KEY_NOT_BASE64URL) {
+      // An ML-DSA key in the retired base58btc form is named plainly.
+      throw new IdentityDamagedError(`saved ${key.alg} public key: ${e.message}`);
+    }
     throw new IdentityDamagedError(`saved ${key.alg} public key is not a Multikey`);
   }
-  if (algorithm !== MLDSA44 || publicKey.length !== MLDSA44_PUBLIC_KEY_SIZE) {
-    throw new IdentityDamagedError(`saved ${key.alg} public key is not an ${MLDSA44} key`);
+  if (algorithm !== key.alg || publicKey.length !== publicSize) {
+    throw new IdentityDamagedError(`saved ${key.alg} public key is not an ${key.alg} key`);
   }
-  if (key.privateKey.length !== MLDSA44_SECRET_KEY_SIZE) {
+  if (!(key.privateKey instanceof Uint8Array) || key.privateKey.length !== secretSize) {
     throw new IdentityDamagedError(`saved ${key.alg} private key is the wrong size`);
   }
-  if (!mldsa44KeysMatch(publicKey, key.privateKey)) {
+  if (!mldsaKeysMatch(publicKey, key.privateKey)) {
     throw new IdentityDamagedError(`saved ${key.alg} public key does not match its private key`);
   }
 }
@@ -846,22 +869,25 @@ function readRows(
     const keyId = get(row, 'id');
     const publicKey = get(row, 'public_key');
     const knownAlg = typeof alg === 'string' && Object.prototype.hasOwnProperty.call(KEY_SLOTS, alg);
-    if (!knownAlg && keyId !== MLDSA44_KEY_ID) {
+    if (!knownAlg && keyId !== MLDSA_KEY_ID) {
       // A key type this release does not know. Keep it as it is. (A row in
       // "#key-3" that names another algorithm than SLH-DSA-SHA2-128s is
       // still an unknown key, as it was before that slot had an owner.)
       unknown.push(row);
       continue;
     }
-    // The algorithm the row is read as: the one it names, else ML-DSA-44 (a
-    // row in its slot). A row in the ML-DSA-44 slot, or one that names a
+    // The algorithm the row is read as: the one it names, else ML-DSA (a
+    // row in its slot). A row in the ML-DSA slot, or one that names a
     // post-quantum algorithm, must be exactly that algorithm's key in its
     // own slot.
-    const name = knownAlg ? (alg as string) : MLDSA44;
+    const name = knownAlg ? (alg as string) : 'ML-DSA';
     if (!knownAlg || KEY_SLOTS[alg as string] !== keyId || typeof publicKey !== 'string') {
       throw damaged(`its ${name} entry is malformed`);
     }
-    if (loaded.some((key) => key.alg === alg)) throw damaged(`it holds two ${name} keys`);
+    const mldsa = isMlDsaAlgorithm(alg);
+    if (loaded.some((key) => key.alg === alg || (mldsa && isMlDsaAlgorithm(key.alg)))) {
+      throw damaged(`it holds two ${mldsa ? 'ML-DSA' : name} keys`);
+    }
     let privateKey: Uint8Array;
     try {
       if (key !== null) {
@@ -895,43 +921,13 @@ function readRows(
     const stored: StoredKey = {
       id: keyId as string,
       alg: alg as string,
-      publicKey: alg === MLDSA44 ? currentMlDsa44Multikey(publicKey) : publicKey,
+      publicKey,
       privateKey,
     };
     checkStoredKey(stored);
     loaded.push(stored);
   }
   return { loaded, unknown };
-}
-
-// The ML-DSA-44 public-key code this package wrote before it moved to the
-// registered mldsa-44-pub code (0x1210): 0x1207, as a varint.
-const RETIRED_MLDSA44_PUB_PREFIX = multicodecVarint(0x1207);
-
-/**
- * The saved ML-DSA-44 public key, written under the current multicodec.
- *
- * Identity files saved before the move to the registered ML-DSA-44 code hold
- * the key under the retired code. Only this reader of saved files translates
- * it (the row was still checked and opened under the text it was saved with);
- * a key written that way is refused everywhere else, and the next save writes
- * the current form. Mirrors `vouch.keys._current_mldsa44_multikey`.
- */
-export function currentMlDsa44Multikey(publicKey: string): string {
-  let raw: Uint8Array;
-  try {
-    raw = publicKey.startsWith('z') ? b58decode(publicKey.slice(1)) : new Uint8Array();
-  } catch {
-    return publicKey;
-  }
-  if (
-    raw.length === 2 + MLDSA44_PUBLIC_KEY_SIZE &&
-    raw[0] === RETIRED_MLDSA44_PUB_PREFIX[0] &&
-    raw[1] === RETIRED_MLDSA44_PUB_PREFIX[1]
-  ) {
-    return encodeMLDSA44Public(raw.slice(2));
-  }
-  return publicKey;
 }
 
 /**
@@ -1249,8 +1245,8 @@ export class EncryptedFileKeyStore implements KeyStore {
         }
         return this.location(locked);
       }
-      const savedPostQuantum = savedRows.some((row) => isJsonObject(row) && row.alg === MLDSA44);
-      if (missing.some((key) => key.alg === MLDSA44) && !savedPostQuantum) {
+      const savedPostQuantum = savedRows.some((row) => isJsonObject(row) && isMlDsaAlgorithm(row.alg));
+      if (missing.some((key) => isMlDsaAlgorithm(key.alg)) && !savedPostQuantum) {
         throw new IdentityExistsError(
           `the identity for ${did} is already saved, and this keystore never changes a saved ` +
           `identity. To add its post-quantum key, run \`vouch init --did ${did} ` +
@@ -1492,7 +1488,7 @@ export class EncryptedFileKeyStore implements KeyStore {
    */
   async ensurePostQuantumKey(did: string): Promise<StoredIdentity> {
     const identity = await this.load(did);
-    if ((identity.additionalKeys ?? []).some((row) => row.alg === MLDSA44)) return identity;
+    if ((identity.additionalKeys ?? []).some((row) => isMlDsaAlgorithm(row.alg))) return identity;
     throw new IdentityError(
       `the identity for ${did} has no saved post-quantum key, and this keystore never changes ` +
       `a saved identity. Run \`vouch init --did ${did} --add-post-quantum-key\` to add one`

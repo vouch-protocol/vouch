@@ -45,11 +45,13 @@ final class JobGuardTests: XCTestCase {
     /// The owner signs the card, as `issueJobCard` does in the other SDKs.
     static func issue(_ owner: AgentIdentity, _ agentDid: String, _ body: String, storeId: String) throws -> String {
         let now = Guard.protocolTime(Date())
+        // An owner with an ML-DSA key names it on the card and signs with both.
+        let named = try owner.mldsaPublicKey.map { #""mldsaPublicKey":"\#(try Multikey.encodeMldsaPublic($0))","# } ?? ""
         let issued = try JsonReader.read(
             Job.rule(
                 "job.issue",
                 """
-                {"body":\(body),"cardId":"\(try Job.newIds().cardId)","storeId":"\(storeId)","nowIso":"\(now)",\
+                {\(named)"body":\(body),"cardId":"\(try Job.newIds().cardId)","storeId":"\(storeId)","nowIso":"\(now)",\
                 "ownerDid":"\(owner.did)","agentDid":"\(agentDid)","target":"acme-dev"}
                 """))
         return try owner.signRoot(
@@ -71,7 +73,7 @@ final class JobGuardTests: XCTestCase {
         audit: Audit = .off
     ) throws -> Family {
         let policy = """
-            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"checks":{"revocation":false},
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"],"keys":\(try PinnedKeys.text(owner, agent))},"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
             """
         let gate = try Guard(
@@ -79,7 +81,7 @@ final class JobGuardTests: XCTestCase {
         return Family(owner: owner, agent: agent, card: card, cardId: String(resource.dropFirst(4)), gate: gate)
     }
 
-    func testAnOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs() throws {
+    func testAnOwnerWithAnMldsaKeySignsTheCardTheYesAndTheStopWithTwoProofs() throws {
         let store = try MemoryJobStore()
         let owner = try AgentIdentity.create()
         let agent = try AgentIdentity.create()
@@ -94,7 +96,7 @@ final class JobGuardTests: XCTestCase {
         let proofs = try XCTUnwrap(parsed["proof"]).array
         XCTAssertEqual(proofs.map { $0["cryptosuite"]?.string }, ["eddsa-jcs-2022", "mldsa44-jcs-2024"])
         let intent = try XCTUnwrap(parsed["credentialSubject"]?["intent"])
-        let key = try XCTUnwrap(intent["policy"]?["job"]?["mldsa44PublicKey"]?.string)
+        let key = try XCTUnwrap(intent["policy"]?["job"]?["mldsaPublicKey"]?.string)
         XCTAssertEqual(try Multikey.algorithmOf(key), "ML-DSA-44")
         let resource = try XCTUnwrap(intent["resource"]?.string)
         let job = try family(owner: owner, agent: agent, card: card, resource: resource, store: store)
@@ -118,16 +120,15 @@ final class JobGuardTests: XCTestCase {
         let second = #"{"customer_id":"C2"}"#
         XCTAssertThrowsError(try job.sign("crm_lookup", second, card: VJ.obj(stripped).text))
         var forged = try VJ.parse(try job.sign("crm_lookup", second)).object
-        let proof = try XCTUnwrap(forged.removeValue(forKey: "proof"))
+        forged.removeValue(forKey: "proof")
         var subject = try XCTUnwrap(forged["credentialSubject"]).object
         var link = try XCTUnwrap(subject["delegationChain"]).array[0].object
         link["parentCredential"] = .obj(stripped)
         subject["delegationChain"] = .arr([.obj(link)])
         forged["credentialSubject"] = .obj(subject)
-        let signed = try Vouch.attachProof(
-            VJ.obj(forged).text, seed: job.agent.seedData,
-            verificationMethod: try XCTUnwrap(proof["verificationMethod"]?.string),
-            created: try XCTUnwrap(proof["created"]?.string))
+        // Signed again with both of the agent's keys, so only the card is wrong.
+        let signed = try job.agent.signBuilt(
+            VJ.obj(forged).text, created: ProtocolTime.formatProtocolTime(Date()), postQuantum: true, optOut: "")
         XCTAssertFalse(try job.check("crm_lookup", second, signed).allowed)
         XCTAssertEqual(try lines(store).first?["n"], .int(1))
 
@@ -180,6 +181,7 @@ final class JobGuardTests: XCTestCase {
             [
                 "card": VJ.parse(job.card), "request": request, "now": .str(Guard.protocolTime(Date())),
                 "seconds": .int(300), "seed": .str(seed),
+                "mldsaSecretKey": .str(try XCTUnwrap(job.owner.mldsaSecretKeyB64)),
             ])["approval"]!
         try store.approve(1, approval: approval.text, card: job.card)
         let yes = try job.sign("deploy", prod)
@@ -206,9 +208,8 @@ final class JobGuardTests: XCTestCase {
         let unsigned = Json.object((honest.members ?? []).filter { $0.name != "proof" }).text
         let changed = unsigned.replacingOccurrences(of: #""max":2"#, with: #""max":3"#)
         XCTAssertNotEqual(changed, unsigned)
-        let forged = try Vouch.attachProof(
-            changed, seed: job.agent.seedData, verificationMethod: AgentIdentity.signerMethod(job.agent.did),
-            created: try XCTUnwrap(honest["proof"]?["created"]?.string))
+        let forged = try job.agent.signBuilt(
+            changed, created: ProtocolTime.formatProtocolTime(Date()), postQuantum: true, optOut: "")
         let decision = try job.check("crm_lookup", arguments, forged)
         XCTAssertFalse(decision.allowed)
         XCTAssertEqual(try lines(store), [])
@@ -338,7 +339,7 @@ final class JobGuardTests: XCTestCase {
         }
         let agent = try AgentIdentity.create()
         let policy = """
-            {"version":1,"target":"crm","trust":{"issuers":["\(agent.did)"]},
+            {"version":1,"target":"crm","trust":{"issuers":["\(agent.did)"],"keys":\(try PinnedKeys.text(agent))},
              "rules":[{"did":"\(agent.did)","allow":[{"action":"read","resource":"customers/**"}]}]}
             """
         let gate = try Guard(

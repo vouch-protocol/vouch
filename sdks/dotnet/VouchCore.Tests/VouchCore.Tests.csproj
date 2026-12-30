@@ -99,6 +99,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>robotics-scope-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/robotics/proof_reference_vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>robotics-proof-reference-vector.json</Link>
+    </None>
     <None Include="../../../test-vectors/delegation-chain/flat.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>flat-delegation-vector.json</Link>

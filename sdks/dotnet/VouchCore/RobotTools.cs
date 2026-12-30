@@ -126,7 +126,10 @@ public sealed class RobotToolsOptions
     /// <summary>Asks a person and returns the signed approvals (one, or a JSON list), or null.</summary>
     public Func<RobotApprovalRequest, JsonNode?>? Approve { get; init; }
 
-    /// <summary>The DIDs of the people who may approve, each with its key.</summary>
+    /// <summary>
+    /// The DIDs of the people who may approve, each with its pin:
+    /// {"ed25519": key, "mldsa": Multikey}, as a policy's trust.keys has it.
+    /// </summary>
     public JsonObject? Approvers { get; init; }
 
     /// <summary>How many of them must approve (0 means 1).</summary>
@@ -138,7 +141,10 @@ public sealed class RobotToolsOptions
     /// <summary>The emergency stops seen so far (a JSON list).</summary>
     public Func<JsonNode?>? Stops { get; init; }
 
-    /// <summary>The DIDs that may stop this robot, each with its key.</summary>
+    /// <summary>
+    /// The DIDs that may stop this robot, each with its pin. A stop counts
+    /// with its Ed25519 proof alone.
+    /// </summary>
     public JsonObject? StopAuthorities { get; init; }
 
     /// <summary>The fleets this robot answers to.</summary>
@@ -150,7 +156,7 @@ public sealed class RobotToolsOptions
     /// <summary>The robot's latest signed heartbeat.</summary>
     public Func<JsonObject?>? Heartbeat { get; init; }
 
-    /// <summary>The DIDs of the robots that may message this one, each with its key.</summary>
+    /// <summary>The DIDs of the robots that may message this one, each with its pin.</summary>
     public JsonObject? Peers { get; init; }
 
     /// <summary>Keeps the messages already read (in memory when left out).</summary>
@@ -170,6 +176,24 @@ public sealed class RobotToolsOptions
     /// write before it returns (not an async lambda).
     /// </summary>
     public Action<string>? OnRecord { get; init; }
+
+    /// <summary>
+    /// The robot's ML-DSA-44 secret key, beside its Ed25519 seed. The guard
+    /// takes its own copy and clears it on Dispose; yours is yours to clear.
+    /// </summary>
+    public byte[]? MldsaSecretKey { get; init; }
+
+    /// <summary>The robot's ML-DSA-44 public key.</summary>
+    public byte[]? MldsaPublicKey { get; init; }
+
+    /// <summary>
+    /// Both proofs, Ed25519 and ML-DSA (true by default): the robot signs with
+    /// its ML-DSA key too, and every signer needs its ML-DSA proof. False is
+    /// the opt-out, and it is logged: the robot signs with its Ed25519 key
+    /// alone, and a signer pinned by its Ed25519 key alone is accepted. A
+    /// pinned ML-DSA key still needs its proof.
+    /// </summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>What <see cref="RobotTools.IssueRobotGrant"/> is given beside the operator.</summary>
@@ -205,6 +229,19 @@ public sealed class RobotGrantOptions
 
     /// <summary>The work area's grant id (null: a fresh urn:uuid).</summary>
     public string? GrantId { get; init; }
+
+    /// <summary>The operator's ML-DSA-44 secret key, beside its Ed25519 seed.</summary>
+    public byte[]? MldsaSecretKey { get; init; }
+
+    /// <summary>The operator's ML-DSA-44 public key.</summary>
+    public byte[]? MldsaPublicKey { get; init; }
+
+    /// <summary>
+    /// Both proofs, Ed25519 and ML-DSA (true by default). False signs both
+    /// grants with the Ed25519 key alone, which a robot accepts only when its
+    /// guard runs with PostQuantum false too.
+    /// </summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>What <see cref="RobotTools.CheckMotorCommand"/> is given beside the order.</summary>
@@ -228,21 +265,33 @@ public sealed class MotorCommand
     /// <summary>The emergency stops seen so far, checked with <see cref="StopAuthorities"/> and <see cref="Fleet"/>. Null checks none.</summary>
     public JsonNode? Stops { get; init; }
 
-    /// <summary>The DIDs that may stop the robot, each with its key.</summary>
+    /// <summary>
+    /// The DIDs that may stop the robot, each with its pin. A stop counts with
+    /// its Ed25519 proof alone.
+    /// </summary>
     public JsonObject? StopAuthorities { get; init; }
 
     /// <summary>The fleets the robot answers to.</summary>
     public IReadOnlyList<string>? Fleet { get; init; }
 
     /// <summary>
-    /// The robot's 32-byte Ed25519 public key, for a robot whose DID is not a
-    /// did:key (a did:web robot, for example). Without it such a command is
-    /// refused with <c>robot_key_needed</c>. Take it from the controller's own
+    /// The robot's pin, {"ed25519": key, "mldsa": Multikey}: the order carries
+    /// two proofs, and the pin's ML-DSA key checks the second. A did:key robot
+    /// carries its Ed25519 key in its DID, and its pin still names its ML-DSA
+    /// key. Any other robot (did:web, for example) is refused with
+    /// <c>robot_key_needed</c> without it. Take it from the controller's own
     /// configuration, never from the order or a message: it is what ties the
     /// order to the robot. It only checks the robot's own signature: it never
     /// lets the robot start a grant.
     /// </summary>
-    public byte[]? RobotKey { get; init; }
+    public JsonObject? RobotKey { get; init; }
+
+    /// <summary>
+    /// Both proofs (true by default). False is the opt-out, for a robot whose
+    /// guard runs with it, and it is logged: an order or grant signed with the
+    /// Ed25519 key alone is accepted when its signer's pin names no ML-DSA key.
+    /// </summary>
+    public bool PostQuantum { get; init; } = true;
 
     /// <summary>The time to check at (null: now).</summary>
     public DateTimeOffset? Now { get; init; }
@@ -264,7 +313,7 @@ public sealed class MotorCheck
 /// <summary>
 /// The guarded tools of one robot. Each call is checked in the Vouch Protocol
 /// core before the tool runs, and a refused call never reaches the hardware.
-/// Dispose it to clear the robot's seed from memory.
+/// Dispose it to clear the robot's seed and ML-DSA secret key from memory.
 /// </summary>
 public sealed class RobotTools : IDisposable
 {
@@ -285,6 +334,9 @@ public sealed class RobotTools : IDisposable
 
     private readonly string _robotDid;
     private readonly byte[] _seed;
+    // The robot's ML-DSA key pair, null with the opt-out.
+    private readonly byte[]? _mldsaSecret;
+    private readonly byte[]? _mldsaPublic;
     private readonly JsonObject _grant;
     private readonly JsonObject _trust;
     private readonly Dictionary<string, RobotTool> _tools = new(StringComparer.Ordinal);
@@ -309,10 +361,13 @@ public sealed class RobotTools : IDisposable
     /// <summary>
     /// Guard <paramref name="tools"/> for the robot whose DID is
     /// <paramref name="robotDid"/> and whose 32-byte Ed25519 seed is
-    /// <paramref name="robotSeed"/> (it signs each call under the grant), with
+    /// <paramref name="robotSeed"/> (it signs each call under the grant, with
+    /// this seed and the ML-DSA key pair in <paramref name="options"/>), with
     /// the robot's <paramref name="grant"/> (a RobotToolGrant) and
-    /// <paramref name="trust"/>, the DIDs and keys of the operators whose
-    /// grants the robot accepts. A <see cref="VouchException"/> says what to fix.
+    /// <paramref name="trust"/>, the DIDs and pins of the operators whose
+    /// grants the robot accepts. A pin names both keys,
+    /// {"ed25519": key, "mldsa": Multikey}, as a policy's trust.keys has it.
+    /// A <see cref="VouchException"/> says what to fix.
     /// </summary>
     public RobotTools(IReadOnlyList<RobotTool> tools, string robotDid, byte[] robotSeed, JsonObject grant, JsonObject trust, RobotToolsOptions? options = null)
     {
@@ -320,16 +375,21 @@ public sealed class RobotTools : IDisposable
         if (robotSeed is null || robotSeed.Length != 32)
             throw new ArgumentException("robotSeed must be the robot's 32-byte Ed25519 seed", nameof(robotSeed));
         var opts = options ?? new RobotToolsOptions();
+        if ((opts.MldsaSecretKey is null) != (opts.MldsaPublicKey is null))
+            throw new ArgumentException("give MldsaSecretKey and MldsaPublicKey together", nameof(options));
         var specs = new JsonArray();
         foreach (var t in tools)
         {
             if (t is null) throw new ArgumentException("each tool needs a Run function", nameof(tools));
             specs.Add(Plain(t.Spec));
         }
+        var robot = new JsonObject { ["did"] = robotDid };
+        if (opts.PostQuantum && opts.MldsaPublicKey != null) robot["mldsaPublicKey"] = Convert.ToBase64String(opts.MldsaPublicKey);
         var req = new JsonObject
         {
             ["fn"] = "start",
-            ["robot"] = new JsonObject { ["did"] = robotDid },
+            ["robot"] = robot,
+            ["postQuantum"] = opts.PostQuantum,
             ["grant"] = Plain(grant),
             ["trust"] = Plain(trust),
             ["tools"] = specs,
@@ -344,11 +404,18 @@ public sealed class RobotTools : IDisposable
         if (opts.Fleet != null) req["fleet"] = Texts(opts.Fleet);
         if (opts.RepeatWindow != TimeSpan.Zero) req["repeatWindowSeconds"] = opts.RepeatWindow.TotalSeconds;
         JsonObject started = Rules(req);
+        LogWarning(started);
 
         _robotDid = robotDid;
         // Pinned, so the garbage collector never moves it and leaves a copy behind.
         _seed = GC.AllocateUninitializedArray<byte>(robotSeed.Length, pinned: true);
         robotSeed.CopyTo(_seed, 0);
+        if (opts.PostQuantum && opts.MldsaSecretKey != null)
+        {
+            _mldsaSecret = GC.AllocateUninitializedArray<byte>(opts.MldsaSecretKey.Length, pinned: true);
+            opts.MldsaSecretKey.CopyTo(_mldsaSecret, 0);
+            _mldsaPublic = (byte[])opts.MldsaPublicKey!.Clone();
+        }
         _grant = (JsonObject)Plain(grant)!;
         _trust = (JsonObject)Plain(trust)!;
         _resource = Plain(started["resource"]);
@@ -385,7 +452,7 @@ public sealed class RobotTools : IDisposable
     public JsonArray Declarations() => (JsonArray)_declarations.DeepClone();
 
     /// <summary>
-    /// Clears the robot's seed. After it, <see cref="Call"/>,
+    /// Clears the robot's seed and ML-DSA secret key. After it, <see cref="Call"/>,
     /// <see cref="Respond"/>, <see cref="ReadPeerMessage"/> and
     /// <see cref="SignedRecord"/> throw <see cref="ObjectDisposedException"/>,
     /// and a call still waiting is refused. The trail stays readable.
@@ -397,6 +464,7 @@ public sealed class RobotTools : IDisposable
             if (_disposed) return;
             _disposed = true;
             CryptographicOperations.ZeroMemory(_seed);
+            CryptographicOperations.ZeroMemory(_mldsaSecret);
             Monitor.PulseAll(_mu);
         }
     }
@@ -413,6 +481,13 @@ public sealed class RobotTools : IDisposable
 
     // One robot-tools rule of the core.
     private static JsonObject Rules(JsonObject request) => VouchRules.RobotToolRules(request);
+
+    // Log the opt-out sentence the core gives, when it gives one.
+    private static void LogWarning(JsonObject answer)
+    {
+        string words = Str(answer["warning"]);
+        if (words.Length > 0) Console.Error.WriteLine(words);
+    }
 
     private static string Str(JsonNode? n) => n is JsonValue v && v.TryGetValue(out string? s) ? s : "";
 
@@ -575,33 +650,42 @@ public sealed class RobotTools : IDisposable
             ["robot"] = new JsonObject { ["did"] = _robotDid },
             ["grant"] = Plain(_grant),
             ["trust"] = Plain(_trust),
+            ["postQuantum"] = _opts.PostQuantum,
             ["nowMs"] = now.ToUnixTimeMilliseconds(),
             ["utcOffsetMinutes"] = (long)now.Offset.TotalMinutes,
         };
     }
 
     // Run a rule that signs (check, readPeer and signedRecord) on req, a
-    // request from Base. The robot's seed goes into the request's bytes only
-    // for the call (VouchRules.RobotToolRulesSigned), so req never holds it,
-    // and the copy taken here is wiped after the call. The lock keeps Dispose
-    // from clearing the seed while it is copied.
-    private JsonObject SignedRules(JsonObject req)
+    // request from Base. The robot's seed and, with withMldsa, its ML-DSA key
+    // pair go into the request's bytes only for the call
+    // (VouchRules.RobotToolRulesSigned), so req never holds them, and the
+    // copies taken here are wiped after the call. The lock keeps Dispose from
+    // clearing a key while it is copied.
+    private JsonObject SignedRules(JsonObject req, bool withMldsa = true)
     {
-        byte[] copy;
+        byte[] seed;
+        byte[]? secret = null;
         lock (_mu)
         {
             ThrowIfDisposed();
-            copy = GC.AllocateUninitializedArray<byte>(_seed.Length, pinned: true);
-            _seed.CopyTo(copy, 0);
+            seed = GC.AllocateUninitializedArray<byte>(_seed.Length, pinned: true);
+            _seed.CopyTo(seed, 0);
+            if (withMldsa && _mldsaSecret != null)
+            {
+                secret = GC.AllocateUninitializedArray<byte>(_mldsaSecret.Length, pinned: true);
+                _mldsaSecret.CopyTo(secret, 0);
+            }
         }
         try
         {
             req.Remove("robot");
-            return VouchRules.RobotToolRulesSigned(req, "robot", _robotDid, copy);
+            return VouchRules.RobotToolRulesSigned(req, "robot", _robotDid, seed, secret, secret != null ? _mldsaPublic : null);
         }
         finally
         {
-            CryptographicOperations.ZeroMemory(copy);
+            CryptographicOperations.ZeroMemory(seed);
+            CryptographicOperations.ZeroMemory(secret);
         }
     }
 
@@ -756,7 +840,8 @@ public sealed class RobotTools : IDisposable
     {
         var req = Base("signedRecord");
         req["text"] = TrailText();
-        JsonObject answer = SignedRules(req);
+        // The export is signed with the Ed25519 key alone.
+        JsonObject answer = SignedRules(req, withMldsa: false);
         return answer["export"] is JsonObject export ? (JsonObject)export.DeepClone() : null;
     }
 
@@ -1210,10 +1295,11 @@ public sealed class RobotTools : IDisposable
 
     /// <summary>
     /// A signed message from the robot <paramref name="senderDid"/> (its
-    /// 32-byte Ed25519 seed <paramref name="senderSeed"/>) to the robot whose
-    /// DID is <paramref name="to"/>, read with <see cref="ReadPeerMessage"/>.
+    /// 32-byte Ed25519 seed <paramref name="senderSeed"/> and its ML-DSA-44 key
+    /// pair) to the robot whose DID is <paramref name="to"/>, read with
+    /// <see cref="ReadPeerMessage"/>.
     /// </summary>
-    public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, string to, string text)
+    public static JsonObject RobotPeerMessage(string senderDid, byte[] senderSeed, byte[] mldsaSecretKey, byte[] mldsaPublicKey, string to, string text)
     {
         return VouchRules.RobotToolRulesSigned(new JsonObject
         {
@@ -1221,7 +1307,7 @@ public sealed class RobotTools : IDisposable
             ["to"] = to,
             ["text"] = text,
             ["nowMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-        }, "sender", senderDid, RequireSeed(senderSeed, "senderSeed"));
+        }, "sender", senderDid, RequireSeed(senderSeed, "senderSeed"), mldsaSecretKey, mldsaPublicKey);
     }
 
     /// <summary>
@@ -1230,7 +1316,9 @@ public sealed class RobotTools : IDisposable
     /// seed is <paramref name="operatorSeed"/>: a tool grant naming the tools
     /// the robot may call and a work area grant with its area and physical
     /// limits. Give it to <see cref="RobotTools"/>; the robot trusts the
-    /// operator's key.
+    /// operator's pin. Both grants carry an Ed25519 proof and an ML-DSA proof,
+    /// so the options name the operator's ML-DSA key pair, unless
+    /// <see cref="RobotGrantOptions.PostQuantum"/> is false.
     /// </summary>
     public static JsonObject IssueRobotGrant(string operatorDid, byte[] operatorSeed, RobotGrantOptions options)
     {
@@ -1242,6 +1330,7 @@ public sealed class RobotTools : IDisposable
             ["tools"] = Texts(options.Tools ?? Array.Empty<string>()),
             ["area"] = Plain(options.Area),
             ["validSeconds"] = (long)options.Valid.TotalSeconds,
+            ["postQuantum"] = options.PostQuantum,
             ["nowMs"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
         };
         if (options.Limits != null) req["limits"] = Plain(options.Limits);
@@ -1249,14 +1338,16 @@ public sealed class RobotTools : IDisposable
         if (options.NeedsApproval is { Count: > 0 }) req["needsApproval"] = Texts(options.NeedsApproval);
         if (!string.IsNullOrEmpty(options.Resource)) req["resource"] = options.Resource;
         if (!string.IsNullOrEmpty(options.GrantId)) req["grantId"] = options.GrantId;
-        return VouchRules.RobotToolRulesSigned(req, "operator", operatorDid, RequireSeed(operatorSeed, "operatorSeed"));
+        return VouchRules.RobotToolRulesSigned(req, "operator", operatorDid, RequireSeed(operatorSeed, "operatorSeed"),
+            options.PostQuantum ? options.MldsaSecretKey : null, options.PostQuantum ? options.MldsaPublicKey : null);
     }
 
     /// <summary>
     /// Checks one motor command on the robot's side against a signed order
     /// from a hand-off tool (<see cref="RobotCall.Order"/>): no trusted stop,
     /// the order signed by <paramref name="robotDid"/> under a grant from
-    /// someone in <paramref name="trust"/> and holding now, no revocation
+    /// someone in <paramref name="trust"/> (DIDs and pins) and holding now,
+    /// both proofs checked, no revocation
     /// (<paramref name="statusLists"/> fetches a list by URL; null fetches
     /// none), the point inside the signed work area and the force, speed,
     /// people-near flag and zone inside the signed limits. When the order
@@ -1280,8 +1371,9 @@ public sealed class RobotTools : IDisposable
             ["nowMs"] = at.ToUnixTimeMilliseconds(),
             ["utcOffsetMinutes"] = (long)at.Offset.TotalMinutes,
             ["statusFetch"] = statusLists != null,
+            ["postQuantum"] = command.PostQuantum,
         };
-        if (command.RobotKey != null) req["robotKey"] = Convert.ToBase64String(command.RobotKey);
+        if (command.RobotKey != null) req["robotKey"] = Plain(command.RobotKey);
         if (command.ForceN.HasValue) req["forceN"] = Plain(command.ForceN.Value);
         if (command.SpeedMps.HasValue) req["speedMps"] = Plain(command.SpeedMps.Value);
         if (command.NearHumans.HasValue) req["nearHumans"] = command.NearHumans.Value;
@@ -1317,6 +1409,7 @@ public sealed class RobotTools : IDisposable
                     if (r is JsonValue v && v.TryGetValue(out string? s)) reasons.Add(s);
                 }
             }
+            LogWarning(answer);
             return new MotorCheck { Ok = IsTrue(answer["ok"]), Reasons = reasons, Instruction = Str(answer["instruction"]) };
         }
         return new MotorCheck { Reasons = new[] { "status_unknown" } };

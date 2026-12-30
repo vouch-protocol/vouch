@@ -1,5 +1,6 @@
 """Tests for Multikey encoding (Controlled Identifiers)."""
 
+import base64
 import time
 
 import pytest
@@ -10,6 +11,14 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from vouch.crypto import multikey
+
+
+def _b64u_encode(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _b64u_decode(text: str) -> bytes:
+    return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
 
 
 def _fresh_ed25519_public_bytes() -> bytes:
@@ -87,9 +96,26 @@ def test_mldsa44_uses_the_registered_multicodec():
     assert multikey.MLDSA44_PUB_PREFIX == _varint(0x1210)
     assert multikey.MLDSA44_PRIV_PREFIX == _varint(0x1317)
     raw = bytes(range(256)) * 5 + bytes(32)
-    encoded = multikey.encode_mldsa44_public(raw)
-    assert multikey._b58decode(encoded[1:])[:2] == _varint(0x1210)
+    encoded = multikey.encode_mldsa_public(raw)
+    # Written in base64url ("u"), as the W3C draft writes it.
+    assert encoded.startswith("u")
+    assert _b64u_decode(encoded[1:])[:2] == _varint(0x1210)
     assert multikey.decode(encoded) == ("ML-DSA-44", raw)
+
+
+@pytest.mark.parametrize(
+    "prefix,size",
+    [
+        (multikey.MLDSA44_PUB_PREFIX, 1312),
+        (multikey.MLDSA65_PUB_PREFIX, 1952),
+        (multikey.MLDSA87_PUB_PREFIX, 2592),
+        (multikey.SLHDSA128_PUB_PREFIX, 32),
+    ],
+)
+def test_a_post_quantum_key_in_base58_is_refused(prefix, size):
+    with pytest.raises(ValueError) as refused:
+        multikey.decode("z" + multikey._b58encode(prefix + bytes(size)))
+    assert str(refused.value) == multikey.REASON_PQ_KEY_NOT_BASE64URL
 
 
 @pytest.mark.parametrize("retired", [0x1207, 0x1208])
@@ -120,7 +146,7 @@ def test_ed25519_key_of_the_wrong_length_is_refused(size):
 @pytest.mark.parametrize("size", [0, 1311, 1313, 2560])
 def test_mldsa44_key_of_the_wrong_length_is_refused(size):
     with pytest.raises(ValueError, match="1312 bytes"):
-        multikey.decode("z" + multikey._b58encode(multikey.MLDSA44_PUB_PREFIX + bytes(size)))
+        multikey.decode("u" + _b64u_encode(multikey.MLDSA44_PUB_PREFIX + bytes(size)))
 
 
 def test_overlong_base58_is_refused_before_decoding():

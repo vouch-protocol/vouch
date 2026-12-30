@@ -42,7 +42,7 @@ from vouch.signer import Signer
 from vouch.verifier import (
     REASON_EXPIRED,
     CredentialPassport,
-    MissingMLDSA44KeyError,
+    MissingMLDSAKeyError,
     _has_ended,
     _status_refusal,
     verify,
@@ -69,6 +69,7 @@ def enroll_device(
     resource: str,
     valid_seconds: int = 86400,
     reputation_score: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Issue a delegation grant from the root identity to a device's DID.
 
@@ -84,6 +85,9 @@ def enroll_device(
       action / target / resource: the scope the device is allowed to act within.
       valid_seconds: how long the device grant is valid (default 1 day).
       reputation_score: optional self-reported score in [0, 100].
+      post_quantum: sign with two proofs, Ed25519 and ML-DSA (the default).
+        False signs with the Ed25519 key alone, for a root key held
+        elsewhere; the verifier then needs ``require_post_quantum=False``.
 
     Returns:
       The signed delegation grant credential (a dict), to hand to the device.
@@ -99,6 +103,7 @@ def enroll_device(
         intent,
         valid_seconds=valid_seconds,
         reputation_score=reputation_score,
+        post_quantum=post_quantum,
     )
 
 
@@ -210,6 +215,8 @@ def verify_delegated_chain(
     check_status: bool = True,
     replay_store: Optional[Any] = None,
     grants_only: bool = False,
+    require_post_quantum: bool = True,
+    mldsa_key_resolver: Optional[Callable[[str], Any]] = None,
 ) -> FleetResult:
     """Verify a delegation chain from a trusted root down to a leaf action.
 
@@ -244,10 +251,11 @@ def verify_delegated_chain(
 
     A credential with neither binding is read as before.
 
-    Which signatures: each credential needs its Ed25519 signature. The keys
-    given here are Ed25519 keys. A credential that also carries an ML-DSA-44
-    or SLH-DSA signature is checked with the key its issuer's DID document
-    publishes.
+    Which signatures: each credential needs its Ed25519 signature and, by
+    default, its ML-DSA signature too. The keys in ``trusted_root`` are
+    Ed25519 keys. A did:key names only its Ed25519 key, so pin each issuer's
+    ML-DSA key with ``mldsa_key_resolver``. A did:web or did:webvh issuer can
+    publish it in its DID document instead.
 
     Each credential's issuer is read as the ``issuer`` string, the first
     entry of an issuer list, or an issuer object's string ``id``; anything
@@ -284,6 +292,14 @@ def verify_delegated_chain(
         after every other check passes (by default the process-wide in-memory
         store; False turns it off). The grants are standing authority and are
         not remembered.
+      require_post_quantum: every credential must carry its post-quantum
+        proof (the default). False takes credentials signed with the Ed25519
+        proof alone. A known ML-DSA key still asks for its proof.
+      mldsa_key_resolver: ``did -> ML-DSA public key`` (raw bytes or a "u"
+        Multikey), asked for the issuer of every credential in the chain and
+        of every grant a credential embeds. ``{did: key}.get`` pins a map.
+        A credential with an ML-DSA proof and no ML-DSA key for its issuer
+        is refused (``"credential N needs an ML-DSA key"``).
 
     Returns:
       A FleetResult. ``ok`` is True only when every check passes.
@@ -304,7 +320,12 @@ def verify_delegated_chain(
     return _verify_delegated_chain(
         credentials,
         keys,
-        {"allow_did_resolution": allow_did_resolution, "check_status": check_status},
+        {
+            "allow_did_resolution": allow_did_resolution,
+            "check_status": check_status,
+            "require_post_quantum": bool(require_post_quantum),
+            "mldsa_key_resolver": mldsa_key_resolver,
+        },
         revoked=revoked,
         required=(
             ("action", require_action),
@@ -404,12 +425,14 @@ def _verify_delegated_chain(
                 require_pinned_did_key=False,
                 as_grant=is_grant,
                 _list_ends=ends,
+                # Say which credential needs its ML-DSA key.
+                _mldsa_key_error=True,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
             return FleetResult(
                 ok=False,
-                reason=f"credential {index} needs an ML-DSA-44 key",
-                code=code_of("missing_mldsa44_key"),
+                reason=f"credential {index} needs an ML-DSA key",
+                code=code_of("missing_mldsa_key"),
             )
         ok, passport = outcome
         if not ok or passport is None:

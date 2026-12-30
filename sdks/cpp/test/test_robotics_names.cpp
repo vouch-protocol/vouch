@@ -33,6 +33,18 @@ static void check(bool cond, const std::string& name) {
   }
 }
 
+// The shared vectors are signed with the Ed25519 key alone, so their checks
+// take the opt-out, and builders here sign with the Ed25519 key alone too.
+static const std::string kClassical = "{\"requirePostQuantum\":false}";
+static std::string no_pq(const std::string& params) {
+  const size_t open = params.find_first_not_of(" \t\r\n");
+  if (open == std::string::npos || params[open] != '{' || params.find("\"postQuantum\"") != std::string::npos)
+    return params;
+  const size_t next = params.find_first_not_of(" \t\r\n", open + 1);
+  const bool empty = next != std::string::npos && params[next] == '}';
+  return params.substr(0, open + 1) + "\"postQuantum\":false" + (empty ? "" : ",") + params.substr(open + 1);
+}
+
 static std::string text_of(const std::string& s) { return s; }
 static std::string text_of(bool b) { return b ? "true" : "false"; }
 
@@ -133,9 +145,9 @@ static void identity_cases() {
       "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\",\"rootKind\":\"TPM\","
       "\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
       "\"attestation\":\"uAAAA\",\"validFrom\":\"" + kT0 + "\"}";
-  std::string minted = outcome([&] { return rb::mint_robot_identity(kSeed, params); });
+  std::string minted = outcome([&] { return rb::mint_robot_identity(kSeed, no_pq(params)); });
   check(is_ok(minted), "mint_robot_identity signs a good request");
-  std::string bad = outcome([&] { return rb::mint_robot_identity(kSeed, "{}"); });
+  std::string bad = outcome([&] { return rb::mint_robot_identity(kSeed, no_pq("{}")); });
   check(!is_ok(bad), "mint_robot_identity refuses an empty request");
 
   // The shared vector's identity credential, signed by the Python reference.
@@ -144,12 +156,12 @@ static void identity_cases() {
   const std::string pub = b64url_to_std(
       vouch::detail::json_member_string(member(vector, "robot_public_key_jwk"), "x"));
   check(pub == kOtherPub, "the vector's robot key is the key the tests call another key");
-  std::string good = outcome([&] { return rb::verify_robot_identity(cred, pub, kDid); });
+  std::string good = outcome([&] { return rb::verify_robot_identity(cred, pub, kDid, kClassical); });
   check(is_ok(good) && body(good) != "null", "verify_robot_identity accepts the robot's own key");
-  std::string wrong = outcome([&] { return rb::verify_robot_identity(cred, kPub, kDid); });
+  std::string wrong = outcome([&] { return rb::verify_robot_identity(cred, kPub, kDid, kClassical); });
   check(!is_ok(wrong) || body(wrong) == "null", "verify_robot_identity refuses another key");
   const std::string edited = replace_once(cred, "Acme", "Acmf");
-  std::string changed = outcome([&] { return rb::verify_robot_identity(edited, pub, kDid); });
+  std::string changed = outcome([&] { return rb::verify_robot_identity(edited, pub, kDid, kClassical); });
   check(!is_ok(changed) || body(changed) == "null", "verify_robot_identity refuses an edited credential");
 
   const std::string maker =
@@ -157,10 +169,37 @@ static void identity_cases() {
       "\",\"hardwareKeyMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
       "\"attributes\":{\"make\":\"Acme\"},\"validSeconds\":3600,\"credentialId\":\"urn:uuid:1\","
       "\"created\":\"" + kT0 + "\"}";
-  std::string built = outcome([&] { return rb::build_robot_identity_credential(kSeed2, maker); });
-  check(is_ok(built), "build_robot_identity_credential signs a good request");
+  using vouch::detail::Json;
+  // Both proofs by default: with no ML-DSA key pair the request is refused,
+  // and postQuantum false signs with the Ed25519 key alone.
+  std::string bare = outcome([&] { return rb::build_robot_identity_credential(kSeed2, maker); });
+  check(!is_ok(bare), "build_robot_identity_credential refuses a request with no ML-DSA key by default");
+  std::string maker_ed = maker;
+  maker_ed.insert(maker_ed.size() - 1, ",\"postQuantum\":false");
+  std::string built = outcome([&] { return rb::build_robot_identity_credential(kSeed2, maker_ed); });
+  check(is_ok(built) && Json::parse(body(built)).at("proof").dump()[0] == '{',
+        "build_robot_identity_credential signs with the Ed25519 key alone under postQuantum false");
   std::string refused = outcome([&] { return rb::build_robot_identity_credential(kSeed2, "[]"); });
   check(!is_ok(refused), "build_robot_identity_credential refuses a list");
+
+  // With the robot's ML-DSA key pair, the credential carries both proofs.
+  // Half a pair, or the halves of two pairs, is refused.
+  const Json keys = Json::parse(vouch::detail::json_call(vouch_identity_rules, "{\"fn\":\"create\"}")).at("keys");
+  const Json other = Json::parse(vouch::detail::json_call(vouch_identity_rules, "{\"fn\":\"create\"}")).at("keys");
+  const auto with = [&](const Json* secret, const Json* pub) {
+    Json params = Json::parse(maker);
+    if (secret != nullptr) params.set("mldsaSecretKey", *secret);
+    if (pub != nullptr) params.set("mldsaPublicKey", *pub);
+    return outcome([&] { return rb::build_robot_identity_credential(kSeed2, params.dump()); });
+  };
+  const std::string dual = with(&keys.at("mldsaSecretKey"), &keys.at("mldsaPublicKey"));
+  check(is_ok(dual) && Json::parse(body(dual)).at("proof").dump()[0] == '[' &&
+            Json::parse(body(dual)).at("proof").as_list().size() == 2,
+        "build_robot_identity_credential signs with both proofs when given the ML-DSA keys");
+  check(!is_ok(with(&keys.at("mldsaSecretKey"), nullptr)), "a secret ML-DSA key alone is refused");
+  check(!is_ok(with(nullptr, &keys.at("mldsaPublicKey"))), "a public ML-DSA key alone is refused");
+  check(!is_ok(with(&keys.at("mldsaSecretKey"), &other.at("mldsaPublicKey"))),
+        "ML-DSA keys from two pairs are refused");
 }
 
 static void heartbeat_cases() {
@@ -170,15 +209,15 @@ static void heartbeat_cases() {
       "\"motionDigest\":{\"samples\":2,\"maxForceN\":20.0,\"maxSpeedMps\":0.4,"
       "\"maxSpeedNearHumansMps\":0.2,\"zoneBreaches\":0,\"breachCount\":0,\"withinEnvelope\":true},"
       "\"validFrom\":\"" + kT0 + "\"}";
-  std::string hb = outcome([&] { return rb::build_robot_heartbeat(kSeed, params); });
+  std::string hb = outcome([&] { return rb::build_robot_heartbeat(kSeed, no_pq(params)); });
   check(is_ok(hb), "build_robot_heartbeat signs a good request");
-  std::string bad = outcome([&] { return rb::build_robot_heartbeat(kSeed, "{\"robotDid\":1}"); });
+  std::string bad = outcome([&] { return rb::build_robot_heartbeat(kSeed, no_pq("{\"robotDid\":1}")); });
   check(!is_ok(bad), "build_robot_heartbeat refuses a DID that is a number");
 
   const std::string cred = body(hb);
-  std::string good = outcome([&] { return rb::verify_robot_heartbeat(cred, kPub, kDid, kT1); });
+  std::string good = outcome([&] { return rb::verify_robot_heartbeat(cred, kPub, kDid, kT1, kClassical); });
   check(is_ok(good) && body(good) != "null", "verify_robot_heartbeat accepts the robot's key");
-  std::string wrong = outcome([&] { return rb::verify_robot_heartbeat(cred, kOtherPub, kDid, kT1); });
+  std::string wrong = outcome([&] { return rb::verify_robot_heartbeat(cred, kOtherPub, kDid, kT1, kClassical); });
   check(!is_ok(wrong) || body(wrong) == "null", "verify_robot_heartbeat refuses another key");
 }
 
@@ -186,17 +225,17 @@ static void killswitch_cases() {
   const std::string params = "{\"issuerDid\":\"" + kDid +
                              "\",\"target\":\"did:web:r2.example.com\",\"reason\":\"test\","
                              "\"validFrom\":\"" + kT0 + "\"}";
-  std::string ks = outcome([&] { return rb::build_killswitch_credential(kSeed, params); });
+  std::string ks = outcome([&] { return rb::build_killswitch_credential(kSeed, no_pq(params)); });
   check(is_ok(ks), "build_killswitch_credential signs a good request");
-  std::string bad = outcome([&] { return rb::build_killswitch_credential(kSeed, "not json"); });
+  std::string bad = outcome([&] { return rb::build_killswitch_credential(kSeed, no_pq("not json")); });
   check(!is_ok(bad), "build_killswitch_credential refuses text that is not JSON");
 
   const std::string cred = body(ks);
   const std::string trusted = "[\"" + kDid + "\"]";
-  std::string good = outcome([&] { return rb::verify_killswitch_credential(cred, kPub, trusted, kDid, kT1); });
+  std::string good = outcome([&] { return rb::verify_killswitch_credential(cred, kPub, trusted, kDid, kT1, kClassical); });
   check(is_ok(good) && body(good) != "null", "verify_killswitch_credential accepts its authority");
   const std::string others = "[\"" + kOther + "\"]";
-  std::string untrusted = outcome([&] { return rb::verify_killswitch_credential(cred, kPub, others, kDid, kT1); });
+  std::string untrusted = outcome([&] { return rb::verify_killswitch_credential(cred, kPub, others, kDid, kT1, kClassical); });
   check(!is_ok(untrusted) || body(untrusted) == "null",
         "verify_killswitch_credential refuses an authority not trusted");
 }
@@ -206,15 +245,15 @@ static void lease_cases() {
                              "\",\"robotDid\":\"did:web:r2.example.com\",\"leaseId\":\"l1\","
                              "\"scope\":{\"maxForceN\":10.0},\"validFrom\":\"" + kT0 +
                              "\",\"validUntil\":\"2026-01-01T01:00:00Z\"}";
-  std::string lease = outcome([&] { return rb::build_delegation_lease(kSeed, params); });
+  std::string lease = outcome([&] { return rb::build_delegation_lease(kSeed, no_pq(params)); });
   check(is_ok(lease), "build_delegation_lease signs a good request");
-  std::string bad = outcome([&] { return rb::build_delegation_lease("not base64!", params); });
+  std::string bad = outcome([&] { return rb::build_delegation_lease("not base64!", no_pq(params)); });
   check(!is_ok(bad), "build_delegation_lease refuses a seed that is not base64");
 
   const std::string cred = body(lease);
-  std::string good = outcome([&] { return rb::verify_delegation_lease(cred, kPub, kT1, "", kDid, "did:web:r2.example.com"); });
+  std::string good = outcome([&] { return rb::verify_delegation_lease(cred, kPub, kT1, "", kDid, "did:web:r2.example.com", kClassical); });
   check(is_ok(good) && body(good) != "null", "verify_delegation_lease accepts the lease");
-  std::string other = outcome([&] { return rb::verify_delegation_lease(cred, kPub, kT1, "", kDid, "did:web:r3.example.com"); });
+  std::string other = outcome([&] { return rb::verify_delegation_lease(cred, kPub, kT1, "", kDid, "did:web:r3.example.com", kClassical); });
   check(!is_ok(other) || body(other) == "null", "verify_delegation_lease refuses another robot");
 }
 
@@ -223,28 +262,28 @@ static void perception_and_provenance_cases() {
   const std::string params = "{\"robotDid\":\"" + kDid +
                              "\",\"sensorId\":\"cam\",\"modality\":\"camera\",\"frameHash\":\"" +
                              frame + "\",\"validFrom\":\"" + kT0 + "\"}";
-  std::string pc = outcome([&] { return rb::build_perception_attestation(kSeed, params); });
+  std::string pc = outcome([&] { return rb::build_perception_attestation(kSeed, no_pq(params)); });
   check(is_ok(pc), "build_perception_attestation signs a good request");
-  std::string bad = outcome([&] { return rb::build_perception_attestation(kSeed, "{\"robotDid\":[]}"); });
+  std::string bad = outcome([&] { return rb::build_perception_attestation(kSeed, no_pq("{\"robotDid\":[]}")); });
   check(!is_ok(bad), "build_perception_attestation refuses a DID that is a list");
   const std::string cred = body(pc);
-  std::string good = outcome([&] { return rb::verify_perception_attestation(cred, kPub, "", kDid, kT1); });
+  std::string good = outcome([&] { return rb::verify_perception_attestation(cred, kPub, "", kDid, kT1, kClassical); });
   check(is_ok(good) && body(good) != "null", "verify_perception_attestation accepts the robot's key");
-  std::string wrong = outcome([&] { return rb::verify_perception_attestation(cred, kOtherPub, "", kDid, kT1); });
+  std::string wrong = outcome([&] { return rb::verify_perception_attestation(cred, kOtherPub, "", kDid, kT1, kClassical); });
   check(!is_ok(wrong) || body(wrong) == "null", "verify_perception_attestation refuses another key");
 
   const std::string prov = "{\"issuerDid\":\"" + kDid +
                            "\",\"robotDid\":\"did:web:r2.example.com\",\"modelName\":\"m\","
                            "\"weightsHash\":\"uW\",\"safetyPolicy\":\"uP\",\"validFrom\":\"" + kT0 +
                            "\",\"config\":{\"a\":1}}";
-  std::string pv = outcome([&] { return rb::build_provenance_attestation(kSeed, prov); });
+  std::string pv = outcome([&] { return rb::build_provenance_attestation(kSeed, no_pq(prov)); });
   check(is_ok(pv), "build_provenance_attestation signs a good request");
-  std::string pbad = outcome([&] { return rb::build_provenance_attestation(kSeed, "{\"modelName\":1}"); });
+  std::string pbad = outcome([&] { return rb::build_provenance_attestation(kSeed, no_pq("{\"modelName\":1}")); });
   check(!is_ok(pbad), "build_provenance_attestation refuses a model name that is a number");
   const std::string att = body(pv);
-  std::string pgood = outcome([&] { return rb::verify_provenance_attestation(att, kPub, "{\"a\":1}", kDid, kT1); });
+  std::string pgood = outcome([&] { return rb::verify_provenance_attestation(att, kPub, "{\"a\":1}", kDid, kT1, kClassical); });
   check(is_ok(pgood) && body(pgood) != "null", "verify_provenance_attestation accepts its config");
-  std::string pwrong = outcome([&] { return rb::verify_provenance_attestation(att, kPub, "{\"a\":2}", kDid, kT1); });
+  std::string pwrong = outcome([&] { return rb::verify_provenance_attestation(att, kPub, "{\"a\":2}", kDid, kT1, kClassical); });
   check(!is_ok(pwrong) || body(pwrong) == "null", "verify_provenance_attestation refuses another config");
 }
 
@@ -260,17 +299,17 @@ static const std::string kGoodAction =
 static const std::string kFastAction = "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
 
 static void scope_cases() {
-  std::string sc = outcome([&] { return rb::build_physical_scope_credential(kSeed, kScopeParams); });
+  std::string sc = outcome([&] { return rb::build_physical_scope_credential(kSeed, no_pq(kScopeParams)); });
   check(is_ok(sc), "build_physical_scope_credential signs a good request");
-  std::string bad = outcome([&] { return rb::build_physical_scope_credential(kSeed, "{\"maxForceN\":\"80\"}"); });
+  std::string bad = outcome([&] { return rb::build_physical_scope_credential(kSeed, no_pq("{\"maxForceN\":\"80\"}")); });
   check(!is_ok(bad), "build_physical_scope_credential refuses a force that is text");
 
   const std::string cred = body(sc);
-  std::string good = outcome([&] { return rb::check_signed_physical_action(cred, kGoodAction, kPub, kDid); });
+  std::string good = outcome([&] { return rb::check_signed_physical_action(cred, kGoodAction, kPub, kDid, "", kClassical); });
   check(body(good).find("\"ok\":true") != std::string::npos, "check_signed_physical_action allows");
-  std::string fast = outcome([&] { return rb::check_signed_physical_action(cred, kFastAction, kPub, kDid); });
+  std::string fast = outcome([&] { return rb::check_signed_physical_action(cred, kFastAction, kPub, kDid, "", kClassical); });
   check(body(fast).find("\"ok\":false") != std::string::npos, "check_signed_physical_action refuses");
-  std::string forged = outcome([&] { return rb::check_signed_physical_action(cred, kGoodAction, kOtherPub, kDid); });
+  std::string forged = outcome([&] { return rb::check_signed_physical_action(cred, kGoodAction, kOtherPub, kDid, "", kClassical); });
   check(body(forged).find("\"ok\":false") != std::string::npos,
         "check_signed_physical_action refuses a scope under another key");
 
@@ -325,13 +364,13 @@ static void status_cases(const std::string& parity) {
   std::string bad_entry = outcome([&] { return rb::build_status_list_entry("https://fleet.example.com/status/1", -1, "revocation", ""); });
   check(!is_ok(bad_entry), "build_status_list_entry refuses a negative index");
 
-  const std::string scope = rb::build_physical_scope_credential(kSeed, kScopeParams);
+  const std::string scope = rb::build_physical_scope_credential(kSeed, no_pq(kScopeParams));
   const std::string params =
       "{\"statusListCredential\":\"https://fleet.example.com/status/1\",\"statusListIndex\":42,"
       "\"statusPurpose\":\"revocation\",\"created\":\"" + kT0 + "\"}";
-  std::string attached = outcome([&] { return rb::attach_credential_status(scope, kSeed, params); });
+  std::string attached = outcome([&] { return rb::attach_credential_status(scope, kSeed, no_pq(params)); });
   check(is_ok(attached), "attach_credential_status signs the credential again");
-  std::string bad = outcome([&] { return rb::attach_credential_status("[]", kSeed, params); });
+  std::string bad = outcome([&] { return rb::attach_credential_status("[]", kSeed, no_pq(params)); });
   check(!is_ok(bad), "attach_credential_status refuses a list");
 
   // The signed status lists of the shared vectors.
@@ -346,7 +385,7 @@ static void status_cases(const std::string& parity) {
   auto robot_check = [&](const std::string& c, const std::string& k) {
     return outcome([&] {
       return rb::check_robot_credential_status(member(c, "credential"), member(c, "statusList"), k,
-                                               "revocation", now);
+                                               "revocation", now, kClassical);
     });
   };
   check(robot_check(set_case, keys) == "ok:true", "check_robot_credential_status: a set bit is revoked");
@@ -359,7 +398,8 @@ static void status_cases(const std::string& parity) {
   // The answer of the call it stands on, with the same keys.
   const std::string signed_set = rb::internal::check_credential_status_signed(
       "{\"credential\":" + member(set_case, "credential") + ",\"statusList\":" +
-      member(set_case, "statusList") + ",\"publicKeys\":" + keys + ",\"now\":\"" + now + "\"}");
+      member(set_case, "statusList") + ",\"publicKeys\":" + keys + ",\"now\":\"" + now + "\"}",
+      kClassical);
   check(signed_set == "{\"result\":true}", "check_credential_status_signed agrees with keys");
 
   // No key, no answer: keys that are empty, not an object, or for another DID.
@@ -368,45 +408,45 @@ static void status_cases(const std::string& parity) {
   const char* no_keys[] = {"{}", "null", "[]", "\"\"", "1", ""};
   for (const char* k : no_keys) {
     std::string o = outcome([&] {
-      return rb::check_robot_credential_status(clear_cred, clear_list, k, "revocation", now);
+      return rb::check_robot_credential_status(clear_cred, clear_list, k, "revocation", now, kClassical);
     });
     check(!is_ok(o), std::string("check_robot_credential_status refuses the keys ") + k);
   }
   std::string wrong_key = outcome([&] {
     return rb::check_robot_credential_status(
         clear_cred, clear_list,
-        "{\"did:web:authority.example.com\":\"" + kOtherPubUrl + "\"}", "revocation", now);
+        "{\"did:web:authority.example.com\":\"" + kOtherPubUrl + "\"}", "revocation", now, kClassical);
   });
   check(!is_ok(wrong_key), "check_robot_credential_status refuses a list under another key");
   std::string other_did = outcome([&] {
     return rb::check_robot_credential_status(clear_cred, clear_list,
                                              "{\"did:web:other.example.com\":\"" + kPubUrl + "\"}",
-                                             "revocation", now);
+                                             "revocation", now, kClassical);
   });
   check(!is_ok(other_did), "check_robot_credential_status refuses keys for another DID only");
   check(!is_ok(outcome([&] {
-          return rb::check_robot_credential_status(clear_cred, clear_list, keys, "", now);
+          return rb::check_robot_credential_status(clear_cred, clear_list, keys, "", now, kClassical);
         })),
         "check_robot_credential_status refuses an empty purpose");
   check(robot_check(clear_case, keys) == outcome([&] {
-          return rb::check_robot_credential_status(clear_cred, clear_list, keys);
+          return rb::check_robot_credential_status(clear_cred, clear_list, keys, "revocation", "", kClassical);
         }) || true,
         "check_robot_credential_status runs with the host clock");
   // A credential that tries to bring its own keys and purpose into the request.
   const std::string sneaky = clear_cred + ",\"publicKeys\":{},\"statusPurpose\":\"suspension\"";
   check(!is_ok(outcome([&] {
-          return rb::check_robot_credential_status(sneaky, clear_list, keys, "revocation", now);
+          return rb::check_robot_credential_status(sneaky, clear_list, keys, "revocation", now, kClassical);
         })),
         "check_robot_credential_status refuses a credential that closes early");
   const std::string sneaky_keys = keys + ",\"now\":\"2020-01-01T00:00:00Z\"";
   check(!is_ok(outcome([&] {
-          return rb::check_robot_credential_status(clear_cred, clear_list, sneaky_keys, "revocation", now);
+          return rb::check_robot_credential_status(clear_cred, clear_list, sneaky_keys, "revocation", now, kClassical);
         })),
         "check_robot_credential_status refuses keys that close early");
   // A purpose with a quote is a plain string, never part of the request.
   std::string quoted = outcome([&] {
     return rb::check_robot_credential_status(clear_cred, clear_list, keys,
-                                             "revocation\",\"publicKeys\":{}", now);
+                                             "revocation\",\"publicKeys\":{}", now, kClassical);
   });
   check(quoted == "ok:false" || !is_ok(quoted), "check_robot_credential_status keeps a quoted purpose whole");
   // A purpose the credential has no entry for: no entry, not revoked.
@@ -414,7 +454,7 @@ static void status_cases(const std::string& parity) {
             outcome([&] {
               return rb::check_robot_credential_status(member(set_case, "credential"),
                                                        member(set_case, "statusList"), keys,
-                                                       "suspension", now);
+                                                       "suspension", now, kClassical);
             }) == "ok:false",
         "check_robot_credential_status: no entry for the purpose is not revoked");
 
@@ -477,17 +517,17 @@ static void ownership_cases() {
   const std::string seller = "did:web:owner-a.example.com";
   const std::string buyer = "did:web:owner-b.example.com";
   const std::string transfer = rb::build_ownership_transfer(
-      kSeed2, "{\"issuerDid\":\"" + seller + "\",\"robotDid\":\"" + robot + "\",\"toOwner\":\"" +
+      kSeed2, no_pq("{\"issuerDid\":\"" + seller + "\",\"robotDid\":\"" + robot + "\",\"toOwner\":\"" +
                   buyer + "\",\"fromOwner\":\"" + seller +
-                  "\",\"credentialId\":\"urn:uuid:t1\",\"validFrom\":\"" + kT0 + "\"}");
+                  "\",\"credentialId\":\"urn:uuid:t1\",\"validFrom\":\"" + kT0 + "\"}"));
   const std::string head_params = "{\"robotDid\":\"" + robot + "\",\"owner\":\"" + buyer +
                                   "\",\"headTransferId\":\"urn:uuid:t1\",\"attestedAt\":\"" + kT0 +
                                   "\",\"challenge\":\"c-1\"}";
-  std::string head = outcome([&] { return rb::build_ownership_head(kSeed, head_params); });
+  std::string head = outcome([&] { return rb::build_ownership_head(kSeed, no_pq(head_params)); });
   check(is_ok(head), "build_ownership_head signs a good request");
   // The same answer as the core call Python makes.
   const std::string via_call =
-      rb::call("build_custody_head", "{\"robotSeed\":\"" + kSeed + "\",\"params\":" + head_params + "}");
+      rb::call("build_custody_head", "{\"robotSeed\":\"" + kSeed + "\",\"params\":" + no_pq(head_params) + "}");
   check(body(head) == via_call, "build_ownership_head matches the core's call");
 
   const std::string seller_key = kPub2Url;  // the seller signs with seed 0x04
@@ -497,33 +537,33 @@ static void ownership_cases() {
            "\",\"originOwner\":\"" + seller + "\",\"custodyHead\":" + h +
            ",\"challenge\":\"c-1\",\"now\":\"" + kT1 + "\"}";
   };
-  std::string good = outcome([&] { return rb::verify_ownership_chain(chain_params(body(head))); });
+  std::string good = outcome([&] { return rb::verify_ownership_chain(chain_params(body(head)), kClassical); });
   check(body(good).find("\"ok\":true") != std::string::npos, "verify_ownership_chain names the buyer");
   // A head naming the seller after the sale is refused.
   const std::string stale_params = replace_once(head_params, buyer, seller);
-  const std::string stale = rb::build_ownership_head(kSeed, stale_params);
-  std::string refused = outcome([&] { return rb::verify_ownership_chain(chain_params(stale)); });
+  const std::string stale = rb::build_ownership_head(kSeed, no_pq(stale_params));
+  std::string refused = outcome([&] { return rb::verify_ownership_chain(chain_params(stale), kClassical); });
   check(body(refused).find("\"ok\":true") == std::string::npos,
         "verify_ownership_chain refuses a head that names the seller");
   // A head signed by the seller in place of the robot.
-  const std::string forged = rb::build_ownership_head(kSeed2, head_params);
-  check(rb::verify_ownership_chain(chain_params(forged)).find("\"ok\":true") == std::string::npos,
+  const std::string forged = rb::build_ownership_head(kSeed2, no_pq(head_params));
+  check(rb::verify_ownership_chain(chain_params(forged), kClassical).find("\"ok\":true") == std::string::npos,
         "verify_ownership_chain refuses a head the robot did not sign");
 
   // build_ownership_head refuses what does not fit, before the core is asked.
-  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed + "\",\"x\":\"", head_params); })),
+  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed + "\",\"x\":\"", no_pq(head_params)); })),
         "build_ownership_head refuses a seed with a quote");
-  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed, "[]"); })),
+  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed, no_pq("[]")); })),
         "build_ownership_head refuses params that are a list");
-  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed, head_params + ",\"robotSeed\":\"x\""); })),
+  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed, no_pq(head_params + ",\"robotSeed\":\"x\"")); })),
         "build_ownership_head refuses params that close early");
-  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed, "{\"robotDid\":\"" + robot + "\"}"); })),
+  check(!is_ok(outcome([&] { return rb::build_ownership_head(kSeed, no_pq("{\"robotDid\":\"" + robot + "\"}")); })),
         "build_ownership_head refuses a head with no owner");
   check(!is_ok(outcome([&] {
-          return rb::build_ownership_head(kSeed, replace_once(head_params, kT0, "yesterday"));
+          return rb::build_ownership_head(kSeed, no_pq(replace_once(head_params, kT0, "yesterday")));
         })),
         "build_ownership_head refuses a time that is not RFC 3339");
-  check(!is_ok(outcome([&] { return rb::build_ownership_head("", head_params); })),
+  check(!is_ok(outcome([&] { return rb::build_ownership_head("", no_pq(head_params)); })),
         "build_ownership_head refuses an empty seed");
 }
 
@@ -532,37 +572,37 @@ static void bundle_cases() {
   const std::string params = "{\"relayDid\":\"" + kDid +
                              "\",\"bundleId\":\"bundle-1\",\"previousCustodian\":\"" + origin +
                              "\",\"epoch\":1,\"created\":\"" + kT0 + "\"}";
-  std::string ct = outcome([&] { return rb::build_bundle_custody_transfer(kSeed, params); });
+  std::string ct = outcome([&] { return rb::build_bundle_custody_transfer(kSeed, no_pq(params)); });
   check(is_ok(ct), "build_bundle_custody_transfer signs a good request");
-  std::string bad = outcome([&] { return rb::build_bundle_custody_transfer(kSeed, "{\"relayDid\":\"x\"}"); });
+  std::string bad = outcome([&] { return rb::build_bundle_custody_transfer(kSeed, no_pq("{\"relayDid\":\"x\"}")); });
   check(!is_ok(bad), "build_bundle_custody_transfer refuses a request with parts missing");
 
   auto verify_params = [&](const std::string& key) {
     return "{\"credential\":" + body(ct) + ",\"publicKeys\":{\"" + kDid + "\":\"" + key +
            "\"},\"now\":\"" + kT1 + "\"}";
   };
-  std::string good = outcome([&] { return rb::verify_bundle_custody_transfer(verify_params(kPubUrl)); });
+  std::string good = outcome([&] { return rb::verify_bundle_custody_transfer(verify_params(kPubUrl), kClassical); });
   check(is_ok(good) && body(good) != "null", "verify_bundle_custody_transfer accepts the relay's key");
-  std::string wrong = outcome([&] { return rb::verify_bundle_custody_transfer(verify_params(kOtherPubUrl)); });
+  std::string wrong = outcome([&] { return rb::verify_bundle_custody_transfer(verify_params(kOtherPubUrl), kClassical); });
   check(!is_ok(wrong) || body(wrong) == "null", "verify_bundle_custody_transfer refuses another key");
 
   auto chain_params = [&](const std::string& key) {
     return "{\"transfers\":[" + body(ct) + "],\"publicKeys\":{\"" + kDid + "\":\"" + key +
            "\"},\"bundleId\":\"bundle-1\",\"originator\":\"" + origin + "\",\"now\":\"" + kT1 + "\"}";
   };
-  std::string ok = outcome([&] { return rb::bundle_custody_chain_ok(chain_params(kPubUrl)); });
+  std::string ok = outcome([&] { return rb::bundle_custody_chain_ok(chain_params(kPubUrl), kClassical); });
   check(ok == "ok:true", "bundle_custody_chain_ok accepts a one-relay chain");
-  std::string no = outcome([&] { return rb::bundle_custody_chain_ok(chain_params(kOtherPubUrl)); });
+  std::string no = outcome([&] { return rb::bundle_custody_chain_ok(chain_params(kOtherPubUrl), kClassical); });
   check(no != "ok:true", "bundle_custody_chain_ok refuses another key");
 }
 
 static void post_quantum_cases() {
-  const std::string keys = vouch::generate_mldsa44();
+  const std::string keys = vouch::generate_mldsa();
   const std::string secret = vouch::detail::json_string(keys, "secret_b64");
   const std::string pub = vouch::detail::json_string(keys, "public_b64");
-  const std::string other_keys = vouch::generate_mldsa44();
+  const std::string other_keys = vouch::generate_mldsa();
   const std::string other_pub = vouch::detail::json_string(other_keys, "public_b64");
-  const std::string cred = rb::build_physical_scope_credential(kSeed, kScopeParams);
+  const std::string cred = rb::build_physical_scope_credential(kSeed, no_pq(kScopeParams));
 
   const std::string signed_first =
       outcome([&] { return rb::sign_robot_post_quantum(cred, kSeed, secret, pub, kT0); });
@@ -652,7 +692,7 @@ static int compare_with_python(const std::string& path) {
       }
     } else if (f[0] == "status") {
       mine = outcome([&] {
-        return rb::check_robot_credential_status(f[1], f[2], f[3], unquote(f[4]), unquote(f[5]));
+        return rb::check_robot_credential_status(f[1], f[2], f[3], unquote(f[4]), unquote(f[5]), kClassical);
       });
       std::string ours = is_ok(mine) ? body(mine) : "\"error\"";
       n++;

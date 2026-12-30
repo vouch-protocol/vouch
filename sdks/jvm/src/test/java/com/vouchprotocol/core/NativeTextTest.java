@@ -45,8 +45,9 @@ class NativeTextTest {
         String pub = agent.publicKeyB64();
         refused("zero character", () -> AgentIdentity.verifyWith(signed + TAIL, pub));
         refused("zero character", () -> AgentIdentity.verifyWith(signed, pub + TAIL));
+        refused("zero character", () -> AgentIdentity.verifyWith(signed, pub, agent.mldsaPublicKeyB64() + TAIL));
         assertFalse(agent.verify(signed + TAIL));
-        assertTrue(AgentIdentity.verifyWith(signed, pub));
+        assertTrue(AgentIdentity.verifyWith(signed, pub, agent.mldsaPublicKeyB64()));
     }
 
     @Test

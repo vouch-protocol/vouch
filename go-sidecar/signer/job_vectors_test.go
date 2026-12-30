@@ -193,10 +193,16 @@ func playCounter(t *testing.T, store JobStore) {
 			}
 			n, _ := event["n"].(json.Number).Int64()
 			request := jobWithout(jobList(held["requests"])[n-1], "approved", "used")
-			built := jobMust(t, "approval.build", map[string]any{
+			build := map[string]any{
 				"card": card, "request": request, "now": event["now"], "seconds": event["seconds"],
 				"seed": event["seed"],
-			})
+			}
+			// The card names the owner's ML-DSA key, so the yes is signed
+			// with both keys.
+			if secret, ok := event["mldsaSecretKey"]; ok {
+				build["mldsaSecretKey"] = secret
+			}
+			built := jobMust(t, "approval.build", build)
 			if err := store.Approve(int(n), jobObj(built["approval"]), card, fmt.Sprint(event["now"])); err != nil {
 				t.Fatalf("step %d: approve: %v", i, err)
 			}

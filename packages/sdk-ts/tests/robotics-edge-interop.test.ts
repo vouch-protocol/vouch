@@ -175,6 +175,8 @@ async function build(fn: string, s: Signer, p: Obj): Promise<Obj> {
         robotDid: p.robotDid, hardwareKeyMultibase: p.hardwareKeyMultibase, attributes: p.attributes,
         validSeconds: p.validSeconds, validFrom: new Date(p.validFrom), created: new Date(p.created),
         credentialId: p.credentialId, hardwareRootKeyMultibase: opt(p.hardwareRootKeyMultibase),
+        // The vector's credentials carry the Ed25519 proof alone.
+        postQuantum: false,
       } as any);
     default:
       throw new Error(`no TS builder for ${fn}`);
@@ -355,6 +357,8 @@ async function check(fn: string, p: Obj): Promise<unknown> {
           trustedRoot: p.trustedRoot,
           robotPublicKey: crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: p.robotPublicKey }, format: 'jwk' }),
           rootCredential: opt(p.rootCredential), now,
+          requirePostQuantum: p.requirePostQuantum,
+          mldsaKeys: opt(p.mldsaKeys),
         });
       return { ok: r.ok, reason: r.reason ?? null };
     }

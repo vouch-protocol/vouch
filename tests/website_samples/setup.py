@@ -100,6 +100,12 @@ for _who, _domain in [
     )
 for _who in "robot authority assessor".split():
     _add(f"{_who}_key", f"{_who}_key = {{{_who}.did: {_who}.get_public_key_multikey()}}", [_who])
+    # Robot credentials carry two proofs; a check needs the ML-DSA key too.
+    _add(
+        f"{_who}_mldsa",
+        f"{_who}_mldsa = {{{_who}.did: {_who}.public_key_mldsa_multikey()}}",
+        [_who],
+    )
 _add("robot_did", "robot_did = robot.did", ["robot"])
 _add("authority_did", "authority_did = authority.did", ["authority"])
 _add("peer_did", "peer_did = 'did:web:peer.example.com'")
@@ -113,7 +119,10 @@ _add(
 _add(
     "scope",
     "from vouch.profiles.robotics import verify_physical_scope_credential\n"
-    "_ok, scope = verify_physical_scope_credential(scope_cred, authority.get_public_key_multikey())",
+    "_ok, scope = verify_physical_scope_credential(scope_cred, "
+    "{authority.did: authority.get_public_key_multikey()}, "
+    "mldsa_keys={authority.did: authority.public_key_mldsa_multikey()})\n"
+    "assert _ok",
     ["scope_cred"],
 )
 _add(

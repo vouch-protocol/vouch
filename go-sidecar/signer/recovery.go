@@ -16,7 +16,7 @@
 // checks, the code every Vouch Protocol SDK calls; secrets cross in requests
 // that are wiped after each call.
 // SplitBackup and RecoverBackup carry the whole identity (its DID, its Ed25519
-// seed and further keys such as the ML-DSA-44 key) with a check value that
+// seed and further keys such as the ML-DSA key) with a check value that
 // catches a wrong, damaged or missing share. SplitIdentity and RecoverIdentity
 // handle the earlier seed-only shares, which carry no check value.
 package signer

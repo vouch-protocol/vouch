@@ -129,9 +129,53 @@ public enum VouchMedia {
     public static func blameAttribution(_ m: Members) throws -> Members { try run("attributionBlame", m, false) }
     public static func covenant(_ m: Members) throws -> Members { try run("covenant", m, false) }
     public static func checkCovenantCompliance(_ m: Members) throws -> Members { try run("covenantCheck", m, true) }
+    /// What an identity signs for one file and its C2PA manifest. Its
+    /// credential carries both proofs by default: give "seedB64" with the
+    /// identity's ML-DSA key as "mldsaSecretKey" and "mldsaPublicKey"
+    /// (standard base64). "postQuantum": false signs with the Ed25519 key
+    /// alone. A key held elsewhere ("publicKeyB64") signs the Ed25519 proof
+    /// alone, so it needs "postQuantum": false.
     public static func bindMediaIdentity(_ m: Members) throws -> Members { try run("identityBind", m, true) }
+
+    /// The same for an identity you hold: its DID and keys go in for you. Both
+    /// proofs by default; `postQuantum: false` signs with the Ed25519 key
+    /// alone, as an identity whose key is held elsewhere must. That identity's
+    /// key signs where it is held.
+    public static func bindMediaIdentity(_ identity: AgentIdentity, _ m: Members, postQuantum: Bool = true) throws
+        -> Members
+    {
+        var request = m
+        request["did"] = identity.did
+        request["postQuantum"] = postQuantum
+        if request["now"] == nil {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime]
+            request["now"] = formatter.string(from: Date())
+        }
+        if identity.heldElsewhere {
+            request["publicKeyB64"] = identity.publicKey.base64EncodedString()
+            let prepared = try bindMediaIdentity(request)
+            guard let input = (prepared["signingInput"] as? String).flatMap({ Data(base64Encoded: $0) }) else {
+                throw VouchError.Core(message: "the core gave nothing to sign")
+            }
+            request["issuedAt"] = prepared["issuedAt"]
+            request["unsigned"] = prepared["unsigned"]
+            request["signatureB64"] = try identity.signElsewhere(input).base64EncodedString()
+            return try bindMediaIdentity(request)
+        }
+        request["seedB64"] = try identity.seedData.base64EncodedString()
+        if postQuantum, let secret = identity.mldsaSecretKeyB64, let key = identity.mldsaPublicKey {
+            request["mldsaSecretKey"] = secret
+            request["mldsaPublicKey"] = key.base64EncodedString()
+        }
+        return try bindMediaIdentity(request)
+    }
     public static func mediaManifest(_ m: Members) throws -> Members { try run("manifest", m, true) }
     public static func checkSignedMedia(_ m: Members) throws -> Members { try run("selfCheck", m, false) }
+    /// One step of the check of a file's C2PA manifest. The identity needs its
+    /// ML-DSA proof by default: pin each identity's ML-DSA key as "mldsaKeys"
+    /// {DID: "u..." Multikey}. "requirePostQuantum": false accepts the Ed25519
+    /// proof alone from an identity whose ML-DSA key is not pinned.
     public static func c2paStep(_ m: Members) throws -> Members { try run("c2paStep", m, true) }
 
     /// The C2PA store in the bytes of a PNG, JPEG, WAV or WebP file.

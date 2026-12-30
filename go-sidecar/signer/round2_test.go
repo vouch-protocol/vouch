@@ -3,11 +3,10 @@ package signer
 import (
 	"crypto/ed25519"
 	"errors"
+	"github.com/cloudflare/circl/sign"
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 // grantChain builds root -> leaf with the root's grant changed by edit before
@@ -235,9 +234,9 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now()
-	known := func(did string) (*mldsa44.PublicKey, error) {
+	known := func(did string) (sign.PublicKey, error) {
 		if did == root.DID() {
-			return root.PublicKeyMLDSA44(), nil
+			return root.PublicKeyMLDSA(), nil
 		}
 		return nil, errors.New("unknown")
 	}
@@ -250,7 +249,7 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 		t.Fatalf("broken ML member with its key known: %q", got)
 	}
 	// The leaf's ML-DSA key never checks a grant.
-	if ok, _, _ := VerifyWith(cred, WithTrustedRoot(root.DID()), WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(cred, WithTrustedRoot(root.DID()), WithMLDSAPublicKey(root.PublicKeyMLDSA()), WithoutReplayStore()); ok {
 		t.Fatal("a classical leaf passed with a post-quantum requirement")
 	}
 
@@ -259,7 +258,7 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 		"action": "read", "target": "t", "resource": "https://x/a", "delegatee": leaf.DID(),
 	}, ValidSeconds: 600})
 	// The grant's composite proof carries two valid signatures.
-	grant["proof"] = buildCompositeProofForTest(t, grant, root.ed25519Private, root.mldsa44Private, root.VerificationMethodID())
+	grant["proof"] = buildCompositeProofForTest(t, grant, root.ed25519Private, root.mldsaPrivate, root.VerificationMethodID())
 	cred = underUncheckedGrant(t, leaf, map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a",
 	}, grant)
@@ -333,7 +332,7 @@ func TestNullEscrowReceiptIsInvalid(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, escrowPub := testEscrowKey()
-	if r, _ := CheckReasonedActionAt(cred, pub, escrowPub, false, "2026-08-02T10:00:20Z", 30); r != ReasonEscrowInvalid {
+	if r, _ := CheckReasonedActionAt(cred, pub, escrowPub, false, "2026-08-02T10:00:20Z", 30, RecordCheckOptions{}); r != ReasonEscrowInvalid {
 		t.Fatalf("check: %q", r)
 	}
 	if r := freshness(t, cred, TierHigh, testPulse, "2026-08-02T10:00:20Z"); r != ReasonEscrowInvalid {

@@ -45,7 +45,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.identity import RoboticsError
@@ -92,12 +92,20 @@ def build_physical_scope_credential(
     shift_windows: Optional[List[Dict[str, str]]] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Build a signed PhysicalCapabilityScope credential.
 
+    ``post_quantum`` (True by default) signs it with two proofs, the Ed25519
+    one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
+
     Raises RoboticsError, with the reasons, when the limits given do not make
-    a scope the check can read (for example, no limit at all).
+    a scope the check can read (for example, no limit at all). Raises
+    ValueError when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     issued = (valid_from or datetime.now(timezone.utc)).astimezone(timezone.utc)
     params: Dict[str, Any] = {
@@ -118,7 +126,7 @@ def build_physical_scope_credential(
         raise RoboticsError("; ".join(problems))
     return _core.call(
         "build_physical_scope_credential",
-        {"signerSeed": _core.seed_of(signer), "params": params},
+        {"signerSeed": _core.seed_of(signer), "params": {**params, **how}},
     )
 
 
@@ -206,6 +214,8 @@ def verify_physical_scope_credential(
     *,
     subject_did: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """Verify a PhysicalCapabilityScope credential and return its physicalScope.
 
@@ -215,9 +225,15 @@ def verify_physical_scope_credential(
     well-formed with no unknown dimension (a misspelt cap would otherwise
     limit nothing), and, when given, the subject must be `subject_did`.
 
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the issuer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, physicalScope).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(credential, public_key)
     if key is None:
         return False, None
@@ -228,6 +244,7 @@ def verify_physical_scope_credential(
             "publicKey": key[0],
             "issuerDid": key[1],
             "subjectDid": subject_did,
+            **rule,
         },
         now,
     )
@@ -305,6 +322,8 @@ def check_signed_physical_action(
     *,
     subject_did: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> CheckResult:
     """Check a proposed physical action against a signed scope credential.
 
@@ -326,6 +345,11 @@ def check_signed_physical_action(
             a resolver, or the bare key of a did:key issuer.
         subject_did: When given, the credential must be about this robot.
         now: The verifier's clock (default: now).
+        mldsa_keys: The ML-DSA public keys you know, ``{DID: key}``. The
+            credential's ML-DSA proof must hold under its issuer's key.
+        require_post_quantum: True (the default) refuses a credential with
+            the Ed25519 proof alone. False accepts it, unless the issuer's
+            ML-DSA key is in ``mldsa_keys``.
 
     Returns:
         A CheckResult. An action value that cannot be read gives the same
@@ -333,6 +357,7 @@ def check_signed_physical_action(
         verify gives ok False and the one reason "scope credential does not
         verify".
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     unreadable = _unreadable_action(action)
     if unreadable:
         return CheckResult(ok=False, reasons=unreadable)
@@ -349,6 +374,7 @@ def check_signed_physical_action(
             "publicKey": key[0],
             "issuerDid": key[1],
             "robotDid": subject_did,
+            **rule,
         },
         now,
     )

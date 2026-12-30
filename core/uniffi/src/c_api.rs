@@ -398,6 +398,37 @@ pub extern "C" fn vouch_verify_proof(
     })
 }
 
+/// An optional base64 ML-DSA public key (NULL for none).
+fn mldsa_b64_opt(p: *const c_char) -> Result<Option<Vec<u8>>, String> {
+    match cstr_in_opt(p)? {
+        Some(s) => Ok(Some(unb64(&s)?)),
+        None => Ok(None),
+    }
+}
+
+/// grant_mldsa_keys_json: NULL, or a JSON object of DID to its ML-DSA
+/// Multikey ("u", base64url), for the grants of a chain.
+fn grant_mldsa_keys_opt(p: *const c_char) -> Result<Option<BTreeMap<String, Vec<u8>>>, String> {
+    let Some(text) = cstr_in_opt(p)? else {
+        return Ok(None);
+    };
+    let bad = || {
+        "grant_mldsa_keys_json must be a JSON object of DID to ML-DSA Multikey (\"u\", base64url)"
+            .to_string()
+    };
+    let serde_json::Value::Object(m) = json_text(&text).map_err(|_| bad())? else {
+        return Err(bad());
+    };
+    let mut keys = BTreeMap::new();
+    for (did, key) in m {
+        keys.insert(
+            did,
+            vouch_core::decision::mldsa_key_from_json(&key).ok_or_else(bad)?,
+        );
+    }
+    Ok(Some(keys))
+}
+
 /// Run the full credential verifier and return its JSON verdict
 /// {proofValid, timeValid, chainValid, valid, chainReason}.
 fn verify_json(
@@ -416,7 +447,8 @@ fn verify_json(
         clock_skew_seconds,
         roots,
         None,
-        false,
+        None,
+        true,
     )
 }
 
@@ -430,12 +462,14 @@ fn verify_keys_json(
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
     grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
+    grant_mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_pq: bool,
 ) -> Result<String, String> {
     let cred = json_text(cred)?;
     let opts = vouch_core::delegation::ChainOptions {
         trusted_root: roots,
         grant_keys,
+        mldsa_keys: grant_mldsa_keys,
         require_pq,
         slhdsa128_key: slhdsa,
         ..Default::default()
@@ -454,9 +488,12 @@ fn verify_keys_json(
 }
 
 /// Verify a credential's proof, validity window and delegation chain. Returns
-/// JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential
-/// that carries a delegation chain is refused here because no trusted starting
-/// point is named: use vouch_verify_with_roots for those. credentialStatus is
+/// JSON {proofValid, timeValid, chainValid, valid, chainReason}. The
+/// post-quantum proof is required, and this call takes no ML-DSA key: use
+/// vouch_verify_with_keys (with the ML-DSA key, or require_post_quantum 0 to
+/// accept an Ed25519-only credential) or vouch_verify_credential_request. A
+/// credential that carries a delegation chain is refused here because no
+/// trusted starting point is named: use vouch_verify_with_roots for those. credentialStatus is
 /// not checked here (call vouch_check_credential_status), and the core keeps no
 /// replay store: the caller keeps one, keyed by vouch_replay_key.
 #[no_mangle]
@@ -478,26 +515,49 @@ pub extern "C" fn vouch_verify(
 /// vouch_verify with the trusted starting points a delegation chain must begin
 /// from: trusted_root_json is a JSON array of root DID strings, for example
 /// ["did:web:yourcompany.com"] (a bare domain means its did:web); an empty list
-/// trusts nobody. A credential without a chain needs none. Returns JSON
+/// trusts nobody. A credential without a chain needs none.
+/// mldsa_public_b64 is the issuer's ML-DSA public key (base64), or NULL when
+/// it is not known. grant_mldsa_keys_json is NULL or a JSON object of DID to
+/// ML-DSA Multikey ("u", base64url) for the issuers of the chain's grants.
+/// require_post_quantum non-zero (the default rule) refuses a credential or
+/// grant without its ML-DSA proof; zero accepts an Ed25519-only one whose
+/// ML-DSA key is not given (a known key always needs its proof). Returns JSON
 /// {proofValid, timeValid, chainValid, valid, chainReason}. Status and replay
 /// are the caller's, as for vouch_verify.
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub extern "C" fn vouch_verify_with_roots(
     credential_json: *const c_char,
     public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     trusted_root_json: *const c_char,
+    grant_mldsa_keys_json: *const c_char,
+    require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
+        let ml = mldsa_b64_opt(mldsa_public_b64)?;
         let now = cstr_in(now_iso)?;
         let roots: Vec<String> = json_text(&cstr_in(trusted_root_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
             .map_err(|_| "trusted_root_json must be a JSON array of strings".to_string())?;
-        verify_json(&cred, &pk, &now, clock_skew_seconds, Some(&roots))
+        let grant_ml = grant_mldsa_keys_opt(grant_mldsa_keys_json)?;
+        verify_keys_json(
+            &cred,
+            &pk,
+            ml.as_deref(),
+            None,
+            &now,
+            clock_skew_seconds,
+            Some(&roots),
+            None,
+            grant_ml.as_ref(),
+            require_post_quantum != 0,
+        )
     })
 }
 
@@ -517,7 +577,7 @@ pub extern "C" fn vouch_verify_with_roots(
 pub extern "C" fn vouch_verify_with_keys(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
-    mldsa44_public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     slhdsa128_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
@@ -528,7 +588,7 @@ pub extern "C" fn vouch_verify_with_keys(
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let ed = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let ml = match cstr_in_opt(mldsa44_public_b64)? {
+        let ml = match cstr_in_opt(mldsa_public_b64)? {
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
@@ -549,9 +609,40 @@ pub extern "C" fn vouch_verify_with_keys(
             clock_skew_seconds,
             Some(&roots),
             None,
+            None,
             require_post_quantum != 0,
         )
     })
+}
+
+/// The fleet options "mldsaKeys" ({DID: "u" ML-DSA Multikey}) and
+/// "requirePostQuantum" (default true).
+fn fleet_post_quantum(
+    opts: &serde_json::Map<String, serde_json::Value>,
+) -> Result<(Option<BTreeMap<String, Vec<u8>>>, bool), String> {
+    let keys = match opts.get("mldsaKeys") {
+        None | Some(serde_json::Value::Null) => None,
+        Some(serde_json::Value::Object(m)) => {
+            let mut keys = BTreeMap::new();
+            for (did, key) in m {
+                let raw = vouch_core::decision::mldsa_key_from_json(key).ok_or_else(|| {
+                    format!(
+                        "options.mldsaKeys[{did}] must be an ML-DSA Multikey (\"u\", base64url)"
+                    )
+                })?;
+                keys.insert(did.clone(), raw);
+            }
+            Some(keys)
+        }
+        Some(_) => return Err("options.mldsaKeys must be a JSON object".to_string()),
+    };
+    let require = match opts.get("requirePostQuantum") {
+        None => true,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| "options.requirePostQuantum must be true or false".to_string())?,
+    };
+    Ok((keys, require))
 }
 
 /// Verify a fleet chain the way the reference vouch.fleet.verify_delegated_chain
@@ -565,7 +656,11 @@ pub extern "C" fn vouch_verify_with_keys(
 /// "revoked": [revoked device DIDs and credential ids], "requireAction",
 /// "requireTarget", "requireResource": exact leaf intent fields,
 /// "checkStatus": true (default), "statusLists": {statusListCredential URL:
-/// the list fetched from it}, "maxDepth": the most grants above the leaf};
+/// the list fetched from it}, "maxDepth": the most grants above the leaf,
+/// "mldsaKeys": {DID: the issuer's ML-DSA public key as a base64url ("u")
+/// Multikey} for issuers whose ML-DSA key you pinned (a did:key names only its
+/// Ed25519 key), "requirePostQuantum": true (default; false accepts
+/// Ed25519-only chains)};
 /// an option that is present must be well formed. Returns JSON {"ok",
 /// "reason", "leaf", "rootDid"}, plus "limit" ("size" or "depth") when the
 /// reason is verifier_budget_exceeded, and "code" on a refusal that has one
@@ -644,6 +739,7 @@ pub extern "C" fn vouch_verify_delegated_chain(
                     .ok_or_else(|| "options.maxDepth must be a whole number from 0".to_string())?,
             ),
         };
+        let (mldsa_keys, require_post_quantum) = fleet_post_quantum(opts)?;
         let r = core::fleet_verify(
             &creds,
             &roots,
@@ -654,6 +750,8 @@ pub extern "C" fn vouch_verify_delegated_chain(
             check_status,
             lists,
             max_depth,
+            mldsa_keys.as_ref(),
+            require_post_quantum,
         )
         .map_err(|e| e.to_string())?;
         Ok(r.to_json().to_string())
@@ -687,20 +785,30 @@ pub extern "C" fn vouch_fleet_revocation_candidates(
 /// the DID itself, and a key given for one must be that key). Every key here
 /// also makes its DID a trusted root: to give keys for grant issuers that are
 /// not trusted roots, use vouch_verify_credential_request ("grantKeys").
+/// mldsa_public_b64, grant_mldsa_keys_json and require_post_quantum are as
+/// for vouch_verify_with_roots: the issuer's ML-DSA key (or NULL), the
+/// grant issuers' ML-DSA Multikeys by DID (or NULL), and non-zero for the
+/// default rule that every credential and grant carries its ML-DSA proof.
 /// Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.
 /// Status and replay are the caller's, as for vouch_verify.
 #[no_mangle]
+#[allow(clippy::too_many_arguments)]
 pub extern "C" fn vouch_verify_with_root_keys(
     credential_json: *const c_char,
     public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     root_keys_json: *const c_char,
+    grant_mldsa_keys_json: *const c_char,
+    require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
+        let ml = mldsa_b64_opt(mldsa_public_b64)?;
+        let grant_ml = grant_mldsa_keys_opt(grant_mldsa_keys_json)?;
         let now = cstr_in(now_iso)?;
         let given: BTreeMap<String, String> = json_text(&cstr_in(root_keys_json)?)
             .and_then(|v| serde_json::from_value(v).map_err(|e| e.to_string()))
@@ -715,13 +823,14 @@ pub extern "C" fn vouch_verify_with_root_keys(
         verify_keys_json(
             &cred,
             &pk,
-            None,
+            ml.as_deref(),
             None,
             &now,
             clock_skew_seconds,
             Some(&roots),
             Some(&keys),
-            false,
+            grant_ml.as_ref(),
+            require_post_quantum != 0,
         )
     })
 }
@@ -837,7 +946,7 @@ pub extern "C" fn vouch_create_did_webvh_log(
 /// request_json is {"credential", "issuerLog" or "issuerLogB64",
 /// "seenVersionId"} plus the members of vouch_verify_credential_request
 /// ("now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
-/// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+/// "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
 /// "grantSeenVersionIds", "limits", "logNow"). Every log is checked against
 /// the system clock (or logNow), never against the credential's now. Returns
 /// JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason",
@@ -858,12 +967,12 @@ pub extern "C" fn vouch_verify_with_did_webvh_log(
 /// Verify a credential with the issuer's keys the caller holds, as one JSON
 /// request that keeps a delegation chain's grant keys apart from its trusted
 /// roots. request_json is {"credential", "publicKey" (base64 Ed25519),
-/// "mldsa44PublicKey" and "slhdsa128PublicKey" (optional, base64; giving
+/// "mldsaPublicKey" and "slhdsa128PublicKey" (optional, base64; giving
 /// one requires that suite's proof), "now", "clockSkewSeconds" (0 to 120, default 0),
 /// "trustedRoot" (the DIDs a chain must start from; without it a chain is
 /// refused), "requirePostQuantum", "grantKeys" (DID to base64 Ed25519 key:
 /// resolves a grant signature, never makes its DID a trusted root),
-/// "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
+/// "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to the did:webvh
 /// grant issuer's did.jsonl, fetched by the caller), "grantSeenVersionIds"
 /// (DID to the versionId seen before), "limits", "logNow" (a fixed log
 /// clock for tests; the system clock otherwise)}. Returns JSON
@@ -1040,7 +1149,7 @@ pub extern "C" fn vouch_verify_status(
 /// The full status check a verifier must run for a credential that carries
 /// credentialStatus. status_lists_json is a JSON object mapping each
 /// statusListCredential URL to the list fetched from it. issuer_public_b64 and
-/// issuer_mldsa44_public_b64 are optional (NULL): with no Ed25519 key a did:key
+/// issuer_mldsa_public_b64 are optional (NULL): with no Ed25519 key a did:key
 /// issuer's key comes from the DID; the ML-DSA-44 key is needed only for a
 /// list with a dual proof. Returns JSON {ok, reason, detail}, where reason is
 /// status_ok, no_status, revoked, suspended or status_unavailable.
@@ -1049,7 +1158,7 @@ pub extern "C" fn vouch_check_credential_status(
     credential_json: *const c_char,
     status_lists_json: *const c_char,
     issuer_public_b64: *const c_char,
-    issuer_mldsa44_public_b64: *const c_char,
+    issuer_mldsa_public_b64: *const c_char,
     now_iso: *const c_char,
     clock_skew_seconds: i64,
     err_out: *mut *mut c_char,
@@ -1061,7 +1170,7 @@ pub extern "C" fn vouch_check_credential_status(
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
-        let ml = match cstr_in_opt(issuer_mldsa44_public_b64)? {
+        let ml = match cstr_in_opt(issuer_mldsa_public_b64)? {
             Some(s) => Some(unb64(&s)?),
             None => None,
         };
@@ -1325,18 +1434,21 @@ pub extern "C" fn vouch_robotics_verify_identity(
     credential_json: *const c_char,
     robot_public_b64: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(robot_public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         vouch_core::robotics_json::verify_robot_identity(
             &cred,
             &pk,
             did.as_deref(),
             None,
             &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
@@ -1373,6 +1485,7 @@ pub extern "C" fn vouch_robotics_check_action(
     public_b64: *const c_char,
     issuer_did: *const c_char,
     robot_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -1381,6 +1494,7 @@ pub extern "C" fn vouch_robotics_check_action(
         let pk = unb64(&cstr_in(public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let robot = cstr_in_opt(robot_did)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         vouch_core::robotics_json::check_physical_action(
             &scope,
             &action,
@@ -1388,6 +1502,7 @@ pub extern "C" fn vouch_robotics_check_action(
             did.as_deref(),
             robot.as_deref(),
             &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
@@ -1402,6 +1517,7 @@ pub extern "C" fn vouch_robotics_verify_passport(
     public_b64: *const c_char,
     now_iso: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -1409,7 +1525,8 @@ pub extern "C" fn vouch_robotics_verify_passport(
         let pk = unb64(&cstr_in(public_b64)?)?;
         let now = cstr_in(now_iso)?;
         let did = cstr_in_opt(issuer_did)?;
-        vouch_core::robotics_json::verify_passport_uri(&uri, &pk, &now, did.as_deref())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_passport_uri(&uri, &pk, &now, did.as_deref(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1453,17 +1570,20 @@ pub extern "C" fn vouch_robotics_verify_conformance_attestation(
     credential_json: *const c_char,
     public_b64: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         vouch_core::robotics_json::verify_conformance_attestation(
             &cred,
             &pk,
             did.as_deref(),
             &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
@@ -1493,22 +1613,25 @@ pub extern "C" fn vouch_robotics_sign_pq(
 
 /// Dual verify a robot credential (auto-detected hybrid proof set). Pass the
 /// Ed25519 public key (base64), the issuer DID it is trusted for (`issuer_did`,
-/// NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA-44
+/// NULL only for a did:key issuer) and, for a hybrid credential, the ML-DSA
 /// public key (base64, or NULL). `now_iso` is the moment to check at (an
-/// RFC 3339 UTC time), or NULL for the host clock. Returns "true" or "false".
+/// RFC 3339 UTC time), or NULL for the host clock. A classical (Ed25519-only)
+/// credential is refused unless `require_post_quantum` is 0 and no ML-DSA key
+/// is given. Returns "true" or "false".
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_robot_credential(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
-    mldsa44_public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    require_post_quantum: i32,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let ed_pub = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let ml_pub = match cstr_in_opt(mldsa44_public_b64)? {
+        let ml_pub = match cstr_in_opt(mldsa_public_b64)? {
             Some(b) => Some(unb64(&b)?),
             None => None,
         };
@@ -1520,6 +1643,7 @@ pub extern "C" fn vouch_robotics_verify_robot_credential(
             ml_pub.as_deref(),
             did.as_deref(),
             &now,
+            require_post_quantum != 0,
         )
         .map(bool_str)
         .map_err(|e| e.to_string())
@@ -1535,13 +1659,15 @@ pub extern "C" fn vouch_robotics_authorize_access(
     params_json: *const c_char,
     operator_public_b64: *const c_char,
     robot_public_b64: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let op = unb64(&cstr_in(operator_public_b64)?)?;
         let robot = unb64(&cstr_in(robot_public_b64)?)?;
-        vouch_core::robotics_json::authorize_access(&params, &op, &robot, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::authorize_access(&params, &op, &robot, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1557,6 +1683,7 @@ pub extern "C" fn vouch_robotics_verify_fused_attestation(
     public_b64: *const c_char,
     fused_output_mb: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -1564,12 +1691,14 @@ pub extern "C" fn vouch_robotics_verify_fused_attestation(
         let pk = unb64(&cstr_in(public_b64)?)?;
         let fused = cstr_in_opt(fused_output_mb)?;
         let did = cstr_in_opt(issuer_did)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         vouch_core::robotics_json::verify_fused_attestation(
             &cred,
             &pk,
             fused.as_deref(),
             did.as_deref(),
             &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
@@ -1583,17 +1712,20 @@ pub extern "C" fn vouch_robotics_verify_wear_attestation(
     credential_json: *const c_char,
     public_b64: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let cred = cstr_in(credential_json)?;
         let pk = unb64(&cstr_in(public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         vouch_core::robotics_json::verify_wear_attestation(
             &cred,
             &pk,
             did.as_deref(),
             &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
@@ -1620,12 +1752,14 @@ pub extern "C" fn vouch_robotics_attenuate_for_wear(
 pub extern "C" fn vouch_robotics_verify_consent_evidence(
     params_json: *const c_char,
     robot_public_b64: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let robot = unb64(&cstr_in(robot_public_b64)?)?;
-        vouch_core::robotics_json::verify_consent_evidence(&params, &robot, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_consent_evidence(&params, &robot, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1636,12 +1770,14 @@ pub extern "C" fn vouch_robotics_verify_consent_evidence(
 pub extern "C" fn vouch_robotics_verify_continuity_chain(
     params_json: *const c_char,
     agent_public_b64: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
         let agent = unb64(&cstr_in(agent_public_b64)?)?;
-        vouch_core::robotics_json::verify_continuity_chain(&params, &agent, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_continuity_chain(&params, &agent, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1651,11 +1787,13 @@ pub extern "C" fn vouch_robotics_verify_continuity_chain(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_handoff_chain(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_handoff_chain(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_handoff_chain(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1687,6 +1825,7 @@ pub extern "C" fn vouch_robotics_verify_safety_evidence(
     robot_public_b64: *const c_char,
     entries_json: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -1694,12 +1833,14 @@ pub extern "C" fn vouch_robotics_verify_safety_evidence(
         let pk = unb64(&cstr_in(robot_public_b64)?)?;
         let entries = cstr_in(entries_json)?;
         let did = cstr_in_opt(issuer_did)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         vouch_core::robotics_json::verify_safety_evidence(
             &cred,
             &pk,
             &entries,
             did.as_deref(),
             &crate::host_now_iso(),
+            post_quantum_json.as_deref(),
         )
         .map_err(|e| e.to_string())
     })
@@ -1814,11 +1955,13 @@ pub extern "C" fn vouch_robotics_build_validity_root(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_lease_chain(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_lease_chain(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_lease_chain(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1827,11 +1970,13 @@ pub extern "C" fn vouch_robotics_verify_lease_chain(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_odd_credential(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_odd_credential(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_odd_credential(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1840,11 +1985,13 @@ pub extern "C" fn vouch_robotics_verify_odd_credential(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_odd_conformance(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_odd_conformance(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_odd_conformance(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1853,11 +2000,13 @@ pub extern "C" fn vouch_robotics_verify_odd_conformance(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_human_handover(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_human_handover(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_human_handover(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1866,11 +2015,13 @@ pub extern "C" fn vouch_robotics_verify_human_handover(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_handover_ack(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_handover_ack(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_handover_ack(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1879,11 +2030,13 @@ pub extern "C" fn vouch_robotics_verify_handover_ack(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_validity_witness(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_validity_witness(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_validity_witness(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1892,11 +2045,13 @@ pub extern "C" fn vouch_robotics_verify_validity_witness(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_evaluate_snapshot_freshness(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::evaluate_snapshot_freshness(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::evaluate_snapshot_freshness(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1905,11 +2060,13 @@ pub extern "C" fn vouch_robotics_evaluate_snapshot_freshness(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_check_credential_status_signed(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::check_credential_status_signed(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::check_credential_status_signed(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -1918,11 +2075,13 @@ pub extern "C" fn vouch_robotics_check_credential_status_signed(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_passport_summary(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_passport_summary(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_passport_summary(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2049,6 +2208,7 @@ pub extern "C" fn vouch_robotics_verify_blackbox_head(
     robot_public_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2056,7 +2216,8 @@ pub extern "C" fn vouch_robotics_verify_blackbox_head(
         let pk = unb64(&cstr_in(robot_public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
-        vouch_core::robotics_json::verify_blackbox_head(&params, &pk, did.as_deref(), &now)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_blackbox_head(&params, &pk, did.as_deref(), &now, post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2071,6 +2232,7 @@ pub extern "C" fn vouch_robotics_verify_perception_segment(
     public_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2078,7 +2240,8 @@ pub extern "C" fn vouch_robotics_verify_perception_segment(
         let pk = unb64(&cstr_in(public_b64)?)?;
         let did = cstr_in_opt(issuer_did)?;
         let now = cstr_in_opt(now_iso)?.unwrap_or_else(crate::host_now_iso);
-        vouch_core::robotics_json::verify_perception_segment(&params, &pk, did.as_deref(), &now)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_perception_segment(&params, &pk, did.as_deref(), &now, post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2101,11 +2264,13 @@ pub extern "C" fn vouch_robotics_build_swarm_membership(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_swarm_membership(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_swarm_membership(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_swarm_membership(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2129,11 +2294,13 @@ pub extern "C" fn vouch_robotics_build_collective_action(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_collective_action(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_collective_action(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_collective_action(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2156,11 +2323,13 @@ pub extern "C" fn vouch_robotics_build_control_handoff(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_control_handoff(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_control_handoff(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_control_handoff(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2169,11 +2338,13 @@ pub extern "C" fn vouch_robotics_verify_control_handoff(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_control_chain(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params = cstr_in(params_json)?;
-        vouch_core::robotics_json::verify_control_chain(&params, &crate::host_now_iso())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        vouch_core::robotics_json::verify_control_chain(&params, &crate::host_now_iso(), post_quantum_json.as_deref())
             .map_err(|e| e.to_string())
     })
 }
@@ -2237,6 +2408,7 @@ pub extern "C" fn vouch_robotics_verify_provenance(
     config_json: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2245,12 +2417,14 @@ pub extern "C" fn vouch_robotics_verify_provenance(
         let config_json = cstr_in_opt(config_json)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_provenance(
             attestation_json,
             public_key,
             config_json,
             issuer_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2295,6 +2469,7 @@ pub extern "C" fn vouch_robotics_build_accept(
     hello_public_key_b64: *const c_char,
     policy_json: *const c_char,
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2303,12 +2478,14 @@ pub extern "C" fn vouch_robotics_build_accept(
         let hello_public_key = unb64(&cstr_in(hello_public_key_b64)?)?;
         let policy_json = cstr_in(policy_json)?;
         let params_json = cstr_in(params_json)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_build_accept(
             std::mem::take(&mut *signer_seed),
             hello_json,
             hello_public_key,
             policy_json,
             params_json,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2324,6 +2501,7 @@ pub extern "C" fn vouch_robotics_verify_accept(
     policy_json: *const c_char,
     responder_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2334,6 +2512,7 @@ pub extern "C" fn vouch_robotics_verify_accept(
         let policy_json = cstr_in_opt(policy_json)?;
         let responder_did = cstr_in_opt(responder_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_accept(
             accept_json,
             accept_public_key,
@@ -2342,6 +2521,7 @@ pub extern "C" fn vouch_robotics_verify_accept(
             policy_json,
             responder_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2354,6 +2534,7 @@ pub extern "C" fn vouch_robotics_build_confirm(
     from_did: *const c_char,
     session_json: *const c_char,
     created: *const c_char,
+    params_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2361,11 +2542,13 @@ pub extern "C" fn vouch_robotics_build_confirm(
         let from_did = cstr_in(from_did)?;
         let session_json = cstr_in(session_json)?;
         let created = cstr_in(created)?;
+        let params_json = cstr_in(params_json)?;
         crate::robotics_build_confirm(
             std::mem::take(&mut *signer_seed),
             from_did,
             session_json,
             created,
+            params_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2379,6 +2562,7 @@ pub extern "C" fn vouch_robotics_verify_confirm(
     accept_json: *const c_char,
     initiator_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2387,12 +2571,14 @@ pub extern "C" fn vouch_robotics_verify_confirm(
         let accept_json = cstr_in(accept_json)?;
         let initiator_did = cstr_in_opt(initiator_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_confirm(
             confirm_json,
             confirm_public_key,
             accept_json,
             initiator_did,
             now_iso,
+            post_quantum_json,
         )
         .map(bool_str)
         .map_err(|e| e.to_string())
@@ -2478,6 +2664,7 @@ pub extern "C" fn vouch_robotics_verify_killswitch(
     trusted_authorities_json: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2486,12 +2673,14 @@ pub extern "C" fn vouch_robotics_verify_killswitch(
         let trusted_authorities_json = cstr_in_opt(trusted_authorities_json)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_killswitch(
             credential_json,
             public_key,
             trusted_authorities_json,
             issuer_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2543,6 +2732,7 @@ pub extern "C" fn vouch_robotics_verify_passport_uri(
     public_key_b64: *const c_char,
     now_iso: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2550,7 +2740,8 @@ pub extern "C" fn vouch_robotics_verify_passport_uri(
         let public_key = unb64(&cstr_in(public_key_b64)?)?;
         let now_iso = cstr_in(now_iso)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
-        crate::robotics_verify_passport_uri(uri, public_key, now_iso, issuer_did)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_passport_uri(uri, public_key, now_iso, issuer_did, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -2603,6 +2794,7 @@ pub extern "C" fn vouch_robotics_verify_heartbeat(
     robot_public_key_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2610,7 +2802,8 @@ pub extern "C" fn vouch_robotics_verify_heartbeat(
         let robot_public_key = unb64(&cstr_in(robot_public_key_b64)?)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
-        crate::robotics_verify_heartbeat(credential_json, robot_public_key, issuer_did, now_iso)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_heartbeat(credential_json, robot_public_key, issuer_did, now_iso, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -2763,6 +2956,7 @@ pub extern "C" fn vouch_robotics_verify_safety_record(
     entries_json: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2771,12 +2965,14 @@ pub extern "C" fn vouch_robotics_verify_safety_record(
         let entries_json = cstr_in_opt(entries_json)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_safety_record(
             credential_json,
             public_key,
             entries_json,
             issuer_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2844,6 +3040,7 @@ pub extern "C" fn vouch_robotics_verify_perception(
     frame_mb: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2852,12 +3049,14 @@ pub extern "C" fn vouch_robotics_verify_perception(
         let frame_mb = cstr_in_opt(frame_mb)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_perception(
             credential_json,
             public_key,
             frame_mb,
             issuer_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2887,6 +3086,7 @@ pub extern "C" fn vouch_robotics_verify_lease(
     parent_scope_json: *const c_char,
     issuer_did: *const c_char,
     expected_robot: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2896,6 +3096,7 @@ pub extern "C" fn vouch_robotics_verify_lease(
         let parent_scope_json = cstr_in_opt(parent_scope_json)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let expected_robot = cstr_in(expected_robot)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_lease(
             credential_json,
             public_key,
@@ -2903,6 +3104,7 @@ pub extern "C" fn vouch_robotics_verify_lease(
             parent_scope_json,
             issuer_did,
             expected_robot,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2912,11 +3114,13 @@ pub extern "C" fn vouch_robotics_verify_lease(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_lease_permits(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_lease_permits(params_json)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_lease_permits(params_json, post_quantum_json)
             .map(bool_str)
             .map_err(|e| e.to_string())
     })
@@ -2941,11 +3145,13 @@ pub extern "C" fn vouch_robotics_build_action_approval(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_action_authorization(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_action_authorization(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_action_authorization(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -2975,6 +3181,7 @@ pub extern "C" fn vouch_robotics_verify_ownership_transfer(
     issuer_did: *const c_char,
     robot_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -2983,12 +3190,14 @@ pub extern "C" fn vouch_robotics_verify_ownership_transfer(
         let issuer_did = cstr_in_opt(issuer_did)?;
         let robot_did = cstr_in_opt(robot_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_ownership_transfer(
             credential_json,
             public_key,
             issuer_did,
             robot_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -2998,11 +3207,13 @@ pub extern "C" fn vouch_robotics_verify_ownership_transfer(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_custody_chain(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_custody_chain(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_custody_chain(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3028,6 +3239,7 @@ pub extern "C" fn vouch_robotics_verify_key_rotation(
     old_public_key_b64: *const c_char,
     robot_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -3035,7 +3247,8 @@ pub extern "C" fn vouch_robotics_verify_key_rotation(
         let old_public_key = unb64(&cstr_in(old_public_key_b64)?)?;
         let robot_did = cstr_in_opt(robot_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
-        crate::robotics_verify_key_rotation(credential_json, old_public_key, robot_did, now_iso)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_key_rotation(credential_json, old_public_key, robot_did, now_iso, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3044,11 +3257,13 @@ pub extern "C" fn vouch_robotics_verify_key_rotation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_key_history(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_key_history(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_key_history(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3075,6 +3290,7 @@ pub extern "C" fn vouch_robotics_verify_decommission(
     trusted_authorities_json: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -3083,12 +3299,14 @@ pub extern "C" fn vouch_robotics_verify_decommission(
         let trusted_authorities_json = cstr_in_opt(trusted_authorities_json)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
         crate::robotics_verify_decommission(
             credential_json,
             public_key,
             trusted_authorities_json,
             issuer_did,
             now_iso,
+            post_quantum_json,
         )
         .map_err(|e| e.to_string())
     })
@@ -3125,14 +3343,14 @@ pub extern "C" fn vouch_robotics_is_pq(
 pub extern "C" fn vouch_robotics_verify_pq(
     credential_json: *const c_char,
     ed25519_public_b64: *const c_char,
-    mldsa44_public_b64: *const c_char,
+    mldsa_public_b64: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let credential_json = cstr_in(credential_json)?;
         let ed25519_public = unb64(&cstr_in(ed25519_public_b64)?)?;
-        let mldsa44_public = unb64(&cstr_in(mldsa44_public_b64)?)?;
-        crate::robotics_verify_pq(credential_json, ed25519_public, mldsa44_public)
+        let mldsa_public = unb64(&cstr_in(mldsa_public_b64)?)?;
+        crate::robotics_verify_pq(credential_json, ed25519_public, mldsa_public)
             .map(bool_str)
             .map_err(|e| e.to_string())
     })
@@ -3187,6 +3405,7 @@ pub extern "C" fn vouch_robotics_verify_embodiment(
     agent_public_key_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -3194,7 +3413,8 @@ pub extern "C" fn vouch_robotics_verify_embodiment(
         let agent_public_key = unb64(&cstr_in(agent_public_key_b64)?)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
-        crate::robotics_verify_embodiment(credential_json, agent_public_key, issuer_did, now_iso)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_embodiment(credential_json, agent_public_key, issuer_did, now_iso, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3233,6 +3453,7 @@ pub extern "C" fn vouch_robotics_verify_handoff(
     receiver_public_key_b64: *const c_char,
     issuer_did: *const c_char,
     now_iso: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -3240,7 +3461,8 @@ pub extern "C" fn vouch_robotics_verify_handoff(
         let receiver_public_key = unb64(&cstr_in(receiver_public_key_b64)?)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
         let now_iso = cstr_in_opt(now_iso)?;
-        crate::robotics_verify_handoff(credential_json, receiver_public_key, issuer_did, now_iso)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_handoff(credential_json, receiver_public_key, issuer_did, now_iso, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3289,12 +3511,14 @@ pub extern "C" fn vouch_robotics_build_access_grant(
 pub extern "C" fn vouch_robotics_verify_access_grant(
     credential_json: *const c_char,
     operator_public_key_b64: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let credential_json = cstr_in(credential_json)?;
         let operator_public_key = unb64(&cstr_in(operator_public_key_b64)?)?;
-        crate::robotics_verify_access_grant(credential_json, operator_public_key)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_access_grant(credential_json, operator_public_key, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3397,12 +3621,14 @@ pub extern "C" fn vouch_robotics_build_wear_attestation(
 pub extern "C" fn vouch_robotics_verify_wear_chain(
     params_json: *const c_char,
     public_key_b64: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let public_key = unb64(&cstr_in(public_key_b64)?)?;
-        crate::robotics_verify_wear_chain(params_json, public_key).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_wear_chain(params_json, public_key, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3438,12 +3664,14 @@ pub extern "C" fn vouch_robotics_build_consent_token(
 pub extern "C" fn vouch_robotics_verify_consent_token(
     params_json: *const c_char,
     bystander_public_key_b64: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
         let bystander_public_key = unb64(&cstr_in(bystander_public_key_b64)?)?;
-        crate::robotics_verify_consent_token(params_json, bystander_public_key)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_consent_token(params_json, bystander_public_key, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3472,6 +3700,7 @@ pub extern "C" fn vouch_robotics_verify_passport_json(
     public_key_b64: *const c_char,
     now_iso: *const c_char,
     issuer_did: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
@@ -3479,7 +3708,8 @@ pub extern "C" fn vouch_robotics_verify_passport_json(
         let public_key = unb64(&cstr_in(public_key_b64)?)?;
         let now_iso = cstr_in(now_iso)?;
         let issuer_did = cstr_in_opt(issuer_did)?;
-        crate::robotics_verify_passport(passport_json, public_key, now_iso, issuer_did)
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_passport(passport_json, public_key, now_iso, issuer_did, post_quantum_json)
             .map_err(|e| e.to_string())
     })
 }
@@ -3839,11 +4069,13 @@ pub extern "C" fn vouch_robotics_verify_non_revocation_proof(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_conditional_revocation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_conditional_revocation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_conditional_revocation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3851,11 +4083,13 @@ pub extern "C" fn vouch_robotics_verify_conditional_revocation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_conditional_revocation_active(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_conditional_revocation_active(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_conditional_revocation_active(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3863,11 +4097,13 @@ pub extern "C" fn vouch_robotics_conditional_revocation_active(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_non_revocation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_non_revocation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_non_revocation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3875,11 +4111,13 @@ pub extern "C" fn vouch_robotics_verify_non_revocation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_bundle_trust(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_bundle_trust(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_bundle_trust(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3887,11 +4125,13 @@ pub extern "C" fn vouch_robotics_verify_bundle_trust(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_custody_transfer(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_custody_transfer(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_custody_transfer(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3899,11 +4139,13 @@ pub extern "C" fn vouch_robotics_verify_custody_transfer(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_custody_chain_ok(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_custody_chain_ok(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_custody_chain_ok(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3911,11 +4153,13 @@ pub extern "C" fn vouch_robotics_custody_chain_ok(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_time_quality_attestation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_time_quality_attestation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_time_quality_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3947,11 +4191,13 @@ pub extern "C" fn vouch_robotics_schedule_problem(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_autonomy_schedule(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_autonomy_schedule(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_autonomy_schedule(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -3995,11 +4241,13 @@ pub extern "C" fn vouch_robotics_integrity_attestation_hash(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_integrity_risk_attestation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_integrity_risk_attestation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_integrity_risk_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4007,11 +4255,13 @@ pub extern "C" fn vouch_robotics_verify_integrity_risk_attestation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_integrity_chain(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_integrity_chain(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_integrity_chain(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4031,11 +4281,13 @@ pub extern "C" fn vouch_robotics_integrity_authority_level(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_freshness_token(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_freshness_token(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_freshness_token(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4127,11 +4379,13 @@ pub extern "C" fn vouch_robotics_region_attenuates(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_geoscoped_grant(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_geoscoped_grant(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_geoscoped_grant(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4151,11 +4405,13 @@ pub extern "C" fn vouch_robotics_geoscope_permits(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_range_observation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_range_observation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_range_observation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4163,11 +4419,13 @@ pub extern "C" fn vouch_robotics_verify_range_observation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_count_consistent(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_count_consistent(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_count_consistent(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4175,11 +4433,13 @@ pub extern "C" fn vouch_robotics_count_consistent(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_location_confirmed(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_location_confirmed(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_location_confirmed(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4211,11 +4471,13 @@ pub extern "C" fn vouch_robotics_within_beam(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_beam_presence(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_beam_presence(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_beam_presence(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4247,11 +4509,13 @@ pub extern "C" fn vouch_robotics_reachable_two_body(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_perception_claim(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_perception_claim(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_perception_claim(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4259,11 +4523,13 @@ pub extern "C" fn vouch_robotics_verify_perception_claim(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_cross_check_perception(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_cross_check_perception(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_cross_check_perception(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4271,11 +4537,13 @@ pub extern "C" fn vouch_robotics_cross_check_perception(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_interaction_attestation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_interaction_attestation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_interaction_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4283,11 +4551,13 @@ pub extern "C" fn vouch_robotics_verify_interaction_attestation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_node_standing(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_node_standing(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_node_standing(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4343,11 +4613,13 @@ pub extern "C" fn vouch_robotics_check_presence(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_presence_attestation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_presence_attestation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_presence_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4367,11 +4639,13 @@ pub extern "C" fn vouch_robotics_provenance_attestation_id(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_provenance_chain(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_provenance_chain(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_provenance_chain(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4379,11 +4653,13 @@ pub extern "C" fn vouch_robotics_verify_provenance_chain(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_distress_attestation(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_distress_attestation(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_distress_attestation(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4391,11 +4667,13 @@ pub extern "C" fn vouch_robotics_verify_distress_attestation(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_is_quarantined(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_is_quarantined(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_is_quarantined(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4403,11 +4681,13 @@ pub extern "C" fn vouch_robotics_is_quarantined(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_trust_state_update(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_trust_state_update(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_trust_state_update(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4415,11 +4695,13 @@ pub extern "C" fn vouch_robotics_verify_trust_state_update(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_accept_trust_state_update(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_accept_trust_state_update(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_accept_trust_state_update(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4427,11 +4709,13 @@ pub extern "C" fn vouch_robotics_accept_trust_state_update(
 #[no_mangle]
 pub extern "C" fn vouch_robotics_verify_key_continuity(
     params_json: *const c_char,
+    post_quantum_json: *const c_char,
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     guard(err_out, move || {
         let params_json = cstr_in(params_json)?;
-        crate::robotics_verify_key_continuity(params_json).map_err(|e| e.to_string())
+        let post_quantum_json = cstr_in_opt(post_quantum_json)?;
+        crate::robotics_verify_key_continuity(params_json, post_quantum_json).map_err(|e| e.to_string())
     })
 }
 
@@ -4594,9 +4878,12 @@ mod tests {
             ),
         )
         .unwrap();
+        // Signed with the Ed25519 key alone, so the check opts out of the
+        // post-quantum proof.
         let req = serde_json::json!({
             "credential": signed, "issuerLog": create["log"],
             "now": "2026-11-30T00:00:00Z", "trustedRoot": [],
+            "requirePostQuantum": false,
         });
         let out: serde_json::Value =
             serde_json::from_str(&call(vouch_verify_with_did_webvh_log, &req.to_string()).unwrap())
@@ -4676,9 +4963,12 @@ mod tests {
         )
         .unwrap();
         let general = |extra: serde_json::Value| -> serde_json::Value {
+            // Every key here is Ed25519 alone, so the check opts out of the
+            // post-quantum proof.
             let mut r = serde_json::json!({
                 "credential": leaf_cred, "publicKey": b64(&leaf.public_key()),
                 "now": "2026-04-26T10:01:00Z", "clockSkewSeconds": 30,
+                "requirePostQuantum": false,
             });
             for (k, v) in extra.as_object().unwrap() {
                 r[k] = v.clone();
@@ -4788,12 +5078,17 @@ mod tests {
                 CString::new(roots).unwrap(),
             ];
             let mut err: *mut c_char = ptr::null_mut();
+            // These chains test the chain rules with Ed25519-only records:
+            // the verifier opts out of the post-quantum default.
             let out = vouch_verify_with_roots(
                 args[0].as_ptr(),
                 args[1].as_ptr(),
+                ptr::null(),
                 args[2].as_ptr(),
                 30,
                 args[3].as_ptr(),
+                ptr::null(),
+                0,
                 &mut err,
             );
             assert!(!out.is_null() && err.is_null());
@@ -4827,21 +5122,144 @@ mod tests {
         assert_eq!(top_level, 4);
     }
 
-    /// vouch_verify_with_root_keys on one credential, as a verdict object.
+    /// vouch_verify_with_root_keys on one credential, as a verdict object,
+    /// with the post-quantum opt-out: these chains are Ed25519-only.
     fn verify_root_keys(cred: &Value, key_b64: &str, roots: &Value) -> Result<Value, String> {
+        verify_root_keys_pq(cred, key_b64, roots, None, None, 0, "2026-11-10T12:00:00Z")
+    }
+
+    /// vouch_verify_with_root_keys with the ML-DSA key, the grant issuers'
+    /// ML-DSA keys and the post-quantum flag.
+    fn verify_root_keys_pq(
+        cred: &Value,
+        key_b64: &str,
+        roots: &Value,
+        mldsa_b64: Option<&str>,
+        grant_mldsa: Option<&str>,
+        require_post_quantum: i32,
+        now: &str,
+    ) -> Result<Value, String> {
         let args = [
             CString::new(cred.to_string()).unwrap(),
             CString::new(key_b64).unwrap(),
-            CString::new("2026-11-10T12:00:00Z").unwrap(),
+            CString::new(now).unwrap(),
             CString::new(roots.to_string()).unwrap(),
         ];
+        let ml = mldsa_b64.map(|k| CString::new(k).unwrap());
+        let grants = grant_mldsa.map(|k| CString::new(k).unwrap());
         let mut err: *mut c_char = ptr::null_mut();
         let out = vouch_verify_with_root_keys(
             args[0].as_ptr(),
             args[1].as_ptr(),
+            ml.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
             args[2].as_ptr(),
             30,
             args[3].as_ptr(),
+            grants.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            require_post_quantum,
+            &mut err,
+        );
+        let take = |p: *mut c_char| {
+            let s = unsafe { CStr::from_ptr(p) }.to_str().unwrap().to_owned();
+            vouch_string_free(p);
+            s
+        };
+        if out.is_null() {
+            Err(take(err))
+        } else {
+            Ok(serde_json::from_str(&take(out)).unwrap())
+        }
+    }
+
+    #[test]
+    fn the_root_paths_take_ml_dsa_keys_and_keep_the_post_quantum_default() {
+        // Every shared post-quantum default case through both root paths:
+        // with the post-quantum rule on (the default) and with the opt-out,
+        // the verdict is the case's.
+        let text = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../test-vectors/pq-default/vector.json"
+        ))
+        .unwrap();
+        let v: Value = serde_json::from_str(&text).unwrap();
+        let mut seen = 0;
+        for case in v["cases"].as_array().unwrap() {
+            let name = case["name"].as_str().unwrap();
+            let cred = &case["credential"];
+            let now = case["now"].as_str().unwrap();
+            let ed = vouch_core::keys::did_key_to_ed25519(&format!(
+                "did:key:{}",
+                case["keys"]["ed25519"].as_str().unwrap()
+            ))
+            .unwrap();
+            let key = b64(&ed);
+            let ml =
+                vouch_core::decision::mldsa_key_from_json(&case["keys"]["mldsa"]).map(|k| b64(&k));
+            for (rule, require) in [("default", 1), ("optOut", 0)] {
+                // An "error" case is refused too.
+                let want = case["expect"][rule]["valid"].as_bool().unwrap_or(false);
+                let by_keys = verify_root_keys_pq(
+                    cred,
+                    &key,
+                    &serde_json::json!({}),
+                    ml.as_deref(),
+                    None,
+                    require,
+                    now,
+                )
+                .map(|r| r["valid"] == Value::Bool(true))
+                .unwrap_or(false);
+                assert_eq!(by_keys, want, "{name} {rule} (root keys)");
+                let by_roots = verify_roots_pq(cred, &key, ml.as_deref(), require, now)
+                    .map(|r| r["valid"] == Value::Bool(true))
+                    .unwrap_or(false);
+                assert_eq!(by_roots, want, "{name} {rule} (roots)");
+            }
+            seen += 1;
+        }
+        assert!(seen >= 20);
+        // Grant keys must be ML-DSA Multikeys in a JSON object.
+        let good = &v["cases"][16]["credential"];
+        for bad in ["{\"did:x\": \"zabc\"}", "[]", "nope"] {
+            assert!(verify_root_keys_pq(
+                good,
+                "AAAA",
+                &serde_json::json!({}),
+                None,
+                Some(bad),
+                1,
+                "2026-12-28T12:01:00Z"
+            )
+            .is_err());
+        }
+    }
+
+    /// vouch_verify_with_roots with no roots, the issuer's ML-DSA key and the
+    /// post-quantum flag.
+    fn verify_roots_pq(
+        cred: &Value,
+        key_b64: &str,
+        mldsa_b64: Option<&str>,
+        require_post_quantum: i32,
+        now: &str,
+    ) -> Result<Value, String> {
+        let args = [
+            CString::new(cred.to_string()).unwrap(),
+            CString::new(key_b64).unwrap(),
+            CString::new(now).unwrap(),
+            CString::new("[]").unwrap(),
+        ];
+        let ml = mldsa_b64.map(|k| CString::new(k).unwrap());
+        let mut err: *mut c_char = ptr::null_mut();
+        let out = vouch_verify_with_roots(
+            args[0].as_ptr(),
+            args[1].as_ptr(),
+            ml.as_ref().map_or(ptr::null(), |c| c.as_ptr()),
+            args[2].as_ptr(),
+            30,
+            args[3].as_ptr(),
+            ptr::null(),
+            require_post_quantum,
             &mut err,
         );
         let take = |p: *mut c_char| {
@@ -5007,7 +5425,8 @@ mod tests {
         assert!(cases.len() >= 17);
         for case in cases {
             let name = case["name"].as_str().unwrap();
-            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"});
+            let mut opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
+                "requirePostQuantum": case["requirePostQuantum"]});
             if let Some(revoked) = case.get("revoked") {
                 opts["revoked"] = revoked.clone();
             }
@@ -5046,12 +5465,92 @@ mod tests {
     }
 
     #[test]
+    fn a_post_quantum_fleet_chain_through_the_c_abi_needs_its_mldsa_keys() {
+        use vouch_core::identity::rules_json as identity;
+        let now = "2026-11-10T12:00:00Z";
+        let create = || identity(&serde_json::json!({"fn": "create"})).unwrap()["keys"].clone();
+        let (root, device) = (create(), create());
+        let sign = |keys: &Value, what: Value| {
+            identity(&serde_json::json!({"fn": "sign", "keys": keys, "now": now, "sign": what}))
+                .unwrap()["credential"]
+                .clone()
+        };
+        let grant = sign(
+            &root,
+            serde_json::json!({"action": "read", "target": "crm", "resource": "customers",
+                "delegatee": device["did"]}),
+        );
+        let leaf = sign(
+            &device,
+            serde_json::json!({"action": "read", "target": "crm", "resource": "customers/7",
+                "parentCredential": grant}),
+        );
+        let creds = serde_json::to_string(&[grant.to_string(), leaf.to_string()]).unwrap();
+        let roots = serde_json::json!({root["did"].as_str().unwrap(): root["ed25519PublicKey"]})
+            .to_string();
+        let ml = |keys: &Value| {
+            use base64::Engine as _;
+            let raw = base64::engine::general_purpose::STANDARD
+                .decode(keys["mldsaPublicKey"].as_str().unwrap())
+                .unwrap();
+            vouch_core::multikey::encode_mldsa_public(&raw).unwrap()
+        };
+        let both = serde_json::json!({
+            root["did"].as_str().unwrap(): ml(&root),
+            device["did"].as_str().unwrap(): ml(&device),
+        });
+        let run = |opts: Value| -> Value {
+            let mut opts = opts;
+            opts["nowIso"] = Value::String(now.into());
+            serde_json::from_str(
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &creds,
+                    &roots,
+                    &opts.to_string(),
+                )
+                .unwrap(),
+            )
+            .unwrap()
+        };
+        let good = run(serde_json::json!({"mldsaKeys": both}));
+        assert_eq!(good["ok"], Value::Bool(true), "{good}");
+        let none = run(serde_json::json!({}));
+        assert_eq!(none["ok"], Value::Bool(false));
+        assert_eq!(none["reason"], "credential 0 needs an ML-DSA key");
+        // The ML-DSA proof stripped from the leaf: refused, even with the
+        // opt-out, while the device's key is known.
+        let mut cut = leaf.clone();
+        cut["proof"] = leaf["proof"][0].clone();
+        let stripped = serde_json::to_string(&[grant.to_string(), cut.to_string()]).unwrap();
+        for require in [true, false] {
+            let opts = serde_json::json!({"nowIso": now, "mldsaKeys": both,
+                "requirePostQuantum": require});
+            let r: Value = serde_json::from_str(
+                &call3(
+                    vouch_verify_delegated_chain,
+                    &stripped,
+                    &roots,
+                    &opts.to_string(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(r["ok"], Value::Bool(false), "require {require}");
+        }
+    }
+
+    #[test]
     fn fleet_chains_through_the_c_abi_match_the_shared_cases() {
         let v = flat();
         assert!(v["fleet"].as_array().unwrap().len() >= 12);
-        let opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z"}).to_string();
         for case in v["fleet"].as_array().unwrap() {
             let name = case["name"].as_str().unwrap();
+            // The shared chains carry the Ed25519 proof alone.
+            assert_eq!(case["requirePostQuantum"], Value::Bool(false), "{name}");
+            let opts = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
+                "requirePostQuantum": false})
+            .to_string();
             let texts: Vec<String> = case["credentials"]
                 .as_array()
                 .unwrap()
@@ -5121,7 +5620,7 @@ mod tests {
                     // A revoked device, and a leaf policy the leaf does not meet.
                     let device = case["credentials"][1]["issuer"].as_str().unwrap();
                     let revoked = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
-                        "revoked": [device]})
+                        "revoked": [device], "requirePostQuantum": false})
                     .to_string();
                     let r: Value = serde_json::from_str(
                         &call3(vouch_verify_delegated_chain, &creds, &roots, &revoked).unwrap(),
@@ -5132,7 +5631,7 @@ mod tests {
                         format!("credential 1 issuer '{device}' is revoked")
                     );
                     let policy = serde_json::json!({"nowIso": "2026-11-10T12:00:00Z",
-                        "requireAction": "write"})
+                        "requireAction": "write", "requirePostQuantum": false})
                     .to_string();
                     let r: Value = serde_json::from_str(
                         &call3(vouch_verify_delegated_chain, &creds, &roots, &policy).unwrap(),
@@ -5160,6 +5659,9 @@ mod tests {
             "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"checkStatus\": \"no\"}",
             "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"requireAction\": null}",
             "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"statusLists\": []}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"requirePostQuantum\": \"no\"}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"mldsaKeys\": []}",
+            "{\"nowIso\": \"2026-11-10T12:00:00Z\", \"mldsaKeys\": {\"did:key:z6Mk\": \"zAbc\"}}",
         ] {
             assert!(
                 call3(vouch_verify_delegated_chain, creds, "{}", bad).is_err(),
@@ -5386,6 +5888,8 @@ mod tests {
             .as_str()
             .unwrap()
             .to_string();
+        // The vector's lease carries the Ed25519 proof alone: the opt-out.
+        let classical = Some(r#"{"requirePostQuantum": false}"#.to_string());
         assert_eq!(
             crate::robotics_verify_lease(
                 expired.clone(),
@@ -5393,7 +5897,8 @@ mod tests {
                 None,
                 None,
                 Some(robot_did.clone()),
-                robot_did.clone()
+                robot_did.clone(),
+                classical.clone()
             )
             .unwrap(),
             "null"
@@ -5404,7 +5909,8 @@ mod tests {
             Some(String::new()),
             None,
             Some(robot_did.clone()),
-            robot_did.clone()
+            robot_did.clone(),
+            classical.clone()
         )
         .is_err());
         assert_ne!(
@@ -5414,7 +5920,8 @@ mod tests {
                 Some("2026-01-01T00:30:00Z".into()),
                 None,
                 Some(robot_did.clone()),
-                robot_did.clone()
+                robot_did.clone(),
+                classical.clone()
             )
             .unwrap(),
             "null"
@@ -5431,8 +5938,15 @@ mod tests {
             let p = CString::new(params).unwrap();
             let o = CString::new(op.clone()).unwrap();
             let r = CString::new(robot.clone()).unwrap();
+            let pq = CString::new(r#"{"requirePostQuantum": false}"#).unwrap();
             let mut err: *mut c_char = ptr::null_mut();
-            let out = vouch_robotics_authorize_access(p.as_ptr(), o.as_ptr(), r.as_ptr(), &mut err);
+            let out = vouch_robotics_authorize_access(
+                p.as_ptr(),
+                o.as_ptr(),
+                r.as_ptr(),
+                pq.as_ptr(),
+                &mut err,
+            );
             let take = |q: *mut c_char| {
                 let s = unsafe { CStr::from_ptr(q) }.to_str().unwrap().to_owned();
                 vouch_string_free(q);
@@ -5481,14 +5995,14 @@ mod tests {
 
 /// Decide whether to accept a credential, as the reference verifier decides
 /// it, with everything the caller fetched in one JSON request:
-/// {"credential", "now", "clockSkewSeconds", "publicKey", "mldsa44PublicKey",
-/// "trustedKeys", "resolvedKeys", "mldsa44Keys", "documents", "didLogs",
+/// {"credential", "now", "clockSkewSeconds", "publicKey", "mldsaPublicKey",
+/// "trustedKeys", "resolvedKeys", "mldsaKeys", "documents", "didLogs",
 /// "didLogsB64", "seenVersionIds", "limits", "logNow", "trustedRoot",
 /// "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
 /// "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns JSON
 /// {"valid", "reason", "passport", "replay": {"key", "expiresAt",
 /// "singleUse"}, "didLogVersions", "didLogErrors"}. NULL (with *err_out set)
-/// on a malformed request; an error starting "missing_mldsa44_key" when the
+/// on a malformed request; an error starting "missing_mldsa_key" when the
 /// caller handed over the issuer's Ed25519 key for a post-quantum proof and
 /// no ML-DSA-44 key is known. did:webvh logs are checked against the system
 /// clock unless the request gives logNow.
@@ -5554,7 +6068,7 @@ pub extern "C" fn vouch_replay_identity(
 /// "intent", "now", "validFrom", "validSeconds", "reputationScore",
 /// "delegationChain", "parentCredential", "credentialId",
 /// "credentialStatus", "verificationMethod", "ed25519Seed" (base64),
-/// "postQuantum", "mldsa44SecretKey", "mldsa44PublicKey",
+/// "postQuantum", "mldsaSecretKey", "mldsaPublicKey",
 /// "slhdsa128SecretKey" (base64)}. With postQuantum the credential carries a
 /// proof set: the Ed25519 proof and one proof per post-quantum key. Returns
 /// the signed credential (JSON). With "prepare": true and no key, returns
@@ -5788,7 +6302,7 @@ pub extern "C" fn vouch_delegation_links(
 
 /// Check the proofs of a parent grant or grant chain with the keys at hand,
 /// as signing under it does: {"parentCredential", "now", "documents"?,
-/// "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+/// "resolvedKeys"?, "mldsaKeys"?, "slhdsa128Keys"?} to {"refusal",
 /// "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
 #[no_mangle]
 pub extern "C" fn vouch_check_parent_grants(
@@ -5841,16 +6355,25 @@ pub extern "C" fn vouch_validate_delegation_chain(
 // Post-quantum keys and the proof set (the functions WASM and UniFFI export)
 // ---------------------------------------------------------------------------
 
-/// Generate an ML-DSA-44 key pair. Returns JSON {secret_b64, public_b64,
+/// Generate an ML-DSA key pair of a level: "ML-DSA-44", "ML-DSA-65" or
+/// "ML-DSA-87" (NULL is ML-DSA-44). Returns JSON {secret_b64, public_b64,
 /// multikey}.
 #[no_mangle]
-pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_char {
+pub extern "C" fn vouch_generate_mldsa(
+    level: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
     // The answer holds the secret key: written into an exact buffer, every
     // copy wiped.
     guard_secret(err_out, move || {
         use zeroize::Zeroize;
-        let mut kp = core::generate_mldsa44().map_err(|e| e.to_string())?;
-        let multikey = vouch_core::multikey::encode_mldsa44_public(&kp.public_key);
+        let level = if level.is_null() {
+            None
+        } else {
+            Some(cstr_in(level)?)
+        };
+        let mut kp = core::generate_mldsa(level).map_err(|e| e.to_string())?;
+        let multikey = vouch_core::multikey::encode_mldsa_public(&kp.public_key);
         let mut out = serde_json::Map::new();
         out.insert(
             "secret_b64".into(),
@@ -5869,10 +6392,12 @@ pub extern "C" fn vouch_generate_mldsa44(err_out: *mut *mut c_char) -> *mut c_ch
     })
 }
 
-/// Sign raw bytes with an ML-DSA-44 key (FIPS 204). Every argument is base64;
-/// returns the signature, base64.
+/// Sign raw bytes with an ML-DSA key (FIPS 204; the key's length says its
+/// level). Every argument is base64; returns the signature, base64. The
+/// signature carries the fixed context "vouch-raw-v1", so it never checks as
+/// a credential proof; vouch_mldsa_verify checks it.
 #[no_mangle]
-pub extern "C" fn vouch_mldsa44_sign(
+pub extern "C" fn vouch_mldsa_sign(
     secret_b64: *const c_char,
     public_b64: *const c_char,
     message_b64: *const c_char,
@@ -5882,7 +6407,7 @@ pub extern "C" fn vouch_mldsa44_sign(
         let mut secret = unb64_secret(&cstr_in_secret(secret_b64)?)?;
         let public = unb64(&cstr_in(public_b64)?)?;
         let message = unb64(&cstr_in(message_b64)?)?;
-        Ok(b64(&core::mldsa44_sign(
+        Ok(b64(&core::mldsa_sign(
             std::mem::take(&mut *secret),
             public,
             message,
@@ -5891,10 +6416,10 @@ pub extern "C" fn vouch_mldsa44_sign(
     })
 }
 
-/// Verify an ML-DSA-44 signature. Every argument is base64; returns
-/// "true"/"false".
+/// Verify an ML-DSA signature (the key's length says its level). Every
+/// argument is base64; returns "true"/"false".
 #[no_mangle]
-pub extern "C" fn vouch_mldsa44_verify(
+pub extern "C" fn vouch_mldsa_verify(
     public_b64: *const c_char,
     message_b64: *const c_char,
     signature_b64: *const c_char,
@@ -5905,7 +6430,7 @@ pub extern "C" fn vouch_mldsa44_verify(
         let message = unb64(&cstr_in(message_b64)?)?;
         let signature = unb64(&cstr_in(signature_b64)?)?;
         Ok(bool_str(
-            core::mldsa44_verify(public, message, signature).map_err(|e| e.to_string())?,
+            core::mldsa_verify(public, message, signature).map_err(|e| e.to_string())?,
         ))
     })
 }
@@ -6017,26 +6542,39 @@ pub extern "C" fn vouch_live_pass_authority_problem(
 /// - "justificationDigest" {justification} to {digest};
 /// - "buildEscrowReceipt" {escrowSeed (base64), escrowDid,
 ///   escrowVerificationMethod, agentDid, committedDigest, depositedAt,
-///   credentialId} to the signed receipt;
-/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64)} to {valid,
-///   subject};
+///   credentialId, mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the
+///   signed receipt;
+/// - "verifyEscrowReceipt" {receipt, escrowPublicKey (base64),
+///   escrowMldsaPublicKey?, requirePostQuantum?} to {valid, subject};
+/// - every builder with a seed signs post-quantum by default: it needs the
+///   signer's "mldsaSecretKey" and "mldsaPublicKey" (standard base64, both
+///   or neither) and adds the ML-DSA proof beside the Ed25519 one;
+///   "postQuantum": false signs with the Ed25519 key alone;
+/// - every check needs the ML-DSA proofs by default: "mldsaPublicKey" and
+///   "escrowMldsaPublicKey" are the agent's and the escrow's ML-DSA keys
+///   (Multikey, "u" base64url), and a record whose ML-DSA key is given always
+///   needs its proof; "requirePostQuantum": false accepts a record with the
+///   Ed25519 proof alone from a signer whose ML-DSA key is not given;
 /// - "signReasonedAction" {seed (base64), issuerDid, verificationMethod,
 ///   intent, justification, validFrom, credentialId, includeReasoning?,
-///   sealedAt?, escrowReceipt?} to the credential (the justification's
-///   "intent" must be this intent, else an error whose message names
+///   sealedAt?, escrowReceipt?, mldsaSecretKey?, mldsaPublicKey?,
+///   postQuantum?} to the credential (the justification's "intent" must be
+///   this intent, else an error whose message names
 ///   "justification_intent_mismatch");
 /// - "checkReasonedAction" {credential, publicKey (base64), escrowPublicKey?,
-///   requireEscrow, now?, clockSkewSeconds?} to {reason} (null when it
+///   requireEscrow, now?, clockSkewSeconds?, mldsaPublicKey?,
+///   escrowMldsaPublicKey?, requirePostQuantum?} to {reason} (null when it
 ///   verifies; with "now" the seal times are also checked against it);
 /// - "pulseWindow" {lastPulse, intervalSeconds, execTime} to {inWindow,
 ///   inGap, secondsIntoWindow};
 /// - "defaultRequirement" {tier} to {requireFreshSeal, maxAgeSeconds};
 /// - "verifyIntentFreshness" {credential, tier, lastPulse} to {reason};
 /// - "recheckIntentFreshness" {credential, tier, lastPulse, now,
-///   clockSkewSeconds, escrowPublicKey?} to {reason};
+///   clockSkewSeconds, escrowPublicKey?, escrowMldsaPublicKey?,
+///   requirePostQuantum?} to {reason};
 /// - "resealIntent" {seed, issuerDid, verificationMethod, intent, anchors,
-///   commitmentLevel?, now, credentialId, includeReasoning?} to the
-///   credential.
+///   commitmentLevel?, now, credentialId, includeReasoning?,
+///   mldsaSecretKey?, mldsaPublicKey?, postQuantum?} to the credential.
 ///
 /// NULL (with *err_out set) on a malformed request.
 #[no_mangle]
@@ -6104,8 +6642,8 @@ pub extern "C" fn vouch_status_list_rules(
 /// {"op": "hashData" | "legacyDigest" | "contentDigest" | "prepare" | "attach"
 /// | "verify" | "verifySet" | "proofSuites" | "decodeProofValue" |
 /// "multikeyDecode" | "multikeyEncode" | "ed25519KeyProblem" |
-/// "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
-/// "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
+/// "ed25519SignatureProblem" | "ed25519Verify" | "mldsaKeysMatch" |
+/// "mldsaPublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
 /// "documentPublishes", ...} to that rule's JSON answer (bytes in standard
 /// base64). A refusal is NULL with *err_out set to the reference's words; a key
 /// or signature the strict Ed25519 rules refuse starts "Ed25519 public key "
@@ -6719,10 +7257,18 @@ mod decision_abi_tests {
             "ed25519Seed": STANDARD.encode([1u8; 32]),
         });
         let cred = call(vouch_issue_credential, &request.to_string()).unwrap();
-        let decision = serde_json::json!({
+        // The credential carries the Ed25519 proof alone: the default
+        // refuses it, and the opt-out takes it.
+        let mut decision = serde_json::json!({
             "credential": serde_json::from_str::<serde_json::Value>(&cred).unwrap(),
             "now": "2026-05-01T12:01:00Z",
         });
+        let refused: serde_json::Value =
+            serde_json::from_str(&call(vouch_verify_decision, &decision.to_string()).unwrap())
+                .unwrap();
+        assert_eq!(refused["valid"], false);
+        assert_eq!(refused["reason"], "a post-quantum proof is required");
+        decision["requirePostQuantum"] = serde_json::json!(false);
         let out: serde_json::Value =
             serde_json::from_str(&call(vouch_verify_decision, &decision.to_string()).unwrap())
                 .unwrap();
@@ -6890,49 +7436,44 @@ mod wave4_abi_tests {
         let mut err: *mut c_char = ptr::null_mut();
         let ed = json(&take(vouch_generate_ed25519(&mut err), err).unwrap());
         let mut err: *mut c_char = ptr::null_mut();
-        let ml = json(&take(vouch_generate_mldsa44(&mut err), err).unwrap());
+        let ml = json(&take(vouch_generate_mldsa(ptr::null(), &mut err), err).unwrap());
         (ed, ml)
     }
 
     #[test]
-    fn mldsa44_keys_sign_and_verify() {
+    fn mldsa_keys_sign_and_verify() {
         let (_, ml) = keys();
         let secret = ml["secret_b64"].as_str().unwrap();
         let public = ml["public_b64"].as_str().unwrap();
-        assert!(ml["multikey"].as_str().unwrap().starts_with('z'));
+        // ML-DSA Multikeys are written in base64url, as in the W3C draft.
+        assert!(ml["multikey"].as_str().unwrap().starts_with('u'));
         let message = STANDARD.encode(b"hello");
-        let sig = three(vouch_mldsa44_sign, secret, public, &message).unwrap();
+        let sig = three(vouch_mldsa_sign, secret, public, &message).unwrap();
         assert_eq!(
-            three(vouch_mldsa44_verify, public, &message, &sig).unwrap(),
+            three(vouch_mldsa_verify, public, &message, &sig).unwrap(),
             "true"
         );
         let other = STANDARD.encode(b"hellp");
         assert_eq!(
-            three(vouch_mldsa44_verify, public, &other, &sig).unwrap(),
+            three(vouch_mldsa_verify, public, &other, &sig).unwrap(),
             "false"
         );
         let mut bad = STANDARD.decode(&sig).unwrap();
         bad[0] ^= 1;
         assert_eq!(
-            three(
-                vouch_mldsa44_verify,
-                public,
-                &message,
-                &STANDARD.encode(bad)
-            )
-            .unwrap(),
+            three(vouch_mldsa_verify, public, &message, &STANDARD.encode(bad)).unwrap(),
             "false"
         );
         // A secret key that is not this public key's is refused before signing.
         let (_, other_ml) = keys();
         assert!(three(
-            vouch_mldsa44_sign,
+            vouch_mldsa_sign,
             other_ml["secret_b64"].as_str().unwrap(),
             public,
             &message
         )
         .is_err());
-        assert!(three(vouch_mldsa44_sign, "not base64!", public, &message).is_err());
+        assert!(three(vouch_mldsa_sign, "not base64!", public, &message).is_err());
     }
 
     #[test]
@@ -7051,12 +7592,18 @@ mod wave4_abi_tests {
         };
         let agent = STANDARD.encode(hex(vector["public_key_hex"].as_str().unwrap()));
         let escrow = STANDARD.encode(hex(vector["escrow_public_key_hex"].as_str().unwrap()));
+        // Each record carries two proofs: Ed25519 and ML-DSA-44.
+        let (agent_ml, escrow_ml) = (
+            &vector["mldsa_public_key"],
+            &vector["escrow_mldsa_public_key"],
+        );
         for case in vector["cases"].as_array().unwrap() {
             let fresh = one(
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "recheckIntentFreshness", "credential": case["credential"],
                     "tier": case["tier"], "lastPulse": case["last_pulse"], "now": case["now"],
                     "clockSkewSeconds": 30, "escrowPublicKey": escrow,
+                    "escrowMldsaPublicKey": escrow_ml,
                     // The vector's ages are the reference ones, opted into.
                     "requirement": one(vouch_reasoning_rules, &serde_json::json!(
                         {"fn": "referenceRequirement", "tier": case["tier"]}).to_string())
@@ -7074,6 +7621,7 @@ mod wave4_abi_tests {
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "checkReasonedAction", "credential": case["credential"],
                     "publicKey": agent, "escrowPublicKey": escrow, "requireEscrow": false,
+                    "mldsaPublicKey": agent_ml, "escrowMldsaPublicKey": escrow_ml,
                     "now": case["now"], "clockSkewSeconds": 30})
                 .to_string(),
             )
@@ -7110,12 +7658,15 @@ mod wave4_abi_tests {
                 &serde_json::json!({"fn": "signReasonedAction", "seed": vector["seed_b64"],
                     "issuerDid": vector["did"], "verificationMethod": vector["verification_method"],
                     "intent": case["intent"], "justification": case["justification"],
-                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1"})
+                    "validFrom": vector["signed_at"], "credentialId": "urn:uuid:1",
+                    "mldsaSecretKey": vector["mldsa_secret_key_b64"],
+                    "mldsaPublicKey": vector["mldsa_public_key_b64"]})
                 .to_string(),
             );
             match case["expected_reason"].as_str() {
                 None => {
                     let signed = json(&signed.unwrap());
+                    assert_eq!(signed["proof"].as_array().map(Vec::len), Some(2), "{name}");
                     let block = &signed["credentialSubject"]["justification"];
                     assert_eq!(
                         block["commitment"]["digest"], case["expected_digest"],
@@ -7129,7 +7680,7 @@ mod wave4_abi_tests {
 
     #[test]
     fn reasoning_rules_sign_reseal_and_refuse_malformed_requests() {
-        let (ed, _) = keys();
+        let (ed, ml) = keys();
         let did = ed["did_key"].as_str().unwrap();
         let intent =
             serde_json::json!({"action": "transfer", "target": "bank", "resource": "acct/1"});
@@ -7142,7 +7693,8 @@ mod wave4_abi_tests {
             vouch_reasoning_rules,
             &serde_json::json!({"fn": "resealIntent", "seed": ed["seed_b64"], "issuerDid": did,
                 "verificationMethod": format!("{did}#key-1"), "intent": intent, "anchors": [json(&anchor)],
-                "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002"})
+                "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000002",
+                "mldsaSecretKey": ml["secret_b64"], "mldsaPublicKey": ml["public_b64"]})
             .to_string(),
         )
         .unwrap();
@@ -7150,12 +7702,22 @@ mod wave4_abi_tests {
             one(
                 vouch_reasoning_rules,
                 &serde_json::json!({"fn": "checkReasonedAction", "credential": json(cred),
-                    "publicKey": ed["public_b64"], "requireEscrow": false})
+                    "publicKey": ed["public_b64"], "requireEscrow": false,
+                    "mldsaPublicKey": ml["multikey"]})
                 .to_string(),
             )
             .unwrap()
         };
         assert!(json(&check(&resealed))["reason"].is_null());
+        // The Ed25519 proof alone is refused by default.
+        let mut alone = json(&resealed);
+        alone["proof"] = alone["proof"][0].clone();
+        assert_eq!(json(&check(&alone.to_string()))["reason"], "invalid_proof");
+        // Signing with no ML-DSA key is refused unless the caller opts out.
+        let unsigned = serde_json::json!({"fn": "resealIntent", "seed": ed["seed_b64"],
+            "issuerDid": did, "verificationMethod": format!("{did}#key-1"), "intent": intent,
+            "anchors": [json(&anchor)], "now": "2026-12-04T00:00:00Z", "credentialId": "urn:uuid:3"});
+        assert!(one(vouch_reasoning_rules, &unsigned.to_string()).is_err());
         let tampered = resealed.replace("acct/1", "acct/2");
         assert!(json(&check(&tampered))["reason"].is_string());
         let window = one(

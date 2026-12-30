@@ -29,7 +29,7 @@ fn request(folder: &str, did: &Value, args: &Value) -> Value {
             "vitals_dirs" => "vitalsDirs",
             "live_passes" => "livePasses",
             "log_public_key" => "logPublicKey",
-            "mldsa44_keys" => "mldsa44Keys",
+            "mldsa_keys" => "mldsaKeys",
             other => other,
         };
         let value = if PATHS.contains(&name) {

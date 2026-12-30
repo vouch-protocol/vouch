@@ -162,7 +162,7 @@ class Proposal:
 def make_party(domain: str):
     """Generate an identity for one party and wrap it in a Signer."""
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 
 def _multibase(raw: bytes) -> str:
@@ -531,8 +531,15 @@ def load_model_with_provenance(robot, robot_did, public_key, *, weights_hash, co
         safety_policy=digest(b"factory-floor-safety-policy-v3"),
         config=config,
         version="7b",
+        post_quantum=True,
     )
-    ok, subject = verify_provenance_attestation(attestation, {robot_did: public_key}, config=config)
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    ok, subject = verify_provenance_attestation(
+        attestation,
+        {robot_did: public_key},
+        config=config,
+        mldsa_keys={robot_did: robot.public_key_mldsa_multikey()},
+    )
     return ok, attestation, subject
 
 

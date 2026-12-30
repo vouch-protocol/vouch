@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -27,6 +28,7 @@ func (n notYet) skip(t *testing.T) {
 }
 
 func TestAgentCardVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Cases []*struct {
 			guardCase
@@ -68,7 +70,7 @@ func TestAgentCardVector(t *testing.T) {
 	}
 	for _, given := range vector.Unreadable {
 		t.Run("unreadable "+given.Name, func(t *testing.T) {
-			p, err := Parse([]byte(given.Policy), "<vector>", func(string) string { return "" })
+			p, err := Parse([]byte(given.Policy), filepath.Join(t.TempDir(), "vouch-policy.json"), func(string) string { return "" })
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -84,6 +86,7 @@ func TestAgentCardVector(t *testing.T) {
 }
 
 func TestOpenAIToolCallVector(t *testing.T) {
+	realPQDefaults(t)
 	type openaiCase struct {
 		guardCase
 		notYet
@@ -180,6 +183,7 @@ func (r *hasuraRoles) mapping() signer.RoleMapping {
 }
 
 func TestHasuraVector(t *testing.T) {
+	realPQDefaults(t)
 	var vector struct {
 		Hasura []*struct {
 			guardCase

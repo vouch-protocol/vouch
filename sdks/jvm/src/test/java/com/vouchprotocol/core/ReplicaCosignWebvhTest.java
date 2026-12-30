@@ -156,9 +156,10 @@ class ReplicaCosignWebvhTest {
         AgentIdentity.SignOptions under = new AgentIdentity.SignOptions().parentCredential(grant);
         String action = copy.sign("read", "crm", "customers/7", under);
         AgentIdentity verifier = AgentIdentity.create(null);
-        verifier.trust(parent.did(), parent.publicKeyB64());
-        verifier.trust(copy.did(), copy.publicKeyB64());
+        verifier.trust(parent.did(), parent.publicKeyB64(), parent.mldsaPublicKeyB64());
+        verifier.trust(copy.did(), copy.publicKeyB64(), copy.mldsaPublicKeyB64());
         assertTrue(verifier.verify(action));
+        assertEquals(2, ((List<?>) JsonReader.objectStrict(action).get("proof")).size());
         // The replica remembers its grant: it signs under it with nothing given.
         assertTrue(verifier.verify(copy.sign("read", "crm", "customers/8")));
         assertThrows(RuntimeException.class, () -> copy.sign("read", "crm", "salaries/8"));
@@ -170,8 +171,14 @@ class ReplicaCosignWebvhTest {
                 "customers", new AgentIdentity.DelegateOptions().parentCredential(grant)));
         assertTrue(onward.getMessage().contains("replica_chain_too_long"), onward.getMessage());
         assertThrows(RuntimeException.class, () -> other.sign("read", "crm", "customers/7", under));
-        assertFalse(Vouch.verifyProof(grant.replace("\"customers\"", "\"salaries\""), parent.publicKeyB64()));
-        assertFalse(Vouch.verifyProof(grant, copy.publicKeyB64()));
+        assertTrue(AgentIdentity.verifyWith(grant, parent.publicKeyB64(), parent.mldsaPublicKeyB64()));
+        assertFalse(AgentIdentity.verifyWith(grant.replace("\"customers\"", "\"salaries\""), parent.publicKeyB64(),
+                parent.mldsaPublicKeyB64()));
+        assertFalse(AgentIdentity.verifyWith(grant, copy.publicKeyB64(), copy.mldsaPublicKeyB64()));
+        assertFalse(AgentIdentity.verifyWith(grant, parent.publicKeyB64(), copy.mldsaPublicKeyB64()), "wrong ML-DSA key");
+        // Told to, the grant carries the Ed25519 proof alone.
+        String classical = parent.issueReplica("read", "crm", "customers", new ReplicaOptions().postQuantum(false)).getValue();
+        assertEquals("eddsa-jcs-2022", map(JsonReader.objectStrict(classical).get("proof")).get("cryptosuite"));
     }
 
     @Test
@@ -208,11 +215,14 @@ class ReplicaCosignWebvhTest {
         AgentIdentity local = AgentIdentity.create(null);
         byte[] localSeed = Base64.getDecoder().decode(local.seedB64());
         AgentIdentity held = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()), in -> sign(localSeed, in));
-        Map.Entry<AgentIdentity, String> made = held.issueReplica("read", "crm", "customers");
+        // A key held elsewhere signs the grant with the Ed25519 key alone, once told to.
+        RuntimeException pq = assertThrows(RuntimeException.class, () -> held.issueReplica("read", "crm", "customers"));
+        assertTrue(pq.getMessage().contains("postQuantum(false)"), pq.getMessage());
+        Map.Entry<AgentIdentity, String> made = held.issueReplica("read", "crm", "customers", new ReplicaOptions().postQuantum(false));
         assertTrue(Vouch.verifyProof(made.getValue(), local.publicKeyB64()));
         AgentIdentity bad = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()), in -> sign(seed(5), in));
-        assertThrows(RuntimeException.class,
-                () -> bad.issueReplica("read", "crm", "customers", new ReplicaOptions().replica(made.getKey())));
+        assertThrows(RuntimeException.class, () -> bad.issueReplica("read", "crm", "customers",
+                new ReplicaOptions().replica(made.getKey()).postQuantum(false)));
     }
 
     // -- Live authority co-signs ----------------------------------------------

@@ -756,7 +756,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "robotDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": true,
@@ -804,7 +805,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "robotDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,
@@ -856,7 +858,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "robotDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,
@@ -875,7 +878,8 @@
      "subjectDid": "did:web:scope-robot.example.com",
      "maxForceNN": 20,
      "maxSpeedMps": 0.5,
-     "validFrom": "2026-01-01T00:00:00Z"
+     "validFrom": "2026-01-01T00:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -921,7 +925,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "subjectDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "maxForceN": 20.0,
@@ -969,7 +974,8 @@
     "publicKey": "W2SJycf9Dc9QVF58FkiG70BJHsBsfxsSMEF5foEXU14=",
     "issuerDid": "did:web:scope-authority.example.com",
     "subjectDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -1013,7 +1019,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "subjectDid": "did:web:other.example",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -1057,7 +1064,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "subjectDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -1099,7 +1107,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "subjectDid": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -1111,7 +1120,8 @@
     "params": {
      "issuerDid": "did:web:scope-authority.example.com",
      "subjectDid": "did:web:scope-robot.example.com",
-     "validFrom": "2026-01-01T00:00:00Z"
+     "validFrom": "2026-01-01T00:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -1242,7 +1252,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "expectedRobot": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "id": "did:web:scope-robot.example.com",
@@ -1293,7 +1304,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "expectedRobot": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -1334,7 +1346,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "expectedRobot": "did:web:scope-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -1395,7 +1408,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": true
   },
@@ -1456,7 +1470,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": false
   },
@@ -1513,7 +1528,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": false
   },
@@ -1566,7 +1582,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": false
   },
@@ -1583,7 +1600,8 @@
       "maxForceNN": 20
      },
      "validFrom": "2026-01-01T00:00:00Z",
-     "validUntil": "2026-01-01T01:00:00Z"
+     "validUntil": "2026-01-01T01:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -1602,7 +1620,8 @@
       "maxForceN": 20.0
      },
      "validFrom": "2026-01-01T00:00:00Z",
-     "validUntill": "2026-01-01T01:00:00Z"
+     "validUntill": "2026-01-01T01:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -1622,7 +1641,8 @@
      },
      "validFrom": "2026-01-01T00:00:00Z",
      "validUntil": "2026-01-01T01:00:00Z",
-     "parentLeaseid": "lease-1"
+     "parentLeaseid": "lease-1",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -1642,7 +1662,8 @@
      },
      "validFrom": "2026-01-01T00:00:00Z",
      "validUntil": "2026-01-01T01:00:00Z",
-     "maxForceNN": 1
+     "maxForceNN": 1,
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -1661,7 +1682,8 @@
       "maxForceN": 20.0
      },
      "validFrom": "2026-01-01T00:00:00Z",
-     "validUntil": ""
+     "validUntil": "",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -1680,7 +1702,8 @@
       "maxForceN": 20.0
      },
      "validFrom": "soon",
-     "validUntil": "2026-01-01T01:00:00Z"
+     "validUntil": "2026-01-01T01:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -2314,7 +2337,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "id": "did:web:scope-robot.example.com",
@@ -2426,7 +2450,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -2519,7 +2544,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -2615,7 +2641,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -2711,7 +2738,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -2807,7 +2835,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -2902,7 +2931,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3002,7 +3032,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "id": "did:web:scope-child-robot.example.com",
@@ -3118,7 +3149,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3218,7 +3250,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3312,7 +3345,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3409,7 +3443,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3504,7 +3539,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3605,7 +3641,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3705,7 +3742,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3806,7 +3844,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3899,7 +3938,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -3989,7 +4029,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -4082,7 +4123,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -4178,7 +4220,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -4274,7 +4317,8 @@
       }
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -4328,7 +4372,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -4380,7 +4425,8 @@
       "did:web:scope-authority.example.com": "4v4qObcyZkKCfW2C1JdiLNbCl_54Jw6qQ2sB8Ia288s"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -4406,7 +4452,8 @@
       "maxForceNN": 20
      },
      "created": "2026-01-01T00:00:00Z",
-     "validSeconds": 3600
+     "validSeconds": 3600,
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -4434,7 +4481,8 @@
       "maxForceN": 1
      },
      "created": "2026-01-01T00:00:00Z",
-     "validSeconds": 3600
+     "validSeconds": 3600,
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -5196,7 +5244,8 @@
      "robotDid": "did:web:scope-robot.example.com",
      "seenNonces": []
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": true,
@@ -5279,7 +5328,8 @@
      "robotDid": "did:web:scope-robot.example.com",
      "seenNonces": []
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,
@@ -5363,7 +5413,8 @@
      "robotDid": "did:web:scope-robot.example.com",
      "seenNonces": []
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,
@@ -5387,7 +5438,8 @@
      ],
      "zonee": "bay-A",
      "grantedAt": "2026-01-01T00:00:00Z",
-     "validUntil": "2026-01-01T01:00:00Z"
+     "validUntil": "2026-01-01T01:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -5404,7 +5456,8 @@
      "operation": "open",
      "requestedAt": "2026-01-01T00:01:30Z",
      "nonce": "n-1",
-     "zonee": "lab-1"
+     "zonee": "lab-1",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },
@@ -5451,7 +5504,8 @@
      "operatorDid": "did:web:scope-operator.example.com"
     },
     "operatorPublicKey": "/sFChnP2r+iSZLOAc0SuiyadElpQOFUgJofbWnEoV58=",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": null
   },
@@ -5530,7 +5584,8 @@
      "robotDid": "did:web:scope-robot.example.com",
      "seenNonces": []
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,
@@ -7138,7 +7193,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "subjectDID": "did:web:scope-other-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -7181,7 +7237,8 @@
     },
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDID": "did:web:scope-authority.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -7230,7 +7287,8 @@
     "publicKey": "4v4qObcyZkKCfW2C1JdiLNbCl/54Jw6qQ2sB8Ia288s=",
     "issuerDid": "did:web:scope-authority.example.com",
     "robotDID": "did:web:scope-other-robot.example.com",
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -7313,7 +7371,8 @@
       "did:web:scope-authority.example.com"
      ]
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -7400,7 +7459,8 @@
       "maxSpeedNearHumansMps": 0.25
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "error": true
   },
@@ -7420,7 +7480,8 @@
       "maxSpeedMps": 0.5,
       "maxSpeedNearHumansMps": 0.25
      },
-     "validFrom": "2026-01-01T00:00:00Z"
+     "validFrom": "2026-01-01T00:00:00Z",
+     "postQuantum": false
     },
     "now": "2026-01-01T00:02:00Z"
    },

@@ -11,6 +11,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.Arrays;
+import java.util.Base64;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -81,7 +83,7 @@ class JobGuardTest {
                     .get("resource");
             cardId = resource.substring("job:".length());
             Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                    + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+                    + owner.did() + "\"],\"keys\":" + PinnedKeys.text(owner, agent) + "},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).audit(audit)
                     .log((line, d) -> { });
@@ -116,9 +118,16 @@ class JobGuardTest {
     /** The card for a body, signed by the owner as a root grant, as {@code jobCard} signs it. */
     static String issueCard(AgentIdentity owner, String agentDid, String body, String storeId) {
         String now = Job.time(Instant.now());
-        Map<String, Object> issued = rule("job.issue", "body", JsonReader.objectStrict(body), "cardId",
+        List<Object> asked = new ArrayList<>(Arrays.asList("body", JsonReader.objectStrict(body), "cardId",
                 Job.newIds().get("cardId"), "storeId", storeId, "nowIso", now, "ownerDid", owner.did(), "agentDid",
-                agentDid, "target", "acme-dev");
+                agentDid, "target", "acme-dev"));
+        // An owner with an ML-DSA key names it on the card and signs with both.
+        boolean both = owner.mldsaPublicKeyB64() != null;
+        if (both) {
+            asked.add("mldsaPublicKey");
+            asked.add(Multikey.encodeMldsaPublic(Base64.getDecoder().decode(owner.mldsaPublicKeyB64())));
+        }
+        Map<String, Object> issued = rule("job.issue", asked.toArray());
         Map<String, Object> request = new LinkedHashMap<>();
         request.put("issuer", owner.did());
         request.put("intent", issued.get("intent"));
@@ -126,6 +135,11 @@ class JobGuardTest {
         request.put("validFrom", issued.get("validFrom"));
         request.put("validSeconds", issued.get("validSeconds"));
         request.put("ed25519Seed", owner.seedB64());
+        request.put("postQuantum", both);
+        if (both) {
+            request.put("mldsaSecretKey", owner.mldsaSecretKeyB64());
+            request.put("mldsaPublicKey", owner.mldsaPublicKeyB64());
+        }
         return Vouch.issueCredential(json(request));
     }
 
@@ -192,7 +206,8 @@ class JobGuardTest {
         assertEquals(List.of(1L), column(store, "requests", "n"));
         Map<String, Object> request = JobVectorsTest.stripState(list(read(store).get("requests")).get(0));
         Object approval = rule("approval.build", "card", JsonReader.objectStrict(f.card), "request", request, "now",
-                Job.time(Instant.now()), "seconds", 300L, "seed", JobVectorsTest.hexSeed(f.owner)).get("approval");
+                Job.time(Instant.now()), "seconds", 300L, "seed", JobVectorsTest.hexSeed(f.owner),
+                "mldsaSecretKey", f.owner.mldsaSecretKeyB64()).get("approval");
         store.approve(1, json(approval), f.card, null);
         String once = f.sign("deploy", prod);
         assertEquals("allowed", Family.code(f.tool("deploy", prod, once)));
@@ -376,7 +391,8 @@ class JobGuardTest {
     @Test
     void aPlainCredentialStillPassesWithAJobStore() {
         AgentIdentity agent = AgentIdentity.create(null);
-        Guard guard = new Guard(new Rules().target("crm").issuers(agent.did()).allow("read", "customers/**"),
+        Guard guard = new Guard(PinnedKeys.pin(
+                new Rules().target("crm").issuers(agent.did()).allow("read", "customers/**"), agent),
                 new Guard.Options().jobStore(new MemoryJobStore()).replayStore(new MemoryReplayStore())
                         .audit(Audit.off()).log((line, d) -> { }));
         Decision d = guard.check(agent.sign("read", "crm", "customers/7"), new Call("read", "customers/7"));
@@ -400,7 +416,7 @@ class JobGuardTest {
     }
 
     @Test
-    void anOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs() throws Exception {
+    void anOwnerWithAnMldsaKeySignsTheCardTheYesAndTheStopWithTwoProofs() throws Exception {
         MemoryJobStore store = new MemoryJobStore();
         Family f = new Family(store.storeId(), store, Audit.off(), (owner, agentDid) -> owner.jobCard(
                 "Look up 2 customers", new AgentIdentity.JobCardOptions().to(agentDid).tools(EVERY_TOOL)
@@ -410,7 +426,7 @@ class JobGuardTest {
         assertEquals(List.of("eddsa-jcs-2022", "mldsa44-jcs-2024"),
                 proofs.stream().map(p -> (String) map(p).get("cryptosuite")).toList());
         Map<String, Object> intent = map(map(card.get("credentialSubject")).get("intent"));
-        String key = (String) map(map(intent.get("policy")).get("job")).get("mldsa44PublicKey");
+        String key = (String) map(map(intent.get("policy")).get("job")).get("mldsaPublicKey");
         assertEquals("ML-DSA-44", Multikey.algorithmOf(key));
 
         assertEquals("allowed", f.code("crm_lookup", "{\"customer_id\":\"C1\"}"));
@@ -434,10 +450,11 @@ class JobGuardTest {
                         new AgentIdentity.SignOptions().parentCredential(json(stripped))));
         Map<String, Object> forged =
                 map(JobVectorsTest.mutable(JsonReader.objectStrict(f.sign("crm_lookup", second))));
-        Map<String, Object> proof = map(forged.remove("proof"));
+        forged.remove("proof");
         map(list(map(forged.get("credentialSubject")).get("delegationChain")).get(0)).put("parentCredential", stripped);
-        Decision no = f.tool("crm_lookup", second, Vouch.attachProof(json(forged), f.agent.seedB64(),
-                (String) proof.get("verificationMethod"), (String) proof.get("created")));
+        // Signed again with both of the agent's keys, so only the card is wrong.
+        Decision no = f.tool("crm_lookup", second,
+                f.agent.signBuilt(forged, Job.time(Instant.now()), true, ""));
         assertFalse(no.allowed());
         assertEquals(1L, column(store, "lines", "n").get(0));
 

@@ -40,6 +40,7 @@ from vouch._wrapped import SIGNED, mark, own_mark, settings_of
 from vouch.autosign import (
     AmountField,
     IntentField,
+    _post_quantum_of,
     SigningRefusedError,
     _current_credential,
     _intent_field,
@@ -710,7 +711,7 @@ class VouchIntegrator:
                 parent_credential=parent_credential,
                 valid_seconds=signing.get("valid_seconds"),
                 extra=extra,
-                post_quantum=bool(signing.get("post_quantum")),
+                **_post_quantum_of(signing),
             )
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
             hint = (

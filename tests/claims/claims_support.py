@@ -92,12 +92,12 @@ def assert_same(results, cid: str, keys=None):
 # Parties
 # ---------------------------------------------------------------------------
 
-AGENT = b.Party(1, ml=b.mldsa44_pair(0))
+AGENT = b.Party(1, ml=b.mldsa_pair(0))
 ROOT = b.Party(2)
 MID = b.Party(3)
 WEB = b.Party(4, did="did:web:agent.example")
 OTHER = b.Party(5)
-PQ_WEB = b.Party(6, did="did:web:pq.example", ml=b.mldsa44_pair(1))
+PQ_WEB = b.Party(6, did="did:web:pq.example", ml=b.mldsa_pair(1))
 AUTH_A = b.Party(8, did="did:web:authority-a.example")
 AUTH_B = b.Party(9, did="did:web:authority-b.example")
 VITALS = [b.Party(10 + i) for i in range(3)]
@@ -160,7 +160,9 @@ def _signed_without_created(cred: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _decision(cid: str, credential: Any, **request: Any) -> Dict[str, Any]:
-    req: Dict[str, Any] = {"credential": credential, "now": b.NOW}
+    # A case about another rule says it accepts the Ed25519 proof alone, so
+    # every language answers it the same with its own defaults.
+    req: Dict[str, Any] = {"credential": credential, "now": b.NOW, "requirePostQuantum": False}
     req.update(request)
     return {"id": cid, "op": "decision", "input": req}
 
@@ -384,22 +386,22 @@ def build_cases() -> List[Dict[str, Any]]:
     # -- Post-quantum: the proof set, and the composite proof refused -----------
     dual = b.issue(AGENT, post_quantum=True)
     ml_key = AGENT.ml_multikey()
-    add(_decision("pq.dual_valid", dual, mldsa44PublicKey=ml_key, requirePostQuantum=True))
+    add(_decision("pq.dual_valid", dual, mldsaPublicKey=ml_key, requirePostQuantum=True))
     add(
         _decision(
-            "pq.classical_only_required", good, mldsa44PublicKey=ml_key, requirePostQuantum=True
+            "pq.classical_only_required", good, mldsaPublicKey=ml_key, requirePostQuantum=True
         )
     )
     eddsa_only = copy.deepcopy(dual)
     eddsa_only["proof"] = [p for p in dual["proof"] if p["cryptosuite"] == "mldsa44-jcs-2024"]
-    add(_decision("pq.set_without_ed25519", eddsa_only, mldsa44PublicKey=ml_key))
+    add(_decision("pq.set_without_ed25519", eddsa_only, mldsaPublicKey=ml_key))
     ml_tampered = copy.deepcopy(dual)
     for p in ml_tampered["proof"]:
         if p["cryptosuite"] == "mldsa44-jcs-2024":
             p["proofValue"] = b.flip_multibase(p["proofValue"], 10)
     add(
         _decision(
-            "pq.mldsa_proof_tampered", ml_tampered, mldsa44PublicKey=ml_key, requirePostQuantum=True
+            "pq.mldsa_proof_tampered", ml_tampered, mldsaPublicKey=ml_key, requirePostQuantum=True
         )
     )
     add(_decision("pq.required_no_mldsa_key", dual, requirePostQuantum=True))
@@ -416,14 +418,14 @@ def build_cases() -> List[Dict[str, Any]]:
     composite["proof"] = build_composite_proof(
         unsigned,
         ed25519_private_key=Ed25519PrivateKey.from_private_bytes(AGENT.seed),
-        mldsa44_secret_key=AGENT.ml[1],
+        mldsa_secret_key=AGENT.ml[1],
         verification_method=AGENT.vm,
         created=timefmt.parse_protocol_time(b.START),
     )
-    add(_decision("pq.composite_with_ml_key", composite, mldsa44PublicKey=ml_key))
+    add(_decision("pq.composite_with_ml_key", composite, mldsaPublicKey=ml_key))
     add(
         _decision(
-            "pq.composite_required", composite, mldsa44PublicKey=ml_key, requirePostQuantum=True
+            "pq.composite_required", composite, mldsaPublicKey=ml_key, requirePostQuantum=True
         )
     )
     import base64
@@ -438,7 +440,7 @@ def build_cases() -> List[Dict[str, Any]]:
                 # member: the set helpers must refuse the whole array.
                 "credentialSet": dict(dual, proof=list(dual["proof"]) + [composite["proof"]]),
                 "ed25519PublicB64": AGENT.pub_b64,
-                "mldsa44PublicB64": base64.b64encode(AGENT.ml[0]).decode(),
+                "mldsaPublicB64": base64.b64encode(AGENT.ml[0]).decode(),
             },
         }
     )
@@ -600,7 +602,12 @@ def build_cases() -> List[Dict[str, Any]]:
         AGENT, now=start, seconds=300, credential_id="urn:uuid:00000000-0000-4000-8000-0000000000r1"
     )
     now_text = b.protocol_time(now_dt)
-    right = {"credential": fresh, "now": now_text, "expectedResource": b.INTENT["resource"]}
+    right = {
+        "credential": fresh,
+        "now": now_text,
+        "expectedResource": b.INTENT["resource"],
+        "requirePostQuantum": False,
+    }
     wrong = dict(right, expectedResource="https://files.example/other")
     add(
         {"id": "replay.once", "op": "replay_sequence", "input": {"requests": [wrong, right, right]}}
@@ -628,6 +635,8 @@ def build_cases() -> List[Dict[str, Any]]:
             "did": AGENT.did,
             "intent": dict(b.INTENT),
             "credentialId": "urn:uuid:00000000-0000-4000-8000-0000000000s1",
+            # AGENT holds an Ed25519 key alone.
+            "postQuantum": False,
         }
         base.update(inp)
         add({"id": cid, "op": "sign", "input": base})

@@ -45,6 +45,7 @@ func documentOfSaved(t *testing.T, did, ed25519Multikey, file string) map[string
 }
 
 func TestSavedPostQuantumKeyIsTheOneThatSigns(t *testing.T) {
+	realPQDefaults(t)
 	for _, name := range []string{"VOUCH_KEY", "VOUCH_DID", "VOUCH_GRANT", "VOUCH_KEY_PASSPHRASE"} {
 		t.Setenv(name, "")
 		os.Unsetenv(name)
@@ -74,7 +75,7 @@ func TestSavedPostQuantumKeyIsTheOneThatSigns(t *testing.T) {
 	document := documentOfSaved(t, loaded.DID(), multikey, files[0])
 	options := []VerifyOption{
 		WithDIDDocumentFetcher(func(string) (map[string]any, error) { return document, nil }),
-		WithRequirePostQuantum(),
+		WithRequirePostQuantum(true),
 		WithoutReplayStore(),
 	}
 	intent := SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "a"}}
@@ -125,7 +126,7 @@ func TestSavedIdentityVectorPostQuantum(t *testing.T) {
 			DID    *string           `json:"did"`
 			Expect struct {
 				DID     string `json:"did"`
-				MLDSA44 bool   `json:"mldsa44"`
+				MLDSA44 bool   `json:"mldsa"`
 			} `json:"expect"`
 		} `json:"scenarios"`
 	}
@@ -199,7 +200,7 @@ func TestSavedIdentityVectorPostQuantum(t *testing.T) {
 			if _, err := agent.Signer().SignToken(SignRequest{}); err == nil {
 				t.Fatal("a composite JWS needs a key the identity does not hold")
 			}
-			if _, err := agent.Signer().PublicKeyMLDSA44Multikey(); err == nil {
+			if _, err := agent.Signer().PublicKeyMLDSAMultikey(); err == nil {
 				t.Fatal("no post-quantum key to publish")
 			}
 			refused++

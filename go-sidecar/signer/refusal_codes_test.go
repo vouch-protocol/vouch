@@ -55,6 +55,8 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 			Code         *string           `json:"code"`
 			CoreReason   *string           `json:"coreReason"`
 			CoreCode     *string           `json:"coreCode"`
+			// RequirePostQuantum is the case's choice, passed to the verifier.
+			RequirePostQuantum *bool `json:"requirePostQuantum"`
 		} `json:"cases"`
 	}
 	readShared(t, &v, "refusal-help", "fleet-codes.json")
@@ -64,8 +66,12 @@ func TestFleetCodesMatchTheSharedCases(t *testing.T) {
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
 			revoked := c.Revoked
+			if c.RequirePostQuantum == nil {
+				t.Fatal("the case does not say requirePostQuantum")
+			}
 			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{
 				TrustedRoot: rootKeys(t, c.TrustedRoots), WithoutReplay: true,
+				RequirePostQuantum: c.RequirePostQuantum,
 				Revoked: func(id string) bool {
 					for _, r := range revoked {
 						if r == id {
@@ -126,13 +132,13 @@ func TestFleetCodesForAMissingKeyAndForStatus(t *testing.T) {
 	pqGrant := mustSignHybrid(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: pqGrant, ValidSeconds: 300})
 	r := fleetOf([]map[string]any{pqGrant, leaf}, fleetRoots(p.root))
-	if r.Reason != "credential 0 needs an ML-DSA-44 key" || r.Code != "link_signature_invalid" {
+	if r.Reason != "credential 0 needs an ML-DSA key" || r.Code != "link_signature_invalid" {
 		t.Errorf("grant: %q with the code %q", r.Reason, r.Code)
 	}
 	grant := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	pqLeaf := mustSignHybrid(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: grant, ValidSeconds: 300})
 	r = fleetOf([]map[string]any{grant, pqLeaf}, fleetRoots(p.root, p.a))
-	if r.Reason != "credential 1 needs an ML-DSA-44 key" || r.Code != "" {
+	if r.Reason != "credential 1 needs an ML-DSA key" || r.Code != "" {
 		t.Errorf("leaf: %q with the code %q", r.Reason, r.Code)
 	}
 

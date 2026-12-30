@@ -57,6 +57,12 @@ final class GuardAuditTests: XCTestCase {
         return file
     }
 
+    // The proofValue of each proof in a credential's proof set.
+    private func proofValues(_ credential: String) throws -> [String] {
+        guard case .array(let proofs)? = try JsonReader.read(credential)["proof"] else { return [] }
+        return proofs.compactMap { $0["proofValue"]?.string }
+    }
+
     private func read(_ file: String) -> String? {
         files.contents(atPath: file).map { String(decoding: $0, as: UTF8.self) }
     }
@@ -66,7 +72,7 @@ final class GuardAuditTests: XCTestCase {
     }
 
     private func policyText(_ audit: String = "") -> String {
-        "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"\(agent.did)\"]}, \(audit)"
+        "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"keys\": \(try! PinnedKeys.text(agent)), \"issuers\": [\"\(agent.did)\"]}, \(audit)"
             + "\"rules\": [{\"did\": \"\(agent.did)\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"},"
             + " {\"action\": \"pay\", \"resource\": \"**\"}]}]}"
     }
@@ -257,7 +263,8 @@ final class GuardAuditTests: XCTestCase {
         let dir = try folder()
         let gate = try guardOf(try policyIn(dir))
         let credential = try signed()
-        let proof = try XCTUnwrap(JsonReader.read(credential)["proof"]?["proofValue"]?.string)
+        let proofs = try proofValues(credential)
+        XCTAssertEqual(proofs.count, 2)
         XCTAssertTrue(gate.check(credential, seven).allowed)
 
         let paid = try agent.sign(action: "pay", target: "crm", resource: "{\"card\":\"4111-1111-1111-1111\"}")
@@ -268,8 +275,8 @@ final class GuardAuditTests: XCTestCase {
 
         let text = read(dir + "/" + GuardAuditTests.trail) ?? ""
         XCTAssertFalse(text.contains("4111-1111-1111-1111"), text)
-        XCTAssertFalse(text.contains(proof), text)
-        XCTAssertFalse(text.contains(try XCTUnwrap(JsonReader.read(paid)["proof"]?["proofValue"]?.string)), text)
+        for proof in proofs { XCTAssertFalse(text.contains(proof), text) }
+        for proof in try proofValues(paid) { XCTAssertFalse(text.contains(proof), text) }
         let got = try entries(dir + "/" + GuardAuditTests.trail)
         XCTAssertEqual(got.count, 3)
         XCTAssertEqual(got[1]["action"]?.string, "pay")

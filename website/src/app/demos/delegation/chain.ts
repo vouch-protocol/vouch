@@ -16,7 +16,7 @@ export type Core = {
   verifyWithKeys: (
     credentialJson: string,
     ed25519PublicB64: string,
-    mldsa44PublicB64: string | null,
+    mldsaPublicB64: string | null,
     nowIso: string,
     skewSeconds: number,
     trustedRootJson: string,
@@ -36,10 +36,11 @@ const SUPPORTED_VOUCH_VERSIONS = ['1.0'];
 /** The verifier's resource guard: a delegation chain whose JCS form is larger is refused. */
 const MAX_CHAIN_BYTES = 1 << 20;
 const EDDSA = 'eddsa-jcs-2022';
-const SUITES: Record<string, 'eddsa' | 'mldsa44' | 'slhdsa128'> = {
+const SUITES: Record<string, 'eddsa' | 'mldsa' | 'slhdsa128'> = {
   'eddsa-jcs-2022': 'eddsa',
-  'mldsa44-jcs-2024': 'mldsa44',
-  'mldsa44-jcs-2026': 'mldsa44',
+  'mldsa44-jcs-2024': 'mldsa',
+  'mldsa44-jcs-2026': 'mldsa',
+  'mldsa65-jcs-2024': 'mldsa',
   'slhdsa128-jcs-2024': 'slhdsa128',
 };
 

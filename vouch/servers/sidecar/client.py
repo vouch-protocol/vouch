@@ -257,7 +257,7 @@ class SidecarClient:
         parent_credential: Optional[ParentCredential] = None,
         reputation_score: Optional[int] = None,
         credential_status: Optional[Dict[str, Any]] = None,
-        post_quantum: bool = False,
+        post_quantum: bool = True,
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Ask the sidecar to sign ``intent``; returns the credential.
 
@@ -265,10 +265,10 @@ class SidecarClient:
         leave ``parent_credential`` out. When ``intent`` names a ``delegatee``
         it then returns the whole grant chain (a list), ready to hand on.
 
-        Without ``post_quantum`` the credential carries one signature
-        (Ed25519). ``post_quantum=True`` asks for post-quantum signatures too
-        (``/sign/hybrid``): a proof set, which is Ed25519 with ML-DSA-44, and
-        SLH-DSA too when the sidecar's identity holds that key.
+        By default it asks for post-quantum signatures too (``/sign/hybrid``):
+        a proof set, which is Ed25519 with ML-DSA, and SLH-DSA too when the
+        sidecar's identity holds that key. ``post_quantum=False`` asks for one
+        signature (Ed25519, ``/sign``).
 
         Raises:
           SidecarError: the sidecar refused (for example 403 with the reason

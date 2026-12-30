@@ -11,7 +11,7 @@ import * as path from 'path';
 
 import { hashData } from '../src/data-integrity';
 import { canonicalize } from '../src/jcs';
-import { b58encode, encodeEd25519Public, encodeMLDSA44Public } from '../src/multikey';
+import { b58encode, encodeEd25519Public, encodeMLDSAPublic } from '../src/multikey';
 
 type Obj = Record<string, unknown>;
 
@@ -89,11 +89,11 @@ export function multihash(value: unknown): string {
 }
 
 /** The ML-DSA-44 public key of the hybrid-eddsa-mldsa44 vector. */
-export function mldsa44Multikey(): string {
+export function mldsaMultikey(): string {
   const vector = JSON.parse(
     fs.readFileSync(path.join(ROOT, 'test-vectors', 'hybrid-eddsa-mldsa44', 'vector.json'), 'utf8')
   );
-  return encodeMLDSA44Public(new Uint8Array(Buffer.from(vector.mldsa44.public_key_b64, 'base64')));
+  return encodeMLDSAPublic(new Uint8Array(Buffer.from(vector.mldsa.public_key_b64, 'base64')));
 }
 
 /** A DID document that lists the assertion key (seed 100) for credentials. */
@@ -103,7 +103,7 @@ export function documentFor(did: string, opts: { mldsa?: boolean; extra?: Obj } 
   ];
   const assertion = [did + '#key-1'];
   if (opts.mldsa) {
-    methods.push({ id: did + '#key-pq', type: 'Multikey', controller: did, publicKeyMultibase: mldsa44Multikey() });
+    methods.push({ id: did + '#key-pq', type: 'Multikey', controller: did, publicKeyMultibase: mldsaMultikey() });
     assertion.push(did + '#key-pq');
   }
   return {

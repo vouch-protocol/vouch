@@ -72,8 +72,8 @@ describe('verify-decision vector, through the core', () => {
       } catch (error) {
         const message = (error as Error).message;
         expect(c.expect.error, `threw ${message}`).toBeDefined();
-        if (c.expect.error === 'missing_mldsa44_key') expect(message).toContain('missing_mldsa44_key');
-        else expect(message).not.toContain('missing_mldsa44_key');
+        if (c.expect.error === 'missing_mldsa_key') expect(message).toContain('missing_mldsa_key');
+        else expect(message).not.toContain('missing_mldsa_key');
         return;
       }
       expect(c.expect.error, 'expected an error').toBeUndefined();
@@ -96,8 +96,10 @@ describe('verify-decision vector, through the core', () => {
 
 describe('what the published 4.3.0 packages issued', () => {
   const COMPAT = load<{ cases: DecisionCase[] }>('compat-4.3.0/vector.json');
-  test('three producers, sixteen cases each', () => {
-    expect(COMPAT.cases.length).toBe(48);
+  test('three producers, sixteen cases each, and the 4.4 answer of each case 5.0 answers otherwise', () => {
+    // Where 5.0 answers otherwise than 4.4, the next case asks again with
+    // requirePostQuantum false and gets the answer 4.4 gave.
+    expect(COMPAT.cases.length).toBe(87);
   });
   for (const c of COMPAT.cases) {
     test(c.name, () => {
@@ -150,7 +152,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
       const byUrl = new Map(Object.entries(docs).map(([did, doc]) => [didWebToUrl(did), doc]));
       const lists = (r.statusLists ?? {}) as Record<string, Obj>;
       const resolved = (r.resolvedKeys ?? {}) as Record<string, string | null>;
-      const mlKeys = (r.mldsa44Keys ?? {}) as Record<string, string>;
+      const mlKeys = (r.mldsaKeys ?? {}) as Record<string, string>;
       const { store, marked } = spyStore();
       const options: VerifyOptions = {
         now: r.now as string,
@@ -172,9 +174,9 @@ describe('verify-decision vector, through Verifier.verify', () => {
       // The vector is the core's decision, which leaves issuer trust to the host.
       options.requirePinnedDidKey = false;
       if (r.resolvedKeys !== undefined) options.keyResolver = (did: string) => resolved[did] ?? null;
-      if (r.mldsa44Keys !== undefined) options.mldsa44KeyResolver = (did: string) => mlKeys[did] ?? null;
+      if (r.mldsaKeys !== undefined) options.mldsaKeyResolver = (did: string) => mlKeys[did] ?? null;
       if (r.trustedRoot !== undefined) options.trustedRoot = r.trustedRoot as string[];
-      if (r.mldsa44PublicKey !== undefined) options.mldsa44PublicKey = r.mldsa44PublicKey as string;
+      if (r.mldsaPublicKey !== undefined) options.mldsaPublicKey = r.mldsaPublicKey as string;
       if (r.slhdsa128PublicKey !== undefined) options.slhdsa128PublicKey = r.slhdsa128PublicKey as string;
       if (r.requireSuites !== undefined) options.requireSuites = r.requireSuites as string[];
       if (r.requirePostQuantum !== undefined) options.requirePostQuantum = r.requirePostQuantum as boolean;
@@ -192,7 +194,7 @@ describe('verify-decision vector, through Verifier.verify', () => {
         expect(c.expect.error, `threw ${(error as Error).message}`).toBe('invalid_request');
         return;
       }
-      if (c.expect.error === 'missing_mldsa44_key') {
+      if (c.expect.error === 'missing_mldsa_key') {
         expect(result.reason).toBe(MISSING_MLDSA_KEY);
         return;
       }
@@ -322,8 +324,8 @@ describe('issuance vector, through Signer.sign', () => {
       if (r.delegationChain !== undefined) opts.delegationChain = r.delegationChain;
       if (r.documents !== undefined) opts.documents = r.documents;
       const ed = (r.resolvedKeys ?? {}) as Obj;
-      const ml = (r.mldsa44Keys ?? {}) as Obj;
-      opts.keyResolver = (did: string) => ({ ed25519: ed[did], mldsa44: ml[did] });
+      const ml = (r.mldsaKeys ?? {}) as Obj;
+      opts.keyResolver = (did: string) => ({ ed25519: ed[did], mldsa: ml[did] });
       let got: unknown;
       try {
         got = await signer.sign(opts as never);

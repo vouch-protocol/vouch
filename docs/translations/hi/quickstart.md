@@ -25,7 +25,7 @@ pip आपके प्लेटफ़ॉर्म के लिए एक प�
 अभी कोड लिखने के लिए तैयार नहीं हैं? दो शॉर्टकट:
 
 - कोई आर्ग्युमेंट दिए बिना `vouch` चलाएँ — एक छोटा मेन्यू मिलेगा: अपने git commits साइन करें, या एक एजेंट पहचान बनाएँ।
-- सुझाए गए डिफ़ॉल्ट के साथ एक ही कमांड में एजेंट सेट करने के लिए `vouch onboard --quick` चलाएँ। दोनों प्रमाणों से साइन करने के लिए `--post-quantum` जोड़ें। ऐसा करने पर इससे लिखी गई `did.json` में पोस्ट-क्वांटम कुंजी (`#key-2`) सूचीबद्ध होती है, और इससे लिखी गई `vouch-policy.json` में `signing.hybrid` सेट हो जाता है।
+- सुझाए गए डिफ़ॉल्ट के साथ एक ही कमांड में एजेंट सेट करने के लिए `vouch onboard --quick` चलाएँ। यह डिफ़ॉल्ट रूप से दोनों प्रमाणों से साइन करता है, और इससे लिखी गई `did.json` में पोस्ट-क्वांटम कुंजी (`#key-2`) सूचीबद्ध होती है। केवल Ed25519 चाहिए तो `--no-post-quantum` जोड़ें।
 
 ## चरण 1 - स्थानीय रूप से साइन और सत्यापित करना
 
@@ -68,10 +68,10 @@ print("verified intent:", passport.intent)
 
 एक वेरिफ़ायर हर क्रेडेंशियल को केवल एक बार स्वीकार करता है, ताकि कोई क्रेडेंशियल कॉपी करके दोबारा न भेज सके। वही क्रेडेंशियल दूसरी बार जाँचने पर `(False, None)` मिलता है, और कारण बताता है — "this credential was already used"। डेमो में एक ही क्रेडेंशियल दो बार जाँचना हो तो `replay_store=False` पास करें।
 
-पोस्ट-क्वांटम साइनिंग के लिए `sign` की जगह `signer.sign_post_quantum(...)` को कॉल करें। इसके लिए ज़रूरी `pqcrypto` लाइब्रेरी `vouch-protocol` के साथ पहले से आती है। क्रेडेंशियल दो प्रमाण रखता है, इसलिए वेरिफ़ायर को ML-DSA-44 कुंजी भी चाहिए। स्थानीय जाँच के लिए इसे Ed25519 कुंजी के साथ पास करें:
+`sign` डिफ़ॉल्ट रूप से पोस्ट-क्वांटम प्रमाण भी जोड़ता है। ML-DSA `vouch-protocol` के अंदर के Rust कोर पर चलता है, इसलिए कुछ और इंस्टॉल नहीं करना पड़ता। क्रेडेंशियल दो प्रमाण रखता है, इसलिए वेरिफ़ायर को ML-DSA-44 कुंजी भी चाहिए। स्थानीय जाँच के लिए इसे Ed25519 कुंजी के साथ पास करें:
 
 ```python
-signed = signer.sign_post_quantum(
+signed = signer.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
@@ -79,11 +79,11 @@ signed = signer.sign_post_quantum(
 ok, passport = Verifier.verify(
     signed,
     public_key=identity.public_key_jwk,
-    mldsa44_public_key=signer.public_key_mldsa44(),
+    mldsa_public_key=signer.public_key_mldsa(),
 )
 ```
 
-प्रोडक्शन में did:web DID अपने DID Document में ML-DSA-44 कुंजी सूचीबद्ध रखता है, और वेरिफ़ायर उसे वहीं से ढूँढ लेता है। `vouch did-document --post-quantum` वही रूप लिखकर देता है।
+प्रोडक्शन में did:web DID अपने DID Document में ML-DSA-44 कुंजी सूचीबद्ध रखता है, और वेरिफ़ायर उसे वहीं से ढूँढ लेता है। `vouch did-document` वही रूप लिखकर देता है।
 
 ## चरण 2 - जब आप प्रकाशित करने के लिए तैयार हों
 

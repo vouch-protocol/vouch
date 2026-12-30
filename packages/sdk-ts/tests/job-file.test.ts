@@ -53,7 +53,7 @@ describe('the folder counter plays the shared vectors', { timeout: SLOW }, () =>
     const store = new FileJobStore(COUNTER.storeId, { create: true });
     COUNTER.steps.forEach(
       (step: { what: string; now: string; check: JobCheck; arguments: Record<string, unknown>; taken: unknown; answer: unknown }, i: number) => {
-        for (const event of COUNTER.events as { after: number; kind: string; n: number; seed: string; seconds: number; now: string }[]) {
+        for (const event of COUNTER.events as { after: number; kind: string; n: number; seed: string; seconds: number; now: string; mldsaSecretKey: string }[]) {
           if (event.after !== i) continue;
           if (event.kind === 'stop') {
             store.stop();
@@ -66,6 +66,7 @@ describe('the folder counter plays the shared vectors', { timeout: SLOW }, () =>
             now: event.now,
             seconds: event.seconds,
             seed: event.seed,
+            mldsaSecretKey: event.mldsaSecretKey,
           });
           store.approve(event.n, approval, COUNTER.card, event.now);
         }

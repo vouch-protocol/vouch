@@ -7,6 +7,7 @@ environment rules, and the JSON Schema agreeing with the loader.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import re
@@ -15,6 +16,7 @@ import sys
 
 import pytest
 
+from vouch.crypto.multikey import decode as multikey_decode
 from vouch.exceptions import PolicyError
 from vouch.policy import (
     Policy,
@@ -80,7 +82,7 @@ def test_worked_example_a_loads_with_its_meaning():
 def test_worked_example_b_loads_with_its_meaning():
     p = load_policy(EXAMPLE_B, env={})
     payer = p.trust.keys["did:web:agents.example.org:payer"]
-    assert payer.mldsa44 is not None
+    assert payer.mldsa is not None
     assert p.freshness.tier("critical").require_session
     assert p.heartbeat.trusted_vitals == ("did:web:vitals.example.org",)
     v = check_vitals(p)
@@ -102,6 +104,23 @@ def test_the_smallest_policy_is_just_the_version():
     assert p.heartbeat.vitals_service is None
 
 
+@pytest.mark.post_quantum_default
+def test_post_quantum_is_on_by_default_and_can_be_turned_off():
+    effective = Policy.from_dict({"version": 1}, env={}).to_dict()
+    assert effective["credential"]["requirePostQuantum"] is True
+    assert effective["signing"]["hybrid"] is True
+    off = Policy.from_dict(
+        {
+            "version": 1,
+            "credential": {"requirePostQuantum": False},
+            "signing": {"hybrid": False},
+        },
+        env={},
+    )
+    assert off.credential.require_post_quantum is False
+    assert off.to_dict()["signing"]["hybrid"] is False
+
+
 def test_defaults_are_filled_in_and_the_effective_policy_loads_again():
     p = load_policy(EXAMPLE_B, env={})
     effective = p.to_dict()
@@ -109,7 +128,7 @@ def test_defaults_are_filled_in_and_the_effective_policy_loads_again():
     assert effective["signing"] == {
         "defaultValidity": "5m",
         "maxValidity": "1h",
-        "hybrid": False,
+        "hybrid": True,
         "consent": "never",
         "allowAnyAction": False,
         "allowGrants": False,
@@ -562,8 +581,26 @@ def test_a_weak_ed25519_key_is_named_as_weak():
 
 
 def test_an_mldsa_key_must_be_an_mldsa_multikey_and_ed25519_is_required():
-    lines = errors_of(base(trust={"keys": {AGENT: {"ed25519": ED, "mldsa44": ED}}}))
-    assert lines == [f"<memory>: /trust/keys/{AGENT}/mldsa44: is not an ML-DSA-44 Multikey"]
+    from vouch.crypto.multikey import REASON_PQ_KEY_NOT_BASE64URL, _b58encode
+    from vouch.keys import new_post_quantum_key
+
+    # An Ed25519 key is base58btc ("z"), which an ML-DSA key never is.
+    lines = errors_of(base(trust={"keys": {AGENT: {"ed25519": ED, "mldsa": ED}}}))
+    assert lines == [f"<memory>: /trust/keys/{AGENT}/mldsa: {REASON_PQ_KEY_NOT_BASE64URL}"]
+    # An Ed25519 key in base64url is not an ML-DSA key either.
+    raw = multikey_decode(ED)[1]
+    as_u = "u" + base64.urlsafe_b64encode(b"\xed\x01" + raw).decode().rstrip("=")
+    lines = errors_of(base(trust={"keys": {AGENT: {"ed25519": ED, "mldsa": as_u}}}))
+    assert lines == [f"<memory>: /trust/keys/{AGENT}/mldsa: is not an ML-DSA Multikey"]
+    # A real ML-DSA key in base58btc is refused with the plain reason.
+    real = new_post_quantum_key().public_key
+    body = real[1:]
+    z = "z" + _b58encode(base64.urlsafe_b64decode(body + "=" * (-len(body) % 4)))
+    lines = errors_of(base(trust={"keys": {AGENT: {"ed25519": ED, "mldsa": z}}}))
+    assert lines == [f"<memory>: /trust/keys/{AGENT}/mldsa: {REASON_PQ_KEY_NOT_BASE64URL}"]
+    # The same key in base64url is accepted.
+    pinned = Policy.from_dict(base(trust={"keys": {AGENT: {"ed25519": ED, "mldsa": real}}}), env={})
+    assert pinned.trust.keys[AGENT].mldsa is not None
     lines = errors_of(base(trust={"keys": {AGENT: {}}}))
     assert lines == [f"<memory>: /trust/keys/{AGENT}: ed25519 is required"]
 

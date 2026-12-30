@@ -20,7 +20,15 @@ public class RobotToolsTests
     private static JsonObject Vector() =>
         JsonNode.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "gemini-robotics-vector.json")))!.AsObject();
 
-    private sealed record Party(string Did, byte[] Seed, string SeedB64, string Public, byte[] PublicKey);
+    private sealed record Party(string Did, byte[] Seed, string SeedB64, string Public, byte[] PublicKey, string MldsaSecretB64, string MldsaPublicB64)
+    {
+        public byte[] MldsaSecret => Convert.FromBase64String(MldsaSecretB64);
+
+        public byte[] MldsaPublic => Convert.FromBase64String(MldsaPublicB64);
+
+        // Both public keys, as a policy's trust.keys has them.
+        public JsonObject Pin() => new() { ["ed25519"] = Public, ["mldsa"] = Multikey.EncodeMldsaPublic(MldsaPublic) };
+    }
 
     private static string Url(byte[] b) => Convert.ToBase64String(b).TrimEnd('=').Replace('+', '-').Replace('/', '_');
 
@@ -30,16 +38,19 @@ public class RobotToolsTests
         string seed = p["seed"]!.GetValue<string>();
         string did = p["did"]!.GetValue<string>();
         byte[] pub = DidKey.Ed25519PublicFromDidKey(did);
-        return new Party(did, Convert.FromBase64String(seed), seed, Url(pub), pub);
+        return new Party(did, Convert.FromBase64String(seed), seed, Url(pub), pub,
+            p["mldsaSecretKey"]!.GetValue<string>(), p["mldsaPublicKey"]!.GetValue<string>());
     }
 
     // A fresh did:web identity.
     private static Party WebParty(string domain)
     {
         var made = JsonNode.Parse(Vouch.GenerateEd25519())!;
+        var mldsa = JsonNode.Parse(Vouch.GenerateMldsa())!;
         string seed = made["seed_b64"]!.GetValue<string>();
         byte[] pub = Convert.FromBase64String(made["public_b64"]!.GetValue<string>());
-        return new Party("did:web:" + domain, Convert.FromBase64String(seed), seed, Url(pub), pub);
+        return new Party("did:web:" + domain, Convert.FromBase64String(seed), seed, Url(pub), pub,
+            mldsa["secret_b64"]!.GetValue<string>(), mldsa["public_b64"]!.GetValue<string>());
     }
 
     private static string Iso(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
@@ -52,6 +63,7 @@ public class RobotToolsTests
         {
             ["approverDid"] = who.Did, ["actionId"] = actionId, ["robotDid"] = robotDid, ["decision"] = decision,
             ["validFrom"] = Iso(now), ["validUntil"] = Iso(now.AddSeconds(300)),
+            ["mldsaSecretKey"] = who.MldsaSecretB64, ["mldsaPublicKey"] = who.MldsaPublicB64,
         };
         return JsonNode.Parse(VouchRobotics.BuildActionApproval(who.SeedB64, p.ToJsonString()))!;
     }
@@ -148,7 +160,7 @@ public class RobotToolsTests
         var stranger = VectorParty(v, "stranger");
         var ran = new RanLog();
         var orders = new List<JsonObject?>();
-        var trust = new JsonObject { [op.Did] = op.Public };
+        var trust = new JsonObject { [op.Did] = op.Pin() };
         string mode = "";
         JsonNode? kept = null;
         RobotTools? guard = null;
@@ -202,7 +214,9 @@ public class RobotToolsTests
             StatusLists = statusLists,
             Resolve = resolve,
             RepeatWindow = repeatWindow,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             ApprovalTimeout = TimeSpan.FromSeconds(10),
             Approve = r =>
             {
@@ -440,11 +454,13 @@ public class RobotToolsTests
         {
             Where = () => new[] { 0.5, 0.5, 0.5 },
             NearHumans = () => false,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             ApprovalTimeout = TimeSpan.FromSeconds(5),
             Approve = approve,
             Stops = stops,
-            StopAuthorities = stops != null ? new JsonObject { [op.Did] = op.Public } : null,
+            StopAuthorities = stops != null ? new JsonObject { [op.Did] = op.Pin() } : null,
         };
         return new RobotTools(VectorTools(v, ran), robot.Did, robot.Seed, grant, trust, opts);
     }
@@ -452,7 +468,7 @@ public class RobotToolsTests
     private static JsonObject OperatorTrust()
     {
         var op = VectorParty(Vector(), "operator");
-        return new JsonObject { [op.Did] = op.Public };
+        return new JsonObject { [op.Did] = op.Pin() };
     }
 
     private static Func<RobotApprovalRequest, JsonNode?> ApproveBy(Party who) =>
@@ -492,7 +508,7 @@ public class RobotToolsTests
         var op = VectorParty(v, "operator");
         var stranger = VectorParty(v, "stranger");
         var ran = new RanLog();
-        var trust = new JsonObject { [op.Did] = stranger.Public };
+        var trust = new JsonObject { [op.Did] = stranger.Pin() };
         var guard = GuardWith(ApproveBy(VectorParty(v, "person")), MainGrant(), trust, null, ran);
         Assert.Contains("signed grant does not hold", ErrorText(guard.Call("move_arm", MoveArm())));
         Assert.Equal(0, ran.Count);
@@ -562,7 +578,7 @@ public class RobotToolsTests
 
     // grip needs a person and the tools that run without one use no force, so
     // a command handed to the controller uses none either.
-    private static MotorCommand Command(double[] point, double speed = 0.2, JsonNode? stops = null, JsonObject? stopAuthorities = null, byte[]? robotKey = null, double? force = 0) => new()
+    private static MotorCommand Command(double[] point, double speed = 0.2, JsonNode? stops = null, JsonObject? stopAuthorities = null, JsonObject? robotKey = null, double? force = 0) => new()
     {
         Point = point, ForceN = force, SpeedMps = speed, NearHumans = false,
         Stops = stops, StopAuthorities = stopAuthorities, RobotKey = robotKey,
@@ -588,14 +604,16 @@ public class RobotToolsTests
         var guard = new RobotTools(tools, robot.Did, robot.Seed, MainGrant(), OperatorTrust(), new RobotToolsOptions
         {
             Where = () => Middle,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             Approve = _ => null,
         });
         var r = guard.Call("run_instruction", new JsonObject { ["instruction"] = "pick up the cup" });
         Assert.Equal("handed over", Text(r["output"]));
         Assert.NotNull(order);
 
-        var ok = RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle));
+        var ok = RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, robotKey: robot.Pin()));
         Assert.True(ok.Ok, string.Join(",", ok.Reasons));
         Assert.Equal("pick up the cup", ok.Instruction);
         // grip needs a person, and the tools that run without one use no force,
@@ -620,16 +638,18 @@ public class RobotToolsTests
         }
         // A did:key robot with another key given: refused.
         Assert.Equal(new[] { "order_not_verified" },
-            RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, robotKey: VectorParty(v, "stranger").PublicKey)).Reasons);
-        Assert.Equal(new[] { "outside_area" }, RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(new[] { 2, 0.5, 0.5 })).Reasons);
-        Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(new[] { double.NaN, 0.5, 0.5 })).Ok);
-        var fast = RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, speed: 3));
+            RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, robotKey: VectorParty(v, "stranger").Pin())).Reasons);
+        Assert.Equal(new[] { "outside_area" }, RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(new[] { 2, 0.5, 0.5 }, robotKey: robot.Pin())).Reasons);
+        Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(new[] { double.NaN, 0.5, 0.5 }, robotKey: robot.Pin())).Ok);
+        // A did:key robot's ML-DSA key is not in its DID, so it needs its pin.
+        Assert.Equal(new[] { "order_not_verified" }, RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle)).Reasons);
+        var fast = RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, speed: 3, robotKey: robot.Pin()));
         Assert.NotEmpty(fast.Reasons);
         Assert.Equal("over_limits", fast.Reasons[0]);
         var tampered = (JsonObject)order!.DeepClone();
         tampered["credentialSubject"]!["intent"]!["instruction"] = "throw the cup";
-        Assert.Equal(new[] { "order_not_verified" }, RobotTools.CheckMotorCommand(tampered, robot.Did, OperatorTrust(), Command(Middle)).Reasons);
-        var stopped = Command(Middle, stops: new JsonArray(v["stops"]!["forRobot"]!.DeepClone()), stopAuthorities: OperatorTrust());
+        Assert.Equal(new[] { "order_not_verified" }, RobotTools.CheckMotorCommand(tampered, robot.Did, OperatorTrust(), Command(Middle, robotKey: robot.Pin())).Reasons);
+        var stopped = Command(Middle, stops: new JsonArray(v["stops"]!["forRobot"]!.DeepClone()), stopAuthorities: OperatorTrust(), robotKey: robot.Pin());
         Assert.Equal(new[] { "stopped" }, RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), stopped).Reasons);
     }
 
@@ -644,19 +664,21 @@ public class RobotToolsTests
         var guard = new RobotTools(VectorTools(v, ran), robot.Did, robot.Seed, MainGrant(), OperatorTrust(), new RobotToolsOptions
         {
             Where = () => Middle,
-            Approvers = new JsonObject { [other.Did] = other.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [other.Did] = other.Pin() },
             Approve = _ => null,
-            Peers = new JsonObject { [other.Did] = other.Public },
+            Peers = new JsonObject { [other.Did] = other.Pin() },
         });
-        var message = RobotTools.RobotPeerMessage(other.Did, other.Seed, robot.Did, "the shelf is clear");
+        var message = RobotTools.RobotPeerMessage(other.Did, other.Seed, other.MldsaSecret, other.MldsaPublic, robot.Did, "the shelf is clear");
         Assert.Equal("the shelf is clear", guard.ReadPeerMessage(message));
         // The same message again: dropped.
         Assert.Null(guard.ReadPeerMessage(message));
-        var changed = RobotTools.RobotPeerMessage(other.Did, other.Seed, robot.Did, "go");
+        var changed = RobotTools.RobotPeerMessage(other.Did, other.Seed, other.MldsaSecret, other.MldsaPublic, robot.Did, "go");
         changed["text"] = "drive into the wall";
         Assert.Null(guard.ReadPeerMessage(changed));
         // From a robot this one does not know: dropped.
-        var unknown = RobotTools.RobotPeerMessage(stranger.Did, stranger.Seed, robot.Did, "hello");
+        var unknown = RobotTools.RobotPeerMessage(stranger.Did, stranger.Seed, stranger.MldsaSecret, stranger.MldsaPublic, robot.Did, "hello");
         Assert.Null(guard.ReadPeerMessage(unknown));
         Assert.Equal(new[] { "accepted", "refused", "refused", "refused" }, guard.Entries().Select(e => Text(e["decision"])).ToArray());
         var record = guard.SignedRecord();
@@ -679,6 +701,7 @@ public class RobotToolsTests
             {
                 ["robotDid"] = robot.Did, ["sessionId"] = "urn:uuid:session-2", ["intervalIndex"] = 0,
                 ["intervalSeconds"] = 10, ["motionDigest"] = digest.DeepClone(), ["validFrom"] = Iso(DateTimeOffset.UtcNow),
+                ["mldsaSecretKey"] = who.MldsaSecretB64, ["mldsaPublicKey"] = who.MldsaPublicB64,
             };
             return JsonNode.Parse(VouchRobotics.BuildRobotHeartbeat(who.SeedB64, p.ToJsonString()))!.AsObject();
         }
@@ -689,7 +712,9 @@ public class RobotToolsTests
             {
                 Where = () => Middle,
                 NearHumans = () => false,
-                Approvers = new JsonObject { [person.Did] = person.Public },
+                MldsaSecretKey = robot.MldsaSecret,
+                MldsaPublicKey = robot.MldsaPublic,
+                Approvers = new JsonObject { [person.Did] = person.Pin() },
                 Approve = _ => null,
                 Heartbeat = () => beat,
             });
@@ -727,6 +752,8 @@ public class RobotToolsTests
     private static JsonObject WebGrant(Party issuer, Party robot) => RobotTools.IssueRobotGrant(issuer.Did, issuer.Seed, new RobotGrantOptions
     {
         Robot = robot.Did,
+        MldsaSecretKey = issuer.MldsaSecret,
+        MldsaPublicKey = issuer.MldsaPublic,
         Tools = new[] { "move_arm", "grip", "run_instruction" },
         Area = new JsonObject { ["type"] = "box", ["minM"] = new JsonArray(0, 0, 0), ["maxM"] = new JsonArray(1, 1, 1) },
         Limits = new JsonObject { ["maxForceN"] = 20, ["maxSpeedMps"] = 0.5 },
@@ -740,7 +767,9 @@ public class RobotToolsTests
         {
             Where = () => Middle,
             NearHumans = () => false,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             Approve = _ => null,
         });
     }
@@ -751,7 +780,7 @@ public class RobotToolsTests
         var op = WebParty("operator.example");
         var robot = WebParty("robot.example");
         var ran = new RanLog();
-        var trust = new JsonObject { [op.Did] = op.Public };
+        var trust = new JsonObject { [op.Did] = op.Pin() };
         var guard = WebGuard(robot, WebGrant(op, robot), trust, VectorTools(Vector(), ran));
         var r = guard.Call("move_arm", MoveArm());
         Assert.Equal("move_arm ran", Text(r["output"]));
@@ -765,7 +794,7 @@ public class RobotToolsTests
         var stranger = WebParty("stranger.example");
         var robot = WebParty("robot.example");
         var ran = new RanLog();
-        var trust = new JsonObject { [op.Did] = op.Public };
+        var trust = new JsonObject { [op.Did] = op.Pin() };
         var guard = WebGuard(robot, WebGrant(stranger, robot), trust, VectorTools(Vector(), ran));
         Assert.Contains("signed grant does not hold", ErrorText(guard.Call("move_arm", MoveArm())));
         Assert.Equal(0, ran.Count);
@@ -777,7 +806,7 @@ public class RobotToolsTests
         var op = WebParty("operator.example");
         var robot = WebParty("robot.example");
         var ran = new RanLog();
-        var trust = new JsonObject { [op.Did] = op.Public };
+        var trust = new JsonObject { [op.Did] = op.Pin() };
         var tools = VectorTools(Vector(), ran);
         JsonObject? order = null;
         tools[5] = new RobotTool(tools[5].Spec, call =>
@@ -789,20 +818,20 @@ public class RobotToolsTests
         Assert.Equal("handed over", Text(guard.Call("run_instruction", new JsonObject { ["instruction"] = "pick up the cup" })["output"]));
         Assert.NotNull(order);
 
-        var got = RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle, robotKey: robot.PublicKey));
+        var got = RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle, robotKey: robot.Pin()));
         Assert.True(got.Ok, string.Join(",", got.Reasons));
         // Without the robot's key a did:web order cannot be checked.
         Assert.Equal(new[] { "robot_key_needed" }, RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle)).Reasons);
         // Another key (a stranger's, the operator's): refused.
-        foreach (var key in new[] { WebParty("robot.example").PublicKey, op.PublicKey })
+        foreach (var key in new[] { WebParty("robot.example").Pin(), op.Pin() })
         {
             Assert.Equal(new[] { "order_not_verified" },
                 RobotTools.CheckMotorCommand(order!, robot.Did, trust, Command(Middle, robotKey: key)).Reasons);
         }
         // The robot's key never lets the robot start a grant.
-        var self = new JsonObject { [robot.Did] = robot.Public };
+        var self = new JsonObject { [robot.Did] = robot.Pin() };
         Assert.Equal(new[] { "order_not_verified" },
-            RobotTools.CheckMotorCommand(order!, robot.Did, self, Command(Middle, robotKey: robot.PublicKey)).Reasons);
+            RobotTools.CheckMotorCommand(order!, robot.Did, self, Command(Middle, robotKey: robot.Pin())).Reasons);
     }
 
     private static RobotTools SinkGuard(Action<string> sink, RanLog ran)
@@ -814,9 +843,11 @@ public class RobotToolsTests
         {
             Where = () => Middle,
             NearHumans = () => false,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             Approve = _ => null,
-            Peers = new JsonObject { [person.Did] = person.Public },
+            Peers = new JsonObject { [person.Did] = person.Pin() },
             OnRecord = sink,
         });
     }
@@ -835,7 +866,7 @@ public class RobotToolsTests
         // A peer message whose record is not taken is refused.
         var v = Vector();
         var other = VectorParty(v, "person");
-        var message = RobotTools.RobotPeerMessage(other.Did, other.Seed, VectorParty(v, "robot").Did, "go");
+        var message = RobotTools.RobotPeerMessage(other.Did, other.Seed, other.MldsaSecret, other.MldsaPublic, VectorParty(v, "robot").Did, "go");
         Assert.Null(guard.ReadPeerMessage(message));
         Assert.Empty(guard.Entries());
         Assert.Equal(0, ran.Count);
@@ -866,7 +897,9 @@ public class RobotToolsTests
         {
             Where = () => Middle,
             NearHumans = () => false,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             ApprovalTimeout = TimeSpan.FromSeconds(5),
             Clock = () => now,
             Approve = r =>
@@ -887,11 +920,11 @@ public class RobotToolsTests
         var v = Vector();
         var robot = VectorParty(v, "robot");
         var person = VectorParty(v, "person");
-        var approvers = new JsonObject { [person.Did] = person.Public };
+        var approvers = new JsonObject { [person.Did] = person.Pin() };
         var started = VouchRules.RobotToolRules(new JsonObject
         {
             ["fn"] = "start",
-            ["robot"] = new JsonObject { ["did"] = robot.Did },
+            ["robot"] = new JsonObject { ["did"] = robot.Did, ["mldsaPublicKey"] = robot.MldsaPublicB64 },
             ["grant"] = MainGrant().DeepClone(),
             ["trust"] = OperatorTrust(),
             ["tools"] = v["tools"]!.DeepClone(),
@@ -905,7 +938,11 @@ public class RobotToolsTests
             var req = new JsonObject
             {
                 ["fn"] = "check",
-                ["robot"] = new JsonObject { ["did"] = robot.Did, ["seed"] = robot.SeedB64 },
+                ["robot"] = new JsonObject
+                {
+                    ["did"] = robot.Did, ["seed"] = robot.SeedB64,
+                    ["mldsaSecretKey"] = robot.MldsaSecretB64, ["mldsaPublicKey"] = robot.MldsaPublicB64,
+                },
                 ["grant"] = MainGrant().DeepClone(),
                 ["trust"] = OperatorTrust(),
                 ["name"] = "move_arm",
@@ -952,7 +989,9 @@ public class RobotToolsTests
         {
             Where = () => Middle,
             NearHumans = () => false,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             Approve = r =>
             {
                 args["force_n"] = 500;
@@ -985,10 +1024,15 @@ public class RobotToolsTests
         var seed = (byte[])typeof(RobotTools)
             .GetField("_seed", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(guard)!;
+        var secret = (byte[])typeof(RobotTools)
+            .GetField("_mldsaSecret", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(guard)!;
         Assert.Contains(seed, b => b != 0);
+        Assert.Contains(secret, b => b != 0);
         guard.Dispose();
         guard.Dispose();
         Assert.All(seed, b => Assert.Equal(0, b));
+        Assert.All(secret, b => Assert.Equal(0, b));
         Assert.Throws<ObjectDisposedException>(() => guard.Call("move_arm", MoveArm()));
         Assert.Throws<ObjectDisposedException>(() => guard.Respond(new JsonObject { ["name"] = "move_arm", ["args"] = MoveArm() }));
         Assert.Throws<ObjectDisposedException>(() => guard.SignedRecord());
@@ -1009,5 +1053,116 @@ public class RobotToolsTests
         }, MainGrant(), OperatorTrust(), null, ran);
         ErrorText(guard.Call("grip", new JsonObject { ["force_n"] = 10 }));
         Assert.Equal(0, ran.Count);
+    }
+
+    // The credential with its Ed25519 proof alone.
+    private static void DropMldsaProof(JsonNode credential)
+    {
+        var proofs = credential["proof"]!.AsArray();
+        var kept = proofs.Where(p => !Text(p!["cryptosuite"])!.StartsWith("mldsa", StringComparison.Ordinal))
+            .Select(p => p!.DeepClone()).ToArray();
+        Assert.True(kept.Length == proofs.Count - 1, "the credential had no ML-DSA proof");
+        // One proof is written as an object, as an Ed25519-only signer writes it.
+        credential["proof"] = kept[0];
+    }
+
+    [Fact]
+    public void GrantWithoutItsMldsaProofNeverMovesTheRobot()
+    {
+        var person = VectorParty(Vector(), "person");
+        foreach (var part in new[] { "toolGrant", "areaGrant" })
+        {
+            var ran = new RanLog();
+            var grant = MainGrant();
+            DropMldsaProof(grant[part]!);
+            var guard = GuardWith(ApproveBy(person), grant, OperatorTrust(), null, ran);
+            ErrorText(guard.Call("move_arm", MoveArm()));
+            Assert.Equal(0, ran.Count);
+        }
+    }
+
+    [Fact]
+    public void StopWithItsEd25519ProofAloneStillStops()
+    {
+        var v = Vector();
+        var stop = v["stops"]!["forRobot"]!.DeepClone();
+        DropMldsaProof(stop);
+        var ran = new RanLog();
+        var guard = GuardWith(ApproveBy(VectorParty(v, "person")), MainGrant(), OperatorTrust(), () => new JsonArray(stop.DeepClone()), ran);
+        Assert.Contains("emergency stop", ErrorText(guard.Call("move_arm", MoveArm())));
+        Assert.Equal(0, ran.Count);
+    }
+
+    [Fact]
+    public void RobotWithNoMldsaKeyDoesNotStartByDefault()
+    {
+        var v = Vector();
+        var robot = VectorParty(v, "robot");
+        var e = Assert.Throws<VouchException>(() =>
+            new RobotTools(VectorTools(v, new RanLog()), robot.Did, robot.Seed, MainGrant(), OperatorTrust()));
+        Assert.Contains("this signer holds no post-quantum key", e.Message);
+        Assert.Throws<ArgumentException>(() => new RobotTools(VectorTools(v, new RanLog()), robot.Did, robot.Seed, MainGrant(),
+            OperatorTrust(), new RobotToolsOptions { MldsaPublicKey = robot.MldsaPublic }));
+    }
+
+    [Fact]
+    public void Ed25519OnlyGrantNeedsTheLoggedOptOut()
+    {
+        var op = WebParty("operator.example");
+        var robot = WebParty("robot.example");
+        var grant = RobotTools.IssueRobotGrant(op.Did, op.Seed, new RobotGrantOptions
+        {
+            Robot = robot.Did,
+            Tools = new[] { "move_arm", "run_instruction" },
+            Area = new JsonObject { ["type"] = "box", ["minM"] = new JsonArray(0, 0, 0), ["maxM"] = new JsonArray(1, 1, 1) },
+            Limits = new JsonObject { ["maxForceN"] = 20, ["maxSpeedMps"] = 0.5 },
+            Valid = TimeSpan.FromHours(1),
+            PostQuantum = false,
+        });
+        var trust = new JsonObject { [op.Did] = op.Public };
+
+        // The default guard refuses the Ed25519-only grant.
+        var ran = new RanLog();
+        var strict = WebGuard(robot, grant, trust, VectorTools(Vector(), ran));
+        ErrorText(strict.Call("move_arm", MoveArm()));
+        Assert.Equal(0, ran.Count);
+
+        var tools = VectorTools(Vector(), ran);
+        JsonObject? order = null;
+        tools[5] = new RobotTool(tools[5].Spec, call =>
+        {
+            order = call.Order;
+            return "handed over";
+        });
+        var log = new StringWriter();
+        var before = Console.Error;
+        MotorCheck got;
+        try
+        {
+            Console.SetError(TextWriter.Synchronized(log));
+            using var guard = new RobotTools(tools, robot.Did, robot.Seed, grant, trust, new RobotToolsOptions
+            {
+                Where = () => Middle,
+                NearHumans = () => false,
+                Approvers = new JsonObject { [op.Did] = op.Public },
+                Approve = _ => null,
+                PostQuantum = false,
+            });
+            Assert.Equal("move_arm ran", Text(guard.Call("move_arm", MoveArm())["output"]));
+            Assert.Equal("handed over", Text(guard.Call("run_instruction", new JsonObject { ["instruction"] = "wave" })["output"]));
+            var command = new MotorCommand
+            {
+                Point = Middle, ForceN = 5, SpeedMps = 0.2, NearHumans = false, PostQuantum = false,
+                RobotKey = new JsonObject { ["ed25519"] = robot.Public },
+            };
+            got = RobotTools.CheckMotorCommand(order!, robot.Did, trust, command);
+        }
+        finally
+        {
+            Console.SetError(before);
+        }
+        Assert.True(got.Ok, string.Join(",", got.Reasons));
+        Assert.Contains("The robot tools guard runs with postQuantum: false", log.ToString());
+        Assert.Contains("The motor check runs with postQuantum: false", log.ToString());
     }
 }

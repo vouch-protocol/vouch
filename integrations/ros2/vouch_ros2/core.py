@@ -66,7 +66,7 @@ from vouch.profiles.robotics import (
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 from vouch.profiles.robotics.capability import scope_problems
 from vouch.replay import MemoryReplayStore, ReplayStoreError
-from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSA44KeyError
+from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSAKeyError
 from vouch.verifier import verify as verify_credential
 
 from .grants import (
@@ -190,6 +190,10 @@ DEFAULT_MAX_REQUEST_SECONDS = 60
 
 #: Why a request carrying an ML-DSA-44 proof is refused when no ML-DSA-44 key
 #: is configured for its signer (``post_quantum_keys``).
+#: How vouch.verifier.verify refuses a credential with an ML-DSA proof and
+#: no ML-DSA key for its signer (it used to raise MissingMLDSAKeyError).
+_VERIFY_NO_MLDSA_KEY = 'no ML-DSA key to check the post-quantum proof with'
+
 REQUEST_NO_PQ_KEY = (
     'request carries a post-quantum proof, and no ML-DSA-44 key is configured for its signer'
 )
@@ -707,13 +711,19 @@ def load_signer(
     """
     Build the robot's signer. Returns ``(signer, did, public_key_jwk)``.
 
-    The private key comes from ``private_key_jwk`` or from ``key_file`` (a
-    file holding the JWK), never both. A file keeps the key out of launch
-    arguments, process listings and parameter dumps.
+    The private key comes from ``private_key_jwk`` or from ``key_file``,
+    never both. A file keeps the key out of launch arguments, process
+    listings and parameter dumps. Either one is a Vouch Protocol key file,
+    which holds both of the robot's keys (Ed25519 and ML-DSA): the robot
+    signs what it publishes with two proofs. ``vouch keys convert
+    --from-keystore <DID> --out robot.key`` writes one. A bare Ed25519 JWK
+    holds no ML-DSA key: :class:`ActionGateCore` then refuses to start, with
+    a message that says so.
 
-    With no key material an ephemeral identity is generated so a bench run
-    works out of the box; the caller is expected to say so loudly, since an
-    ephemeral key makes the attestation unverifiable after the process exits.
+    With no key material an ephemeral identity with both keys is generated
+    so a bench run works out of the box; the caller is expected to say so
+    loudly, since an ephemeral key makes the attestation unverifiable after
+    the process exits.
     """
     if private_key_jwk and key_file:
         raise ActionGateError(
@@ -728,7 +738,7 @@ def load_signer(
         if not private_key_jwk:
             raise ActionGateError(f'the robot key file {key_file} is empty')
     if private_key_jwk and did:
-        signer = Signer(private_key=private_key_jwk, did=did)
+        signer = _robot_signer(private_key_jwk, did)
         try:
             public_key_jwk = signer.get_public_key_jwk()
         except Exception:  # noqa: BLE001 - a backend may not expose the public JWK
@@ -739,11 +749,28 @@ def load_signer(
     if private_key_jwk or did:
         raise ActionGateError('identity.private_key_jwk and identity.did must be set together')
     keypair = generate_identity(domain='robot.local')
-    return (
-        Signer(private_key=keypair.private_key_jwk, did=keypair.did),
-        keypair.did,
-        keypair.public_key_jwk,
-    )
+    return Signer.from_keypair(keypair), keypair.did, keypair.public_key_jwk
+
+
+def _robot_signer(text: str, did: str) -> Signer:
+    """Return the robot's signer from its key text: a key file with both keys."""
+    from vouch.keys.source import KeySourceError, KeySpec, load_keys
+
+    try:
+        private_jwk, named, mldsa, _slhdsa = load_keys(KeySpec('inline', text))
+    except KeySourceError as exc:
+        raise ActionGateError(f'the robot key is not readable: {exc}') from None
+    if named is not None and named != did:
+        raise ActionGateError(f'the robot key file is for {named}, and identity.did is {did}')
+    return Signer(private_key=private_jwk, did=did, mldsa_keypair=mldsa)
+
+
+#: Why the gate does not start with a robot key that holds no ML-DSA key.
+ROBOT_NO_MLDSA_KEY = (
+    'the robot key holds no ML-DSA key: the robot signs what it publishes with two '
+    'signatures, Ed25519 and ML-DSA. Give a Vouch Protocol key file that holds both '
+    '(vouch keys convert --from-keystore <DID> --out robot.key writes one)'
+)
 
 
 def load_blackbox_key(key_hex: str = '', key_file: str = '') -> bytes:
@@ -1059,7 +1086,7 @@ class RequestVerifier:
             outcome = verify_credential(
                 received if received is not None else credential,
                 public_key=self.trusted[issuer],
-                mldsa44_key_resolver=self._pq_key,
+                mldsa_key_resolver=self._pq_key,
                 allow_did_resolution=False,
                 check_status=False,
                 replay_store=self.replay_store,
@@ -1067,7 +1094,9 @@ class RequestVerifier:
                 clock_skew_seconds=self.clock_skew_seconds,
                 now=self._now() if self._now is not None else None,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
+            return None, [REQUEST_NO_PQ_KEY], info
+        if not outcome.valid and outcome.reason == _VERIFY_NO_MLDSA_KEY:
             return None, [REQUEST_NO_PQ_KEY], info
         if not outcome.valid:
             return None, [f'request refused: {shown(outcome.reason, 512)}'], info
@@ -1178,14 +1207,16 @@ class RequestVerifier:
                 allow_did_resolution=False,
                 trusted_root=dict(self.operators),
                 key_resolver=self._key_for,
-                mldsa44_key_resolver=self._pq_key,
+                mldsa_key_resolver=self._pq_key,
                 check_status=False,
                 replay_store=self.replay_store,
                 expected_resource=self.resource,
                 clock_skew_seconds=self.clock_skew_seconds,
                 now=self._now() if self._now is not None else None,
             )
-        except MissingMLDSA44KeyError:
+        except MissingMLDSAKeyError:
+            return None, [REQUEST_NO_PQ_KEY], info
+        if not outcome.valid and outcome.reason == _VERIFY_NO_MLDSA_KEY:
             return None, [REQUEST_NO_PQ_KEY], info
         if not outcome.valid:
             reason = str(outcome.reason or '')
@@ -1257,6 +1288,7 @@ class RequestVerifier:
                 self._key_for,
                 clock_skew_seconds=self.clock_skew_seconds,
                 fail_closed_on_unreachable=self.fail_closed_on_unreachable_status,
+                mldsa_key_for=self._pq_key,
             )
             outcomes.append(status)
             if refusal:
@@ -1327,20 +1359,31 @@ class ActionGateCore:
         self._blackbox_path = blackbox_path
         self.request_verifier = request_verifier
 
-        self.provenance = build_provenance_attestation(
-            signer,
-            robot_did=robot_did,
-            model_name=model_name,
-            weights_hash=weights_hash,
-            safety_policy=safety_policy,
-            config=self.model_config,
-            version=model_version,
-        )
+        held = getattr(signer, 'has_saved_mldsa_key', None)
+        holds_mldsa = bool(callable(held) and held())
+        try:
+            self.provenance = build_provenance_attestation(
+                signer,
+                robot_did=robot_did,
+                model_name=model_name,
+                weights_hash=weights_hash,
+                safety_policy=safety_policy,
+                config=self.model_config,
+                version=model_version,
+            )
+        except ValueError:
+            if not holds_mldsa:
+                raise ActionGateError(ROBOT_NO_MLDSA_KEY) from None
+            raise
         self.provenance_verified = False
         if public_key_jwk:
-            # The key is accepted only for this robot's DID, the attestation's issuer.
+            # The keys are accepted only for this robot's DID, the attestation's issuer.
+            mldsa_key = signer.public_key_mldsa_multikey() if holds_mldsa else None
             self.provenance_verified, _subject = verify_provenance_attestation(
-                self.provenance, {signer.get_did(): public_key_jwk}, config=self.model_config
+                self.provenance,
+                {signer.get_did(): public_key_jwk},
+                config=self.model_config,
+                mldsa_keys={signer.get_did(): mldsa_key} if mldsa_key else None,
             )
 
         if int(memory_entries) < 1:
@@ -1639,6 +1682,7 @@ __all__ = [
     'REQUEST_ACTION',
     'REQUEST_ACTION_FIELD',
     'REQUEST_PREDATES_GATE',
+    'ROBOT_NO_MLDSA_KEY',
     'SCOPE_FIELDS',
     'ActionGateCore',
     'ActionGateError',

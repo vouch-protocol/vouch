@@ -17,15 +17,23 @@ Run from the repository root, with a throwaway HOME:
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import sys
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey  # noqa: E402
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat  # noqa: E402
+from jwcrypto import jwk  # noqa: E402
+
 from vouch import AgentIdentity  # noqa: E402
+from vouch.crypto import data_integrity_hybrid, multikey  # noqa: E402
+from vouch.keys import MLDSA_KEY_ID, KeyPair, StoredKey  # noqa: E402
 from vouch.delegation.grants import grant_chain  # noqa: E402
 from vouch.job import MemoryJobStore  # noqa: E402
 from vouch.job._rules import call_resource, issue_card, rule  # noqa: E402
@@ -44,6 +52,45 @@ BODY = {
 
 
 LATER = "2026-12-28T12:07:00Z"
+OUT = ROOT / "test-vectors" / "job" / "counter.json"
+
+
+def _kept_mldsa() -> Tuple[bytes, bytes]:
+    """The owner's ML-DSA-44 key pair (public, secret) the written vector
+    holds, or a new one. ML-DSA keys are not made from a seed, so the key
+    already written is kept."""
+    try:
+        owner = json.loads(OUT.read_text(encoding="utf-8"))["owner"]
+        return (
+            base64.b64decode(owner["mldsaPublicKey"]),
+            base64.b64decode(owner["mldsaSecretKey"]),
+        )
+    except (OSError, ValueError, KeyError):
+        return data_integrity_hybrid.generate_mldsa_keypair(44)
+
+
+def _owner() -> AgentIdentity:
+    """The owner: a did:key from a fixed seed, with an ML-DSA-44 key too, so
+    the card names the owner's ML-DSA key and each yes carries both proofs."""
+    priv = Ed25519PrivateKey.from_private_bytes(
+        hashlib.sha256(b"vouch-job-counter-vector:owner").digest()
+    )
+    raw_pub = priv.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
+    public, secret = _kept_mldsa()
+    keypair = KeyPair(
+        private_key_jwk=jwk.JWK.from_pyca(priv).export_private(),
+        public_key_jwk=jwk.JWK.from_pyca(priv.public_key()).export_public(),
+        did="did:key:" + multikey.encode_ed25519_public(raw_pub),
+        additional_keys=[
+            StoredKey(
+                id=MLDSA_KEY_ID,
+                alg="ML-DSA-44",
+                public_key=multikey.encode_mldsa_public(public),
+                private_key=secret,
+            )
+        ],
+    )
+    return AgentIdentity.from_keypair(keypair)
 
 
 def _taken(answer: Dict[str, Any]) -> Dict[str, Any]:
@@ -53,7 +100,7 @@ def _taken(answer: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def main() -> None:
-    owner = AgentIdentity(persist=False, allow_key_export=True)
+    owner = _owner()
     lead = AgentIdentity(persist=False)
     helper = AgentIdentity(persist=False)
     grandchild = AgentIdentity(persist=False)
@@ -77,6 +124,10 @@ def main() -> None:
     }
     agents = {"lead": lead, "helper": helper, "grandchild": grandchild, "deployer": deployer}
     seed = owner._signer._raw_priv.private_bytes_raw().hex()
+    mldsa_public, mldsa_secret = (
+        base64.b64encode(owner._signer.public_key_mldsa()).decode(),
+        base64.b64encode(owner._signer._mldsa_secret).decode(),
+    )
 
     steps: List[Dict[str, Any]] = []
     events: List[Dict[str, Any]] = []
@@ -125,7 +176,13 @@ def main() -> None:
     def approve(n: int, seconds: int) -> None:
         request = store.read()["requests"][n - 1]
         approval = rule(
-            "approval.build", card=card, request=request, now=NOW, seconds=seconds, seed=seed
+            "approval.build",
+            card=card,
+            request=request,
+            now=NOW,
+            seconds=seconds,
+            seed=seed,
+            mldsaSecretKey=mldsa_secret,
         )["approval"]
         store.approve(n, approval, card, now=NOW)
         events.append(
@@ -134,6 +191,7 @@ def main() -> None:
                 "kind": "approve",
                 "n": n,
                 "seed": seed,
+                "mldsaSecretKey": mldsa_secret,
                 "seconds": seconds,
                 "now": NOW,
             }
@@ -196,13 +254,18 @@ def main() -> None:
             "of its members.",
         ],
         "storeId": store.store_id,
-        "owner": {"seed": seed, "now": NOW},
+        "owner": {
+            "seed": seed,
+            "mldsaPublicKey": mldsa_public,
+            "mldsaSecretKey": mldsa_secret,
+            "now": NOW,
+        },
         "card": card,
         "steps": steps,
         "events": events,
         "end": end,
     }
-    path = ROOT / "test-vectors" / "job" / "counter.json"
+    path = OUT
     path.write_text(json.dumps(out, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"wrote {path} ({len(steps)} steps)")
 

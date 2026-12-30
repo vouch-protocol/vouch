@@ -2159,6 +2159,7 @@
    "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2189,6 +2190,7 @@
    "trustedRoot": [
     "did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2219,6 +2221,7 @@
    "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2249,6 +2252,7 @@
    "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": true,
    "reason": null,
@@ -2279,6 +2283,7 @@
    "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the signature does not verify",
@@ -2307,6 +2312,7 @@
    "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the credential expired",
@@ -2335,6 +2341,7 @@
    "trustedRoot": [
     "did:key:z6MkvRXNYcE7MMduynWTgeKbDaT1iijDSC8pZqXZc8rHPrf2"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the chain's starting point is not trusted: run `vouch trust did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX` (it is not one of the trusted roots)",
@@ -2363,6 +2370,7 @@
    "trustedRoot": [
     "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH"
    ],
+   "requirePostQuantum": false,
    "now": "2026-12-01T10:01:00Z",
    "valid": false,
    "reason": "the credential is not a JSON object",

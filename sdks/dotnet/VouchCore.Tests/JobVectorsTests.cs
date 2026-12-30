@@ -230,7 +230,7 @@ public class JobVectorsTests
                 long n = e["n"]!.GetValue<long>();
                 JsonNode? request = JobTesting.Obj(store.Read())["requests"]![(int)n - 1];
                 JsonNode? approval = Rule("approval.build", ("card", card), ("request", JobTesting.StripState(request)), ("now", e["now"]),
-                    ("seconds", e["seconds"]), ("seed", e["seed"]))["approval"];
+                    ("seconds", e["seconds"]), ("seed", e["seed"]), ("mldsaSecretKey", e["mldsaSecretKey"]))["approval"];
                 store.Approve(n, Json(approval), Json(card), JobTesting.Text(e["now"]));
             }
             JsonNode step = steps[i]!;
@@ -314,7 +314,7 @@ public class JobVectorsTests
 
     private static JsonNode? Build(JsonObject counter, JsonNode request, string seed, long seconds)
         => Rule("approval.build", ("card", counter["card"]), ("request", request), ("now", counter["owner"]!["now"]),
-            ("seconds", seconds), ("seed", seed))["approval"];
+            ("seconds", seconds), ("seed", seed), ("mldsaSecretKey", counter["owner"]!["mldsaSecretKey"]))["approval"];
 
     private static JsonNode? Request(IJobStore store, int index) => JobTesting.Obj(store.Read())["requests"]![index];
 
@@ -331,7 +331,7 @@ public class JobVectorsTests
         JsonObject request = JobTesting.StripState(Request(store, 0));
         // Another key cannot even make one.
         VouchException other = Assert.Throws<VouchException>(() => Build(counter, request, string.Concat(Enumerable.Repeat("11", 32)), 300));
-        Assert.Contains("does not verify", other.Message);
+        Assert.Contains("do not both verify", other.Message);
         // The owner's yes to another request is not a yes to this one.
         var elsewhere = (JsonObject)request.DeepClone();
         elsewhere["requestId"] = "AAAAAAAAAAAAAAAAAAAAAA";
@@ -619,13 +619,14 @@ public class JobVectorsTests
     [Fact]
     public void JobCardSignsWithAKeyHeldElsewhere()
     {
-        AgentIdentity local = AgentIdentity.Create();
+        // The key held elsewhere signs with Ed25519 alone, so the identity has no other key.
+        AgentIdentity local = AgentIdentity.Create(postQuantumSuite: "");
         AgentIdentity held = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Convert.FromBase64String(HeartbeatCore.Ed25519Sign(local.SeedB64, input)));
         JobCardOptions Options() => new()
         {
             To = AgentIdentity.Create().Did, Tools = Tools, Target = "acme-dev", Store = new MemoryJobStore(), Approve = (_, _) => true,
         };
-        Assert.True(local.Verify(held.JobCard("Look up 20 customers", Options())));
+        Assert.True(local.Verify(held.JobCard("Look up 20 customers", Options()), StatusCheck.ByCaller, requirePostQuantum: false).Valid);
         string stranger = AgentIdentity.Create().SeedB64;
         AgentIdentity wrong = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Convert.FromBase64String(HeartbeatCore.Ed25519Sign(stranger, input)));
         Assert.Throws<VouchException>(() => wrong.JobCard("Look up 20 customers", Options()));

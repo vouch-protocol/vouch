@@ -381,7 +381,7 @@ def known_grant_keys(
     documents: Optional[Mapping[str, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """What the core checks the proofs of ``parent``'s grants with: the
-    ``documents``, ``resolvedKeys``, ``mldsa44Keys`` and ``slhdsa128Keys`` of
+    ``documents``, ``resolvedKeys``, ``mldsaKeys`` and ``slhdsa128Keys`` of
     a signing request. The resolver is asked once for each grant issuer.
 
     Raises:
@@ -395,7 +395,7 @@ def known_grant_keys(
         raise TypeError("documents= must be a dict of DID documents, by DID")
     from vouch.crypto.multikey import (
         encode_ed25519_public,
-        encode_mldsa44_public,
+        encode_mldsa_public,
         encode_slhdsa128_public,
     )
     from vouch.verifier import _key_text
@@ -408,7 +408,7 @@ def known_grant_keys(
 
     def put(member: str, did: str, value: Any) -> None:
         if isinstance(value, (bytes, bytearray)):  # a post-quantum key as it is
-            encode = encode_mldsa44_public if member == "mldsa44Keys" else encode_slhdsa128_public
+            encode = encode_mldsa_public if member == "mldsaKeys" else encode_slhdsa128_public
             value = encode(bytes(value))
         if value is not None:
             out.setdefault(member, {})[did] = value
@@ -431,11 +431,11 @@ def known_grant_keys(
                 key.close()
             raise TypeError("key_resolver must be a plain function: an async one is never awaited")
         if isinstance(key, Mapping) and "ed25519" in key:  # as a policy's trust.keys has it
-            put("mldsa44Keys", did, key.get("mldsa44"))
+            put("mldsaKeys", did, key.get("mldsa"))
             put("slhdsa128Keys", did, key.get("slhdsa128"))
             key = key["ed25519"]
         if hasattr(key, "ed25519"):
-            put("mldsa44Keys", did, getattr(key, "mldsa44", None))
+            put("mldsaKeys", did, getattr(key, "mldsa", None))
             put("slhdsa128Keys", did, getattr(key, "slhdsa128", None))
             key = key.ed25519
         if isinstance(key, (bytes, bytearray)) and len(key) == 32:

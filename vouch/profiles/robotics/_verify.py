@@ -415,6 +415,8 @@ def verify_robotics_credential(
     trusted_issuers: Optional[Collection[str]] = None,
     max_bytes: int = MAX_CREDENTIAL_BYTES,
     issuer_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> VerifyResult:
     """Verify a robotics credential and bind its proof to its issuer.
 
@@ -442,12 +444,26 @@ def verify_robotics_credential(
         issuer_did: The issuer the caller expects (a pinned self-attestation).
             When given, the issuer must equal it. With no key source, a
             ``did:key`` issuer equal to it verifies under its embedded key.
+        mldsa_keys: The ML-DSA public keys the caller knows, ``{DID: key}``
+            (raw bytes or a "u" Multikey). The credential's two proofs both
+            hold when its issuer's ML-DSA key is here.
+        require_post_quantum: True (the default) refuses a credential with
+            the Ed25519 proof alone, and one whose issuer has no ML-DSA key
+            in ``mldsa_keys``. False lets the Ed25519 proof decide, unless
+            the issuer's ML-DSA key is known: then its proof must hold.
 
     Returns:
         ``VerifyResult(ok, issuer, subject, reason)``. ``issuer`` is the
         verified issuer DID and ``subject`` the credentialSubject dict when
         ``ok``; both are None otherwise. Never raises on malformed input.
+
+    Raises:
+        ValueError: ``require_post_quantum`` is not True or False, or
+            ``mldsa_keys`` is not a map of DIDs to ML-DSA public keys.
     """
+    from vouch.profiles.robotics._core import post_quantum_rule
+
+    rule = post_quantum_rule(mldsa_keys, require_post_quantum)
     if window not in _WINDOW_MODES:
         return _fail("unknown window mode")
     if trusted_issuers is not None and issuer_set(trusted_issuers) is None:
@@ -473,7 +489,7 @@ def verify_robotics_credential(
         **fields,
     }
     try:
-        res = _core_call(public_key, params, now)
+        res = _core_call(public_key, params, now, rule=rule)
     except (ValueError, TypeError, RecursionError, timefmt.ProtocolTimeError) as exc:
         return _fail(_reason(exc))
     if not res["ok"]:
@@ -501,14 +517,20 @@ def _reason(exc: BaseException) -> str:
 
 
 def _core_call(
-    public_key: str, params: Dict[str, Any], now: Any, name: str = "verify_robotics_credential"
+    public_key: str,
+    params: Dict[str, Any],
+    now: Any,
+    name: str = "verify_robotics_credential",
+    *,
+    rule: Dict[str, Any],
 ) -> Any:
-    """Run the core's kernel; ``now`` (datetime or text) is the verifier's clock."""
+    """Run the core's kernel; ``now`` (datetime or text) is the verifier's
+    clock and ``rule`` the post-quantum request members."""
     from vouch.profiles.robotics import _core
 
     if now is not None:
         params = {**params, "now": _core.time_text(now)}
-    return _core.call(name, {"publicKey": public_key, "params": params})
+    return _core.call(name, {"publicKey": public_key, "params": params, **rule})
 
 
 def _key_fields(
@@ -595,6 +617,8 @@ def collect_verified(
     window: str = WINDOW_IF_PRESENT,
     role_field: Optional[str] = None,
     trusted_issuers: Optional[Collection[str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> List[VerifiedPair]:
     """Verify many credentials and keep the good ones as :class:`VerifiedPair`.
 
@@ -609,7 +633,15 @@ def collect_verified(
     exist: pass a key map (or resolver) in ``keys``, or a non-empty member set
     in ``trusted_issuers``. With neither, nothing is collected, because any
     number of freshly minted ``did:key`` identities would otherwise count.
+
+    Each credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuers' ML-DSA
+    keys. ``require_post_quantum=False`` keeps a credential with the Ed25519
+    proof alone, unless its issuer's ML-DSA key is in ``mldsa_keys``.
     """
+    from vouch.profiles.robotics._core import post_quantum_rule
+
+    rule = post_quantum_rule(mldsa_keys, require_post_quantum)
     out: List[VerifiedPair] = []
     if not isinstance(credentials, list):
         return out
@@ -650,7 +682,7 @@ def collect_verified(
         **fields,
     }
     try:
-        pairs = _core_call(public_key, params, now, "collect_verified")
+        pairs = _core_call(public_key, params, now, "collect_verified", rule=rule)
     except (ValueError, TypeError, RecursionError, timefmt.ProtocolTimeError):
         return out
     for pair in pairs:
@@ -682,11 +714,15 @@ def verify_typed_credential(
     now: Optional[Union[datetime, str]] = None,
     issuer_did: Optional[str] = None,
     trusted_issuers: Optional[Collection[str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Compatibility wrapper: the credentialSubject on success, else None.
 
     Applies every check of :func:`verify_robotics_credential`, with the
     validity window enforced only where the credential carries one.
+    ``mldsa_keys`` and ``require_post_quantum`` set the post-quantum rule
+    as they do there.
     """
     res = verify_robotics_credential(
         credential,
@@ -696,5 +732,7 @@ def verify_typed_credential(
         window=WINDOW_IF_PRESENT,
         issuer_did=issuer_did,
         trusted_issuers=trusted_issuers,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     )
     return res.subject if res.ok else None

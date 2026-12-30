@@ -29,7 +29,10 @@ final class AgentIdentityTests: XCTestCase {
         let signedByB = try b.sign(action: "read", target: "t", resource: "https://x/y")
         // A did:key carries its key, but carrying a key is not being trusted.
         XCTAssertFalse(try a.verify(signedByB))
+        // The DID names only the Ed25519 key: the ML-DSA key is pinned too.
         a.trust(did: b.did, publicKey: b.publicKey)
+        XCTAssertFalse(try a.verify(signedByB))
+        a.trust(did: b.did, publicKey: b.publicKey, mldsaPublicKey: b.mldsaPublicKey)
         XCTAssertTrue(try a.verify(signedByB))
         // A short-lived credential is accepted once.
         XCTAssertFalse(try a.verify(signedByB))
@@ -52,11 +55,12 @@ final class AgentIdentityTests: XCTestCase {
         let a = try AgentIdentity.create()
         let b = try AgentIdentity.create(domain: "b.example")
         let mallory = try AgentIdentity.create(domain: "b.example")
-        a.trust(did: b.did, publicKey: b.publicKey)
+        a.trust(did: b.did, publicKey: b.publicKey, mldsaPublicKey: b.mldsaPublicKey)
         XCTAssertFalse(try a.verify(try mallory.sign(action: "read", target: "t", resource: "https://x/y")))
         let good = try b.sign(action: "read", target: "t", resource: "https://x/y")
         XCTAssertFalse(try a.verify(good.replacingOccurrences(of: "https://x/y", with: "https://x/z")))
-        XCTAssertFalse(try a.verify(try b.sign(action: "read", target: "t", resource: "https://x/old", validSeconds: -120)))
+        // A lifetime that has already ended is refused at signing.
+        XCTAssertThrowsError(try b.sign(action: "read", target: "t", resource: "https://x/old", validSeconds: -120))
         XCTAssertFalse(try a.verify("not json"))
         XCTAssertFalse(try a.verify("{}"))
     }
@@ -65,13 +69,13 @@ final class AgentIdentityTests: XCTestCase {
         let a = try AgentIdentity.create(domain: "a.example")
         let b = try AgentIdentity.create(domain: "b.example")
         let signed = try a.sign(action: "read", target: "t", resource: "https://x/y")
-        XCTAssertFalse(try AgentIdentity.verifyWith(signed, publicKey: b.publicKey))
+        XCTAssertFalse(try AgentIdentity.verifyWith(signed, publicKey: b.publicKey, mldsaPublicKey: b.mldsaPublicKey))
     }
 
     func testVerifyWithOwnKey() throws {
         let agent = try AgentIdentity.create(domain: "agent.example")
         let signed = try agent.sign(action: "read", target: "t", resource: "https://x/y")
-        XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: agent.publicKey))
+        XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: agent.publicKey, mldsaPublicKey: agent.mldsaPublicKey))
     }
 
     func testMissingIntentFieldThrows() {
@@ -89,8 +93,19 @@ final class AgentIdentityTests: XCTestCase {
         let second = AgentIdentity.load(did: kp.didKey, seed: kp.seed, publicKey: kp.publicKey)
         XCTAssertEqual(first.did, second.did)
         XCTAssertEqual(first.publicKey, second.publicKey)
-        let signed = try second.sign(action: "read", target: "reports-api", resource: "reports/q3")
-        XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: first.publicKey))
+        // Loaded from the Ed25519 key alone, it holds no ML-DSA key: it signs
+        // with the Ed25519 key once told to.
+        XCTAssertNil(second.mldsaPublicKey)
+        XCTAssertThrowsError(try second.sign(action: "read", target: "reports-api", resource: "reports/q3")) {
+            XCTAssertTrue("\($0)".contains("postQuantum: false"), "\($0)")
+        }
+        let signed = try second.sign(
+            action: "read", target: "reports-api", resource: "reports/q3", options: SignOptions(postQuantum: false))
+        XCTAssertFalse(try AgentIdentity.verifyWith(signed, publicKey: first.publicKey), "Ed25519 alone is refused by default")
+        XCTAssertTrue(try Vouch.verifyWithKeys(signed, publicKey: first.publicKey, requirePostQuantum: false).valid)
+        XCTAssertTrue(try first.verify(signed, status: .lists([:]), requirePostQuantum: false).valid)
+        XCTAssertFalse(try second.verify(
+            second.sign(action: "read", target: "reports-api", resource: "reports/q4", options: SignOptions(postQuantum: false))))
         let fresh = try AgentIdentity.create()
         XCTAssertTrue(fresh.did.hasPrefix("did:key:"))
         let web = try AgentIdentity.create(domain: "agent.example")
@@ -107,8 +122,8 @@ final class AgentIdentityTests: XCTestCase {
         // Not trusted yet: refused.
         XCTAssertFalse(try otherName.verify(fromOne))
         XCTAssertFalse(try oneName.verify(fromOther))
-        otherName.trust(did: oneName.did, publicKey: oneName.publicKey)
-        oneName.trust(did: otherName.did, publicKey: otherName.publicKey)
+        otherName.trust(did: oneName.did, publicKey: oneName.publicKey, mldsaPublicKey: oneName.mldsaPublicKey)
+        oneName.trust(did: otherName.did, publicKey: otherName.publicKey, mldsaPublicKey: otherName.mldsaPublicKey)
         XCTAssertTrue(try otherName.verify(fromOne))
         XCTAssertTrue(try oneName.verify(fromOther))
         // Accepted once.
@@ -117,7 +132,7 @@ final class AgentIdentityTests: XCTestCase {
         // Tampered, and signed under the other's key: refused.
         let again = try oneName.sign(action: "read", target: "t", resource: "https://x/a")
         XCTAssertFalse(try otherName.verify(again.replacingOccurrences(of: "https://x/a", with: "https://x/b")))
-        XCTAssertFalse(try AgentIdentity.verifyWith(again, publicKey: otherName.publicKey))
+        XCTAssertFalse(try AgentIdentity.verifyWith(again, publicKey: otherName.publicKey, mldsaPublicKey: otherName.mldsaPublicKey))
         let impostor = try AgentIdentity.create(domain: "one.example")
         XCTAssertFalse(try otherName.verify(try impostor.sign(action: "read", target: "t", resource: "https://x/c")))
     }
@@ -135,15 +150,20 @@ final class AgentIdentityTests: XCTestCase {
         let otherGrant = try VouchFleet.enrollDevice(
             root: otherRoot, deviceDid: device.did, action: "charge", target: "api.bank",
             resource: "https://api.bank/invoices")
+        // Both proofs on every credential; the verifier pins each ML-DSA key.
         let action = try device.sign(action: "charge", target: "api.bank", resource: "https://api.bank/invoices/42")
-        let result = VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [root.did: root.publicKey])
+        var pins: [String: Data] = [:]
+        for one in [root, otherRoot, device] { pins[one.did] = one.mldsaPublicKey }
+        let result = VouchFleet.verifyDelegatedChain(
+            [grant, action], trustedRoot: [root.did: root.publicKey], mldsaKeys: pins)
         XCTAssertTrue(result.ok, result.reason ?? "")
         XCTAssertEqual(result.rootDid, root.did)
         // A grant from a second root also starts a chain for the device.
         let mixed = VouchFleet.verifyDelegatedChain(
-            [otherGrant, action], trustedRoot: [otherRoot.did: otherRoot.publicKey])
+            [otherGrant, action], trustedRoot: [otherRoot.did: otherRoot.publicKey], mldsaKeys: pins)
         XCTAssertTrue(mixed.ok, mixed.reason ?? "")
-        // The chain is refused when the root is not trusted.
-        XCTAssertFalse(VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [:]).ok)
+        // The chain is refused when the root is not trusted, or without the ML-DSA keys.
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [:], mldsaKeys: pins).ok)
+        XCTAssertFalse(VouchFleet.verifyDelegatedChain([grant, action], trustedRoot: [root.did: root.publicKey]).ok)
     }
 }

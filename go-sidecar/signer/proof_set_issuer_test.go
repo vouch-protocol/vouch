@@ -10,13 +10,14 @@ import (
 	"crypto/ed25519"
 	"testing"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 type proofSetIssuerVector struct {
 	Now       string `json:"now"`
 	PublicKey string `json:"publicKey"`
-	MLDSA44   string `json:"mldsa44PublicKey"`
+	MLDSA44   string `json:"mldsaPublicKey"`
 	SLHDSA128 string `json:"slhdsa128PublicKey"`
 	Cases     []struct {
 		Name       string         `json:"name"`
@@ -49,14 +50,14 @@ func TestAProofSetSpeaksForTheIssuerItNames(t *testing.T) {
 
 	for _, c := range v.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			var mlKey *mldsa44.PublicKey
+			var mlKey sign.PublicKey
 			var slhKey []byte
 			full := []VerifyOption{WithPublicKey(ed), WithNow(v.Now), WithoutReplayStore()}
 			for _, suite := range c.Keys {
 				switch suite {
 				case CryptosuiteMLDSA44Jcs2024:
 					mlKey = ml
-					full = append(full, WithMLDSA44PublicKey(ml))
+					full = append(full, WithMLDSAPublicKey(ml))
 				case CryptosuiteSLHDSA128Jcs2024:
 					slhKey = slh
 					full = append(full, WithSLHDSA128PublicKey(slh))

@@ -58,7 +58,7 @@ func TestNegativeLifetimeIsRefusedEverywhere(t *testing.T) {
 
 func TestNegativeDefaultExpiryIsRefused(t *testing.T) {
 	seed := make([]byte, ed25519.SeedSize)
-	if _, err := New(Config{DID: "did:web:a.example.com", Ed25519Seed: seed, DefaultExpirySeconds: -5}); !errors.Is(err, ErrInvalidValidSeconds) {
+	if _, err := New(Config{DID: "did:web:a.example.com", Ed25519Seed: seed, DefaultExpirySeconds: -5, MLDSAPrivateKey: testMLDSAKey(t)}); !errors.Is(err, ErrInvalidValidSeconds) {
 		t.Fatalf("New: want ErrInvalidValidSeconds, got %v", err)
 	}
 	pub := ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)

@@ -98,7 +98,7 @@ class GuardAuditTest {
     }
 
     private String policyText(String audit) {
-        return "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"issuers\": [\"" + agent.did() + "\"]}, " + audit
+        return "{\"version\": 1, \"target\": \"crm\", \"trust\": {\"keys\": " + PinnedKeys.text(agent) + ", \"issuers\": [\"" + agent.did() + "\"]}, " + audit
                 + "\"rules\": [{\"did\": \"" + agent.did() + "\", \"allow\": [{\"action\": \"read\", \"resource\": \"customers/**\"},"
                 + " {\"action\": \"pay\", \"resource\": \"**\"}]}]}";
     }
@@ -130,6 +130,16 @@ class GuardAuditTest {
         List<Map<String, Object>> out = new ArrayList<>();
         for (String line : read(trail).split("\n")) {
             if (!line.isEmpty()) out.add(JsonReader.objectStrict(line));
+        }
+        return out;
+    }
+
+    // The proofValue of each proof in a credential's proof set.
+    @SuppressWarnings("unchecked")
+    private static List<String> proofValues(String credential) {
+        List<String> out = new java.util.ArrayList<>();
+        for (Object proof : (List<Object>) JsonReader.objectStrict(credential).get("proof")) {
+            out.add((String) ((Map<String, Object>) proof).get("proofValue"));
         }
         return out;
     }
@@ -297,7 +307,8 @@ class GuardAuditTest {
         Path dir = folder();
         Guard gate = guardOf(policyIn(dir, ""));
         String credential = signed();
-        String proof = (String) member(JsonReader.objectStrict(credential), "proof").get("proofValue");
+        List<String> proofs = proofValues(credential);
+        assertEquals(2, proofs.size());
         assertTrue(gate.check(credential, SEVEN).allowed());
 
         String paid = agent.sign("pay", "crm", "{\"card\":\"4111-1111-1111-1111\"}");
@@ -308,8 +319,8 @@ class GuardAuditTest {
 
         String text = read(dir.resolve(TRAIL));
         assertFalse(text.contains("4111-1111-1111-1111"), text);
-        assertFalse(text.contains(proof), text);
-        assertFalse(text.contains((String) member(JsonReader.objectStrict(paid), "proof").get("proofValue")), text);
+        for (String proof : proofs) assertFalse(text.contains(proof), text);
+        for (String proof : proofValues(paid)) assertFalse(text.contains(proof), text);
         List<Map<String, Object>> entries = entries(dir.resolve(TRAIL));
         assertEquals(3, entries.size());
         assertEquals("pay", entries.get(1).get("action"));

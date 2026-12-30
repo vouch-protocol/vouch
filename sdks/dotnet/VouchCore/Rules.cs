@@ -114,6 +114,38 @@ public sealed class Rules
         return new Rules(answer.GetProperty("document").GetRawText(), _core);
     }
 
+    /// <summary>
+    /// A new policy that pins <paramref name="did"/>'s keys: its Ed25519
+    /// Multikey ("z...") and its ML-DSA Multikey ("u...") for its post-quantum
+    /// proof. A did:key names only its Ed25519 key, so pin its ML-DSA key here:
+    /// without it, its post-quantum credentials and grants are refused. Once
+    /// pinned, its ML-DSA proof is always required. Written to the policy's
+    /// <c>trust.keys</c>.
+    /// </summary>
+    /// <exception cref="PolicyException">The keys of this DID are pinned already, or the policy would not take them.</exception>
+    public Rules TrustKey(string did, string ed25519, string? mldsa = null)
+    {
+        JsonObject document = JsonNode.Parse(_document)!.AsObject();
+        if (document["trust"] is not JsonObject trust) document["trust"] = trust = new JsonObject();
+        if (trust["keys"] is not JsonObject keys) trust["keys"] = keys = new JsonObject();
+        if (keys.ContainsKey(did)) throw new PolicyException($"the keys of {did} are pinned twice: pin them once");
+        var pin = new JsonObject { ["ed25519"] = ed25519 };
+        if (mldsa is not null) pin["mldsa"] = mldsa;
+        keys[did] = pin;
+        return new Rules(document.ToJsonString(), _core);
+    }
+
+    /// <summary>The same for an identity you hold: its DID, its Ed25519 key, and its ML-DSA key when it has one.</summary>
+    /// <exception cref="PolicyException">The keys of this DID are pinned already.</exception>
+    public Rules TrustKey(AgentIdentity identity)
+    {
+        if (identity is null) throw new ArgumentNullException(nameof(identity));
+        string standard = identity.PublicKeyB64.Replace('-', '+').Replace('_', '/');
+        byte[] ed25519 = Convert.FromBase64String(standard.PadRight(standard.Length + (4 - standard.Length % 4) % 4, '='));
+        string? mldsa = identity.MldsaPublicKeyB64 is string key ? Multikey.EncodeMldsaPublic(Convert.FromBase64String(key)) : null;
+        return TrustKey(identity.Did, Multikey.EncodeEd25519Public(ed25519), mldsa);
+    }
+
     /// <summary>The policy these rules are.</summary>
     /// <exception cref="PolicyException">VOUCH_REPLAY_STORE makes it unusable.</exception>
     public Policy ToPolicy() => Read(environment: true);

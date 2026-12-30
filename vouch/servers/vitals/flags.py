@@ -133,6 +133,18 @@ def add_arguments(parser: Any) -> None:
         f"{VITALS_COUNT_TOKEN_ENV}, which each guard sends as a bearer token",
     )
     parser.add_argument(
+        "--mldsa-key",
+        dest="mldsa_keys",
+        action="append",
+        default=[],
+        metavar="DID=KEY",
+        help="With --counter: the ML-DSA public key of a --trusted-authority that owns job "
+        "cards counted here (repeat for several). A did:key names its Ed25519 key alone; with "
+        "this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under "
+        "this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are "
+        "counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
+    )
+    parser.add_argument(
         "--data-dir",
         dest="data_dir",
         default=env.get(VITALS_DATA_DIR_ENV) or None,

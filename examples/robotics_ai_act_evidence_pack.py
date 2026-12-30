@@ -58,7 +58,7 @@ ROBOT_CONFIG = {"temperature": 0.0, "max_torque": 12.5}
 def make_party(domain: str):
     """Generate an identity for one party and wrap it in a Signer."""
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 
 def digest(data: bytes) -> str:
@@ -222,9 +222,11 @@ def main() -> None:
     # One signed, offline-verifiable conformance attestation per profile.
     print(f"\nsigned attestations ({len(PROFILES)} profiles):")
     attestations = sign_attestations(assessor, robot_kp.did, reports)
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    assessor_mldsa = {assessor_kp.did: assessor.public_key_mldsa_multikey()}
     for pid, attestation in attestations.items():
         ok, subject = verify_conformance_attestation(
-            attestation, {assessor_kp.did: assessor_kp.public_key_jwk}
+            attestation, {assessor_kp.did: assessor_kp.public_key_jwk}, mldsa_keys=assessor_mldsa
         )
         print(f"  {pid:24s} verifies={ok}  reportDigest={subject['reportDigest'][:16]}...")
 

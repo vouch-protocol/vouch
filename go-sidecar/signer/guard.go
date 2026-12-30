@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	neturl "net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -17,10 +18,11 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/help"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/pyjson"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/shown"
 	"github.com/vouch-protocol/vouch/go-sidecar/internal/timefmt"
@@ -116,9 +118,11 @@ type ChainRuleCheck func(did string, chain []string, action, target, resource st
 
 // GuardKey is a pinned key: Multikey text. A pinned post-quantum key makes
 // that suite's proof required of the issuer.
+// MLDSA is the issuer's ML-DSA key of any level: a did:key names only its
+// Ed25519 key, so its ML-DSA key is pinned here.
 type GuardKey struct {
 	Ed25519   string
-	MLDSA44   string
+	MLDSA     string
 	SLHDSA128 string
 }
 
@@ -197,10 +201,10 @@ func (p GuardPolicy) tierSettings(name string) (GuardTier, string) {
 // proof of issuer: requirePostQuantum, a pinned post-quantum key, or a
 // requireSuites entry other than eddsa-jcs-2022.
 func (p GuardPolicy) postQuantumRequired(issuer string) bool {
-	if p.RequirePostQuantum {
+	if p.requirePostQuantum() {
 		return true
 	}
-	if pin := p.Keys[issuer]; pin.MLDSA44 != "" || pin.SLHDSA128 != "" {
+	if pin := p.Keys[issuer]; pin.MLDSA != "" || pin.SLHDSA128 != "" {
 		return true
 	}
 	for _, suite := range p.RequireSuites {
@@ -224,6 +228,12 @@ func carriesPostQuantumProof(credential map[string]any) bool {
 	return len(suites) == 0
 }
 
+// requirePostQuantum is credential.requirePostQuantum: true unless the policy
+// says false.
+func (p GuardPolicy) requirePostQuantum() bool {
+	return pqdefault.Resolve(p.RequirePostQuantum)
+}
+
 // GuardPolicy is what a Guard decides by. A loaded policy file gives one
 // (policy.Policy.GuardPolicy), or a caller fills it in.
 type GuardPolicy struct {
@@ -239,10 +249,15 @@ type GuardPolicy struct {
 	MaxPresentationLifetime int64  // seconds, for a presentation (Consume false)
 	MaxGrantLifetime        int64  // seconds, the longest any grant in a chain may last (1m to 400d); 0 is no limit
 	ClockSkew               *int64 // seconds; nil is the 30 second default, Seconds(0) is exactly zero
-	RequirePostQuantum      bool
+	// RequirePostQuantum is credential.requirePostQuantum: nil, the default,
+	// refuses a credential or grant with no verified post-quantum proof;
+	// Bool(false) accepts Ed25519 alone (a pinned post-quantum key still
+	// requires its proof).
+	RequirePostQuantum *bool
 	// RequirePostQuantumJobCards is credential.requirePostQuantumJobCards: a
 	// call under a job card is refused unless the card's owner is in Keys
-	// with an ML-DSA-44 key and the card names that key.
+	// with an ML-DSA key and the card names that key. RequirePostQuantum,
+	// on by default, asks the same of every card.
 	RequirePostQuantumJobCards bool
 	RequireSuites              []string // credential.requireSuites
 	MaxBytes                   int64    // default 256 KiB
@@ -359,11 +374,23 @@ type GuardCall struct {
 // requires the caller's mTLS SPIFFE ID to be the one the credential's
 // verified issuer bound itself to. Refusal returns "" to allow, or a fixed
 // detail; the guard then refuses with "untrusted issuer". binding is the one
-// that came with the call, nil for none (one that cannot count for this issuer
-// is something that is no binding). issuerKey is the Ed25519 key the credential
-// was checked with.
+// that came with the call, nil for none. keys are what the credential was
+// checked with.
 type PeerCheck interface {
-	Refusal(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, now time.Time) string
+	Refusal(issuer, peerSpiffeID string, binding any, keys PeerKeys, now time.Time) string
+}
+
+// PeerKeys is what a credential was checked with, for a PeerCheck.
+type PeerKeys struct {
+	// Ed25519 is the issuer's key the credential was checked with.
+	Ed25519 ed25519.PublicKey
+	// MLDSA is the ML-DSA key it was checked with too, nil when it carried no
+	// such proof.
+	MLDSA sign.PublicKey
+	// PostQuantum says post-quantum is asked of this issuer: the policy
+	// requires it, the credential carries such a proof, or a post-quantum key
+	// is pinned for it.
+	PostQuantum bool
 }
 
 // peerCheckUntil is a PeerCheck that reads the guard's clock and, with a
@@ -371,16 +398,12 @@ type PeerCheck interface {
 // spiffe.Bindings is one. The guard judges that moment again before and
 // after it marks the credential used.
 type peerCheckUntil interface {
-	RefusalUntil(issuer, peerSpiffeID string, binding any, issuerKey ed25519.PublicKey, clock func() time.Time) (string, time.Time)
+	RefusalUntil(issuer, peerSpiffeID string, binding any, keys PeerKeys, clock func() time.Time) (string, time.Time)
 }
 
 // guardDetailBindingEnded is the peer check's detail for a binding that ended
 // during the check (spiffe.DetailBindingInvalid).
 const guardDetailBindingEnded = "the SPIFFE binding did not verify"
-
-// notCounted stands in for a binding that came with a call and cannot count,
-// so the peer check answers as for any other that does not verify.
-type notCounted struct{}
 
 // GuardDecision is a guard's answer for one call.
 type GuardDecision struct {
@@ -647,11 +670,13 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		if alg, raw, err := MultikeyDecode(key.Ed25519); err != nil || alg != "Ed25519" || len(raw) != ed25519.PublicKeySize {
 			return nil, fmt.Errorf("%w: the pinned ed25519 key of %s is not an Ed25519 Multikey", ErrGuardPolicy, did)
 		}
-		if key.MLDSA44 != "" {
-			alg, raw, err := MultikeyDecode(key.MLDSA44)
-			var pk mldsa44.PublicKey
-			if err != nil || alg != "ML-DSA-44" || pk.UnmarshalBinary(raw) != nil {
-				return nil, fmt.Errorf("%w: the pinned mldsa44 key of %s is not an ML-DSA-44 Multikey", ErrGuardPolicy, did)
+		if key.MLDSA != "" {
+			alg, raw, err := MultikeyDecode(key.MLDSA)
+			if err != nil || !isMLDSALevel(alg) {
+				return nil, fmt.Errorf("%w: the pinned mldsa key of %s is not an ML-DSA Multikey", ErrGuardPolicy, did)
+			}
+			if _, err := ParseMLDSAPublicKey(raw); err != nil {
+				return nil, fmt.Errorf("%w: the pinned mldsa key of %s is not an ML-DSA Multikey", ErrGuardPolicy, did)
 			}
 		}
 		if key.SLHDSA128 != "" {
@@ -919,6 +944,9 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	// This server's revoked list: read once, so that the whole call is decided
 	// on one reading of it.
 	listed := readRevokedList(p.Revoked)
+	// A call under a card whose owner this policy pins with both keys may
+	// carry the Ed25519 proof alone; the job step then checks the owner.
+	cardPinned := g.cardOwnerPinned(credential)
 
 	// 5. The rules on the claimed values. A credential they refuse is still
 	// verified (without being used up), so a forged one gets its
@@ -936,7 +964,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 		statusTier = p.DefaultTier
 	}
 	if !allow {
-		failed, passport, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{})
+		failed, passport, _, _ := g.verified(credential, text, claimed, statusTier, listed, map[string]time.Time{}, cardPinned)
 		if failed == nil {
 			return GuardDecision{Reason: reason, Issuer: shown, Passport: passport, Note: note}
 		}
@@ -948,7 +976,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	// 6. Verify, without marking. listEnds keeps, for each status list used,
 	// the last moment it counts, to judge it again below.
 	listEnds := map[string]time.Time{}
-	failed, passport, issuerKey := g.verified(credential, text, claimed, statusTier, listed, listEnds)
+	failed, passport, issuerKey, issuerMLDSA := g.verified(credential, text, claimed, statusTier, listed, listEnds, cardPinned)
 	if failed != nil {
 		failed.Issuer = shown
 		return *failed
@@ -1018,22 +1046,19 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	if g.peer != nil {
 		// The caller's workload must be the one the verified issuer bound
 		// itself to (spiffe.Bindings).
-		// A binding carries the Ed25519 proof alone: for an issuer whose
-		// credentials must carry a post-quantum proof (pinned post-quantum
-		// key, requirePostQuantum, or a required suite other than
-		// eddsa-jcs-2022), only a configured binding counts, never one that
-		// came with the call. The same holds when the credential carries such
-		// a proof: its issuer signs with that key too.
-		presented := call.SpiffeBinding
-		if presented != nil && (p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential)) {
-			presented = notCounted{}
+		// Post-quantum asked of this issuer means a binding counts only with
+		// both proofs, the ML-DSA one under the key of this call.
+		keys := PeerKeys{
+			Ed25519: issuerKey, MLDSA: issuerMLDSA,
+			PostQuantum: p.postQuantumRequired(passport.Issuer) || carriesPostQuantumProof(credential),
 		}
+		presented := call.SpiffeBinding
 		var detail string
 		if timed, ok := g.peer.(peerCheckUntil); ok {
 			// The end of the binding that counted, to judge it again below.
-			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, func() time.Time { return g.now().UTC() })
+			detail, bindingUntil = timed.RefusalUntil(passport.Issuer, call.PeerSpiffeID, presented, keys, func() time.Time { return g.now().UTC() })
 		} else {
-			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, issuerKey, g.now().UTC())
+			detail = g.peer.Refusal(passport.Issuer, call.PeerSpiffeID, presented, keys, g.now().UTC())
 		}
 		if detail != "" {
 			return GuardDecision{Reason: GuardReasonUntrustedIssuer, Detail: detail, Issuer: shown, Passport: passport}
@@ -1096,7 +1121,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 	jobDone := map[string]any{}
 	var job map[string]any
 	if maybeJob(credential, call.Resource) {
-		job = g.jobStep(text, call, target, spend, jobDone)
+		job = g.jobStep(text, call, target, spend, jobDone, cardPinned)
 		if job["next"] == "done" {
 			if job["job"] != true {
 				job = nil
@@ -1106,6 +1131,14 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				return d
 			}
 		}
+	}
+
+	// A call let through on its card's pinned owner must be one the card's
+	// lines decide.
+	if cardPinned && job == nil {
+		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
+		d.Note, d.Issuer, d.Passport = noteNotDecidedByCard, shown, passport
+		return d
 	}
 
 	// The last check runs once, before the mark and, for a call under a job
@@ -1140,7 +1173,13 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 				if call.Amount == nil && call.AmountFunc == nil {
 					g.sayUncounted(call.Action, credential)
 				}
-				return GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+				allowed := GuardDecision{Allowed: true, Issuer: shown, RuleID: ruleID, Passport: passport}
+				if !carriesMLDSAProof(credential) {
+					// Helpers made while the job runs cannot be pinned: the
+					// log says their calls carry the Ed25519 proof alone.
+					allowed.Note = noteJobCallEd25519Alone
+				}
+				return allowed
 			case "mark":
 				// A call the trail cannot record is refused before its
 				// credential is used up, so it can be sent again.
@@ -1168,7 +1207,7 @@ func (g *Guard) decideCall(raw any, call GuardCall) GuardDecision {
 			default:
 				break steps
 			}
-			job = g.jobStep(text, call, target, spend, jobDone)
+			job = g.jobStep(text, call, target, spend, jobDone, cardPinned)
 		}
 		d := GuardDecision{Reason: jobReason("job_store_unavailable"), Detail: "the job steps did not end", Code: "job_store_unavailable"}
 		d.Issuer, d.Passport = shown, passport
@@ -1386,17 +1425,33 @@ func (g *Guard) pinnedKey(did string) (ed25519.PublicKey, bool) {
 	return ed25519.PublicKey(raw), true
 }
 
-// pinnedPostQuantum reads the pinned ML-DSA-44 and SLH-DSA-SHA2-128s keys,
-// by DID. A key that does not decode is left out.
-func (g *Guard) pinnedPostQuantum() (map[string]*mldsa44.PublicKey, map[string][]byte) {
-	ml := map[string]*mldsa44.PublicKey{}
+// pinnedEscrowMLDSA is the ML-DSA key a pin of this Ed25519 key names, or nil.
+// With several such pins the first DID in order wins.
+func (g *Guard) pinnedEscrowMLDSA(ed25519Key string) sign.PublicKey {
+	ml, _ := g.pinnedPostQuantum()
+	dids := make([]string, 0, len(ml))
+	for did := range ml {
+		if g.policy.Keys[did].Ed25519 == ed25519Key {
+			dids = append(dids, did)
+		}
+	}
+	if len(dids) == 0 {
+		return nil
+	}
+	sort.Strings(dids)
+	return ml[dids[0]]
+}
+
+// pinnedPostQuantum reads the pinned ML-DSA (any level) and
+// SLH-DSA-SHA2-128s keys, by DID. A key that does not decode is left out.
+func (g *Guard) pinnedPostQuantum() (map[string]sign.PublicKey, map[string][]byte) {
+	ml := map[string]sign.PublicKey{}
 	slh := map[string][]byte{}
 	for did, key := range g.policy.Keys {
-		if key.MLDSA44 != "" {
-			if alg, raw, err := MultikeyDecode(key.MLDSA44); err == nil && alg == "ML-DSA-44" {
-				var pk mldsa44.PublicKey
-				if pk.UnmarshalBinary(raw) == nil {
-					ml[did] = &pk
+		if key.MLDSA != "" {
+			if alg, raw, err := MultikeyDecode(key.MLDSA); err == nil && isMLDSALevel(alg) {
+				if pk, err := ParseMLDSAPublicKey(raw); err == nil {
+					ml[did] = pk
 				}
 			}
 		}
@@ -1431,7 +1486,7 @@ var windowCauses = map[string]bool{"the signature holds": true, "the signature d
 //
 // listEnds is filled with the last moment each status list used still counts:
 // its own end, or the tier's statusMaxAge, whichever comes first.
-func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time) (*GuardDecision, *CredentialPassport, ed25519.PublicKey) {
+func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier string, listed revokedReading, listEnds map[string]time.Time, cardPinned bool) (*GuardDecision, *CredentialPassport, ed25519.PublicKey, sign.PublicKey) {
 	p := g.policy
 	// The moment each list handed on becomes older than the tier accepts, and
 	// each list's own end.
@@ -1481,18 +1536,19 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	ml, slh := g.pinnedPostQuantum()
 	opts = append(opts,
-		WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) { return ml[did], nil }),
+		WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) { return ml[did], nil }),
 		WithSLHDSA128KeyResolver(func(did string) ([]byte, error) { return slh[did], nil }),
 	)
 	if key := ml[claimed]; key != nil {
-		opts = append(opts, WithMLDSA44PublicKey(key))
+		opts = append(opts, WithMLDSAPublicKey(key))
 	}
 	if key := slh[claimed]; key != nil {
 		opts = append(opts, WithSLHDSA128PublicKey(key))
 	}
-	if p.RequirePostQuantum {
-		opts = append(opts, WithRequirePostQuantum())
-	}
+	// Only a call under a card from a pinned owner may carry the Ed25519
+	// proof alone; every other call follows the policy.
+	postQuantum := p.requirePostQuantum() && !cardPinned
+	opts = append(opts, WithRequirePostQuantum(postQuantum))
 	if len(p.RequireSuites) > 0 {
 		opts = append(opts, WithRequireSuites(p.RequireSuites...))
 	}
@@ -1567,10 +1623,13 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		// A post-quantum proof of a pinned issuer with no key to check it is a
 		// credential that did not verify, as it is for an issuer that is not
 		// pinned. Anything else is a fault of the check itself.
-		if !errors.Is(err, ErrMissingMLDSA44Key) {
+		if !errors.Is(err, ErrMissingMLDSAKey) {
 			d.Note = "error"
 		}
-		return &d, nil, nil
+		if note := g.unpinnedNote(credential, claimed, postQuantum); note != "" {
+			d.Note = note
+		}
+		return &d, nil, nil, nil
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
@@ -1603,11 +1662,19 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 		if (d.Note == "" || windowCauses[d.Note]) && endReasons[reason] && !hasEnded(credential, g.skew, started) {
 			d.Note = noteEnded
 		}
-		return &d, nil, nil
+		// A did:key this policy trusts with no ML-DSA key pinned, while the
+		// check needed one: the log says how to pin it. The caller is told no
+		// more than before.
+		if d.Reason == GuardReasonDidNotVerify && d.Detail == GuardDetailFailed {
+			if note := g.unpinnedNote(credential, claimed, postQuantum); note != "" {
+				d.Note = note
+			}
+		}
+		return &d, nil, nil, nil
 	}
 	if passport.Issuer != claimed {
 		d := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
-		return &d, nil, nil
+		return &d, nil, nil, nil
 	}
 	for _, found := range []map[string]time.Time{ends, aged} {
 		for url, end := range found {
@@ -1620,7 +1687,11 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	if err != nil || algorithm != "Ed25519" {
 		key = nil
 	}
-	return nil, passport, key
+	var mldsa sign.PublicKey
+	if algorithm, raw, err := MultikeyDecode(outcome.issuerMLDSAKey); err == nil && isMLDSALevel(algorithm) {
+		mldsa, _ = ParseMLDSAPublicKey(raw)
+	}
+	return nil, passport, key, mldsa
 }
 
 // hasFetcherFor reports whether the guard was given a fetcher for did's
@@ -1973,14 +2044,20 @@ func (g *Guard) sealRefusal(tier string, credential map[string]any, issuer strin
 		last = noPulseKnown
 	}
 	req := FreshnessRequirement{RequireFreshSeal: true, MaxAgeSeconds: *settings.IntentSealMaxAge}
-	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew)
+	// The receipt follows the policy's post-quantum rule; the escrow's ML-DSA
+	// key is the one a pin of its Ed25519 key names.
+	own, keyErr := EncodeEd25519Public(g.escrowKey)
+	check := RecordCheckOptions{RequirePostQuantum: Bool(g.policy.requirePostQuantum())}
+	if keyErr == nil {
+		check.EscrowMLDSAKey = g.pinnedEscrowMLDSA(own)
+	}
+	reason, err := VerifyIntentFreshness(credential, guardSealTier[name], last, req, g.escrowKey, formatProtocolTime(g.now()), g.skew, check)
 	if err != nil {
 		return "intent_recheck_error"
 	}
 	if reason != "" || !listed.there {
 		return reason
 	}
-	own, keyErr := EncodeEd25519Public(g.escrowKey)
 	if keyErr != nil {
 		return "escrow_receipt_invalid"
 	}
@@ -2022,6 +2099,9 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 				resource = "<unprintable>"
 			}
 		}
+		if decision.Note == noteJobCallEd25519Alone {
+			resource += " [" + noteJobCallEd25519Alone + "]"
+		}
 		line = strings.TrimRight(fmt.Sprintf("ALLOW  %s  %s  %s", loggable(issuer), loggable(call.Action), resource), " ")
 	} else {
 		// A refused call's claimed issuer, action and resource are the
@@ -2038,10 +2118,10 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		}
 		if decision.Note != "" {
 			note := refusedNote(decision.Note)
-			if _, owners := g.fenceNotes.Load(decision.Note); owners {
+			if _, owners := g.fenceNotes.Load(decision.Note); owners || g.isUnpinnedNote(decision.Note) {
 				note = decision.Note
 			}
-			detail += " [" + loggable(note) + "]"
+			detail += " [" + loggableUpTo(note, 400) + "]"
 		}
 		// The exact code, only when it says more than the reason and the
 		// detail do.
@@ -2092,13 +2172,18 @@ func cutTo(text string, limit int) string {
 // loggable is a caller's text for a log line, cut when it is long. Text with a
 // newline or a control code in it, which could forge a line, is left out.
 func loggable(text string) string {
+	return loggableUpTo(text, 160)
+}
+
+// loggableUpTo is loggable with a limit of its own: a note may be longer.
+func loggableUpTo(text string, limit int) string {
 	for _, r := range text {
 		if !unicode.IsPrint(r) {
 			return "<unprintable>"
 		}
 	}
-	if runes := []rune(text); len(runes) > 160 {
-		return string(runes[:157]) + "..."
+	if runes := []rune(text); len(runes) > limit {
+		return string(runes[:limit-3]) + "..."
 	}
 	return text
 }

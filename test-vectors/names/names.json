@@ -20,11 +20,11 @@
   },
   "signatures": {
     "E": "Ed25519",
-    "M": "ML-DSA-44",
+    "M": "ML-DSA (ML-DSA-44 by default)",
     "S": "SLH-DSA",
     "one": "one signature (Ed25519)",
-    "two": "two signatures (Ed25519 and ML-DSA-44)",
-    "proofSet": "a proof set: Ed25519 with ML-DSA-44, SLH-DSA, or both"
+    "two": "two signatures (Ed25519 and ML-DSA)",
+    "proofSet": "a proof set: Ed25519 with ML-DSA, SLH-DSA, or both"
   },
   "linked": [
     {
@@ -155,7 +155,7 @@
       "row": 6,
       "concept": "Sign an intent with post-quantum signatures too",
       "shared": "signPostQuantum",
-      "signatures": "a proof set: Ed25519 with ML-DSA-44, and SLH-DSA too when the signer holds that key; the suites option can pick Ed25519 with SLH-DSA",
+      "signatures": "a proof set: Ed25519 with ML-DSA, and SLH-DSA too when the signer holds that key; the suites option can pick Ed25519 with SLH-DSA",
       "python": [
         {"name": "sign_post_quantum", "kind": "call", "of": "vouch.signer.Signer"}
       ],
@@ -185,7 +185,7 @@
       "row": 8,
       "concept": "Which post-quantum signatures to make",
       "shared": "postQuantumSuites",
-      "takes": "mldsa44-jcs-2024, slhdsa128-jcs-2024, or both; an empty list or a repeat is refused",
+      "takes": "mldsa44-jcs-2024 (or mldsa65-jcs-2024), slhdsa128-jcs-2024, or both; an empty list or a repeat is refused",
       "default": "none given: the choice signPostQuantum makes on its own",
       "python": [
         {"name": "post_quantum_suites", "kind": "option", "of": "vouch.signer.Signer.sign_post_quantum"}
@@ -202,7 +202,7 @@
       "concept": "Ask a helper for post-quantum signatures",
       "shared": "postQuantum",
       "takes": "true or false",
-      "default": "false",
+      "default": "true",
       "python": [
         {"name": "post_quantum", "kind": "option", "of": "vouch.servers.sidecar.client.SidecarClient.sign"},
         {"name": "post_quantum", "kind": "option", "of": "vouch.integrations.a2a.sign_agent_card"},
@@ -222,18 +222,18 @@
       "shape": "verifyWithKeys(credential, options)",
       "options": [
         {"name": "publicKeyB64", "default": "required", "note": "the issuer's Ed25519 key; Swift `publicKey`, raw bytes"},
-        {"name": "mldsa44PublicKeyB64", "default": "none", "note": "giving it makes the ML-DSA-44 signature required; Swift `mldsa44PublicKey`"},
+        {"name": "mldsaPublicKeyB64", "default": "none", "note": "giving it makes the ML-DSA signature required; Swift `mldsaPublicKey`"},
         {"name": "slhdsa128PublicKeyB64", "default": "none", "note": "giving it makes the SLH-DSA signature required; Swift `slhdsa128PublicKey`"},
         {"name": "now", "default": "the current time", "note": "protocol time text"},
         {"name": "clockSkewSeconds", "default": "30", "note": "0 to 120"},
         {"name": "trustedRoot", "default": "nobody", "note": "one DID, a list, or a map from DID to key"},
-        {"name": "requirePostQuantum", "default": "false", "note": "for the credential and every grant"}
+        {"name": "requirePostQuantum", "default": "true", "note": "for the credential and every grant; false accepts the Ed25519 proof alone when no ML-DSA key is known"}
       ],
       "dotnet": [
         {"name": "VerifyOptions", "kind": "type"},
         {"name": "VerifyWithKeys", "kind": "call", "of": "Vouch"},
         {"name": "PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
-        {"name": "Mldsa44PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "MldsaPublicKeyB64", "kind": "option", "of": "VerifyOptions"},
         {"name": "Slhdsa128PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
         {"name": "Now", "kind": "option", "of": "VerifyOptions"},
         {"name": "ClockSkewSeconds", "kind": "option", "of": "VerifyOptions"},
@@ -244,7 +244,7 @@
         {"name": "VerifyOptions", "kind": "type"},
         {"name": "verifyWithKeys", "kind": "call", "of": "Vouch"},
         {"name": "publicKeyB64", "kind": "option", "of": "VerifyOptions"},
-        {"name": "mldsa44PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
+        {"name": "mldsaPublicKeyB64", "kind": "option", "of": "VerifyOptions"},
         {"name": "slhdsa128PublicKeyB64", "kind": "option", "of": "VerifyOptions"},
         {"name": "now", "kind": "option", "of": "VerifyOptions"},
         {"name": "clockSkewSeconds", "kind": "option", "of": "VerifyOptions"},
@@ -255,7 +255,7 @@
         {"name": "VerifyOptions", "kind": "type", "of": "vouch"},
         {"name": "verify_with_keys", "kind": "call", "of": "vouch"},
         {"name": "public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
-        {"name": "mldsa44_public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
+        {"name": "mldsa_public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
         {"name": "slhdsa128_public_key_b64", "kind": "option", "of": "vouch::VerifyOptions"},
         {"name": "now", "kind": "option", "of": "vouch::VerifyOptions"},
         {"name": "clock_skew_seconds", "kind": "option", "of": "vouch::VerifyOptions"},
@@ -265,7 +265,7 @@
       "swift": [
         {"name": "verifyWithKeys", "kind": "call", "of": "Vouch", "already": true},
         {"name": "publicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
-        {"name": "mldsa44PublicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
+        {"name": "mldsaPublicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
         {"name": "slhdsa128PublicKey", "kind": "option", "of": "Vouch.verifyWithKeys"},
         {"name": "now", "kind": "option", "of": "Vouch.verifyWithKeys"},
         {"name": "clockSkewSeconds", "kind": "option", "of": "Vouch.verifyWithKeys"},
@@ -430,7 +430,7 @@
   ],
   "apart": [
     {"row": 1, "names": ["verify_dual", "verify_proof_set"], "difference": "These keep their current names in every language. No shared name is added for them here."},
-    {"row": 2, "names": ["go AttachHybridProof", "attach_proof_set"], "difference": "Go's AttachHybridProof always makes two signatures (Ed25519 and ML-DSA-44), never SLH-DSA. attach_proof_set (Go AttachProofSet, TypeScript attachProofSet) makes a proof set, with SLH-DSA too when the signer holds that key."},
+    {"row": 2, "names": ["go AttachHybridProof", "attach_proof_set"], "difference": "Go's AttachHybridProof always makes two signatures (Ed25519 and ML-DSA), never SLH-DSA. attach_proof_set (Go AttachProofSet, TypeScript attachProofSet) makes a proof set, with SLH-DSA too when the signer holds that key."},
     {"row": 3, "names": ["default_expiry_seconds", "valid_seconds"], "difference": "default_expiry_seconds is set once on an identity (default 300 seconds) and is read only when a credential names no lifetime. valid_seconds is the lifetime of one credential. Both stay."},
     {"row": 4, "names": ["valid_seconds on other makers"], "difference": "The same meaning with another default: a device grant 1 day, a status list 30 days, a recognized issuer or agent identity 1 year, a root 10 years."},
     {"row": 5, "names": ["default_expiry_seconds", "the policy's signing.defaultValidity"], "difference": "Both default to 300 seconds. One is set on an identity object. The other is in a policy file, and a signing server uses it when a request names no lifetime."},

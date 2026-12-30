@@ -19,13 +19,13 @@ public class VouchRoboticsTests
     private const string IssuerPubB64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
     private const string IssuerDid = "did:web:assessor.example.com";
     private static readonly string Scope = VouchRobotics.BuildPhysicalScopeCredential(IssuerSeedB64,
-        "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\",\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+        Classical.Params("{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\",\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}"));
 
     [Fact]
     public void CheckActionAllowsWithinScope()
     {
         const string action = "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-        using var report = JsonDocument.Parse(VouchRobotics.CheckSignedPhysicalAction(Scope, action, IssuerPubB64, IssuerDid));
+        using var report = JsonDocument.Parse(VouchRobotics.CheckSignedPhysicalAction(Scope, action, IssuerPubB64, IssuerDid, postQuantumJson: Classical.Rule));
         Assert.True(report.RootElement.GetProperty("ok").GetBoolean());
     }
 
@@ -33,7 +33,7 @@ public class VouchRoboticsTests
     public void CheckActionRejectsOverSpeedNearHumans()
     {
         const string action = "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-        using var report = JsonDocument.Parse(VouchRobotics.CheckSignedPhysicalAction(Scope, action, IssuerPubB64, IssuerDid));
+        using var report = JsonDocument.Parse(VouchRobotics.CheckSignedPhysicalAction(Scope, action, IssuerPubB64, IssuerDid, postQuantumJson: Classical.Rule));
         Assert.False(report.RootElement.GetProperty("ok").GetBoolean());
     }
 
@@ -113,7 +113,7 @@ public class VouchRoboticsInteropTests
         string robotB64 = KeyB64(Vector.GetProperty("access_robot_key"));
 
         using var res = JsonDocument.Parse(
-            VouchRobotics.AuthorizeAccess(paramsJson, operatorB64, robotB64));
+            VouchRobotics.AuthorizeAccess(paramsJson, operatorB64, robotB64, postQuantumJson: Classical.Rule));
         Assert.True(res.RootElement.GetProperty("ok").GetBoolean());
     }
 
@@ -123,7 +123,7 @@ public class VouchRoboticsInteropTests
         string credential = Vector.GetProperty("fused_perception_attestation").GetRawText();
         string robotB64 = KeyB64(Vector.GetProperty("robot_public_key_jwk"));
 
-        string subject = VouchRobotics.VerifyFusedAttestation(credential, robotB64, null, "did:web:robot.example.com");
+        string subject = VouchRobotics.VerifyFusedAttestation(credential, robotB64, null, "did:web:robot.example.com", postQuantumJson: Classical.Rule);
         Assert.NotEqual("null", subject);
         using var doc = JsonDocument.Parse(subject);
         Assert.Equal("occupancy-grid-v1", doc.RootElement.GetProperty("fusionMethod").GetString());
@@ -140,7 +140,7 @@ public class VouchRoboticsInteropTests
         string chain = Vector.GetProperty("wear_chain").GetRawText();
         string Req(string links, string now) =>
             "{\"params\":{\"attestations\":" + links + ",\"robotDid\":\"did:web:robot.example.com\"}," +
-            "\"publicKey\":\"" + key + "\",\"now\":\"" + now + "\"}";
+            "\"publicKey\":\"" + key + "\",\"now\":\"" + now + "\",\"requirePostQuantum\":false}";
         bool Ok(string result) => JsonDocument.Parse(result).RootElement.GetProperty("ok").GetBoolean();
 
         Assert.True(Ok(VouchRobotics.Call("verify_wear_chain", Req(chain, wearNow))));
@@ -189,7 +189,7 @@ public class VouchRoboticsInteropTests
         });
         string robotB64 = KeyB64(Vector.GetProperty("robot_public_key_jwk"));
 
-        string subject = VouchRobotics.VerifyConsentEvidence(paramsJson, robotB64);
+        string subject = VouchRobotics.VerifyConsentEvidence(paramsJson, robotB64, postQuantumJson: Classical.Rule);
         Assert.NotEqual("null", subject);
         using var doc = JsonDocument.Parse(subject);
         Assert.Equal("explicit-consent", doc.RootElement.GetProperty("basis").GetString());
@@ -206,7 +206,7 @@ public class VouchRoboticsInteropTests
         string agentB64 = KeyB64(Vector.GetProperty("embodiment_agent_key"));
 
         using var res = JsonDocument.Parse(
-            VouchRobotics.VerifyContinuityChain(paramsJson, agentB64));
+            VouchRobotics.VerifyContinuityChain(paramsJson, agentB64, postQuantumJson: Classical.Rule));
         Assert.True(res.RootElement.GetProperty("ok").GetBoolean());
     }
 
@@ -230,7 +230,7 @@ public class VouchRoboticsInteropTests
             taskId = Vector.GetProperty("custody_task_id").GetString(),
         });
 
-        using var res = JsonDocument.Parse(VouchRobotics.VerifyHandoffChain(paramsJson));
+        using var res = JsonDocument.Parse(VouchRobotics.VerifyHandoffChain(paramsJson, postQuantumJson: Classical.Rule));
         Assert.True(res.RootElement.GetProperty("ok").GetBoolean());
     }
 }

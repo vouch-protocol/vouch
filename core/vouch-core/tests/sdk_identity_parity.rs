@@ -23,19 +23,37 @@ fn a_key_held_elsewhere_signs_and_delegates() {
     let pair = Ed25519KeyPair::generate().unwrap();
     let public = pair.public_key();
     let agent = held_elsewhere(pair, public).unwrap();
-    let credential = agent.sign("read", "files", "reports/q3").unwrap();
-    assert!(agent.verify(&credential).valid);
-    assert!(agent.seed().is_err());
-    assert!(agent.save(None, None).is_err());
+    // Its ML-DSA key is not here, so it signs with the Ed25519 key alone,
+    // and only when told to.
+    let error = agent.sign("read", "files", "reports").unwrap_err();
+    assert!(error.to_string().contains("held elsewhere"), "{error}");
     let helper = AgentIdentity::create().unwrap();
     assert!(agent
         .delegate(helper.did(), "read", "files", "reports")
-        .is_ok());
-    let pq = SignOptions {
-        post_quantum: true,
+        .is_err());
+    let classical = || SignOptions {
+        post_quantum: false,
         ..Default::default()
     };
-    assert!(agent.sign_with("read", "files", "reports", pq).is_err());
+    let credential = agent
+        .sign_with("read", "files", "reports/q3", classical())
+        .unwrap();
+    // The default verifier refuses it, and the opt-out takes it.
+    assert!(!agent.verify(&credential).valid);
+    let opt_out = VerifyOptions {
+        require_post_quantum: false,
+        ..Default::default()
+    };
+    assert!(agent.verify_with(&credential, &opt_out).valid);
+    assert!(agent.seed().is_err());
+    assert!(agent.save(None, None).is_err());
+    let classical = DelegateOptions {
+        post_quantum: false,
+        ..Default::default()
+    };
+    assert!(agent
+        .delegate_with(helper.did(), "read", "files", "reports", classical)
+        .is_ok());
 }
 
 #[test]
@@ -89,6 +107,15 @@ fn a_chain_is_checked_from_the_root_you_name() {
     };
     assert!(pay(80.0).is_err());
     let credential = pay(20.0).unwrap();
+    // A did:key names only its Ed25519 key, so the checker is told the
+    // ML-DSA keys of the boss and the helper.
+    let mut checker = checker;
+    for who in [&boss, &helper] {
+        let ml = who.mldsa_public_key();
+        checker
+            .trust(who.did(), &who.public_key(), ml.as_deref())
+            .unwrap();
+    }
     let from = |root| VerifyOptions {
         trusted_root: vec![root],
         ..Default::default()
@@ -100,12 +127,41 @@ fn a_chain_is_checked_from_the_root_you_name() {
     assert!(why(checker.verify_with(&credential, &from(boss.did()))).contains("already used"));
     let tampered = credential.replace("accounts/7", "accounts/8");
     assert!(!checker.verify_with(&tampered, &from(boss.did())).valid);
-    let pq = VerifyOptions {
+    // A checker that does not know the ML-DSA keys cannot check the chain,
+    // and says the key is missing.
+    let unaware = AgentIdentity::create().unwrap();
+    assert_eq!(
+        why(unaware.verify_with(&pay(1.0).unwrap(), &from(boss.did()))),
+        "missing_mldsa_key"
+    );
+    // The payment signed with the Ed25519 key alone is refused, also on the
+    // opt-out: the checker knows the helper's ML-DSA key.
+    let classical = helper
+        .sign_with(
+            "pay",
+            "bank",
+            "accounts/7",
+            SignOptions {
+                amount: Some(1.0),
+                parent_credential: Some(&grant),
+                post_quantum: false,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+    let opt_out = VerifyOptions {
         trusted_root: vec![boss.did()],
-        require_post_quantum: true,
+        require_post_quantum: false,
         ..Default::default()
     };
-    assert!(!checker.verify_with(&pay(1.0).unwrap(), &pq).valid);
+    assert_eq!(
+        why(checker.verify_with(&classical, &from(boss.did()))),
+        "a post-quantum proof is required"
+    );
+    assert_eq!(
+        why(checker.verify_with(&classical, &opt_out)),
+        "a post-quantum proof is required"
+    );
 }
 
 #[test]

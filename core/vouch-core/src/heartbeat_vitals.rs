@@ -32,7 +32,9 @@ use crate::heartbeat_request::{
     MAX_EVIDENCE_ITEMS,
 };
 use crate::lineage::strip_sidecars;
-use crate::live_pass_build::{build_live_pass, quorum_live_pass_id, LivePassAuthority, LivePassParts};
+use crate::live_pass_build::{
+    build_live_pass, quorum_live_pass_id, LivePassAuthority, LivePassParts,
+};
 use crate::py_json_line::dumps_with;
 use crate::rule_request::object;
 
@@ -109,7 +111,9 @@ fn agent_of_key(key: &str) -> String {
 /// True for a session that lapsed, broke or was superseded: it stays
 /// refused until an operator resets it.
 pub fn is_latched(state: &Map<String, Value>) -> bool {
-    truthy(state.get("lapsed")) || truthy(state.get("canary_broken")) || truthy(state.get("superseded"))
+    truthy(state.get("lapsed"))
+        || truthy(state.get("canary_broken"))
+        || truthy(state.get("superseded"))
 }
 
 // ---------------------------------------------------------------------------
@@ -565,13 +569,19 @@ impl VitalsSettings {
             .to_string();
         let interval = number(members, "interval", 60.0)?;
         if interval <= 0.0 {
-            return Err(json_err("settings.interval must be a number of seconds above 0"));
+            return Err(json_err(
+                "settings.interval must be a number of seconds above 0",
+            ));
         }
         let session_lineage = match members.get("sessionLineage").map(Value::as_str) {
             None | Some(Some("report")) => LineageMode::Report,
             Some(Some("off")) => LineageMode::Off,
             Some(Some("enforce")) => LineageMode::Enforce,
-            _ => return Err(json_err("session_lineage must be one of off, report, enforce")),
+            _ => {
+                return Err(json_err(
+                    "session_lineage must be one of off, report, enforce",
+                ))
+            }
         };
         let max_authority_state_seconds = whole(members, "maxAuthorityStateSeconds", 3600, 1)?;
         let quorum_members = match did_list(members, "quorumMembers")? {
@@ -604,7 +614,9 @@ impl VitalsSettings {
                     let key = match key {
                         Value::Null => None,
                         Value::String(text) => Some(raw_key(text).ok_or_else(|| {
-                            json_err(format!("trusted authority {authority}: no usable Ed25519 key"))
+                            json_err(format!(
+                                "trusted authority {authority}: no usable Ed25519 key"
+                            ))
                         })?),
                         _ => return Err(json_err("trustedAuthorities values must be multikeys")),
                     };
@@ -639,7 +651,8 @@ impl VitalsSettings {
         let own_key = match members.get("ownKey") {
             None | Some(Value::Null) => None,
             Some(Value::String(text)) => Some(
-                raw_key(text).ok_or_else(|| json_err("settings.ownKey must be an Ed25519 multikey"))?,
+                raw_key(text)
+                    .ok_or_else(|| json_err("settings.ownKey must be an Ed25519 multikey"))?,
             ),
             Some(_) => return Err(json_err("settings.ownKey must be an Ed25519 multikey")),
         };
@@ -708,7 +721,9 @@ impl VitalsSettings {
     }
 
     fn listed(&self, did: &str) -> bool {
-        self.agents.as_ref().is_some_and(|a| a.iter().any(|d| d == did))
+        self.agents
+            .as_ref()
+            .is_some_and(|a| a.iter().any(|d| d == did))
     }
 }
 
@@ -871,7 +886,12 @@ fn overdue(s: &VitalsSettings, since: Option<&Value>, now: i128) -> bool {
     }
 }
 
-fn session_condition(store: &mut SessionStore, now: i128, did: &str, sid: &str) -> Option<&'static str> {
+fn session_condition(
+    store: &mut SessionStore,
+    now: i128,
+    did: &str,
+    sid: &str,
+) -> Option<&'static str> {
     let state = store.get(&session_key(did, sid), seconds(now))?;
     if state.is_empty() {
         return None;
@@ -992,12 +1012,20 @@ impl VitalsService {
     }
 
     #[allow(clippy::too_many_lines)]
-    fn validate(&mut self, request: &Value, now: i128) -> core::result::Result<Verdict, &'static str> {
+    fn validate(
+        &mut self,
+        request: &Value,
+        now: i128,
+    ) -> core::result::Result<Verdict, &'static str> {
         let Some(d) = request.as_object() else {
-            return Ok(Verdict::no("schema_invalid:heartbeat request must be a dict"));
+            return Ok(Verdict::no(
+                "schema_invalid:heartbeat request must be a dict",
+            ));
         };
         match heartbeat_request::shape_problem(request) {
-            Some(ShapeProblem::Schema(why)) => return Ok(Verdict::no(format!("schema_invalid:{why}"))),
+            Some(ShapeProblem::Schema(why)) => {
+                return Ok(Verdict::no(format!("schema_invalid:{why}")))
+            }
             Some(ShapeProblem::Canary(why)) => {
                 return Ok(Verdict::no(format!("canary_chain_error:{why}")))
             }
@@ -1015,11 +1043,14 @@ impl VitalsService {
         let issued_ns = parse_ns(d.get("issued_at")).unwrap_or_default();
 
         let agent_key = self.agent_key(&subject);
-        if let Some(reason) = heartbeat_request::signature_problem(d, &subject, agent_key.as_deref()) {
+        if let Some(reason) =
+            heartbeat_request::signature_problem(d, &subject, agent_key.as_deref())
+        {
             return Ok(Verdict::no(reason));
         }
         let agent_key = agent_key.unwrap_or_default();
-        if s.refuse_own && (subject == s.did || s.own_key.as_deref() == Some(agent_key.as_slice())) {
+        if s.refuse_own && (subject == s.did || s.own_key.as_deref() == Some(agent_key.as_slice()))
+        {
             return Ok(Verdict::no(SUBJECT_IS_VITALS));
         }
 
@@ -1054,7 +1085,9 @@ impl VitalsService {
             return Ok(Verdict::no("issued_at_in_future"));
         }
 
-        if let Some(reason) = heartbeat_request::action_root_problem(d, s.require_action_leaf_hashes) {
+        if let Some(reason) =
+            heartbeat_request::action_root_problem(d, s.require_action_leaf_hashes)
+        {
             return Ok(Verdict::no(reason));
         }
 
@@ -1117,8 +1150,14 @@ impl VitalsService {
                 }
                 Some(head) => {
                     if head.get("session").and_then(Value::as_str) == Some(session_id.as_str())
-                        && head_condition(&s, &mut self.store, self.started_ns, now, &subject, &head)
-                            == Some("lapsed")
+                        && head_condition(
+                            &s,
+                            &mut self.store,
+                            self.started_ns,
+                            now,
+                            &subject,
+                            &head,
+                        ) == Some("lapsed")
                     {
                         return Ok(Verdict::no("session_lapsed"));
                     }
@@ -1186,11 +1225,19 @@ impl VitalsService {
             decision = Some(found);
         }
 
-        let last_interval = state.get("last_interval").and_then(Value::as_u64).map(i128::from);
-        let accepted_chain = state.get("last_chain_digest").and_then(Value::as_str).map(str::to_string);
+        let last_interval = state
+            .get("last_interval")
+            .and_then(Value::as_u64)
+            .map(i128::from);
+        let accepted_chain = state
+            .get("last_chain_digest")
+            .and_then(Value::as_str)
+            .map(str::to_string);
         let same_heartbeat = match &accepted_chain {
             Some(chain) => *chain == chain_content,
-            None => state.get("last_request_digest").and_then(Value::as_str) == Some(content.as_str()),
+            None => {
+                state.get("last_request_digest").and_then(Value::as_str) == Some(content.as_str())
+            }
         };
         let answered = [state.get("answered_issued_at"), state.get("last_issued_at")]
             .into_iter()
@@ -1218,11 +1265,16 @@ impl VitalsService {
         let missed = self.missed_intervals(&state, interval, now);
         if reasons.is_empty() && missed > i128::from(s.max_missed) {
             if keeps && !overdue(&s, state.get("last_seen_at"), now) {
-                return Ok(Verdict::no(format!("interval_index_ahead_of_clock:{interval}")));
+                return Ok(Verdict::no(format!(
+                    "interval_index_ahead_of_clock:{interval}"
+                )));
             }
             state.insert("lapsed".into(), Value::Bool(true));
             self.store.put(&key, &state, now_f)?;
-            return Ok(Verdict::no(format!("missed_heartbeats:{missed}>{}", s.max_missed)));
+            return Ok(Verdict::no(format!(
+                "missed_heartbeats:{missed}>{}",
+                s.max_missed
+            )));
         }
 
         let mut accepted_issued = issued_ns;
@@ -1273,7 +1325,8 @@ impl VitalsService {
                     opening_reveal = Some(earlier[earlier.len() - skipped as usize].clone());
                 }
             }
-            let observed = canary::observe(&verifier, &d["canaryCommitment"], opening_reveal.as_ref());
+            let observed =
+                canary::observe(&verifier, &d["canaryCommitment"], opening_reveal.as_ref());
             let (chain_ok, next) = match observed {
                 Ok(result) => result,
                 Err(e) => {
@@ -1294,13 +1347,19 @@ impl VitalsService {
             }
             let mut fresh = Map::new();
             fresh.insert("last_commitment".into(), json!(next.last_commitment));
-            fresh.insert("expecting_reveal".into(), Value::Bool(next.expecting_reveal));
+            fresh.insert(
+                "expecting_reveal".into(),
+                Value::Bool(next.expecting_reveal),
+            );
             fresh.insert("last_interval".into(), json!(interval as u64));
             fresh.insert("last_seen_at".into(), Value::from(iso(now)));
             fresh.insert("lapsed".into(), Value::Bool(false));
             fresh.insert("canary_broken".into(), Value::Bool(false));
             fresh.insert("last_request_digest".into(), Value::from(content.as_str()));
-            fresh.insert("last_chain_digest".into(), Value::from(chain_content.as_str()));
+            fresh.insert(
+                "last_chain_digest".into(),
+                Value::from(chain_content.as_str()),
+            );
             fresh.insert("last_issued_at".into(), Value::from(iso(issued_ns)));
             fresh.insert("answered_issued_at".into(), Value::from(iso(issued_ns)));
             fresh.insert(
@@ -1469,7 +1528,11 @@ impl VitalsService {
         now: i128,
     ) -> core::result::Result<AuthorityRecord, &'static str> {
         if !state.is_object()
-            || !heartbeat_request::fits(state, 2 * MAX_AUTHORITY_STATE_BYTES, heartbeat_request::FITS_DEPTH)
+            || !heartbeat_request::fits(
+                state,
+                2 * MAX_AUTHORITY_STATE_BYTES,
+                heartbeat_request::FITS_DEPTH,
+            )
         {
             return Err("authority_state_invalid");
         }
@@ -1542,7 +1605,10 @@ impl VitalsService {
         if state.is_none() {
             if let Some(wanted) = wanted {
                 for record in &held {
-                    let text = record.get("state").and_then(Value::as_str).filter(|t| !t.is_empty());
+                    let text = record
+                        .get("state")
+                        .and_then(Value::as_str)
+                        .filter(|t| !t.is_empty());
                     if record.get("digest").and_then(Value::as_str) == Some(wanted) {
                         if let Some(text) = text {
                             state = authority_state::parse_authority_state_text(text).ok();
@@ -1561,18 +1627,32 @@ impl VitalsService {
         let Some(wanted) = wanted else {
             return Err(authority_state::AUTHORITY_STATE_DIGEST_MISMATCH);
         };
-        if authority_state::authority_state_digest(&state).ok().as_deref() != Some(wanted) {
+        if authority_state::authority_state_digest(&state)
+            .ok()
+            .as_deref()
+            != Some(wanted)
+        {
             return Err(authority_state::AUTHORITY_STATE_DIGEST_MISMATCH);
         }
         let record = self.verified_authority(&state, Some(subject), now)?;
         if let Some(mine) = self.lineage.authority_record(&record.issuer, subject) {
-            if mine.get("epoch").and_then(Value::as_i64).unwrap_or(i64::MIN) > record.epoch {
+            if mine
+                .get("epoch")
+                .and_then(Value::as_i64)
+                .unwrap_or(i64::MIN)
+                > record.epoch
+            {
                 return Err("authority_state_stale");
             }
         }
         for other in &held {
-            let replaced = other.get("issuer").and_then(Value::as_str) == Some(record.issuer.as_str())
-                && other.get("epoch").and_then(Value::as_i64).unwrap_or(i64::MAX) <= record.epoch;
+            let replaced = other.get("issuer").and_then(Value::as_str)
+                == Some(record.issuer.as_str())
+                && other
+                    .get("epoch")
+                    .and_then(Value::as_i64)
+                    .unwrap_or(i64::MAX)
+                    <= record.epoch;
             if other.get("status").and_then(Value::as_str) != Some("active") && !replaced {
                 return Err("authority_status_not_active");
             }
@@ -1594,8 +1674,14 @@ impl VitalsService {
             Err(reason) => return (false, reason.to_string()),
             Ok(record) => record,
         };
-        if let Some(held) = self.lineage.authority_record(&record.issuer, &record.subject) {
-            let held_epoch = held.get("epoch").and_then(Value::as_i64).unwrap_or(i64::MIN);
+        if let Some(held) = self
+            .lineage
+            .authority_record(&record.issuer, &record.subject)
+        {
+            let held_epoch = held
+                .get("epoch")
+                .and_then(Value::as_i64)
+                .unwrap_or(i64::MIN);
             if held_epoch > record.epoch {
                 return (false, "authority_state_stale".into());
             }
@@ -1611,7 +1697,8 @@ impl VitalsService {
             }
         }
         let (issuer, subject) = (record.issuer.clone(), record.subject.clone());
-        self.lineage.put_authority(&issuer, &subject, record.stored());
+        self.lineage
+            .put_authority(&issuer, &subject, record.stored());
         (true, "kept".into())
     }
 
@@ -1623,7 +1710,8 @@ impl VitalsService {
     /// The operator's reset after an agent rotated its key. True when the
     /// agent was frozen. A frozen key is refused.
     pub fn rotate_agent_key(&mut self, subject: &str, new_key: &str) -> Result<bool> {
-        let raw = raw_key(new_key).ok_or_else(|| json_err("new_key must be an Ed25519 public key"))?;
+        let raw =
+            raw_key(new_key).ok_or_else(|| json_err("new_key must be an Ed25519 public key"))?;
         let mk = crate::multikey::encode_ed25519_public(&raw)?;
         self.lineage.rotate_key(subject, &mk)
     }
@@ -1637,9 +1725,10 @@ impl VitalsService {
             if let Some(head) = self.lineage.head(subject) {
                 if head.get("session").and_then(Value::as_str) == Some(session_id) {
                     let s = self.settings.clone();
-                    latched = head_condition(&s, &mut self.store, self.started_ns, now, subject, &head)
-                        == Some("lapsed")
-                        || latched;
+                    latched =
+                        head_condition(&s, &mut self.store, self.started_ns, now, subject, &head)
+                            == Some("lapsed")
+                            || latched;
                     self.lineage.drop_head(subject, session_id);
                 }
             }
@@ -1649,8 +1738,14 @@ impl VitalsService {
     }
 
     /// The state kept for one session, or None.
-    pub fn session_state(&mut self, subject: &str, session_id: &str, now: i128) -> Option<Map<String, Value>> {
-        self.store.get(&session_key(subject, session_id), seconds(now))
+    pub fn session_state(
+        &mut self,
+        subject: &str,
+        session_id: &str,
+        now: i128,
+    ) -> Option<Map<String, Value>> {
+        self.store
+            .get(&session_key(subject, session_id), seconds(now))
     }
 
     /// The keys of every session kept.
@@ -1728,7 +1823,10 @@ pub fn live_pass_to_sign(
     unsigned.shift_remove("proof");
     let mut proof = Map::new();
     proof.insert("type".into(), crate::data_integrity::PROOF_TYPE.into());
-    proof.insert("cryptosuite".into(), crate::data_integrity::CRYPTOSUITE_ID.into());
+    proof.insert(
+        "cryptosuite".into(),
+        crate::data_integrity::CRYPTOSUITE_ID.into(),
+    );
     proof.insert("created".into(), created.into());
     proof.insert("verificationMethod".into(), verification_method.into());
     proof.insert("proofPurpose".into(), "assertionMethod".into());
@@ -1752,7 +1850,9 @@ pub fn attach_live_pass_signature(
     signed.shift_remove("proof");
     signed.insert("proof".into(), crate::proof_json::attach(proof, signature)?);
     if !crate::data_integrity::verify_proof(&Value::Object(signed.clone()), public_key)? {
-        return Err(json_err("the live pass's signature does not verify under the vitals service's key"));
+        return Err(json_err(
+            "the live pass's signature does not verify under the vitals service's key",
+        ));
     }
     Ok(signed)
 }
@@ -1830,7 +1930,10 @@ pub fn refusal_words(reasons: &[String]) -> String {
     let first = plain(first, 200);
     let code = first.split(':').next().unwrap_or_default();
     let words = reason_words(code)
-        .or_else(|| code.starts_with("authority_").then(|| "The agent's authority statement cannot be used.".to_string()))
+        .or_else(|| {
+            code.starts_with("authority_")
+                .then(|| "The agent's authority statement cannot be used.".to_string())
+        })
         .unwrap_or_else(|| "The vitals service refused this heartbeat.".to_string());
     format!("{words} ({first})")
 }
@@ -1864,7 +1967,9 @@ pub(crate) fn vitals_start_json(request: &Value) -> Result<Value> {
             .ok_or_else(|| json_err("journal must be the journal's text"))?;
         service.load_journal(text)?;
     }
-    Ok(json!({"vitals": state_out(service.to_json(), crate::grant_chain::truthy(members.get("asText")))}))
+    Ok(
+        json!({"vitals": state_out(service.to_json(), crate::grant_chain::truthy(members.get("asText")))}),
+    )
 }
 
 /// The state as the host keeps it: JSON, or JSON text (for a host whose own
@@ -1980,5 +2085,7 @@ pub(crate) fn vitals_step_json(request: &Value) -> Result<Value> {
         }
     };
     let journal = service.take_journal();
-    Ok(json!({"vitals": state_out(service.to_json(), as_text), "answer": answer, "journal": journal}))
+    Ok(
+        json!({"vitals": state_out(service.to_json(), as_text), "answer": answer, "journal": journal}),
+    )
 }

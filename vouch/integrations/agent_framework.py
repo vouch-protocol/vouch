@@ -84,7 +84,7 @@ def sign_tools(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> List[Any]:
     """Sign every tool in a list for ``Agent(tools=...)``.
 
@@ -149,7 +149,7 @@ def signing_middleware(
     valid_seconds: Optional[int] = None,
     on_signed: Optional[OnSigned] = None,
     on_refused: str = "answer",
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Callable[..., Any]:
     """Function middleware that signs every function call an agent makes.
 

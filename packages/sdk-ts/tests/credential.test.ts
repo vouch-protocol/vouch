@@ -26,6 +26,7 @@ import {
   grantDigest,
 } from '../src';
 import type { VouchCredential, Intent } from '../src';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -35,7 +36,7 @@ async function newSigner(
   did = 'did:web:agent.example.com'
 ): Promise<{ signer: Signer; publicKeyJwk: string }> {
   const keys = await generateIdentity('agent.example.com');
-  const signer = new Signer({ privateKey: keys.privateKeyJwk, did });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: keys.privateKeyJwk, did });
   return { signer, publicKeyJwk: keys.publicKeyJwk };
 }
 

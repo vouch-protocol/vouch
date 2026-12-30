@@ -19,19 +19,8 @@ DID = "did:web:agent.example.com"
 INTENT = {"action": "read", "target": "reports", "resource": "https://api.example.com/r/1"}
 
 
-def _pq_available():
-    try:
-        import pqcrypto.sign.ml_dsa_44  # noqa: F401
-
-        return True
-    except ImportError:
-        return False
-
-
 @pytest.mark.parametrize("post_quantum", [False, True])
 def test_round_trip(post_quantum):
-    if post_quantum and not _pq_available():
-        pytest.skip("pqcrypto not installed")
     pair = generate_identity("agent.example.com", post_quantum=post_quantum)
     keys = keyfile.from_key_pair(pair)
     text = keyfile.dumps(keys)
@@ -43,7 +32,7 @@ def test_round_trip(post_quantum):
     assert doc["verificationMethod"][0]["secretKeyMultibase"].startswith("z3u2")
     back = keyfile.loads(text)
     assert back.did == DID and back.ed25519_seed == keys.ed25519_seed
-    assert back.mldsa44 == pair.mldsa44_keypair()
+    assert back.mldsa == pair.mldsa_keypair()
     # The KeyPair it gives signs as the same identity.
     again = keyfile.to_key_pair(back)
     assert again.private_key_jwk == pair.private_key_jwk
@@ -307,10 +296,10 @@ def test_convert_needs_the_keyring_package_for_the_keyring(monkeypatch, keystore
 def test_the_go_sidecar_reads_the_key_file_python_writes(tmp_path):
     """Interop: the key file Python writes is the one the Go sidecar's --key
     reads, and it signs as the same identity."""
-    pair = generate_identity("agent.example.com", post_quantum=_pq_available())
+    pair = generate_identity("agent.example.com", post_quantum=True)
     path = tmp_path / "key.json"
     keyfile.save(str(path), keyfile.from_key_pair(pair))
-    policy = {"signing": {"hybrid": _pq_available()}}
+    policy = {"signing": {"hybrid": True}}
     with _go_sidecar.running(["--key", str(path)], str(tmp_path), policy=policy) as url:
         health = _go_sidecar.get(url, "/health")
         status, credential = _go_sidecar.post(url, "/sign", {"intent": INTENT})
@@ -318,12 +307,9 @@ def test_the_go_sidecar_reads_the_key_file_python_writes(tmp_path):
     assert status == 200
     import vouch
 
-    if _pq_available():
-        ok = vouch.Verifier.verify(
-            credential,
-            public_key=pair.public_key_jwk,
-            mldsa44_public_key=pair.key_for("ML-DSA-44").public_key,
-        )[0]
-    else:
-        ok = vouch.Verifier.verify(credential, public_key=pair.public_key_jwk)[0]
+    ok = vouch.Verifier.verify(
+        credential,
+        public_key=pair.public_key_jwk,
+        mldsa_public_key=pair.key_for("ML-DSA-44").public_key,
+    )[0]
     assert ok

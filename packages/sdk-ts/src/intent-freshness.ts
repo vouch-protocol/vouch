@@ -21,6 +21,8 @@
 
 import { coreMessage, ruleCall } from './core';
 import { proofCall } from './proof-rules';
+import { requiresPostQuantum } from './pq-defaults';
+import { mldsaCheckKey } from './records';
 
 /** Consequence tiers, as in Python (`vouch.heartbeat.intent`). */
 export const INTENT_TIERS = Object.freeze({ routine: 0, low: 1, medium: 2, high: 3, critical: 4 });
@@ -35,6 +37,15 @@ export interface IntentFreshnessOptions {
   agentPublicKey: string | Record<string, unknown> | Uint8Array;
   /** The escrow's Ed25519 key, in the same forms. Required for high and critical. */
   escrowPublicKey?: string | Record<string, unknown> | Uint8Array;
+  /** The agent's ML-DSA key: a Multikey (`u...`) or the raw bytes. */
+  agentMldsaPublicKey?: string | Uint8Array;
+  /** The escrow's ML-DSA key, in the same forms. */
+  escrowMldsaPublicKey?: string | Uint8Array;
+  /**
+   * `false` accepts a credential or receipt with the Ed25519 proof alone from
+   * a signer whose ML-DSA key is not given. By default both proofs are needed.
+   */
+  requirePostQuantum?: boolean;
   /** The verifier's clock (default: now). */
   now?: Date;
   /** Clock skew allowed, whole seconds from 0 to 120 (default 30). */
@@ -128,6 +139,11 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
     options.escrowPublicKey === undefined
       ? null
       : Buffer.from(rawEd25519(options.escrowPublicKey, 'escrowPublicKey')).toString('base64');
+  const requirePostQuantum = requiresPostQuantum(options.requirePostQuantum);
+  const escrowMldsa =
+    options.escrowMldsaPublicKey === undefined
+      ? {}
+      : { escrowMldsaPublicKey: mldsaCheckKey(options.escrowMldsaPublicKey) };
   if (!credential || typeof credential !== 'object' || Array.isArray(credential)) {
     return 'malformed_credential';
   }
@@ -143,6 +159,11 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
     credential,
     publicKey: agent,
     escrowPublicKey: escrow,
+    ...(options.agentMldsaPublicKey === undefined
+      ? {}
+      : { mldsaPublicKey: mldsaCheckKey(options.agentMldsaPublicKey) }),
+    ...escrowMldsa,
+    requirePostQuantum,
     requireEscrow: tier >= INTENT_TIERS.high,
     now,
     clockSkewSeconds: skew,
@@ -156,6 +177,8 @@ export function checkIntentFreshness(credential: unknown, options: IntentFreshne
     now,
     clockSkewSeconds: skew,
     escrowPublicKey: escrow,
+    ...escrowMldsa,
+    requirePostQuantum,
     ...(maxAge === undefined
       ? {}
       : {

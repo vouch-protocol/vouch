@@ -36,9 +36,11 @@ import { fetchDidWebDocument } from './did-resolve';
 import {
   decode as decodeMultikey,
   encodeEd25519Public,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   encodeSLHDSA128Public,
+  mldsaAlgorithmOfLength,
 } from './multikey';
+import { requiresPostQuantum } from './pq-defaults';
 import { parseKeyJson } from './key-json';
 import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, replayExpiryMs, type ReplayStore } from './replay';
@@ -71,6 +73,7 @@ import type { DelegationLink, Intent, VouchCredential } from './vc';
 import {
   detectRenamedFields,
   ISSUER_RENAMED,
+  MLDSA_RENAMED,
   refuseRenamed,
   RESULT_RENAMED,
   TRUSTED_ROOT_RENAMED,
@@ -140,25 +143,30 @@ export function untrustedRootReason(root: unknown, rootsGiven: boolean): string 
 export const REASON_BUDGET = 'verifier_budget_exceeded';
 /**
  * The refusal when the caller pins the issuer's public key, the credential
- * carries a post-quantum proof, and no ML-DSA-44 key was given.
+ * carries a post-quantum proof, and no ML-DSA key was given.
  */
 export const MISSING_MLDSA_KEY =
-  'missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; ' +
-  "pass options.mldsa44PublicKey or publish the key in the issuer's DID document " +
+  'missing ML-DSA key: this credential carries an ML-DSA post-quantum proof; ' +
+  "pass options.mldsaPublicKey or publish the key in the issuer's DID document " +
   '(a did:key encodes only the Ed25519 key)';
 
 /** Options for verification. Every one is optional. */
 export interface VerifyOptions {
   /** Resolves the Ed25519 key of a delegation grant issuer by DID. did:key always resolves offline. */
   keyResolver?: (did: string) => PublicKeyInput | null | undefined | Promise<PublicKeyInput | null | undefined>;
-  /** Resolves the ML-DSA-44 key (1312 bytes or a Multikey) of a delegation grant issuer. */
-  mldsa44KeyResolver?: (
+  /**
+   * Resolves the ML-DSA key (raw bytes of any level, or a "u" Multikey) of
+   * the issuer or of a delegation grant issuer. A did:key names only its
+   * Ed25519 key, so a did:key issuer's ML-DSA key comes from here, from
+   * `mldsaPublicKey`, or from a pin in the policy file.
+   */
+  mldsaKeyResolver?: (
     did: string
   ) => Uint8Array | string | null | undefined | Promise<Uint8Array | string | null | undefined>;
   /**
    * Resolves the SLH-DSA-SHA2-128s key (32 bytes or a Multikey) of the issuer
-   * or of a delegation grant issuer, as `mldsa44KeyResolver` does for
-   * ML-DSA-44. Its key checks an `slhdsa128-jcs-2024` proof the credential
+   * or of a delegation grant issuer, as `mldsaKeyResolver` does for
+   * ML-DSA. Its key checks an `slhdsa128-jcs-2024` proof the credential
    * carries. To require that proof of the issuer, pass `slhdsa128PublicKey`
    * or name the suite in `requireSuites`.
    */
@@ -178,21 +186,29 @@ export interface VerifyOptions {
   /** Evaluation time (default: now). A Date, or a protocol-time string with an offset. */
   now?: Date | string;
   /**
-   * The issuer's ML-DSA-44 public key (raw 1312 bytes or a Multikey string).
-   * Needed to verify a post-quantum proof; supplying it also requires one.
+   * The issuer's ML-DSA public key (raw bytes: 1312 for ML-DSA-44, 1952 for
+   * ML-DSA-65; or a "u" Multikey string). Needed to verify a post-quantum
+   * proof; supplying it also requires one, even with `requirePostQuantum:
+   * false`.
    */
-  mldsa44PublicKey?: Uint8Array | string;
+  mldsaPublicKey?: Uint8Array | string;
   /**
    * The issuer's SLH-DSA-SHA2-128s public key (raw 32 bytes or a Multikey
    * string). Needed to verify an SLH-DSA proof when the issuer's DID document
    * does not publish it; supplying it also requires that proof.
    */
   slhdsa128PublicKey?: Uint8Array | string;
-  /** Require the post-quantum proof on the credential and on every delegation grant. */
+  /**
+   * Require the post-quantum proof on the credential and on every delegation
+   * grant (default true). `false` accepts a credential or grant with the
+   * Ed25519 proof alone, unless the issuer's ML-DSA key is known (given,
+   * looked up, pinned, or published in its DID document): a known key always
+   * requires its proof.
+   */
   requirePostQuantum?: boolean;
   /**
    * Cryptosuite names the credential's proofs must include, from
-   * `eddsa-jcs-2022`, `mldsa44-jcs-2024` and `slhdsa128-jcs-2024`. A
+   * `eddsa-jcs-2022`, `mldsa44-jcs-2024`, `mldsa65-jcs-2024` and `slhdsa128-jcs-2024`. A
    * credential without one of them is refused. The Ed25519 proof is always
    * required.
    */
@@ -676,7 +692,9 @@ export function slhdsaText(key: Uint8Array | string): string {
 }
 
 export function mldsaText(key: Uint8Array | string): string {
-  if (key instanceof Uint8Array) return key.length === 1312 ? encodeMLDSA44Public(key) : UNUSABLE_KEY;
+  if (key instanceof Uint8Array) {
+    return mldsaAlgorithmOfLength(key.length) !== undefined ? encodeMLDSAPublic(key) : UNUSABLE_KEY;
+  }
   return typeof key === 'string' ? key : UNUSABLE_KEY;
 }
 
@@ -700,7 +718,7 @@ class KeySource {
   constructor(
     trusted: Map<string, PublicKeyInput> | null,
     private readonly resolver: VerifyOptions['keyResolver'],
-    private readonly mlResolver: VerifyOptions['mldsa44KeyResolver'],
+    private readonly mlResolver: VerifyOptions['mldsaKeyResolver'],
     readonly allowResolution: boolean,
     fetchDidDocument: JsonFetcher | undefined,
     private readonly budget: FetchBudget,
@@ -772,8 +790,8 @@ class KeySource {
     return out;
   }
 
-  /** The ML-DSA-44 keys the caller's resolver gives for these DIDs. */
-  async mldsa44(dids: string[]): Promise<Record<string, string>> {
+  /** The ML-DSA keys the caller's resolver gives for these DIDs. */
+  async mldsa(dids: string[]): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     if (!this.mlResolver) return out;
     for (const did of new Set(dids)) {
@@ -1037,6 +1055,7 @@ export class Verifier {
    */
   constructor(config: VerifierConfig = {}) {
     refuseRenamed(config, TRUSTED_ROOT_RENAMED);
+    refuseRenamed(config, MLDSA_RENAMED);
     const root = config.trustedRoot;
     this.trustedKeys = new Map();
     this.rootGiven = root !== undefined && root !== null;
@@ -1117,11 +1136,14 @@ export class Verifier {
    *      verified.
    *   5. Verify the proofs. The Ed25519 proof (eddsa-jcs-2022) is always
    *      needed, and every proof the credential carries must verify: the
-   *      ML-DSA-44 proof (mldsa44-jcs-2024) and the SLH-DSA proof
+   *      ML-DSA proof (mldsa44-jcs-2024 or mldsa65-jcs-2024, checked only
+   *      with a key of its own level) and the SLH-DSA proof
    *      (slhdsa128-jcs-2024) too, when they are there. A key the caller
-   *      supplies or the issuer's DID document publishes for ML-DSA-44 or
-   *      SLH-DSA makes that proof required. `requirePostQuantum` needs one
-   *      of the two, and `requireSuites` names the ones needed.
+   *      supplies or the issuer's DID document publishes for ML-DSA or
+   *      SLH-DSA makes that proof required, always. `requirePostQuantum`
+   *      (true by default) needs one of the two, and `requireSuites` names
+   *      the ones needed. mldsa87-jcs-2024 is refused: the W3C draft does
+   *      not define it yet.
    *   6. Check credentialStatus, when present (unless `checkStatus: false`).
    *   7. With a `replayStore`, accept the credential only once.
    *
@@ -1149,8 +1171,9 @@ export class Verifier {
    *
    * The chain's trusted starting points are `options.trustedRoot`, else this
    * verifier's trusted roots. The proofs are checked as {@link Verifier.verify} checks them:
-   * the Ed25519 proof always, and the ML-DSA-44 and SLH-DSA proofs when the
-   * credential carries them or a key for them is known.
+   * the Ed25519 proof always, and the ML-DSA and SLH-DSA proofs when the
+   * credential carries them or a key for them is known. A credential with the
+   * Ed25519 proof alone is refused unless `requirePostQuantum: false`.
    */
   async checkVouchCredential(
     credential: VouchCredential | Record<string, unknown> | string,
@@ -1171,6 +1194,7 @@ export class Verifier {
   ): Promise<VerifyOutcome> {
     // Checked first, before the credential is read.
     refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+    refuseRenamed(options, MLDSA_RENAMED);
     let roots: TrustedRoot | null | undefined = options.trustedRoot;
     const nowNs = resolveNowNs(options.now);
     if (roots === undefined && (this.rootGiven || this.trustedKeys.size > 0)) {
@@ -1188,7 +1212,7 @@ export class Verifier {
       source: new KeySource(
         this.trustedKeys,
         options.keyResolver,
-        options.mldsa44KeyResolver,
+        options.mldsaKeyResolver,
         options.allowDidResolution ?? true,
         options.fetchDidDocument,
         budget,
@@ -1222,6 +1246,7 @@ function staticContext(
 ): VerifyContext {
   // Checked first, before the credential is read.
   refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  refuseRenamed(options, MLDSA_RENAMED);
   const trustedRoot = options.trustedRoot;
   const nowNs = clock ? clock() : resolveNowNs(options.now);
   const skew = checkClockSkew(clockSkewSeconds);
@@ -1236,7 +1261,7 @@ function staticContext(
     source: new KeySource(
       null,
       options.keyResolver,
-      options.mldsa44KeyResolver,
+      options.mldsaKeyResolver,
       options.allowDidResolution ?? true,
       options.fetchDidDocument,
       budget,
@@ -1307,6 +1332,18 @@ interface CoreDecision {
   passport: Obj | null;
   replay: ReplayIdentity | null;
   issuerKey: string | null;
+  issuerMldsaKey?: string | null;
+}
+
+/** The ML-DSA key each answer's proof held under. */
+const MLDSA_KEYS = new WeakMap<VerifyOutcome, string>();
+
+/**
+ * @internal For the guard only: the ML-DSA key (a "u" Multikey) the credential
+ * of `outcome` verified under, when it carried an ML-DSA proof.
+ */
+export function issuerMldsaKeyOf(outcome: VerifyOutcome): string | undefined {
+  return MLDSA_KEYS.get(outcome);
 }
 
 interface CorePlan {
@@ -1319,7 +1356,7 @@ interface CorePlan {
 /** A core error that is a verdict, not a caller mistake. */
 function errorVerdict(error: unknown): string | null {
   const message = coreMessage(error);
-  if (message.includes('missing_mldsa44_key')) return MISSING_MLDSA_KEY;
+  if (message.includes('missing_mldsa_key')) return MISSING_MLDSA_KEY;
   if (message.startsWith('json:')) return 'the credential is malformed (Error)';
   // A document read with JSON.parse that holds a whole number outside the
   // 64-bit range (toJsonText refuses it before the core is asked).
@@ -1330,7 +1367,7 @@ function errorVerdict(error: unknown): string | null {
 }
 
 /**
- * Ask the core. A post-quantum credential with no ML-DSA-44 key handed over
+ * Ask the core. A post-quantum credential with no ML-DSA key handed over
  * is a refusal; any other error is the caller's settings.
  *
  * @throws TypeError the request's settings are not acceptable.
@@ -1352,7 +1389,7 @@ interface ChainInputs {
   /** The core could not read the request (`reason` is then its error verdict). */
   unreadable: boolean;
   supplied: Record<string, unknown>;
-  mldsa44Keys: Record<string, string>;
+  mldsaKeys: Record<string, string>;
   slhdsa128Keys: Record<string, string>;
   documents: Record<string, Obj>;
 }
@@ -1375,7 +1412,7 @@ async function chainInputs(
     reason: null,
     unreadable: false,
     supplied: {},
-    mldsa44Keys: {},
+    mldsaKeys: {},
     slhdsa128Keys: {},
     documents: {},
   };
@@ -1387,7 +1424,7 @@ async function chainInputs(
       const probe = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
         ...request,
         resolvedKeys: inputs.supplied,
-        mldsa44Keys: inputs.mldsa44Keys,
+        mldsaKeys: inputs.mldsaKeys,
         slhdsa128Keys: inputs.slhdsa128Keys,
         documents: inputs.documents,
         throughLink: i,
@@ -1397,7 +1434,7 @@ async function chainInputs(
     }
     seen.add(did);
     Object.assign(inputs.supplied, await source.supplied([did]));
-    Object.assign(inputs.mldsa44Keys, await source.mldsa44([did]));
+    Object.assign(inputs.mldsaKeys, await source.mldsa([did]));
     Object.assign(inputs.slhdsa128Keys, await source.slhdsa128([did]));
     if (wantsDocument(did)) Object.assign(inputs.documents, await source.fetchDocuments([did], inputs.documents));
   }
@@ -1467,7 +1504,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     credential: typeof credential === 'string' ? credential : cred,
     now: nsToProtocolTime(nowNs),
     clockSkewSeconds: skew,
-    requirePostQuantum: options.requirePostQuantum === true,
+    requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
     checkStatus: options.checkStatus !== false,
     maxReplayWindowSeconds: maxWindow ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
   };
@@ -1479,7 +1516,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
   const explicit = ctx.explicitKey !== undefined && ctx.explicitKey !== null;
   if (explicit) request.publicKey = keyText(ctx.explicitKey!);
-  if (options.mldsa44PublicKey !== undefined) request.mldsa44PublicKey = mldsaText(options.mldsa44PublicKey);
+  if (options.mldsaPublicKey !== undefined) request.mldsaPublicKey = mldsaText(options.mldsaPublicKey);
   if (options.slhdsa128PublicKey !== undefined) {
     request.slhdsa128PublicKey = slhdsaText(options.slhdsa128PublicKey);
   }
@@ -1503,12 +1540,12 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     .filter((d): d is string => typeof d === 'string');
   const found = await chainInputs(request, signers, source, (did) => plan.dids.includes(did));
   if (found.reason !== null) return refuse(found.reason, found.answer);
-  const { supplied, mldsa44Keys, slhdsa128Keys, documents } = found;
+  const { supplied, mldsaKeys, slhdsa128Keys, documents } = found;
   if (signers.length > 0) {
     const chain = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, {
       ...request,
       resolvedKeys: supplied,
-      mldsa44Keys,
+      mldsaKeys,
       slhdsa128Keys,
       documents,
     });
@@ -1516,11 +1553,11 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     if (chain.reason !== null) return refuse(chain.reason, chain);
   }
   if (!explicit) Object.assign(supplied, await source.supplied([issuer].filter((d) => !(d in supplied))));
-  Object.assign(mldsa44Keys, await source.mldsa44([issuer].filter((d) => !(d in mldsa44Keys))));
+  Object.assign(mldsaKeys, await source.mldsa([issuer].filter((d) => !(d in mldsaKeys))));
   Object.assign(slhdsa128Keys, await source.slhdsa128([issuer].filter((d) => !(d in slhdsa128Keys))));
   Object.assign(documents, await source.fetchDocuments([issuer].filter((d) => plan.dids.includes(d)), documents));
   request.resolvedKeys = supplied;
-  request.mldsa44Keys = mldsa44Keys;
+  request.mldsaKeys = mldsaKeys;
   request.slhdsa128Keys = slhdsa128Keys;
   request.documents = documents;
 
@@ -1585,7 +1622,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     });
     if (refusal !== null) return refuse(refusal);
   }
-  return detectRenamedFields(
+  const outcome = detectRenamedFields(
     {
       valid: true,
       passport: toPassport(decision.passport!, cred),
@@ -1593,6 +1630,8 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     },
     RESULT_RENAMED
   );
+  if (decision.issuerMldsaKey) MLDSA_KEYS.set(outcome, decision.issuerMldsaKey);
+  return outcome;
 }
 
 /** The core's passport, with the SDK's convenience fields. */
@@ -1646,13 +1685,16 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * With a `publicKey`, verifies offline against that key. Without one, the
  * issuer's key is found from its DID: a did:key offline, a did:web through its
  * DID document, a did:webvh through its verified log. Every option of
- * {@link Verifier.verify} is forwarded (`mldsa44PublicKey`, `trustedRoot`,
+ * {@link Verifier.verify} is forwarded (`mldsaPublicKey`, `trustedRoot`,
  * `checkStatus`, `replayStore`, ...).
  *
- * The Ed25519 proof is always needed. The ML-DSA-44 and SLH-DSA proofs must
+ * The Ed25519 proof is always needed. The ML-DSA and SLH-DSA proofs must
  * verify too when the credential carries them, and each is required when you
- * give its key (`mldsa44PublicKey`, `slhdsa128PublicKey`) or the issuer's DID
- * document publishes it.
+ * give its key (`mldsaPublicKey`, `slhdsa128PublicKey`) or the issuer's DID
+ * document publishes it. Post-quantum by default: a credential with the
+ * Ed25519 proof alone is refused unless `requirePostQuantum: false`. A
+ * did:key names only its Ed25519 key, so give a did:key issuer's ML-DSA key
+ * (`mldsaPublicKey`, `mldsaKeyResolver`) or pin it in the policy file.
  *
  * The answer reads the same under both of its names: `valid` and `reason`
  * (the same in every Vouch Protocol SDK).
@@ -1665,7 +1707,10 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * const credential = await agent.sign({
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
- * const result = await verify(credential, agent.publicKeyJwk);
+ * // A did:key names only the Ed25519 key, so give the ML-DSA key too.
+ * const result = await verify(credential, agent.publicKeyJwk, {
+ *   mldsaPublicKey: agent.signer.publicKeyMLDSA(),
+ * });
  * console.log(result.valid); // true
  * ```
  */
@@ -1730,8 +1775,8 @@ export function parentProofBinding(grant: Obj): string {
  * delegation_link_issuer_mismatch, delegation_issuer_key_unresolved,
  * delegation_signature_invalid (every proof on the grant is the issuer's, for
  * assertionMethod, and its Ed25519 proof, eddsa-jcs-2022, verifies; with
- * `requirePostQuantum`, or when the grant issuer's DID document publishes an
- * ML-DSA-44 or SLH-DSA key, its post-quantum proof too), delegation_link_tampered,
+ * `requirePostQuantum` (true by default), or when the grant issuer's DID document publishes an
+ * ML-DSA or SLH-DSA key, its post-quantum proof too), delegation_link_tampered,
  * delegation_no_delegatee, delegation_subject_mismatch, delegation_expired /
  * delegation_not_yet_valid. Then across the chain:
  * delegation_subject_issuer_mismatch, untrusted_principal and
@@ -1750,6 +1795,7 @@ export async function verifyDelegationChain(
 ): Promise<string | null> {
   // Checked first, before the credential is read.
   refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  refuseRenamed(options, MLDSA_RENAMED);
   const trustedRoot = options.trustedRoot;
   const nowNs = resolveNowNs(options.now);
   const skew = checkClockSkew(options.clockSkewSeconds ?? 30);
@@ -1766,7 +1812,7 @@ export async function verifyDelegationChain(
     credential: typeof credential === 'string' ? credential : cred,
     now: nsToProtocolTime(nowNs),
     clockSkewSeconds: skew,
-    requirePostQuantum: options.requirePostQuantum === true,
+    requirePostQuantum: requiresPostQuantum(options.requirePostQuantum),
   };
   if (rootDids !== null) request.trustedRoot = rootDids;
   if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
@@ -1782,7 +1828,7 @@ export async function verifyDelegationChain(
   const source = new KeySource(
     rootKeys,
     options.keyResolver,
-    options.mldsa44KeyResolver,
+    options.mldsaKeyResolver,
     options.allowDidResolution ?? false,
     options.fetchDidDocument,
     budget,
@@ -1796,7 +1842,7 @@ export async function verifyDelegationChain(
   const found = await chainInputs(request, signers, source, () => true);
   if (found.reason !== null) return found.unreadable ? 'malformed_delegation' : found.reason;
   request.resolvedKeys = found.supplied;
-  request.mldsa44Keys = found.mldsa44Keys;
+  request.mldsaKeys = found.mldsaKeys;
   request.slhdsa128Keys = found.slhdsa128Keys;
   request.documents = found.documents;
   return run(false);

@@ -21,7 +21,10 @@
  * ```ts
  * import { SpiffeBindings, issueBinding, peerSpiffeIdFromSocket } from '@vouch-protocol-official/sdk';
  *
- * const binding = issueBinding({ did, verificationMethod: signerVerificationMethod(did), privateKey }, 'spiffe://example.org/ns/prod/sa/agent');
+ * const binding = issueBinding(
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey, mldsaSecretKey },
+ *   'spiffe://example.org/ns/prod/sa/agent',
+ * );
  * const bindings = new SpiffeBindings([binding], { trustDomains: ['example.org'] });
  * // per request, on a tls server with requestCert: true and the bundle as `ca`
  * const peer = peerSpiffeIdFromSocket(req.socket, { bundles: { 'example.org': [bundlePem] } });
@@ -33,9 +36,18 @@ import { randomUUID } from 'crypto';
 
 import { core, coreJson } from './core';
 import { buildProof, ed25519RawPublicKey, proofBoundToIssuer, verifyProof } from './data-integrity';
+import {
+  buildProofSet,
+  EDDSA_CRYPTOSUITE_ID,
+  isMlDsaCryptosuite,
+  SLHDSA128_CRYPTOSUITE_ID,
+  verifyDualProof,
+} from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { canonicalize } from './jcs';
+import { decode as decodeMultikey, MLDSA_ALGORITHMS, mldsaAlgorithmOfLength } from './multikey';
 import { pathAsFound, pathAsWritten } from './paths';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
 import { expandHome, readRegularFile } from './readfile';
 import {
   formatProtocolTime,
@@ -429,12 +441,19 @@ export interface BindingSigner {
   privateKey?: crypto.KeyObject;
   /** Signs the 64-byte signing input without exposing the key. */
   sign?: (signingInput: Uint8Array) => Uint8Array;
+  /** The ML-DSA secret key, for the second proof. Needed unless `postQuantum` is false. */
+  mldsaSecretKey?: Uint8Array;
 }
 
 export interface IssueBindingOptions {
   validSeconds?: number;
   now?: Date;
   credentialId?: string;
+  /**
+   * Sign with the ML-DSA key too (default true): two proofs, Ed25519 and
+   * ML-DSA. `false` signs with the Ed25519 key alone.
+   */
+  postQuantum?: boolean;
 }
 
 /**
@@ -442,17 +461,23 @@ export interface IssueBindingOptions {
  * and I run as this workload". The caller has checked the SPIFFE ID (its SVID
  * is current and the right workload); this does not fetch or check an SVID.
  *
+ * The binding carries two proofs, Ed25519 and ML-DSA. `postQuantum: false`
+ * signs the Ed25519 proof alone.
+ *
  * @throws SpiffeError the SPIFFE ID is malformed
  * @throws RangeError `validSeconds` is outside 1 second to 30 days
+ * @throws Error two proofs are asked for, and the signer has no ML-DSA key or
+ *   no Ed25519 private key here
  *
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding } from '@vouch-protocol-official/sdk';
+ * import { generateMLDSAKeyPair, issueBinding } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey } = crypto.generateKeyPairSync('ed25519');
+ * const mldsaSecretKey = generateMLDSAKeyPair().secretKey;
  * const binding = issueBinding(
- *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey },
+ *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey, mldsaSecretKey },
  *   'spiffe://example.org/agents/billing',
  *   { validSeconds: 3600 },
  * );
@@ -470,7 +495,14 @@ export function issueBinding(
   }
   if (validSeconds > MAX_BINDING_SECONDS) throw new RangeError('validSeconds must be at most 30 days');
   if (!signer.privateKey && !signer.sign) throw new TypeError('the signer holds no key and no signing backend');
+  const postQuantum = signsPostQuantum(options.postQuantum);
   const id = workloadId(spiffeId);
+  if (postQuantum && !signer.privateKey) {
+    throw new Error('the key of this signer is held elsewhere, so it signs with the Ed25519 key alone: sign with postQuantum: false');
+  }
+  if (postQuantum && !signer.mldsaSecretKey) {
+    throw new Error('this signer holds no ML-DSA key: add mldsaSecretKey, or sign with postQuantum: false');
+  }
   const moment = options.now ?? new Date();
   const issued = new Date(Math.floor(moment.getTime() / 1000) * 1000);
   const credential: Record<string, unknown> = {
@@ -482,12 +514,19 @@ export function issueBinding(
     validUntil: formatProtocolTime(new Date(issued.getTime() + validSeconds * 1000)),
     credentialSubject: { id: signer.did, spiffeId: idText(id), trustDomain: id.trustDomain },
   };
-  credential.proof = buildProof(credential, {
-    privateKey: signer.privateKey,
-    sign: signer.sign,
-    verificationMethod: signer.verificationMethod,
-    created: issued,
-  });
+  credential.proof = postQuantum
+    ? buildProofSet(credential, {
+        ed25519PrivateKey: signer.privateKey!,
+        ed25519VerificationMethod: signer.verificationMethod,
+        mldsaSecretKey: signer.mldsaSecretKey,
+        created: issued,
+      })
+    : buildProof(credential, {
+        privateKey: signer.privateKey,
+        sign: signer.sign,
+        verificationMethod: signer.verificationMethod,
+        created: issued,
+      });
   return credential;
 }
 
@@ -526,12 +565,66 @@ function bindingFields(binding: unknown): { did: string; spiffeId: string; valid
   const validFrom = b.validFrom;
   const validUntil = b.validUntil;
   if (!isProtocolTime(validFrom) || !isProtocolTime(validUntil)) throw new SpiffeError(REASON_BINDING_MALFORMED);
+  // One Ed25519 proof, or a set of it and an ML-DSA proof, by the issuer.
   const proof = b.proof;
-  if (!proof || typeof proof !== 'object' || Array.isArray(proof)) throw new SpiffeError(REASON_BINDING_MALFORMED);
-  if (!proofBoundToIssuer(proof, issuer)) {
+  const members: unknown[] = Array.isArray(proof) ? proof : [proof];
+  const byIssuer = (one: unknown) =>
+    !!one && typeof one === 'object' && !Array.isArray(one) && proofBoundToIssuer(one, issuer);
+  if (!members.every(byIssuer) || (Array.isArray(proof) && !isProofSet(proof as Obj[]))) {
     throw new SpiffeError(REASON_BINDING_MALFORMED);
   }
   return { did: issuer, spiffeId: idText(id), validFrom: validFrom as string, validUntil: validUntil as string };
+}
+
+/**
+ * Whether `proof` is a proof set: one Ed25519 proof, at most one ML-DSA proof
+ * (of any level) and one SLH-DSA proof, at least one of those two, and no
+ * other.
+ */
+function isProofSet(proof: Obj[]): boolean {
+  const kinds: string[] = [];
+  for (const one of proof) {
+    const suite = one.cryptosuite;
+    if (suite === EDDSA_CRYPTOSUITE_ID) kinds.push('eddsa');
+    else if (isMlDsaCryptosuite(suite)) kinds.push('mldsa');
+    else if (suite === SLHDSA128_CRYPTOSUITE_ID) kinds.push('slhdsa128');
+    else return false;
+  }
+  return kinds.includes('eddsa') && kinds.length > 1 && new Set(kinds).size === kinds.length;
+}
+
+/** The raw ML-DSA key of `key` (raw bytes or a "u" Multikey), or undefined when none was given. */
+function mldsaRaw(key: Uint8Array | string | undefined | null, name: string): Uint8Array | undefined {
+  if (key === undefined || key === null) return undefined;
+  if (key instanceof Uint8Array) {
+    if (mldsaAlgorithmOfLength(key.length) !== undefined) return key;
+  } else if (typeof key === 'string' && key.startsWith('u')) {
+    try {
+      const { algorithm, rawKey } = decodeMultikey(key);
+      if ((MLDSA_ALGORITHMS as readonly string[]).includes(algorithm)) return rawKey;
+    } catch {
+      // Not a key: refused below.
+    }
+  }
+  throw new TypeError(`${name} is not an ML-DSA public key`);
+}
+
+/** The proofs of a binding under the rule {@link verifyBinding} states. */
+function proofsHold(binding: Obj, key: crypto.KeyObject, options: VerifyBindingOptions): boolean {
+  const requirePostQuantum = requiresPostQuantum(options.requirePostQuantum);
+  const mldsaKey = mldsaRaw(options.mldsaPublicKey, 'mldsaPublicKey');
+  const proof = binding.proof;
+  try {
+    if (mldsaKey !== undefined) return Array.isArray(proof) && verifyDualProof(binding, key, mldsaKey);
+    if (requirePostQuantum) return false;
+    if (!Array.isArray(proof)) return verifyProof(binding, key);
+    // Opted out, with no ML-DSA key to check: the set counts on its Ed25519
+    // proof, as a grant in a chain does.
+    const ed25519 = (proof as Obj[]).find((one) => one.cryptosuite === EDDSA_CRYPTOSUITE_ID);
+    return verifyProof({ ...binding, proof: ed25519 }, key);
+  } catch {
+    return false;
+  }
 }
 
 function bindingKey(did: string, publicKey: crypto.KeyObject | undefined, resolver: KeyResolver | undefined): crypto.KeyObject {
@@ -580,25 +673,42 @@ export interface VerifyBindingOptions {
   maxLifetimeSeconds?: number;
   /** False checks the shape and signature only (the window is checked later). */
   checkWindow?: boolean;
+  /**
+   * The agent's ML-DSA key, as you pin it (raw bytes or a "u" Multikey): a
+   * did:key does not carry it. With it, both proofs must hold.
+   */
+  mldsaPublicKey?: Uint8Array | string;
+  /**
+   * The binding needs its ML-DSA proof (default true). `false` takes the
+   * Ed25519 proof when no `mldsaPublicKey` is given.
+   */
+  requirePostQuantum?: boolean;
 }
 
 /**
  * Verify a `VouchSpiffeBinding`. Checks, in order (the first failure wins):
- * its shape, the issuer's key, the signature, the lifetime cap, the window,
+ * its shape, the issuer's key, the signatures, the lifetime cap, the window,
  * the accepted trust domains. `reason` is a fixed code when not valid.
+ *
+ * With `mldsaPublicKey`, the Ed25519 proof and the ML-DSA proof must both
+ * hold. Without it, the binding is refused unless `requirePostQuantum` is
+ * false, and then its Ed25519 proof is checked.
+ *
+ * @throws TypeError `mldsaPublicKey` is not an ML-DSA key
  *
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding, signerVerificationMethod, verifyBinding } from '@vouch-protocol-official/sdk';
+ * import { generateMLDSAKeyPair, issueBinding, signerVerificationMethod, verifyBinding } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+ * const mldsa = generateMLDSAKeyPair();
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
- *   { did, verificationMethod: signerVerificationMethod(did), privateKey },
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey, mldsaSecretKey: mldsa.secretKey },
  *   'spiffe://example.org/agents/billing',
  * );
- * const check = verifyBinding(binding, { publicKey, trustDomains: ['example.org'] });
+ * const check = verifyBinding(binding, { publicKey, mldsaPublicKey: mldsa.publicKey, trustDomains: ['example.org'] });
  * if (check.valid) console.log(check.did, 'runs as', check.spiffeId);
  * ```
  */
@@ -614,13 +724,7 @@ export function verifyBinding(binding: unknown, options: VerifyBindingOptions = 
   const shown = { did, spiffeId, validUntil };
   try {
     const key = bindingKey(did, options.publicKey, options.keyResolver);
-    let ok: boolean;
-    try {
-      ok = verifyProof(binding as Obj, key);
-    } catch {
-      ok = false;
-    }
-    if (!ok) throw new SpiffeError(REASON_BINDING_SIGNATURE);
+    if (!proofsHold(binding as Obj, key, options)) throw new SpiffeError(REASON_BINDING_SIGNATURE);
     checkLifetime(validFrom, validUntil, options.maxLifetimeSeconds ?? MAX_BINDING_SECONDS);
     if (options.checkWindow !== false) {
       const state = windowState(options.now ?? new Date(), validFrom, validUntil, options.clockSkewSeconds ?? 30);
@@ -677,6 +781,14 @@ interface Kept {
   checked: boolean;
   asked?: number;
   told: Set<string | undefined>;
+  /** The ML-DSA key both its proofs last held under, so a call checked with that key does not check them again. */
+  heldWith?: Uint8Array;
+}
+
+/** What a call asks of a binding: post-quantum of its agent, and the ML-DSA key the call was verified with. */
+interface Rule {
+  postQuantum: boolean;
+  mldsaKey?: Uint8Array;
 }
 
 /** How long a key that a `keyResolver` gave counts before it is asked again (ms). */
@@ -740,18 +852,20 @@ function bindingsIn(text: string): unknown[] {
  * `new Guard(policy, { spiffe })` and pass the caller's mTLS peer SPIFFE ID on
  * each call (`peerSpiffeId`). After the credential verifies, the guard also
  * requires a valid binding, signed by the credential's verified issuer, that
- * names exactly that SPIFFE ID. Otherwise it refuses with `untrusted issuer`
+ * names exactly that SPIFFE ID. For a call verified with an ML-DSA key, both
+ * proofs of the binding must hold. Otherwise it refuses with `untrusted issuer`
  * and one of the fixed `DETAIL_` texts.
  *
  * @example
  * ```ts
  * import * as crypto from 'node:crypto';
- * import { issueBinding, signerVerificationMethod, SpiffeBindings } from '@vouch-protocol-official/sdk';
+ * import { generateMLDSAKeyPair, issueBinding, signerVerificationMethod, SpiffeBindings } from '@vouch-protocol-official/sdk';
  *
  * const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+ * const mldsaSecretKey = generateMLDSAKeyPair().secretKey;
  * const did = 'did:web:agent.example.org';
  * const binding = issueBinding(
- *   { did, verificationMethod: signerVerificationMethod(did), privateKey },
+ *   { did, verificationMethod: signerVerificationMethod(did), privateKey, mldsaSecretKey },
  *   'spiffe://example.org/agents/billing',
  * );
  * const bindings = new SpiffeBindings([binding], {
@@ -800,7 +914,8 @@ export class SpiffeBindings {
   }
 
   /**
-   * Verify a binding's shape and signature and keep it. Its window is checked at each call. The answer for
+   * Verify a binding's shape and Ed25519 signature and keep it. Its ML-DSA proof is checked at each call, with the
+   * key that call was checked with, and so is its window. The answer for
    * one whose agent is not a did:key says `binding_key_unresolved`: its signature is checked when that agent calls.
    */
   add(binding: unknown): BindingCheck {
@@ -813,6 +928,7 @@ export class SpiffeBindings {
       trustDomains: this.trust ?? undefined,
       maxLifetimeSeconds: this.max,
       checkWindow: false,
+      requirePostQuantum: false,
     });
     // A did:key holds its key. Any other key may be found later: a lookup that
     // fails now is made again when the agent calls.
@@ -864,8 +980,8 @@ export class SpiffeBindings {
   }
 
   /**
-   * Whether `kept` is signed by `did`, whose call was checked with `key`. The log says why not, once for each
-   * reason.
+   * Whether `kept` is signed by `did`, whose call was checked with `key`, under `rule`. The log says why not, once
+   * for each reason.
    */
   private signed(
     kept: Kept,
@@ -873,16 +989,39 @@ export class SpiffeBindings {
     key: crypto.KeyObject | undefined,
     resolver: KeyResolver | undefined,
     moment: number,
+    rule: Rule,
   ): boolean {
+    const { mldsaKey } = rule;
+    if (mldsaKey !== undefined || rule.postQuantum) {
+      // Both proofs, the ML-DSA one under the key of this call.
+      if (mldsaKey === undefined || !kept.heldWith || Buffer.compare(kept.heldWith, mldsaKey) !== 0) {
+        kept.heldWith = undefined;
+        return this.checkKept(kept, did, key, resolver, moment, rule);
+      }
+    }
     if (kept.checked) return true;
     if (kept.asked !== undefined && Math.abs(moment - kept.asked) <= KEY_COUNTS_FOR) return true;
+    return this.checkKept(kept, did, key, resolver, moment, rule);
+  }
+
+  private checkKept(
+    kept: Kept,
+    did: string,
+    key: crypto.KeyObject | undefined,
+    resolver: KeyResolver | undefined,
+    moment: number,
+    rule: Rule,
+  ): boolean {
     const check = verifyBinding(kept.binding, {
       publicKey: key,
       keyResolver: resolver,
       trustDomains: this.trust ?? undefined,
       maxLifetimeSeconds: this.max,
       checkWindow: false,
+      mldsaPublicKey: rule.mldsaKey,
+      requirePostQuantum: rule.postQuantum,
     });
+    if (check.valid && rule.mldsaKey !== undefined) kept.heldWith = Uint8Array.from(rule.mldsaKey);
     // The agent's own key may change from call to call. The answer of your
     // keyResolver is kept for a while.
     kept.asked = check.valid && resolver !== undefined ? moment : undefined;
@@ -929,17 +1068,24 @@ export class SpiffeBindings {
 
   /**
    * `undefined` when `peerSpiffeId` is bound to `did`, else the fixed detail
-   * of the refusal. `postQuantum`: the issuer signs with a post-quantum key
-   * too (its call carried such a proof, that key is pinned, or the policy
-   * requires one); a binding carries the Ed25519 proof alone, so then only a
-   * binding configured here counts. `issuerKey`: the key `did`'s call
-   * was checked with (a Multikey); the binding of an agent that is not a
-   * did:key must be signed with it.
+   * of the refusal. `issuerKey`: the key `did`'s call was checked with (a
+   * Multikey); the binding of an agent that is not a did:key must be signed
+   * with it. `postQuantum`: post-quantum is asked of the issuer (its call
+   * carried such a proof, that key is pinned, or the policy requires one).
+   * `issuerMldsaKey`: the ML-DSA key its call was checked with (raw bytes or a
+   * "u" Multikey). A binding then counts with both proofs, the ML-DSA one
+   * under that key, and one with the Ed25519 proof alone does not.
    */
   refusal(
     did: string,
     peerSpiffeId: string | undefined | null,
-    options: { now?: Date; presented?: unknown; postQuantum?: boolean; issuerKey?: string } = {},
+    options: {
+      now?: Date;
+      presented?: unknown;
+      postQuantum?: boolean;
+      issuerKey?: string;
+      issuerMldsaKey?: Uint8Array | string;
+    } = {},
   ): string | undefined {
     const { now } = options;
     return this.refusalUntil(did, peerSpiffeId, { ...options, clock: () => now ?? new Date() }).detail;
@@ -955,7 +1101,13 @@ export class SpiffeBindings {
   refusalUntil(
     did: string,
     peerSpiffeId: string | undefined | null,
-    options: { clock: () => Date; presented?: unknown; postQuantum?: boolean; issuerKey?: string },
+    options: {
+      clock: () => Date;
+      presented?: unknown;
+      postQuantum?: boolean;
+      issuerKey?: string;
+      issuerMldsaKey?: Uint8Array | string;
+    },
   ): { detail?: string; until?: bigint } {
     if (!peerSpiffeId) return { detail: DETAIL_NO_PEER };
     let peer: string;
@@ -967,6 +1119,10 @@ export class SpiffeBindings {
     if (this.trust !== null && !this.trust.has(parseSpiffeId(peer).trustDomain)) return { detail: DETAIL_TRUST_DOMAIN };
     const moment = options.clock();
     const key = this.resolver ? undefined : keyOf(options.issuerKey);
+    const rule: Rule = {
+      postQuantum: Boolean(options.postQuantum),
+      mldsaKey: mldsaRaw(options.issuerMldsaKey, 'issuerMldsaKey'),
+    };
     const resolver = this.resolver && askedOnce(this.resolver, did);
     const kept = this.kept(did);
     const current = kept.filter((k) => windowState(moment, k.validFrom, k.validUntil, this.skew) === 'ok');
@@ -974,7 +1130,7 @@ export class SpiffeBindings {
     let matched: bigint | undefined;
     // The bindings that name this workspace come first: one of them is enough.
     for (const k of [...current.filter((c) => c.spiffeId === peer), ...current.filter((c) => c.spiffeId !== peer)]) {
-      if (!this.signed(k, did, key, resolver, moment.getTime())) continue;
+      if (!this.signed(k, did, key, resolver, moment.getTime(), rule)) continue;
       if (!this.countsUntil(k.validUntil, options.clock())) continue;
       if (k.spiffeId === peer) return { until: this.lastMoment(k.validUntil) };
       bound.push(k.spiffeId);
@@ -982,27 +1138,25 @@ export class SpiffeBindings {
     let stale = kept.length > 0 && bound.length === 0;
     const presented = options.presented;
     if (presented !== undefined && presented !== null && this.acceptPresented) {
-      if (!options.postQuantum) {
-        const check = verifyBinding(presented, {
-          publicKey: key,
-          keyResolver: resolver,
-          trustDomains: this.trust ?? undefined,
-          now: moment,
-          clockSkewSeconds: this.skew,
-          maxLifetimeSeconds: this.max,
-        });
-        if (
-          check.valid &&
-          check.did === did &&
-          check.spiffeId !== undefined &&
-          check.validUntil !== undefined &&
-          this.countsUntil(check.validUntil, options.clock())
-        ) {
-          bound.push(check.spiffeId);
-          if (check.spiffeId === peer) matched = this.lastMoment(check.validUntil);
-        } else {
-          stale = true;
-        }
+      const check = verifyBinding(presented, {
+        publicKey: key,
+        keyResolver: resolver,
+        trustDomains: this.trust ?? undefined,
+        now: moment,
+        clockSkewSeconds: this.skew,
+        maxLifetimeSeconds: this.max,
+        mldsaPublicKey: rule.mldsaKey,
+        requirePostQuantum: rule.postQuantum,
+      });
+      if (
+        check.valid &&
+        check.did === did &&
+        check.spiffeId !== undefined &&
+        check.validUntil !== undefined &&
+        this.countsUntil(check.validUntil, options.clock())
+      ) {
+        bound.push(check.spiffeId);
+        if (check.spiffeId === peer) matched = this.lastMoment(check.validUntil);
       } else {
         stale = true;
       }
@@ -1035,6 +1189,7 @@ export class SpiffeBindings {
  * const binding = issueBinding(
  *   { did: 'did:web:agent.example.org', verificationMethod: 'did:web:agent.example.org#key-1', privateKey },
  *   'spiffe://example.org/agents/billing',
+ *   { postQuantum: false },
  * );
  * console.log(bindingDigest(binding)); // hex SHA-256 of the canonical binding
  * ```

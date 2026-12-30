@@ -4,6 +4,7 @@
  */
 
 import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject, refusalPayload } from '../src';
+import { withRealDefaults } from './pq-defaults-helper';
 
 describe('the log names which proof of a grant was refused', () => {
   describe.each([
@@ -11,11 +12,12 @@ describe('the log names which proof of a grant was refused', () => {
     [false, true, 'a post-quantum proof is missing'],
   ])('both proofs: %s, both keys pinned: %s', (both, pinned, cause) => {
     test('the cause is in the log and not in the refusal', async () => {
-      const root = await AgentIdentity.create(undefined, { persist: false });
+      // The root holds an ML-DSA key, as a new identity does by default.
+      const root = await withRealDefaults(() => AgentIdentity.create(undefined, { persist: false }));
       const agent = await AgentIdentity.create(undefined, { persist: false });
       const intent = { action: 'read', target: 'files', resource: 'db', delegatee: agent.did };
       const grant = both ? await root.signer.signPostQuantum({ intent }) : await root.signer.sign({ intent });
-      const keys = { ed25519: await root.signer.getPublicKeyMultikey(), mldsa44: root.signer.publicKeyMLDSA44Multikey() };
+      const keys = { ed25519: await root.signer.getPublicKeyMultikey(), mldsa: root.signer.publicKeyMLDSAMultikey() };
       const lines: string[] = [];
       const guard = new Guard(
         policyFromObject(

@@ -8,7 +8,13 @@ Enter to start:
     python examples/swarm_family_live.py
 
 It runs a vitals service on this computer (http://127.0.0.1:8088), counting
-one job card, with every agent in this one process. The terminal says what
+one job card, with every agent in this one process. The owner signs the card
+and the stop with two proofs (Ed25519 and ML-DSA), and every guard checks
+them under the owner's pinned keys. The helpers are made as the job runs, so
+nobody can pin their keys: they sign their grants and calls with Ed25519
+alone. The guards keep the post-quantum default and take those calls
+because they come under a card whose owner is pinned with both keys. The
+terminal says what
 each agent does; the page shows the family as it grows. It needs the vitals
 server packages: pip install "vouch-protocol[vitals]".
 
@@ -62,7 +68,18 @@ class Demo:
         vitals = AgentIdentity(persist=False)
         self.vitals_did = vitals.did
         self.store = MemoryJobStore()
-        counter = VitalsCounter(self.store, signer=vitals._signer, owners=[self.owner.did])
+        signer = self.owner.signer
+        # The owner's keys, pinned at the vitals service as in a policy's trust.keys.
+        pin = {
+            "ed25519": signer.get_public_key_multikey(),
+            "mldsa": signer.public_key_mldsa_multikey(),
+        }
+        counter = VitalsCounter(
+            self.store,
+            signer=vitals._signer,
+            owners=[self.owner.did],
+            owner_keys={self.owner.did: pin},
+        )
         coordinator = HeartbeatVitals(key_resolver=lambda did: None, vitals_did=vitals.did)
         self.app = create_vitals_app(
             coordinator=coordinator, signer=vitals._signer, counter=counter, loopback_only=True
@@ -94,7 +111,10 @@ class Demo:
         while not self.server.started:
             time.sleep(0.05)
         url = f"http://127.0.0.1:{self.port}"
-        rules = Rules(target=TARGET, roots=[self.owner.did])
+        # The default policy, with the owner pinned with both keys. Its card
+        # and stop carry both proofs; the agents' own calls and grants under
+        # that card carry Ed25519 alone, and the guard takes them so.
+        rules = Rules(target=TARGET, roots=[self.owner.did]).trust_key(self.owner)
         for action in ("read_file", "run_tests", "crm_lookup", "send_email", "deploy", "payroll"):
             rules = rules.allow(action, resource="job:*/*")
         for _ in range(3):  # three servers, one count
@@ -118,7 +138,11 @@ class Demo:
         _, who, chain, _ = self.agents[n]
         resource = call_resource(self.card_id, arguments)
         credential = who.sign(
-            action=action, target=TARGET, resource=resource, parent_credential=chain
+            action=action,
+            target=TARGET,
+            resource=resource,
+            parent_credential=chain,
+            post_quantum=False,
         )
         guard = self.rng.choice(self.guards)
         return guard.check(credential, Call(action=action, resource=resource, arguments=arguments))
@@ -128,7 +152,12 @@ class Demo:
 
         name, who, chain, _ = self.agents[maker]
         helper = AgentIdentity(persist=False)
-        grant = who.delegate(to=helper.did, action=list(HELPER_ACTIONS), parent_credential=chain)
+        grant = who.delegate(
+            to=helper.did,
+            action=list(HELPER_ACTIONS),
+            parent_credential=chain,
+            post_quantum=False,
+        )
         self.agents.append(("helper", helper, grant_chain(chain, grant), list(HELPER_ACTIONS)))
         n = len(self.agents) - 1
         self.call(n, "read_file", {"path": "acme-app/README.md"})
@@ -140,7 +169,10 @@ class Demo:
 
         _, who, chain, _ = self.agents[of]
         copy, grant = issue_replica_identity(
-            who._signer, action=list(HELPER_ACTIONS), parent_credential=chain
+            who._signer,
+            action=list(HELPER_ACTIONS),
+            parent_credential=chain,
+            post_quantum=False,
         )
         # Under a grant, what comes back is already the replica's whole chain.
         self.agents.append(("replica", copy, grant, list(HELPER_ACTIONS)))

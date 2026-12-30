@@ -246,6 +246,7 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 }
 
 func TestBindingVectorMatchesPython(t *testing.T) {
+	classicalFor(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "robotics", "binding_vector.json"))
 	if err != nil {
 		t.Fatalf("read binding_vector.json: %v", err)

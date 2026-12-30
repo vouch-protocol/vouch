@@ -25,21 +25,26 @@ vi.mock('../src/core', async (importOriginal) => {
 import * as crypto from 'node:crypto';
 
 import { Signer, guardRobotTools, issueRobotGrant, robotRefusalWords } from '../src';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
+
+useRealPostQuantumDefaults();
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../../../test-vectors/gemini-robotics/vector.json'), 'utf8'),
 );
 
 function party(name: string) {
-  const { seed, did } = VECTOR.parties[name];
+  const { seed, did, mldsaPublicKey, mldsaSecretKey } = VECTOR.parties[name];
   const prefix = Buffer.from('302e020100300506032b657004220420', 'hex');
   const key = crypto.createPrivateKey({ key: Buffer.concat([prefix, Buffer.from(seed, 'base64')]), format: 'der', type: 'pkcs8' });
   const jwk = key.export({ format: 'jwk' }) as { d: string; x: string };
-  return {
-    did,
-    signer: new Signer({ privateKey: JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: jwk.d, x: jwk.x }), did }),
-    publicJwk: { kty: 'OKP', crv: 'Ed25519', x: jwk.x },
+  const mldsaKey = {
+    publicKey: new Uint8Array(Buffer.from(mldsaPublicKey, 'base64')),
+    secretKey: new Uint8Array(Buffer.from(mldsaSecretKey, 'base64')),
   };
+  const signer = new Signer({ privateKey: JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: jwk.d, x: jwk.x }), did, mldsaKey });
+  // The vector's grants carry both proofs, so the guard pins both keys.
+  return { did, signer, pin: { ed25519: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, mldsa: signer.publicKeyMLDSAMultikey() } };
 }
 
 describe('a call rate on a core that cannot count it', () => {
@@ -61,7 +66,7 @@ describe('a call rate on a core that cannot count it', () => {
       {
         robot: robot.signer,
         grant: VECTOR.grants.rateTwoAnHour,
-        trust: { [operator.did]: operator.publicJwk },
+        trust: { [operator.did]: operator.pin },
         nearHumans: () => false,
         trail: path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'er2-')), 'robot-audit.jsonl'),
       },

@@ -142,9 +142,15 @@ class JobVitalsTest {
         return out;
     }
 
+    // The Python vitals service beside these tests runs with the Ed25519
+    // opt-out, so the owner and the agent here sign with that key alone.
+    private static AgentIdentity ed25519Alone() {
+        return AgentIdentity.create(null, 300, null);
+    }
+
     private final class Family {
-        final AgentIdentity owner = AgentIdentity.create(null);
-        final AgentIdentity agent = AgentIdentity.create(null);
+        final AgentIdentity owner = ed25519Alone();
+        final AgentIdentity agent = ed25519Alone();
         final String card;
         final String cardId;
 
@@ -166,7 +172,7 @@ class JobVitalsTest {
 
         Guard server(JobStore store) {
             Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                    + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+                    + owner.did() + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             return new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
                     .log((line, d) -> { }).jobStore(store));
@@ -174,7 +180,7 @@ class JobVitalsTest {
 
         String sign(String action, String argumentsJson) {
             return agent.sign(action, "acme-dev", Job.callResource(cardId, argumentsJson),
-                    new AgentIdentity.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().postQuantum(false).parentCredential(card));
         }
 
         String at(Guard guard, String credential, String action, String argumentsJson) {
@@ -248,7 +254,7 @@ class JobVitalsTest {
         String card = json(made.get("card"));
         String did = (String) made.get("vitals");
         Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                + made.get("owner") + "\"]},\"checks\":{\"revocation\":false},"
+                + made.get("owner") + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
                 .log((line, d) -> { }).jobStore(new VitalsJobStore((String) made.get("url"), did, did)));
@@ -256,7 +262,7 @@ class JobVitalsTest {
         String cardId = resource.substring("job:".length());
         java.util.function.Supplier<String> runTests = () -> {
             String credential = f.agent.sign("run_tests", "acme-dev", Job.callResource(cardId, "{}"),
-                    new AgentIdentity.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().postQuantum(false).parentCredential(card));
             Map<String, Object> arguments = new LinkedHashMap<>();
             arguments.put("credential", credential);
             Decision d = guard.checkToolCall(json(command("name", "run_tests", "arguments", arguments)));
@@ -283,7 +289,7 @@ class JobVitalsTest {
         assertEquals(3, tries.size());
         String did = (String) made.get("vitals");
         Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                + made.get("owner") + "\"]},\"checks\":{\"revocation\":false},"
+                + made.get("owner") + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         assertThrows(PolicyException.class, () -> new Guard(policy, new Guard.Options()
                 .replayStore(new MemoryReplayStore()).audit(Audit.off()).identity(watcher)));
@@ -402,20 +408,20 @@ class JobVitalsTest {
             {"something else", "job_store_unavailable"}};
         for (String[] c : cases) {
             TwoAnswers store = new TwoAnswers(c[0]);
-            AgentIdentity owner = AgentIdentity.create(null);
-            AgentIdentity agent = AgentIdentity.create(null);
+            AgentIdentity owner = ed25519Alone();
+            AgentIdentity agent = ed25519Alone();
             String card = JobGuardTest.issueCard(owner, agent.did(), BODY, store.storeId());
             String resource = (String) map(map(JsonReader.objectStrict(card).get("credentialSubject")).get("intent"))
                     .get("resource");
             String cardId = resource.substring("job:".length());
             Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                    + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+                    + owner.did() + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
                     .log((line, d) -> { }).jobStore(store));
             String args = "{\"customer_id\":\"C1\"}";
             String credential = agent.sign("crm_lookup", "acme-dev", Job.callResource(cardId, args),
-                    new AgentIdentity.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().postQuantum(false).parentCredential(card));
             Map<String, Object> arguments = new LinkedHashMap<>(JsonReader.objectStrict(args));
             arguments.put("credential", credential);
             Decision d = guard.checkToolCall(json(command("name", "crm_lookup", "arguments", arguments)));

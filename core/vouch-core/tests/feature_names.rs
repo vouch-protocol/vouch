@@ -148,5 +148,7 @@ fn every_name_in_the_feature_list_exists() {
     let _ = vouch_core::sdk::Policy::load;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::Rules::allow;
+    #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::Rules::trust_key;
     let _ = vouch_core::slh::SlhDsa128KeyPair::sign;
 }

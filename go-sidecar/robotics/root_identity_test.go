@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -27,7 +29,7 @@ func didKeySigner(t *testing.T, seedByte byte) *signer.Signer {
 	if err != nil {
 		t.Fatalf("DIDKeyFromEd25519: %v", err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsaTestKey(t)})
 	if err != nil {
 		t.Fatalf("signer.New: %v", err)
 	}
@@ -54,6 +56,7 @@ func buildRobotScenario(t *testing.T, recognizedActions []string) robotScenario 
 // scenarios can coexist with different robot, manufacturer, and root keys.
 func buildRobotScenarioSeed(t *testing.T, recognizedActions []string, base byte) robotScenario {
 	t.Helper()
+	realDefaults(t)
 	root := didKeySigner(t, base)
 	manufacturer := didKeySigner(t, base+1)
 	robot := didKeySigner(t, base+2)
@@ -109,10 +112,27 @@ func buildRobotScenarioSeed(t *testing.T, recognizedActions []string, base byte)
 	}
 }
 
+// mldsaPins pins the ML-DSA keys of signers by DID.
+func mldsaPins(signers ...*signer.Signer) map[string]sign.PublicKey {
+	out := make(map[string]sign.PublicKey, len(signers))
+	for _, s := range signers {
+		out[s.DID()] = s.PublicKeyMLDSA()
+	}
+	return out
+}
+
+// pins are the ML-DSA keys of the scenario's root, manufacturer and robot.
+// The robot's own hardware credential carries both proofs, so the chain
+// checks the robot's ML-DSA proof too.
+func (s robotScenario) pins() map[string]sign.PublicKey {
+	return mldsaPins(s.root, s.manufacturer, s.robot)
+}
+
 func (s robotScenario) verify() RobotIdentityChainResult {
 	return VerifyRobotIdentityChain(s.authority, s.recognized, s.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    s.root.DID(),
 		RobotPublicKey: s.robot.PublicKeyEd25519(),
+		MLDSAKeys:      s.pins(),
 	})
 }
 
@@ -154,6 +174,7 @@ func TestRobotIdentityWrongPinnedRoot(t *testing.T) {
 	r := VerifyRobotIdentityChain(s.authority, s.recognized, s.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    other.DID(),
 		RobotPublicKey: s.robot.PublicKeyEd25519(),
+		MLDSAKeys:      mldsaPins(s.root, s.manufacturer, other),
 	})
 	if r.Ok || r.Reason != "recognized_issuer_not_from_root" {
 		t.Fatalf("expected recognized_issuer_not_from_root, got ok=%v reason=%q", r.Ok, r.Reason)
@@ -179,6 +200,7 @@ func TestRobotIdentityManufacturerVouchedDifferentKey(t *testing.T) {
 	r := VerifyRobotIdentityChain(forged, s.recognized, s.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    s.root.DID(),
 		RobotPublicKey: s.robot.PublicKeyEd25519(),
+		MLDSAKeys:      s.pins(),
 	})
 	if r.Ok || r.Reason != "hardware_key_mismatch" {
 		t.Fatalf("expected hardware_key_mismatch, got ok=%v reason=%q", r.Ok, r.Reason)
@@ -194,6 +216,7 @@ func TestRobotIdentityImpostorKey(t *testing.T) {
 	r := VerifyRobotIdentityChain(s.authority, s.recognized, s.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    s.root.DID(),
 		RobotPublicKey: impostor.PublicKeyEd25519(),
+		MLDSAKeys:      s.pins(),
 	})
 	if r.Ok || r.Reason != "hardware_root_invalid" {
 		t.Fatalf("expected hardware_root_invalid, got ok=%v reason=%q", r.Ok, r.Reason)
@@ -208,6 +231,7 @@ func TestRobotIdentityHardwareCredentialForDifferentRobot(t *testing.T) {
 	r := VerifyRobotIdentityChain(s.authority, s.recognized, other.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    s.root.DID(),
 		RobotPublicKey: other.robot.PublicKeyEd25519(),
+		MLDSAKeys:      mldsaPins(s.root, s.manufacturer, other.robot),
 	})
 	if r.Ok || r.Reason != "hardware_subject_mismatch" {
 		t.Fatalf("expected hardware_subject_mismatch, got ok=%v reason=%q", r.Ok, r.Reason)
@@ -227,6 +251,7 @@ func TestRobotIdentityPlainAgentHasNoHardwareKey(t *testing.T) {
 	r := VerifyRobotIdentityChain(plain, s.recognized, s.robotHWCred, VerifyRobotIdentityChainOptions{
 		TrustedRoot:    s.root.DID(),
 		RobotPublicKey: s.robot.PublicKeyEd25519(),
+		MLDSAKeys:      s.pins(),
 	})
 	if r.Ok || r.Reason != "identity_no_hardware_key" {
 		t.Fatalf("expected identity_no_hardware_key, got ok=%v reason=%q", r.Ok, r.Reason)
@@ -265,7 +290,8 @@ func TestRobotIdentityInteropVector(t *testing.T) {
 		v.RobotAuthorityIdentity,
 		v.RobotRecognizedIssuer,
 		v.RobotHardwareCredential,
-		VerifyRobotIdentityChainOptions{TrustedRoot: v.TrustedRoot, RobotPublicKey: robotPub},
+		// The shared vector is Ed25519 only.
+		VerifyRobotIdentityChainOptions{TrustedRoot: v.TrustedRoot, RobotPublicKey: robotPub, RequirePostQuantum: signer.Bool(false)},
 	)
 	if !r.Ok {
 		t.Fatalf("expected the Python-minted robot chain to verify in Go, reason %q", r.Reason)

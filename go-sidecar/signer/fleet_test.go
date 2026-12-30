@@ -17,11 +17,11 @@ func rootAndDeviceSigners(t *testing.T) (*Signer, *Signer, string, string) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity device: %v", err)
 	}
-	rootSigner, err := New(Config{DID: root.DID, Ed25519Seed: root.Seed, DefaultExpirySeconds: 300})
+	rootSigner, err := New(Config{DID: root.DID, Ed25519Seed: root.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New root: %v", err)
 	}
-	deviceSigner, err := New(Config{DID: device.DID, Ed25519Seed: device.Seed, DefaultExpirySeconds: 300})
+	deviceSigner, err := New(Config{DID: device.DID, Ed25519Seed: device.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New device: %v", err)
 	}
@@ -92,7 +92,7 @@ func TestWrongDeviceIssuerRejected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateIdentity impostor: %v", err)
 	}
-	impostorSigner, err := New(Config{DID: impostor.DID, Ed25519Seed: impostor.Seed, DefaultExpirySeconds: 300})
+	impostorSigner, err := New(Config{DID: impostor.DID, Ed25519Seed: impostor.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatalf("New impostor: %v", err)
 	}
@@ -437,13 +437,13 @@ func TestFleetSaysAPostQuantumCredentialNeedsItsMLDSA44Key(t *testing.T) {
 	p := newFlatParties(t)
 	pqGrant := mustSignHybrid(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: pqGrant, ValidSeconds: 300})
-	wantFleet(t, fleetOf([]map[string]any{pqGrant, leaf}, fleetRoots(p.root)), "credential 0 needs an ML-DSA-44 key")
+	wantFleet(t, fleetOf([]map[string]any{pqGrant, leaf}, fleetRoots(p.root)), "credential 0 needs an ML-DSA key")
 
 	// A later credential whose issuer is in the trusted roots too.
 	grant := mustSign(t, p.root, SignOptions{Intent: grantTo(p.a.DID(), nil), ValidSeconds: 3600})
 	pqLeaf := mustSignHybrid(t, p.a, SignOptions{Intent: readIntent(nil), ParentCredential: grant, ValidSeconds: 300})
 	creds := []map[string]any{grant, pqLeaf}
-	wantFleet(t, fleetOf(creds, fleetRoots(p.root, p.a)), "credential 1 needs an ML-DSA-44 key")
+	wantFleet(t, fleetOf(creds, fleetRoots(p.root, p.a)), "credential 1 needs an ML-DSA key")
 	// Its key read from its did:key instead: it simply fails.
 	wantFleet(t, fleetOf(creds, fleetRoots(p.root)), "credential 1 failed verification")
 }
@@ -469,6 +469,6 @@ func TestFleetAsksForAnMLDSA44KeyOnlyWithAUsableEd25519Key(t *testing.T) {
 	pqGrant := mustSignHybrid(t, root, SignOptions{Intent: grantTo(a.DID(), nil), ValidSeconds: 3600})
 	leaf := mustSign(t, a, SignOptions{Intent: readIntent(nil), ParentCredential: pqGrant, ValidSeconds: 300})
 	creds := []map[string]any{pqGrant, leaf}
-	wantFleet(t, fleetOf(creds, map[string][]byte{root.DID(): root.PublicKeyEd25519()}), "credential 0 needs an ML-DSA-44 key")
+	wantFleet(t, fleetOf(creds, map[string][]byte{root.DID(): root.PublicKeyEd25519()}), "credential 0 needs an ML-DSA key")
 	wantFleet(t, fleetOf(creds, map[string][]byte{root.DID(): root.PublicKeyEd25519()[:31]}), "credential 0 failed verification")
 }

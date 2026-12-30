@@ -54,6 +54,44 @@ class JobCallsTest {
         AgentIdentity.environmentSource = before;
     }
 
+    // How many proofs a signed grant or credential carries.
+    private static int proofs(Object document) {
+        Object proof = map(document).get("proof");
+        return proof instanceof List ? list(proof).size() : 1;
+    }
+
+    @Test
+    void helperAndSignCallSignWithEd25519AloneUnlessToldOtherwise() {
+        for (boolean postQuantum : new boolean[] {false, true}) {
+            Family f = new Family();
+            AgentIdentity.HelperOptions under = new AgentIdentity.HelperOptions().parentCredential(f.card);
+            AgentIdentity.SignCallOptions call = new AgentIdentity.SignCallOptions();
+            if (postQuantum) {
+                under.postQuantum(true);
+                call.postQuantum(true);
+            }
+            AgentIdentity helper = f.lead.helper(List.of("crm_lookup"), under);
+            String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", call);
+            Object credential = JsonReader.objectStrict(request).get("credential");
+            int want = postQuantum ? 2 : 1;
+            assertEquals(want, proofs(credential));
+            List<?> links = list(map(map(credential).get("credentialSubject")).get("delegationChain"));
+            assertEquals(want, proofs(map(links.get(links.size() - 1)).get("parentCredential")));
+        }
+    }
+
+    // The default policy, with the owner alone pinned with both keys: a
+    // helper's key is made while the job runs, so no policy can pin its ML-DSA
+    // key, and its calls are let through with Ed25519 alone under the card of
+    // a pinned owner. The lead is not pinned, and signs as a helper does.
+    private static String pinned(AgentIdentity owner, String... roots) {
+        StringBuilder trusted = new StringBuilder("\"" + owner.did() + "\"");
+        for (String root : roots) {
+            trusted.append(",\"").append(root).append("\"");
+        }
+        return "{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[" + trusted + "],\"keys\":";
+    }
+
     private static final class Family {
         final AgentIdentity owner = AgentIdentity.create(null);
         final AgentIdentity lead = AgentIdentity.create(null);
@@ -67,8 +105,7 @@ class JobCallsTest {
 
         /** {@code more}: more members of the policy, each with a comma in front. */
         Family(String more) {
-            Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                    + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+            Policy policy = Policy.fromJson(pinned(owner) + PinnedKeys.text(owner) + "},\"checks\":{\"revocation\":false},"
                     + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]" + more
                     + "}");
             guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
@@ -78,6 +115,41 @@ class JobCallsTest {
         AgentIdentity helper(String... actions) {
             return lead.helper(List.of(actions), new AgentIdentity.HelperOptions().parentCredential(card));
         }
+    }
+
+    /**
+     * Under the default policy, with only the owner pinned with both keys, a
+     * helper's call under the owner's card runs. An Ed25519-only call under no
+     * card, from a trusted did:key root with no ML-DSA pin, is refused, and so
+     * is the helper's call when the guard does not pin the owner.
+     */
+    @Test
+    void helpersWorkUnderTheDefaultPolicyAndNothingElseIsEased() {
+        Family f = new Family();
+        // A root of its own, with both keys, that signs under no card.
+        AgentIdentity root = AgentIdentity.create(null);
+        Function<String, Guard> guardWith = keys -> new Guard(Policy.fromJson(pinned(f.owner, root.did()) + keys
+                + "},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}"),
+                new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+                        .log((line, d) -> { }).jobStore(f.store));
+        Guard guard = guardWith.apply(PinnedKeys.text(f.owner));
+        AgentIdentity helper = f.helper("crm_lookup");
+        Decision allowed = guard.checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}"));
+        assertTrue(allowed.allowed(), allowed.log());
+        assertEquals("the call under the job card is signed with Ed25519 alone", allowed.note());
+        // An Ed25519-only call under no card, from a trusted did:key root
+        // with no ML-DSA pin: refused.
+        String plain = root.sign("crm_lookup", "acme-dev", "db:customers",
+                new AgentIdentity.SignOptions().postQuantum(false));
+        assertFalse(guard.check(plain, new Call("crm_lookup", "db:customers")).allowed());
+        // Signed with both keys and the root pinned, the same call runs: the
+        // rule above is what refused it.
+        Decision both = guardWith.apply(PinnedKeys.text(f.owner, root))
+                .check(root.sign("crm_lookup", "acme-dev", "db:customers"), new Call("crm_lookup", "db:customers"));
+        assertTrue(both.allowed(), both.log());
+        // The same helper's call, when the guard does not pin the owner.
+        assertFalse(guardWith.apply("{}").checkCall(helper.signCall("crm_lookup", "{\"customer_id\":\"C2\"}")).allowed());
     }
 
     @Test
@@ -110,8 +182,7 @@ class JobCallsTest {
     @Test
     void oneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows() {
         Family f = new Family();
-        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                + f.owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+        Policy policy = Policy.fromJson(pinned(f.owner) + PinnedKeys.text(f.owner) + "},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         java.util.List<String> said = new java.util.ArrayList<>();
         java.util.logging.Handler handler = new java.util.logging.Handler() {
@@ -267,7 +338,7 @@ class JobCallsTest {
         AgentIdentity helper = f.helper("crm_lookup");
         Map.Entry<AgentIdentity, String> made = helper.issueReplica("crm_lookup", "acme-dev",
                 (String) map(map(JsonReader.objectStrict(f.card).get("credentialSubject")).get("intent"))
-                        .get("resource"));
+                        .get("resource"), new ReplicaOptions().postQuantum(false));
         String cardResource = (String) map(map(JsonReader.objectStrict(f.card).get("credentialSubject"))
                 .get("intent")).get("resource");
         AgentIdentity copy = made.getKey();

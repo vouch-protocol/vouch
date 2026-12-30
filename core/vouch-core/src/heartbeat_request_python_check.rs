@@ -381,7 +381,13 @@ fn damage(d: &mut Dice, m: &mut Map<String, Value>) {
             m.insert(d.pick(&NAMES).into(), j);
         }
         2 => {
-            let name = d.pick(&["apiCalls", "tokensConsumed", "lastCallAt", "intentDriftScore", "x"]);
+            let name = d.pick(&[
+                "apiCalls",
+                "tokensConsumed",
+                "lastCallAt",
+                "intentDriftScore",
+                "x",
+            ]);
             let options = [junk(d), json!(-0.5), json!(2), json!(1)];
             let j = d.pick(&options);
             if let Some(Value::Object(digest)) = m.get_mut("behavioralDigest") {
@@ -934,7 +940,12 @@ fn digest_case(d: &mut Dice) -> Value {
     });
     let m = digest.as_object_mut().unwrap();
     if d.chance(2) {
-        let options = [json!("2026-01-01T00:00:00Z"), json!("2026-01-01 00:00:00"), json!(1), junk(d)];
+        let options = [
+            json!("2026-01-01T00:00:00Z"),
+            json!("2026-01-01 00:00:00"),
+            json!(1),
+            junk(d),
+        ];
         m.insert("lastCallAt".into(), d.pick(&options));
     }
     if d.chance(5) {

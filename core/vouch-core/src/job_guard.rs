@@ -67,7 +67,7 @@ fn refused_answer(checked: &Value) -> Option<Value> {
 ///
 /// `pinned_owners` is set when the guard's policy has
 /// `credential.requirePostQuantumJobCards`: each DID in `trust.keys` with an
-/// ML-DSA-44 key, mapped to that key. A card is then used only when its owner
+/// ML-DSA key, mapped to that key. A card is then used only when its owner
 /// is one of them and the card names that same key, so the card, its yeses
 /// and its stop are all checked under the owner's pinned key. The agent's own
 /// call is left as it is.
@@ -100,7 +100,7 @@ pub(crate) fn checked(
     }
 }
 
-/// `checked`, or a refusal when its card's owner has no pinned ML-DSA-44 key
+/// `checked`, or a refusal when its card's owner has no pinned ML-DSA key
 /// in `pins`, or the card names another key.
 fn owner_pinned(checked: Value, pins: &Map<String, Value>) -> Value {
     if !matches!(
@@ -109,7 +109,7 @@ fn owner_pinned(checked: Value, pins: &Map<String, Value>) -> Value {
     ) {
         return checked;
     }
-    let key = |v: Option<&Value>| v.and_then(crate::decision::mldsa44_key_from_json);
+    let key = |v: Option<&Value>| v.and_then(crate::decision::mldsa_key_from_json);
     let owner = checked
         .get("cardIssuer")
         .and_then(Value::as_str)
@@ -126,13 +126,13 @@ fn owner_pinned(checked: Value, pins: &Map<String, Value>) -> Value {
     };
     let Some(pinned) = key(pins.get(owner)) else {
         return refused(format!(
-            "the job card's owner {owner} has no ML-DSA-44 key pinned in trust.keys, and \
+            "the job card's owner {owner} has no ML-DSA key pinned in trust.keys, and \
              credential.requirePostQuantumJobCards asks for one"
         ));
     };
-    if key(checked.get("cardMldsa44PublicKey")) != Some(pinned) {
+    if key(checked.get("cardMldsaPublicKey")) != Some(pinned) {
         return refused(format!(
-            "the job card does not name the ML-DSA-44 key pinned for its owner {owner}"
+            "the job card does not name the ML-DSA key pinned for its owner {owner}"
         ));
     }
     checked
@@ -216,7 +216,7 @@ fn reply(checked: &Value, next: Next) -> Value {
 /// guard counts in, or null to count in the store the card names.
 /// `pinnedOwners`, given when the policy has
 /// `credential.requirePostQuantumJobCards`, maps each DID pinned in
-/// `trust.keys` with an ML-DSA-44 key to that key (see [`checked`]).
+/// `trust.keys` with an ML-DSA key to that key (see [`checked`]).
 ///
 /// Reply: `{next: "done", job: false}` for a call not under a card, and
 /// otherwise `{next, job: true}` with `next` one of:
@@ -291,7 +291,7 @@ pub fn guard_json(request: &Value) -> Result<Value> {
         Some(Value::Object(pins)) => Some(pins),
         Some(_) => {
             return Err(bad(
-                "\"pinnedOwners\" must map each pinned DID to its ML-DSA-44 key, or be null",
+                "\"pinnedOwners\" must map each pinned DID to its ML-DSA key, or be null",
             ))
         }
     };

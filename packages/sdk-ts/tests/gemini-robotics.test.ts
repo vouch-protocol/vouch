@@ -27,6 +27,7 @@ import {
   type RobotToolDefinition,
 } from '../src';
 import { ruleCall } from '../src/core';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const VECTOR = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, '../../../test-vectors/gemini-robotics/vector.json'), 'utf8'),
@@ -34,17 +35,24 @@ const VECTOR = JSON.parse(
 
 const PKCS8_PREFIX = Buffer.from('302e020100300506032b657004220420', 'hex');
 
-function party(seedB64: string, did: string) {
+function party(seedB64: string, did: string, mldsa?: { mldsaPublicKey: string; mldsaSecretKey: string }) {
   const key = crypto.createPrivateKey({
     key: Buffer.concat([PKCS8_PREFIX, Buffer.from(seedB64, 'base64')]),
     format: 'der',
     type: 'pkcs8',
   });
   const jwk = key.export({ format: 'jwk' }) as { d: string; x: string };
+  const mldsaKey = mldsa && {
+    publicKey: new Uint8Array(Buffer.from(mldsa.mldsaPublicKey, 'base64')),
+    secretKey: new Uint8Array(Buffer.from(mldsa.mldsaSecretKey, 'base64')),
+  };
+  const signer = new Signer({ privateKey: JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: jwk.d, x: jwk.x }), did, mldsaKey });
   return {
     did,
-    signer: new Signer({ privateKey: JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: jwk.d, x: jwk.x }), did }),
+    signer,
     publicJwk: { kty: 'OKP', crv: 'Ed25519', x: jwk.x },
+    /** Both public keys, as the vector's guard pins them. */
+    pin: () => ({ ed25519: { kty: 'OKP', crv: 'Ed25519', x: jwk.x }, mldsa: signer.publicKeyMLDSAMultikey() }),
   };
 }
 
@@ -87,10 +95,10 @@ function toolsFrom(specs: any[], ran: Array<[string, Record<string, unknown>]>, 
 
 async function play(c: any) {
   const p = VECTOR.parties;
-  const operator = party(p.operator.seed, p.operator.did);
-  const robot = party(p.robot.seed, p.robot.did);
-  const person = party(p.person.seed, p.person.did);
-  const stranger = party(p.stranger.seed, p.stranger.did);
+  const operator = party(p.operator.seed, p.operator.did, p.operator);
+  const robot = party(p.robot.seed, p.robot.did, p.robot);
+  const person = party(p.person.seed, p.person.did, p.person);
+  const stranger = party(p.stranger.seed, p.stranger.did, p.stranger);
   const ran: Array<[string, Record<string, unknown>]> = [];
   const orders: unknown[] = [];
   let mode = '';
@@ -112,7 +120,8 @@ async function play(c: any) {
   };
   const near = 'nearHumans' in c ? c.nearHumans : false;
   const file = tmpTrail();
-  const trust = { [operator.did]: operator.publicJwk };
+  // The vector's credentials carry both proofs, and the guard checks both.
+  const trust = { [operator.did]: operator.pin() };
   const options: Record<string, unknown> = {};
   if ('stops' in c) {
     const stops = c.stops.map((n: string) => VECTOR.stops[n]);
@@ -135,7 +144,7 @@ async function play(c: any) {
     where: () => c.where ?? [0.5, 0.5, 0.5],
     nearHumans: () => (near === null ? undefined : near),
     approve,
-    approvers: { [person.did]: person.publicJwk },
+    approvers: { [person.did]: person.pin() },
     approvalTimeoutSeconds: 10,
     trail: file,
     ...options,
@@ -165,6 +174,7 @@ async function play(c: any) {
         const checked = await checkMotorCommand(order, {
           robot: robot.did,
           trust,
+          robotKey: robot.pin(),
           point: m.point,
           forceN: m.forceN,
           speedMps: m.speedMps,
@@ -189,9 +199,9 @@ async function play(c: any) {
  */
 function playSetup(setup: any) {
   const p = VECTOR.parties;
-  const operator = party(p.operator.seed, p.operator.did);
-  const robot = party(p.robot.seed, p.robot.did);
-  const person = party(p.person.seed, p.person.did);
+  const operator = party(p.operator.seed, p.operator.did, p.operator);
+  const robot = party(p.robot.seed, p.robot.did, p.robot);
+  const person = party(p.person.seed, p.person.did, p.person);
   const every = new Map<string, any>([...VECTOR.tools, ...VECTOR.setupTools].map((t: any) => [t.name, t]));
   let rt: ReturnType<typeof guardRobotTools>;
   try {
@@ -203,10 +213,10 @@ function playSetup(setup: any) {
       {
         robot: robot.signer,
         grant: VECTOR.grants[setup.grant ?? 'main'],
-        trust: { [operator.did]: operator.publicJwk },
+        trust: { [operator.did]: operator.pin() },
         where: () => [0.5, 0.5, 0.5],
         approve: () => undefined,
-        approvers: { [person.did]: person.publicJwk },
+        approvers: { [person.did]: person.pin() },
         trail: tmpTrail(),
       },
     );
@@ -221,12 +231,14 @@ function playSetup(setup: any) {
 /** What the robot's controller answers for each of a shared order's commands. */
 async function playOrder(played: any) {
   const p = VECTOR.parties;
-  const operator = party(p.operator.seed, p.operator.did);
+  const operator = party(p.operator.seed, p.operator.did, p.operator);
+  const robot = party(p.robot.seed, p.robot.did, p.robot);
   const out = [];
   for (const c of played.commands) {
     const checked = await checkMotorCommand(played.order, {
       robot: p.robot.did,
-      trust: { [operator.did]: operator.publicJwk },
+      trust: { [operator.did]: operator.pin() },
+      robotKey: robot.pin(),
       point: c.point,
       forceN: c.forceN,
       speedMps: c.speedMps,
@@ -239,8 +251,9 @@ async function playOrder(played: any) {
 
 describe('Gemini Robotics shared vectors', () => {
   for (const c of VECTOR.cases) {
+    // The vector plays with the real defaults: both proofs, both checked.
     it(`plays: ${c.name}`, async () => {
-      const got = await play(c);
+      const got = await withRealDefaults(() => play(c));
       expect(got).toEqual(c.steps.map((s: any) => s.expect));
     });
   }
@@ -256,7 +269,7 @@ describe('Gemini Robotics shared vectors', () => {
   }
 
   it('the vector has motor commands and setups to play', () => {
-    expect(VECTOR.version).toBe('2.2');
+    expect(VECTOR.version).toBe('3.1');
     expect(VECTOR.orders.length).toBeGreaterThan(0);
     expect(VECTOR.setups.length).toBeGreaterThan(0);
     expect(VECTOR.setups.some((s: any) => s.expect.refused)).toBe(true);
@@ -766,11 +779,12 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     expect(await rt.readPeerMessage(message)).toBeUndefined();
   });
 
-  it('a stop or a revoked grant halts the motor commands of an order already signed', async () => {
+  // The vector's grants, stops and lists carry both proofs: this runs with the real defaults.
+  it('a stop or a revoked grant halts the motor commands of an order already signed', () => withRealDefaults(async () => {
     const p = VECTOR.parties;
-    const operator = party(p.operator.seed, p.operator.did);
-    const robot = party(p.robot.seed, p.robot.did);
-    const trust = { [operator.did]: operator.publicJwk };
+    const operator = party(p.operator.seed, p.operator.did, p.operator);
+    const robot = party(p.robot.seed, p.robot.did, p.robot);
+    const trust = { [operator.did]: operator.pin() };
     const orders: unknown[] = [];
     const handOff: RobotToolDefinition = {
       declaration: {
@@ -787,7 +801,7 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     const rt = guardRobotTools([handOff], { robot: robot.signer, grant: VECTOR.grants.revocable, trust, statusLists: clear, trail: tmpTrail() });
     expect(await rt.call('run_instruction', { instruction: 'wipe the table' })).toEqual({ output: 'started' });
     const order = orders[0];
-    const base = { robot: robot.did, trust, point: [0.4, 0.5, 0.2], forceN: 5, speedMps: 0.3, nearHumans: false, statusLists: clear };
+    const base = { robot: robot.did, robotKey: robot.pin(), trust, point: [0.4, 0.5, 0.2], forceN: 5, speedMps: 0.3, nearHumans: false, statusLists: clear };
     expect((await checkMotorCommand(order, base)).ok).toBe(true);
     // Stops: one for the robot or its fleet halts it, one from a stranger does not, unreadable ones halt it.
     const stops = (list: unknown) => ({ ...base, stops: () => list as never, stopAuthorities: trust, fleet: ['fleet:cell-1'] });
@@ -812,7 +826,7 @@ describe('Gemini Robotics guard: Live sessions, image points, hand-offs, peers',
     const stripped = structuredClone(order) as any;
     for (const link of stripped.credentialSubject.delegationChain) delete link.parentCredential;
     expect((await checkMotorCommand(stripped, base)).reasons).toEqual(['order_not_verified']);
-  });
+  }));
 
   it('a message sent again after a restart is dropped when the store outlives the process', async () => {
     const w = await setup();

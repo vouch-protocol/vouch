@@ -50,11 +50,13 @@ from vouch.guard import Call
 T = {transport!r}
 {setup}
 did, signer = identity()
-g = guard({{"issuers": [did]}})
+# These checks are about logging: Ed25519 alone, which the guard accepts.
+g = guard({{"issuers": [did]}}, credential={{"requirePostQuantum": False}})
 
 def signed(resource):
     return json.dumps(signer.sign(
-        {{"action": "read_events", "target": "calendar", "resource": resource}}))
+        {{"action": "read_events", "target": "calendar", "resource": resource}},
+        post_quantum=False))
 
 results = [
     g.check(signed("calendar/one"), Call("read_events", "calendar/one", transport=T)).allowed,
@@ -156,9 +158,10 @@ def test_the_allowed_line_cannot_be_split_by_what_it_shows(tmp_path):
         from _guard_kit import guard, identity
         from vouch.guard import Call
         did, signer = identity()
-        g = guard({"issuers": [did]})
+        g = guard({"issuers": [did]}, credential={"requirePostQuantum": False})
         cred = json.dumps(signer.sign(
-            {"action": "read_events", "target": "calendar", "resource": "calendar/one"}))
+            {"action": "read_events", "target": "calendar", "resource": "calendar/one"},
+            post_quantum=False))
         shown = "calendar/one\\nALLOW  did:key:zforged  pay"
         print(g.check(cred, Call("read_events", "calendar/one", log_resource=shown)).allowed)
         """
@@ -280,15 +283,15 @@ def test_vouch_key_uses_the_saved_post_quantum_key_as_sign_tools_does(keystore, 
     # VOUCH_KEY holds the saved identity's Ed25519 key only.
     monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
     agent = AgentIdentity.load()
-    assert agent.did == keys.did and agent.signer.has_saved_mldsa44_key()
+    assert agent.did == keys.did and agent.signer.has_saved_mldsa_key()
     autosign.reset_default_signer()
     try:
         found = autosign.resolve_signer()
-        assert found is not None and found.has_saved_mldsa44_key()
+        assert found is not None and found.has_saved_mldsa_key()
         # Both sign with the one post-quantum key saved with the identity.
-        assert agent.signer._mldsa44_provider() == found._mldsa44_provider()
-        saved = keystore.load_identity(keys.did).mldsa44_keypair()
-        assert saved is not None and agent.signer._mldsa44_provider() == saved
+        assert agent.signer._mldsa_provider() == found._mldsa_provider()
+        saved = keystore.load_identity(keys.did).mldsa_keypair()
+        assert saved is not None and agent.signer._mldsa_provider() == saved
     finally:
         autosign.reset_default_signer()
 
@@ -298,7 +301,7 @@ def test_vouch_key_of_another_identity_gets_no_saved_post_quantum_key(keystore, 
     other = generate_identity()
     monkeypatch.setenv("VOUCH_KEY", other.private_key_jwk)
     agent = AgentIdentity.load()
-    assert agent.did == other.did and not agent.signer.has_saved_mldsa44_key()
+    assert agent.did == other.did and not agent.signer.has_saved_mldsa_key()
 
 
 def test_a_vouch_did_that_is_not_the_keys_did_key_is_refused(keystore, monkeypatch):

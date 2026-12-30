@@ -39,8 +39,10 @@ final class VouchHelpTests: XCTestCase {
                 roots[did] = AgentIdentity.publicKeyForIssuer(did)
             }
             let revoked = Set((c["revoked"]?.array ?? []).compactMap { $0.string })
+            // The shared chains carry the Ed25519 proof alone: the case says so.
             let result = VouchFleet.verifyDelegatedChain(
-                creds, trustedRoot: TrustedRoot(roots), revoked: { revoked.contains($0) })
+                creds, trustedRoot: TrustedRoot(roots), revoked: { revoked.contains($0) },
+                requirePostQuantum: c["requirePostQuantum"] != .bool(false))
             XCTAssertFalse(result.ok, name)
             // A two-fault case carries the core's own answer.
             let core = c["coreReason"] != nil

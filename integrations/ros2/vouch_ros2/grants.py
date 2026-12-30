@@ -40,7 +40,7 @@ import hashlib
 import json
 import os
 import time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 from vouch.profiles.robotics.capability import attenuates, scope_problems
 from vouch.status.list import (
@@ -214,9 +214,15 @@ def check_grant_status(
     *,
     clock_skew_seconds: int = 30,
     fail_closed_on_unreachable: bool = False,
+    mldsa_key_for: Optional[Callable[[str], Any]] = None,
 ) -> Tuple[Optional[str], str]:
     """
     Check one grant's credentialStatus, if it has one.
+
+    A status list carries both signatures by default, Ed25519 and ML-DSA.
+    ``key_for`` gives the issuer's Ed25519 key and ``mldsa_key_for`` its
+    ML-DSA key (a did:key names only the Ed25519 one). A list with an
+    ML-DSA signature and no ML-DSA key to check it with is not valid.
 
     Returns ``(refusal, outcome)``. ``refusal`` is None or one of
     :data:`GRANT_REVOKED` / :data:`GRANT_STATUS_INVALID` /
@@ -230,15 +236,31 @@ def check_grant_status(
     if 'credentialStatus' not in grant:
         return None, STATUS_NOT_LISTED
     unreachable: List[str] = []
+    # The cryptosuite of each key a list's signatures name, so the right
+    # kind of key is handed back for each.
+    suites: Dict[str, Set[str]] = {}
 
     def fetch(url: str) -> Dict[str, Any]:
         try:
-            return source.get(url)
+            got = source.get(url)
         except StatusListUnreachable:
             unreachable.append(url)
             raise
+        proofs = got.get('proof') if isinstance(got, dict) else None
+        for proof in proofs if isinstance(proofs, list) else [proofs]:
+            if isinstance(proof, dict):
+                method, suite = proof.get('verificationMethod'), proof.get('cryptosuite')
+                if isinstance(method, str) and isinstance(suite, str):
+                    suites.setdefault(method, set()).add(suite)
+        return got
 
-    def resolver(issuer: str, _verification_method: str) -> Any:
+    def resolver(issuer: str, verification_method: str) -> Any:
+        named = suites.get(verification_method, set())
+        if any(suite.startswith('mldsa') for suite in named):
+            # One key named for two kinds of signature checks neither.
+            if len(named) > 1 or mldsa_key_for is None:
+                return None
+            return mldsa_key_for(issuer)
         return key_for(issuer)
 
     result = check_credential_status(

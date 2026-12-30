@@ -15,6 +15,9 @@ public final class RobotGrantOptions {
     private List<String> needsApproval = List.of();
     private String resource;
     private String grantId;
+    private byte[] mldsaSecretKey;
+    private byte[] mldsaPublicKey;
+    private boolean postQuantum = true;
 
     /**
      * The robot's DID (any DID, did:web included).
@@ -118,6 +121,53 @@ public final class RobotGrantOptions {
     public RobotGrantOptions grantId(String value) {
         grantId = value;
         return this;
+    }
+
+    /**
+     * The operator's ML-DSA-44 secret key, beside its Ed25519 seed.
+     *
+     * @param value the secret key
+     * @return these options
+     */
+    public RobotGrantOptions mldsaSecretKey(byte[] value) {
+        mldsaSecretKey = value;
+        return this;
+    }
+
+    /**
+     * The operator's ML-DSA-44 public key.
+     *
+     * @param value the public key
+     * @return these options
+     */
+    public RobotGrantOptions mldsaPublicKey(byte[] value) {
+        mldsaPublicKey = value;
+        return this;
+    }
+
+    /**
+     * Both proofs, Ed25519 and ML-DSA (true by default). False signs both
+     * grants with the Ed25519 key alone, which a robot accepts only when its
+     * guard runs with {@code postQuantum(false)} too.
+     *
+     * @param value whether both proofs are signed
+     * @return these options
+     */
+    public RobotGrantOptions postQuantum(boolean value) {
+        postQuantum = value;
+        return this;
+    }
+
+    byte[] mldsaSecretKey() {
+        return mldsaSecretKey;
+    }
+
+    byte[] mldsaPublicKey() {
+        return mldsaPublicKey;
+    }
+
+    boolean postQuantum() {
+        return postQuantum;
     }
 
     String robot() {

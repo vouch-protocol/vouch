@@ -13,16 +13,16 @@ vi.mock('../src/data-integrity-hybrid', async (importOriginal) => ({
   postQuantumAvailable: () => false,
 }));
 
-import { generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import { canonicalize } from '../src/jcs';
-import { encodeMLDSA44Public } from '../src/multikey';
+import { encodeMLDSAPublic } from '../src/multikey';
 import { recoverIdentity, SHARE_PREFIX, splitIdentity, splitSecret } from '../src/recovery';
 
 const seed = crypto.randomBytes(32);
 const jwk = JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: seed.toString('base64url') });
 // The mock leaves key generation itself working.
-const pq = generateMLDSA44KeyPair();
-const publicKey = encodeMLDSA44Public(pq.publicKey);
+const pq = generateMLDSAKeyPair();
+const publicKey = encodeMLDSAPublic(pq.publicKey);
 
 function craft(secretKey: Uint8Array): string[] {
   const body = Buffer.from(

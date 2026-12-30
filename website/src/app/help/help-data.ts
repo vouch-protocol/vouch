@@ -60,7 +60,7 @@ curl -fsSL https://vouch-protocol.org/install.sh | sh
 pip install vouch-protocol
 \`\`\`
 
-Post-quantum signing comes in the box. A post-quantum credential carries two proofs, an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof, and there is nothing extra to install for it.
+Post-quantum signing comes in the box and is on by default. Every credential that \`sign\` and \`delegate\` make carries two proofs, an \`eddsa-jcs-2022\` proof and an ML-DSA proof (\`mldsa44-jcs-2024\`, or \`mldsa65-jcs-2024\` when the identity was made with ML-DSA-65), and there is nothing extra to install for it.
 
 The package has the Vouch Protocol Rust core built in. So the signer, the verifier and the delegation checks give the same answers as every other SDK.
 
@@ -69,7 +69,7 @@ pip picks a ready-made wheel for your platform (one wheel covers Python 3.9 and 
 Not ready to write code yet? Two shortcuts:
 
 - Run \`vouch\` with no arguments for a short menu: sign your git commits, or create an agent identity.
-- Run \`vouch onboard --quick\` to set up an agent with recommended defaults in one command. Add \`--post-quantum\` to sign with both proofs. The \`did.json\` it writes then lists the post-quantum key (\`#key-2\`), and the \`vouch-policy.json\` it writes sets \`signing.hybrid\`.
+- Run \`vouch onboard --quick\` to set up an agent with recommended defaults in one command. It signs with both proofs: the \`did.json\` it writes lists the post-quantum key (\`#key-2\`). Add \`--no-post-quantum\` only for an Ed25519-only setup.
 
 ## Step 1 - Sign and verify locally
 
@@ -105,12 +105,12 @@ A verifier accepts a credential that is valid for 12 hours or less only once, so
 
 Protecting an MCP server? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds one in about ten minutes, from install to a helper agent with a smaller permission.
 
-For post-quantum signing, call \`agent.signer.sign_post_quantum(...)\` instead of \`sign\`. The \`pqcrypto\` library it needs already ships with \`vouch-protocol\`. It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. So the verifier also needs the ML-DSA-44 key. For a local check, pass it next to the Ed25519 key:
+\`sign\` already adds both proofs, an Ed25519 one and an ML-DSA-44 one. Your own agent checks them with \`agent.verify(signed)\`, because it knows its own keys. Someone else needs both of your public keys:
 
 \`\`\`python
 from vouch.verifier import Verifier
 
-signed = agent.signer.sign_post_quantum(
+signed = agent.signer.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
@@ -118,13 +118,13 @@ signed = agent.signer.sign_post_quantum(
 ok, passport = Verifier.verify(
     signed,
     public_key=agent.public_key_jwk,
-    mldsa44_public_key=agent.signer.public_key_mldsa44(),
+    mldsa_public_key=agent.signer.public_key_mldsa(),
 )
 \`\`\`
 
-In production, a did:web DID lists the ML-DSA-44 key in its DID Document, and the verifier finds it there. \`vouch did-document --post-quantum\` writes that version.
+In production, a did:web DID lists the ML-DSA-44 key in its DID Document, and the verifier finds it there. \`vouch did-document\` writes it by default.
 
-A saved \`AgentIdentity\` signs post-quantum with the key its identity holds, so it is the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\`. A new \`AgentIdentity\` holds one from the start, and \`agent.add_post_quantum_key()\` gives an older identity one.
+For Ed25519 alone, pass \`post_quantum=False\` to \`sign\`, and the verifier passes \`require_post_quantum=False\`.
 
 ## Step 2 - When you are ready to publish
 
@@ -174,7 +174,7 @@ Without \`--domain\`, \`vouch init\` makes a \`did:key\` instead. A did:key carr
 - A standard Verifiable Credential with a Data Integrity proof, ready to send to others
 - A two-command path to production when you want the agent on the public internet
 
-Next: try [signing with the post-quantum profile](#hybrid-pq) or [adding a delegation chain](#delegation-chains).
+Next: read about [the post-quantum proof](#hybrid-pq) or [adding a delegation chain](#delegation-chains).
 
 ## Installing only what you use {#install-extras}
 
@@ -757,7 +757,7 @@ The identity chain check (\`verify_identity_chain\`) takes both: \`trusted_root\
 
 In the fleet check, a trusted root named by its DID alone works only for a did:key, because a did:key carries its own key. Give any other root's key in the map, for example \`{"did:web:yourcompany.com": key}\`. You can name a root by its DID alone in Python, TypeScript, .NET and Swift. All four answer the same way: a did:web root with no key, a did:key whose key does not read back, or text that is not a DID at all, is refused with "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold". A value that is not text, a list or a map, such as a number, raises a TypeError in Python and TypeScript. In both, a set of DIDs works the same as a list. In Go, Java and C++ the fleet check takes the map of keys only.
 
-The options of \`verifyWithKeys\` have the same names in C++, .NET, Java and Swift, each in its own spelling: \`publicKeyB64\` (required), \`mldsa44PublicKeyB64\`, \`slhdsa128PublicKeyB64\`, \`now\`, \`clockSkewSeconds\` (30), \`trustedRoot\` (nobody) and \`requirePostQuantum\` (false). Swift drops \`B64\` and takes raw bytes.
+The options of \`verifyWithKeys\` have the same names in C++, .NET, Java and Swift, each in its own spelling: \`publicKeyB64\` (required), \`mldsaPublicKeyB64\`, \`slhdsa128PublicKeyB64\`, \`now\`, \`clockSkewSeconds\` (30), \`trustedRoot\` (nobody) and \`requirePostQuantum\` (false). Swift drops \`B64\` and takes raw bytes.
 
 \`\`\`python
 # Python
@@ -785,18 +785,18 @@ Vouch Protocol has three signatures: Ed25519 (today's signature), ML-DSA-44 and 
 
 | Call | Signatures it makes |
 |---|---|
-| \`sign\`, \`AgentIdentity.sign\` | one signature (Ed25519), even when the signer holds post-quantum keys |
+| \`sign\`, \`AgentIdentity.sign\`, \`delegate\` | Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. \`post_quantum=False\` makes Ed25519 alone |
 | \`sign_post_quantum\`, \`signPostQuantum\`, \`SignPostQuantum\` | Ed25519 and ML-DSA-44, and SLH-DSA too when the signer holds that key. \`post_quantum_suites\` can pick ML-DSA-44, SLH-DSA or both |
 | \`attach_proof_set\`, \`attachProofSet\`, \`AttachProofSet\` | the same as \`sign_post_quantum\`, on a finished credential |
 | \`attachProof\` | one signature (Ed25519). It replaces any proof already there, so a proof set is dropped. Python's \`build_proof\` returns the Ed25519 proof for you to add |
 | Go \`AttachHybridProof\` | Ed25519 and ML-DSA-44, never SLH-DSA. Use \`AttachProofSet\` for SLH-DSA |
 | \`sign_dual\`, \`signDual\`, \`SignDual\` | Ed25519 and ML-DSA-44. In TypeScript and Go, SLH-DSA too when you pass that key |
 | \`sign_proof_set\`, \`signProofSet\`, \`SignProofSet\` | Ed25519, with ML-DSA-44, SLH-DSA or both, for the keys you give |
-| \`IssueCredential\` (C++, .NET, Java, Swift) | Ed25519; with \`postQuantum\`, also ML-DSA-44, SLH-DSA or both, for the keys you give |
+| \`IssueCredential\` (C++, .NET, Java, Swift) | Ed25519 and the post-quantum proofs for the keys you give (\`postQuantum\` is on by default) |
 | \`build_agent_identity_credential\` | one signature (Ed25519) |
-| The sidecar's \`/sign\` and \`/sign/hybrid\` | \`/sign\`: Ed25519. \`/sign/hybrid\`: Ed25519 and ML-DSA-44, and SLH-DSA too when the identity holds that key |
+| The sidecar's \`/sign\` and \`/sign/hybrid\` | Ed25519 and ML-DSA-44 (both by default), and SLH-DSA too when the identity holds that key. \`signing.hybrid: false\` makes \`/sign\` Ed25519 alone |
 
-A verifier always needs the Ed25519 proof. Every other proof on the credential must check out too. When you hand over an ML-DSA-44 or SLH-DSA key, or the issuer's DID document publishes one, that proof is required.
+A verifier always needs the Ed25519 proof. Every other proof on the credential must check out too. By default it also needs the post-quantum proof. When you hand over an ML-DSA-44 or SLH-DSA key, or the issuer's DID document publishes one, that proof is required even if you opted out.
 
 ## Names that look alike and stay apart {#shared-names-apart}
 
@@ -1029,7 +1029,8 @@ from vouch import AgentIdentity
 
 # public_key is your Ed25519 public key, sign asks your key service to sign the bytes
 agent = AgentIdentity.from_backend("did:web:agent.example", public_key, sign)
-credential = agent.sign(action="read", target="crm", resource="customers/1")
+# A key held elsewhere signs with Ed25519 alone, so say so.
+credential = agent.sign(action="read", target="crm", resource="customers/1", post_quantum=False)
 \`\`\`
 
 \`\`\`typescript
@@ -1103,7 +1104,9 @@ from vouch import Signer
 from vouch.did import webvh as did_webvh
 
 keys = vouch.generate_identity()
-did, log = did_webvh.create_log(keys, "example.com")
+did, log = did_webvh.create_log(
+    keys, "example.com", mldsa_public_key=keys.mldsa_keypair()[0]   # listed as #key-2
+)
 keys.did = did
 print(did)                               # a new DID each run: did:webvh:<SCID>:example.com
 print(did_webvh.did_webvh_to_url(did))   # https://example.com/.well-known/did.jsonl
@@ -1133,7 +1136,9 @@ from vouch import Signer
 from vouch.did import webvh as did_webvh
 
 keys = vouch.generate_identity()
-did, log = did_webvh.create_log(keys, "example.com")
+did, log = did_webvh.create_log(
+    keys, "example.com", mldsa_public_key=keys.mldsa_keypair()[0]   # listed as #key-2
+)
 keys.did = did
 with open("did.jsonl", "wb") as f:       # the file you would host
     f.write(log)
@@ -1438,7 +1443,7 @@ Python:
 pip install vouch-protocol
 \`\`\`
 
-The \`pqcrypto\` library that does ML-DSA-44 comes with it. It has ready-made wheels for all the common Python versions and platforms, so you need no compiler.
+ML-DSA runs on the Rust core inside the wheel, so there is nothing else to install and no compiler is needed.
 
 TypeScript: it comes with \`@vouch-protocol-official/sdk\`. Nothing to add.
 
@@ -1454,8 +1459,8 @@ import vouch
 from vouch import Signer, generate_identity
 
 keys = generate_identity("agent.example.com")
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
-signed = signer.sign_post_quantum(
+signer = Signer.from_keypair(keys)   # carries both keys
+signed = signer.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
@@ -1466,7 +1471,7 @@ signed = signer.sign_post_quantum(
 ok, passport = vouch.verify(
     signed,
     public_key=keys.public_key_jwk,
-    mldsa44_public_key=signer.public_key_mldsa44(),
+    mldsa_public_key=signer.public_key_mldsa(),
 )
 \`\`\`
 
@@ -1475,13 +1480,12 @@ New in the next release: if your key is in a key file, load it with \`Signer(pri
 TypeScript (save it as a \`.mts\` file, because it uses top-level \`await\`). \`signPostQuantum\` is new in the next release; on 5.4.1 use \`signHybrid\`:
 
 \`\`\`ts
-import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, verify } from '@vouch-protocol-official/sdk';
 
-const keys = await generateIdentity('agent.example.com');
-const signer = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! });
+// A new identity holds both keys.
+const agent = await AgentIdentity.create('agent.example.com');
 
-// The signer makes its ML-DSA-44 key the first time it signs under the profile.
-const signed = await signer.signPostQuantum({
+const signed = await agent.signer.sign({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',
@@ -1489,16 +1493,16 @@ const signed = await signer.signPostQuantum({
   },
 });
 
-const result = await verify(signed, keys.publicKeyJwk, {
-  mldsa44PublicKey: signer.publicKeyMLDSA44(),
+const result = await verify(signed, agent.signer.getPublicKeyJwk(), {
+  mldsaPublicKey: agent.signer.publicKeyMLDSA(),
 });
 \`\`\`
 
-\`sign_post_quantum\` and \`signPostQuantum\` always make the Ed25519 proof and the ML-DSA-44 proof, and add an SLH-DSA proof when the signer holds that key (see below). In Go the call is \`SignPostQuantum\`.
+\`sign\` makes the Ed25519 proof and the ML-DSA-44 proof by default, and adds an SLH-DSA proof when the signer holds that key (see below). \`sign_post_quantum\`, \`signPostQuantum\` and \`SignPostQuantum\` are still there when you want to choose the post-quantum proofs.
 
-To sign with the same post-quantum key on every run, use an \`AgentIdentity\`: \`agent.sign_post_quantum(...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`AgentIdentity\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
+A new \`AgentIdentity\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
 
-Go sidecar: set \`"signing": {"hybrid": true}\` in its policy file. If the identity is an older one with no post-quantum key, run \`vouch init --did <did> --add-post-quantum-key\` first.
+Go sidecar: it signs both proofs by default. For Ed25519 only, set \`"signing": {"hybrid": false}\` in its policy file. If the identity is an older one with no post-quantum key, run \`vouch init --did <did> --add-post-quantum-key\` first.
 
 ## What the wire format looks like
 
@@ -1521,7 +1525,7 @@ The credential's \`proof\` field is an array of two Data Integrity proofs:
       "cryptosuite": "mldsa44-jcs-2024",
       "verificationMethod": "did:web:agent.example.com#key-2",
       "proofPurpose": "assertionMethod",
-      "proofValue": "u<base64url-nopad(mldsa44_sig)>"
+      "proofValue": "u<base64url-nopad(mldsa_sig)>"
     }
   ]
 }
@@ -1549,7 +1553,7 @@ A proof set can also carry an \`slhdsa128-jcs-2024\` proof. SLH-DSA (here SLH-DS
 To use it:
 
 1. Add the key with \`vouch init --domain <your domain> --add-post-quantum-key --slh-dsa\`.
-2. Publish it with \`vouch did-document --post-quantum\`.
+2. Publish it with \`vouch did-document\`.
 
 A signer that holds the key adds the third proof on its own. To choose the post-quantum proofs by name, pass \`post_quantum_suites=\` to \`sign_post_quantum\` in Python, \`postQuantumSuites\` to \`signPostQuantum\` in TypeScript, or \`PostQuantumSuites\` in Go's \`SignOptions\`.
 
@@ -1571,28 +1575,29 @@ A policy can also fix an issuer's post-quantum keys next to its Ed25519 key, in 
   "version": 1,
   "trust": {
     "keys": {
-      "did:web:agent.example.com": { "ed25519": "z6Mk...", "mldsa44": "z...", "slhdsa128": "u..." }
+      "did:web:agent.example.com": { "ed25519": "z6Mk...", "mldsa": "u...", "slhdsa128": "u..." }
     }
   }
 }
 \`\`\`
 
-A key fixed here checks that suite's proof, and the issuer's credentials must then carry that proof. An SLH-DSA Multikey starts with \`u\`. The other two start with \`z\`.
+A key fixed here checks that suite's proof, and the issuer's credentials must then carry that proof. ML-DSA and SLH-DSA Multikeys start with \`u\`. The Ed25519 one starts with \`z\`.
 
 ## Verifier modes
 
-- **A classical-only verifier** reads the \`proof\` list and checks the \`eddsa-jcs-2022\` proof. That suits a verifier that doesn't handle ML-DSA-44 yet, and it stays correct because that proof stands on its own.
+- **A classical-only verifier** reads the \`proof\` list and checks the \`eddsa-jcs-2022\` proof. That suits a verifier that doesn't handle ML-DSA-44 yet, and it stays correct because that proof stands on its own. With Vouch Protocol, such a verifier sets \`require_post_quantum=False\`.
 - **A post-quantum-only verifier** checks the \`mldsa44-jcs-2024\` proof the same way.
 - **Vouch Protocol verification** checks both proofs, and accepts the credential when both pass.
 
-In Python, \`vouch.verify(credential, mldsa44_public_key=...)\` checks the whole proof set.
+In Python, \`vouch.verify(credential, mldsa_public_key=...)\` checks the whole proof set.
 
 - Leave the key out, with no key in the issuer's DID document, and the answer is not valid ("no ML-DSA-44 key to check the post-quantum proof with").
-- Pass only the Ed25519 key and it raises \`MissingMLDSA44KeyError\`.
+- Pass only the Ed25519 key and \`vouch.verify\` gives the same answer. \`Verifier.verify\` raises \`MissingMLDSAKeyError\` instead.
+- An ML-DSA signature checked with a key of the other size says so, for example "the ML-DSA proof is ML-DSA-65 and the issuer's ML-DSA key is ML-DSA-44".
 
-In TypeScript, pass \`mldsa44PublicKey\` to \`Verifier.verify\`.
+In TypeScript, pass \`mldsaPublicKey\` to \`Verifier.verify\`.
 
-The verifier also stops downgrades, where someone strips the post-quantum proof off. A credential with only the classical proof is refused when any of these is true:
+The verifier also stops downgrades, where someone strips the post-quantum proof off. A credential with only the classical proof is refused by default. It is refused even with the opt-out when any of these is true:
 
 - you supply an ML-DSA-44 key
 - you require the post-quantum profile
@@ -1602,11 +1607,35 @@ The verifier also stops downgrades, where someone strips the post-quantum proof 
 
 ## Job cards, yeses and stops
 
-When your key has an ML-DSA-44 part, \`vouch job\` signs the job card with both proofs, Ed25519 first and then ML-DSA-44. The card names your ML-DSA-44 key in \`policy.job.mldsa44PublicKey\`. Your yes to a waiting call (\`vouch job approve\`) and your stop (\`vouch revoke <card file>\`) carry both proofs too. In code, \`job_card\`, \`sign_job_approval\` and \`sign_job_stop\` do this for you.
+Job cards, yeses and stops carry both signatures by default, Ed25519 first and then ML-DSA-44. The card names your ML-DSA key in \`policy.job.mldsaPublicKey\`. Your yes to a waiting call (\`vouch job approve\`) and your stop (\`vouch revoke <card file>\`) carry both too. In code, \`job_card\`, \`sign_job_approval\` and \`sign_job_stop\` do this for you.
 
-The guard checks both proofs, the second under the key the card names. A card is refused with \`job_no_card\` when its ML-DSA-44 proof is missing, made with another key, copied from another card, or comes first. A yes or a stop like that counts for nothing.
+A guard checks them with your pinned keys, so pin both in its policy's \`trust.keys\`. \`vouch job\` prints the exact pin line to copy:
 
-The card names your ML-DSA-44 key itself, under its Ed25519 signature. So without a pin, that key adds nothing beyond Ed25519: someone who could forge Ed25519 could name a key of their own. To be safe even then, pin your ML-DSA-44 key in each guard's policy (\`trust.keys\`, \`mldsa44\`). \`vouch job\` prints the exact pin line to copy. Then the pin is the key: a card that names another key is refused, and so is a card that lost both its ML-DSA-44 proof and the key name. Set \`credential.requirePostQuantumJobCards\` too, and a guard refuses a job card whose owner has no pinned key, so the yeses and stops it counts are checked under your pinned key. It asks nothing of your agents' own calls, which can stay Ed25519. (\`credential.requirePostQuantum\` is a different switch: it asks every call for two signatures, the agent's included.)
+\`\`\`json
+"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}
+\`\`\`
+
+The pin is the key. A card that names another key is refused with \`job_no_card\`, and so is a card that lost a signature. A yes or a stop like that counts for nothing. The key the card names for itself counts only when the guard opts out with \`"credential": {"requirePostQuantum": false}\`.
+
+### Helper calls
+
+Helpers work under the default policy. \`helper\` and \`sign_call\` (\`helper\` and \`signCall\` in TypeScript) sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key.
+
+The only setup is your own pin, with both keys, as shown above. A guard then takes a call with the Ed25519 signature alone only under a card whose owner is pinned this way, and only when the card names that same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
+
+If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
+
+This goes for the lead agent too. Under a job card, the agents' own calls carry the Ed25519 signature alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.
+
+A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
+
+### What stays Ed25519
+
+Count answers, freezes, live passes, vitals answers and sidecar heartbeats stay Ed25519. They last seconds and are checked within seconds. Post-quantum signatures protect records that must stay trustworthy for years.
+
+### The vitals counter
+
+The vitals counter takes your pins too: \`vouch vitals --counter --mldsa-key DID=KEY\`, or \`VitalsCounter(..., owner_keys={did: {"ed25519": ..., "mldsa": ...}})\` in Python. With a pin, your card, reads and family codes are checked with both keys. Calls under a card are counted only for an owner pinned this way, and the counter warns at start-up about an owner with no ML-DSA pin.
 
 ## Each proof names the issuer
 
@@ -1621,7 +1650,7 @@ An agent using the post-quantum profile publishes both keys in its DID Document:
   "id": "did:web:agent.example.com",
   "verificationMethod": [
     { "id": "...#key-1", "type": "JsonWebKey2020", "publicKeyJwk": { "kty": "OKP", "crv": "Ed25519", "x": "..." } },
-    { "id": "...#key-2", "type": "Multikey", "publicKeyMultibase": "z4sd..." }
+    { "id": "...#key-2", "type": "Multikey", "publicKeyMultibase": "u..." }
   ],
   "assertionMethod": ["...#key-1", "...#key-2"]
 }
@@ -1631,12 +1660,18 @@ The ML-DSA-44 key uses the registered key-type code \`mldsa-44-pub\` (\`0x1210\`
 
 ## Size and performance
 
-| Property | Ed25519 only | Post-quantum proof set |
+| Property | Ed25519 only | Ed25519 and ML-DSA-44 |
 |---|---|---|
 | Signature size | 64 bytes | 2,484 bytes |
-| Credential size (typical) | ~700 B | ~3.2 KB |
-| Sign time (M2) | ~50µs | ~3ms |
-| Verify time (M2) | ~150µs | ~3ms |
+| Credential size (typical) | ~1 KB | ~4.5 KB |
+| Sign time (laptop) | ~0.3 ms | ~0.8 ms |
+| Verify time (laptop) | ~0.6 ms | ~5 ms |
+
+## ML-DSA-65
+
+ML-DSA-65 is a stronger, bigger size of the same signature. Pick it when you make the identity: \`vouch init --post-quantum-suite mldsa65-jcs-2024\`. Its cryptosuite is \`mldsa65-jcs-2024\`. ML-DSA-87 is refused until the W3C draft defines it.
+
+An identity saved before 5.0 has to be made again. \`vouch init\` says so and prints the command, \`vouch init --replace-old-identity\`. It keeps the old file with \`.before-5.0\` added to its name.
 
 A credential with the proof set is too big for most HTTP header limits, so send it in the request body (Specification §13.4).
 `,
@@ -1681,11 +1716,15 @@ grant = enroll_device(
     target="api.bank",
     resource="https://api.bank/invoices",
 )
+
+# Each credential carries two proofs: Ed25519 and post-quantum ML-DSA.
+# The verifier pins each ML-DSA key (a did:key names the Ed25519 key alone).
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
 \`\`\`
 
 ## Sign and verify
 
-The device signs with its own key and attaches the grant. A verifier checks the whole chain back to the trusted root.
+The device signs with its own key and attaches the grant. A verifier checks the whole chain back to the trusted root, both proofs on every credential.
 
 \`\`\`python
 from vouch.identity.fleet import verify_delegated_chain
@@ -1694,7 +1733,9 @@ action = phone.sign(
     action="charge", target="api.bank",
     resource="https://api.bank/invoices/42", parent_credential=grant,
 )
-result = verify_delegated_chain([grant, action], trusted_root=trusted_root)
+result = verify_delegated_chain(
+    [grant, action], trusted_root=trusted_root, mldsa_key_resolver=mldsa_keys.get
+)
 assert result.ok
 \`\`\`
 
@@ -1710,7 +1751,10 @@ registry.enroll(phone.did, grant)
 registry.revoke(phone.did)
 
 result = verify_delegated_chain(
-    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked
+    [grant, action],
+    trusted_root=trusted_root,
+    revoked=registry.is_revoked,
+    mldsa_key_resolver=mldsa_keys.get,
 )
 assert not result.ok
 \`\`\`
@@ -1811,7 +1855,8 @@ signer = Signer.from_backend(
     public_key=generated.group_public_key.public_key_jwk,
     sign=threshold_signer.sign,
 )
-credential = signer.sign(action="read", target="t", resource="https://x/y")
+# Threshold keys are Ed25519, so say so.
+credential = signer.sign(action="read", target="t", resource="https://x/y", post_quantum=False)
 \`\`\`
 
 ### Verify
@@ -1821,7 +1866,9 @@ Nothing changes for the verifier. The combined signature is a normal Ed25519 sig
 \`\`\`python
 from vouch import Verifier
 
-valid, _ = Verifier.verify(credential, public_key=generated.group_public_key.public_key_jwk)
+valid, _ = Verifier.verify(
+    credential, public_key=generated.group_public_key.public_key_jwk, require_post_quantum=False
+)
 assert valid
 \`\`\`
 
@@ -1859,13 +1906,13 @@ Your agent's own \`vouch init\` identity stays the same. The root adds to it. Us
 
 ## The three credentials
 
-All three are ordinary Verifiable Credentials, with the same \`eddsa-jcs-2022\` proof Vouch Protocol uses everywhere else.
+All three are ordinary Verifiable Credentials. Each carries the two proofs Vouch Protocol uses everywhere else: Ed25519 (\`eddsa-jcs-2022\`) and post-quantum ML-DSA (\`mldsa44-jcs-2024\`).
 
 1. **Root of Trust** (\`VouchRootOfTrust\`): the root issues it about itself. The verifier pins the root DID.
 2. **Recognized issuer** (\`RecognizedIssuerCredential\`): the root issues it. It names an issuer, what that issuer may do (\`recognizedActions\`: \`issueAgentIdentity\`, \`issueRobotIdentity\`), and points back to the root (\`recognizedIn\`).
 3. **Agent identity** (\`AgentIdentityCredential\`): a recognised issuer issues it about some other DID. It ties the agent's DID to facts such as owner, model and capability class.
 
-An \`AgentIdentityCredential\` is different from an \`AgentIdentity\`: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one; it does not make an \`AgentIdentity\` object. It carries one signature (Ed25519).
+An \`AgentIdentityCredential\` is different from an \`AgentIdentity\`: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one; it does not make an \`AgentIdentity\` object. It carries both proofs. An issuer whose key is held elsewhere signs with \`post_quantum=False\`, and the verifier then accepts it with \`require_post_quantum=False\`.
 
 ## Build a chain in Python
 
@@ -1895,6 +1942,10 @@ identity = build_agent_identity_credential(
   attributes={"owner": "Example Inc.", "model": "claims-assistant-2",
               "capabilityClass": "financial-read"},
 )
+
+# A did:key names the Ed25519 key alone. Each signer hands its ML-DSA key
+# to the verifier, which pins it.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (root, issuer)}
 \`\`\`
 
 ## Verify against the pinned root
@@ -1904,6 +1955,7 @@ result = verify_identity_chain(
   identity, recognized,
   trusted_root=root.did,        # the ONE DID this verifier trusts
   root_credential=root_cred,    # optional self-consistency check
+  mldsa_keys=mldsa_keys,        # the ML-DSA key of each did:key signer
 )
 assert result.ok
 print(result.agent_did, result.issuer_did, result.root_did)
@@ -1936,7 +1988,7 @@ Four commands cover every step:
 - \`vouch root init\` makes a root and its key.
 - \`vouch root recognize\` issues a recognized-issuer credential.
 - \`vouch root issue-identity\` issues an agent identity as a recognized issuer.
-- \`vouch root verify-chain\` follows an agent identity back to a pinned root.
+- \`vouch root verify-chain\` follows an agent identity back to a pinned root. Pin each \`did:key\` signer's ML-DSA key with \`--mldsa-key DID=KEY\`.
 
 Anyone can run \`vouch root init\` and publish the root DID for verifiers to pin. It works the same in Python, TypeScript, Rust and Go, byte for byte, so a chain can mix languages and still check out.
 
@@ -1962,11 +2014,15 @@ vouch agent enroll \\
 # Omit --agent-did to mint a fresh did:key agent identity on the spot.
 \`\`\`
 
-\`vouch agent verify\` pins one root DID and checks the whole bundle against it. For \`did:key\`, that works offline:
+\`vouch agent verify\` pins one root DID and checks the whole bundle against it. For \`did:key\`, that works offline. A \`did:key\` names the Ed25519 key alone, so pin each signer's ML-DSA key too (each prints it with \`vouch whoami --mldsa-key\`):
 
 \`\`\`bash
-vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot...
-# Or save the root once with: vouch trust <root DID>, and leave out --root
+vouch agent verify --bundle identity-bundle.json --root did:key:z6MkRoot... \\
+  --mldsa-key did:key:z6MkRoot...=u... --mldsa-key did:key:z6MkIssuer...=u... \\
+  --mldsa-key did:key:z6MkAgent...=u...
+# Or save the root and the keys once with:
+#   vouch trust <root DID> --mldsa-key <DID>=<KEY>
+# and leave out --root and --mldsa-key
 \`\`\`
 
 In code, \`build_identity_bundle\` packs the pieces and \`verify_bundle\` checks them. One check confirms the agent identity against the pinned root, and any action in the bundle too.
@@ -2064,7 +2120,9 @@ action = worker.sign(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     parent_credential=chain,
 )
-ok, passport = vouch.verify(action, trusted_root=[company.did])
+# A did:key names only the Ed25519 key, so give the verifier each ML-DSA key.
+mldsa = {a.did: a.signer.public_key_mldsa() for a in (company, agent, worker)}
+ok, passport = vouch.verify(action, trusted_root=[company.did], mldsa_key_resolver=mldsa.get)
 print(ok, passport.issuer == worker.did)   # True True
 \`\`\`
 
@@ -2107,11 +2165,11 @@ Each credential hangs under its parent with \`parent_credential=\`.
 The signer refuses a child that's broader than its grant:
 
 \`\`\`python
-from vouch import Signer
+from vouch import Signer, generate_identity
 
-principal = Signer(private_key=principal_priv_jwk, did="did:web:principal.example.com")
-agent = Signer(private_key=agent_priv_jwk, did="did:web:agent.example.com")
-sub_agent = Signer(private_key=sub_agent_priv_jwk, did="did:web:sub-agent.example.com")
+principal = Signer.from_keypair(generate_identity("principal.example.com"))
+agent = Signer.from_keypair(generate_identity("agent.example.com"))
+sub_agent = Signer.from_keypair(generate_identity("sub-agent.example.com"))
 
 # Principal delegates authority to the agent.
 principal_link = principal.sign(
@@ -2291,10 +2349,13 @@ keys = {
     agent.did: agent.public_key_jwk,
     worker.did: worker.public_key_jwk,
 }
+# The ML-DSA key of every DID too, because each step carries both proofs.
+mldsa = {a.did: a.signer.public_key_mldsa() for a in (company, agent, worker)}
 ok, passport = vouch.verify(
     action,
     trusted_root=[company.did],   # where the chain may start
-    key_resolver=keys.get,         # did -> key
+    key_resolver=keys.get,         # did -> Ed25519 key
+    mldsa_key_resolver=mldsa.get,  # did -> ML-DSA key
 )
 print(ok)   # True
 \`\`\`
@@ -2452,7 +2513,10 @@ def call(signer, its_grant, action="read", resource="https://shop.example.com/or
         parent_credential=its_grant,
     )
 
-ok, passport = vouch.verify(call(copy, grant), trusted_root=[agent.did])
+# A did:key names only the Ed25519 key, so give the verifier each ML-DSA key.
+signers = (agent.signer, copy.signer, second.signer)
+mldsa = {s.did: s.public_key_mldsa() for s in signers}
+ok, passport = vouch.verify(call(copy, grant), trusted_root=[agent.did], mldsa_key_resolver=mldsa.get)
 print(ok, passport.issuer == copy.did)
 
 # More than the grant: the signer says no.
@@ -2476,7 +2540,13 @@ except Exception as error:
 policy = {
     "version": 1,
     "target": "shop",
-    "trust": {"roots": [agent.did]},
+    "trust": {
+        "roots": [agent.did],
+        "keys": {
+            s.did: {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
+            for s in signers
+        },
+    },
     "rules": [{"did": "*", "allow": [{"action": "read", "resource": "https://shop.example.com/orders/**"}]}],
 }
 with open("vouch-policy.json", "w") as f:
@@ -2546,7 +2616,7 @@ You can also give the grant a status list entry when you issue it (\`credential_
 
 Outside a job card, a signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
 
-Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"])\` works. A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
+Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"])\` works. (See [helper calls and post-quantum signatures](#hybrid-pq).) A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
 
 \`issue_replica_identity\` gives back the copy as an \`AgentIdentity\` that remembers its grant, so \`copy.sign(...)\` and \`copy.sign_call(...)\` need no \`parent_credential\`.
 
@@ -3150,7 +3220,13 @@ agent = AgentIdentity(persist=False)
 json.dump({
     "version": 1,
     "target": "ledger",
-    "trust": {"issuers": [agent.did]},
+    "trust": {
+        "issuers": [agent.did],
+        "keys": {agent.did: {
+            "ed25519": agent.signer.get_public_key_multikey(),
+            "mldsa": agent.signer.public_key_mldsa_multikey(),   # the second key
+        }},
+    },
     "rules": [{"did": agent.did, "allow": [{"action": "transfer", "resource": "**"}]}],
 }, open("vouch-policy.json", "w"))
 
@@ -3787,7 +3863,7 @@ Identity and permission chains prove who acted and with whose permission. Five P
 - proof of how an output was made
 - a public, add-only log of what happened
 
-Each one is an ordinary \`eddsa-jcs-2022\` Verifiable Credential, so it checks out in every language SDK. Each has a runnable example in the repo and a live section on the [interactive demos](/demos/).
+Each one is a Verifiable Credential that checks out in every language SDK. Reasoned actions and escrow receipts carry two signatures by default, Ed25519 and ML-DSA-44, and a check refuses one that carries Ed25519 alone. Each has a runnable example in the repo and a live section on the [interactive demos](/demos/).
 
 ## Reasoned Action Proofs
 
@@ -3803,8 +3879,8 @@ Later, an auditor can prove the reasons weren't made up (\`evidence_unresolved\`
 from vouch.profiles.reasoning import build_justification, evidence_anchor, sign_reasoned_action, verify_justification
 
 just = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence=user_message)])
-cred = sign_reasoned_action(agent, intent=intent, justification=just)
-ok, subject = verify_reasoned_action(cred, agent_pub)
+cred = sign_reasoned_action(agent, intent=intent, justification=just)  # Ed25519 and ML-DSA
+ok, subject = verify_reasoned_action(cred, agent_pub, mldsa_public_key=agent.public_key_mldsa_multikey())
 good, reason = verify_justification(just, subject, resolver=lookup)
 \`\`\`
 
@@ -3829,6 +3905,8 @@ The verifier checks the closing time on its own clock, and counts the wait from 
 The class is the agent's word. Pass your own rule for that kind of action as \`min_class\`, and a safer-looking class is refused (\`class_below_minimum\`).
 
 Write down when you first saw each announcement, and pass that time as \`seen_at\`. The wait then counts from your own record. An escrow receipt or a transparency log receipt for the announcement works too, from an escrow or log that somebody other than the agent runs. An escrow receipt fixes only the time the announcement existed, so still send the announcement itself to the people who may object. A witness is needed by default: an action that is risky, or that sets a wait, and comes with none of these is refused (\`window_not_witnessed\`). The wait must then be over on your own clock, and the closing time the agent wrote must be a full wait after the witness too, so no clock skew shortens it. To count the wait from the opening time the agent wrote instead, pass \`require_witness=False\`.
+
+If you pass an \`escrow_receipt\` to \`check_execution\`, pass the escrow's ML-DSA key too, as \`escrow_mldsa_public_key=\` (\`escrowMldsaPublicKey\` in TypeScript). The receipt needs both signatures. A receipt with the Ed25519 signature alone is taken only with \`require_post_quantum=False\` and no escrow ML-DSA key.
 
 Actions that can be undone run with no delay. See \`examples/deliberation_demo.py\` and the [deliberation demo](/demos/deliberation/).
 
@@ -4302,7 +4380,9 @@ For a request refused for its time window, with a good signature, you get the en
 \`\`\`python
 import vouch
 
-outcome = vouch.verify(credential, public_key=public_key)
+outcome = vouch.verify(
+    credential, public_key=public_key, mldsa_public_key=agent.signer.public_key_mldsa()
+)
 if not outcome:
     print(outcome.reason, outcome.window_time, outcome.help)
 \`\`\`
@@ -5428,7 +5508,7 @@ The Python command \`vouch sidecar ...\` and the TypeScript \`vouch-sidecar-ts\`
 A policy file. The sidecar won't start without one. It looks at \`--policy\`, then \`VOUCH_POLICY\`, then \`./vouch-policy.json\`. \`vouch policy init --signer --action ACTION\` writes one, where ACTION is what the sidecar may sign.
 
 - \`rules\` must allow the sidecar's own DID the actions it signs, or \`signing.allowAnyAction\` must be true. A sidecar with no rules for its own DID won't start.
-- \`signing\` sets \`defaultValidity\`, \`maxValidity\`, \`hybrid\` (the post-quantum proof set) and \`consent\` (\`never\`, \`first-use\` or \`always\`). A first-use approval covers one kind of request, credentials or grants, and signing page content always asks.
+- \`signing\` sets \`defaultValidity\`, \`maxValidity\`, \`hybrid\` (the post-quantum proof set, on by default) and \`consent\` (\`never\`, \`first-use\` or \`always\`). A first-use approval covers one kind of request, credentials or grants, and signing page content always asks.
 - \`network\` sets \`allowedOrigins\` (browser origins that may call it, including \`chrome-extension://...\` and \`moz-extension://...\` origins for the browser extension) and \`allowedHosts\`.
 
 \`vouch onboard\` writes \`vouch-policy.json\` for you and prints the command to run, \`vouch sidecar --did <did> --policy vouch-policy.json\`.
@@ -5447,7 +5527,7 @@ Its flags are \`--policy\`, \`--host\`, \`--port\`, \`--did\`, \`--key\`, \`--ot
 
 Every \`POST\` needs the header \`Content-Type: application/json\`. Without it the answer is 415, which keeps a web page's form posts out, and the answer's lines after the reason show a \`curl\` example with the header.
 
-Turning \`signing.hybrid\` on doesn't add a post-quantum key to an older identity. Run \`vouch init --did <did> --add-post-quantum-key\` first, then set \`signing.hybrid\`.
+\`signing.hybrid\` is on by default, and it doesn't add a post-quantum key to an older identity. Without one the sidecar refuses to start: run \`vouch init --did <did> --add-post-quantum-key\`, or set \`"signing": {"hybrid": false}\`.
 
 ### Keys
 
@@ -5567,7 +5647,7 @@ The sidecar takes the cloud key in \`--key\` or \`VOUCH_KEY\`, written as \`kms:
 
 If the service refuses to sign or doesn't answer in time, the sidecar answers 500 "signing failed: the cloud key service did not sign". Its log has the service's error.
 
-A cloud key can't be used with \`signing.hybrid\`. It signs Ed25519 proofs only, so \`/sign/hybrid\` with a cloud key answers 409. For post-quantum signing, use a saved identity.
+A cloud key can't be used with \`signing.hybrid\`. It signs Ed25519 proofs only, so set \`"signing": {"hybrid": false}\` for it, and let verifiers set \`requirePostQuantum\` to false. \`/sign/hybrid\` with a cloud key answers 409. For post-quantum signing, use a saved identity.
 `,
       },
       {
@@ -5638,7 +5718,7 @@ Things to know:
 - A refused call doesn't use the credential up.
 - \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries only the Ed25519 proof. For an agent that signs with a post-quantum key too (its call carried that proof, you pinned that key, or the policy sets \`requirePostQuantum\`), only a binding you loaded counts.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 
@@ -6185,7 +6265,18 @@ You can do the same from Python, on the server you own:
 \`\`\`python
 from pathlib import Path
 
-from vouch import Guard
+import json
+from vouch import AgentIdentity, Guard
+
+# A grant to stop. The policy pins both keys of whoever issued it.
+owner, helper = AgentIdentity(persist=False), AgentIdentity(persist=False)
+json.dump(owner.delegate(action="read", target="crm", resource="customers/42", to=helper.did),
+          open("grant.json", "w"))
+json.dump({"version": 1, "target": "crm", "trust": {"roots": [owner.did], "keys": {owner.did: {
+    "ed25519": owner.signer.get_public_key_multikey(),
+    "mldsa": owner.signer.public_key_mldsa_multikey(),
+}}}, "rules": [{"did": "*", "allow": [{"action": "read", "resource": "customers/**"}]}]},
+    open("vouch-policy.json", "w"))
 
 guard = Guard("vouch-policy.json")
 guard.revoke("did:key:z6Mk...")    # stop this agent, and everything under it
@@ -6290,7 +6381,7 @@ except FileNotFoundError:
   status_list = StatusList(status_list_id="https://issuer.example/status/1")
 
 keys = generate_identity("issuer.example")
-signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+signer = Signer.from_keypair(keys)   # carries both keys
 
 # ---- Issue a credential with a credentialStatus entry ----
 index = status_list.allocate_index()
@@ -6321,7 +6412,7 @@ New in the next release: if your key is in a key file, load it with \`Signer(pri
 - \`valid_seconds\`: how long the signed list is good for (30 days by default).
 - \`valid_from\`: when it starts.
 - \`credential_id\`: the list's own id (its URL by default).
-- \`post_quantum=True\`: for an issuer that publishes a post-quantum key. The list then carries those proofs too. Leave it out for a did:key, and for a did:web whose document lists the Ed25519 key only.
+- The list carries both proofs by default. Pass \`post_quantum=False\` only for an issuer that signs with Ed25519 alone.
 
 The list and the grants of one issuer always use the same form of proof.
 
@@ -6336,7 +6427,8 @@ Verifiers check \`credentialStatus\` by default. There's nothing extra to call:
 \`\`\`python
 import vouch
 
-ok, passport = vouch.verify(signed_credential)
+ok, passport = vouch.verify(signed_credential, public_key=signer.get_public_key_jwk(),
+                            mldsa_public_key=signer.public_key_mldsa())
 \`\`\`
 
 For each status entry, the verifier:
@@ -6581,6 +6673,8 @@ grant = enroll_device(
     resource="https://api.bank/invoices",
 )
 registry.enroll(phone.did, grant)
+# A did:key names the Ed25519 key alone: pin each post-quantum (ML-DSA) key.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
 
 def phone_charges(invoice):
     action = phone.sign(
@@ -6591,6 +6685,7 @@ def phone_charges(invoice):
         [grant, action],
         trusted_root={root.did: root.public_key_jwk},
         revoked=registry.is_revoked,
+        mldsa_key_resolver=mldsa_keys.get,
     )
 
 print(phone_charges(41).ok)   # True
@@ -6621,15 +6716,19 @@ credential = issuer.sign(
 hosted = {}   # stands in for the web server that serves the list
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
 # A did:key is trusted only when you name it: list the issuer.
+# A did:key names only the Ed25519 key, so hand over the ML-DSA one too.
+mldsa = {issuer.did: issuer.public_key_mldsa()}
 ok, _ = vouch.verify(
-    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False
+    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False,
+    mldsa_key_resolver=mldsa.get,
 )
 print(ok)   # True
 
 status_list.revoke(index)
 hosted[LIST_URL] = issuer.sign_status_list(status_list)
 outcome = vouch.verify(
-    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False
+    credential, trusted_root=[issuer.did], status_fetch=hosted.get, replay_store=False,
+    mldsa_key_resolver=mldsa.get,
 )
 print(outcome[0], outcome.reason)   # False revoked
 \`\`\`
@@ -8074,7 +8173,7 @@ Why? Anyone can make a did:key and sign with it, and anyone can write a fresh ha
 
 - **Signers you trust.** Pass the key of each grant issuer, vitals service or other signer you trust with \`--key DID=KEY\` (a Multikey or a JWK). A grant or live pass from a signer you didn't name is shown as unchecked.
 - **The agent itself.** The agent's own did:key is checked from the DID itself, because only the agent holds that key.
-- **Post-quantum signers.** For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa44:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
+- **Post-quantum signers.** For a signer that signs with a post-quantum proof set, also pass its ML-DSA-44 key with \`--key DID=mldsa:MULTIKEY\` (the \`publicKeyMultibase\` of that key in its DID document). Without it, history can't know a post-quantum proof was expected. A proof set is then shown as unchecked, and one cut down to its Ed25519 proof looks like an ordinary signed record. With the key, the whole proof set is checked. A grant, log entry or session opening from that signer with no ML-DSA-44 proof fails with \`post_quantum_proof_missing\`.
 - **Audit trails.** Pass the signed head its keeper made with \`--audit-head\`, and the keeper's key with \`--audit-head-key\` (or the keeper's DID with \`--audit-head-signer\` and its key with \`--key\`). The n-th \`--audit-head\` goes with the n-th \`--audit-trail\`. A head the agent signed itself never counts.
 - **Transparency logs.** Pass the log's key with \`--log-key\`.
 
@@ -8451,7 +8550,7 @@ from vouch.profiles.pacing import (
 
 def principal(domain):
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 operator_kp, operator = principal("operator.example.com")
 evaluator_kp, evaluator = principal("evaluator.example.org")
@@ -8644,7 +8743,7 @@ Print the DID Document to host for your did:web identity, at the address \`vouch
 
 - \`--out <FILE>\` write it to a file instead of printing it
 - \`--did <DID>\` the saved identity, when you have more than one
-- \`--post-quantum\` also list the post-quantum key. Verifiers then require a post-quantum proof on everything the DID signs, so use it once you sign with both proofs (for example with \`signing.hybrid\` set in the sidecar's policy file)
+- \`--post-quantum, --no-post-quantum\` list the post-quantum key (the default) or leave it out. Verifiers require a post-quantum proof on everything a listed key's DID signs, so use \`--no-post-quantum\` only for a DID that signs with Ed25519 alone.
 
 A did:key needs no DID Document, so for one this says there is nothing to host.
 
@@ -8813,7 +8912,7 @@ vouch history did:key:z6Mk... --audit-trail audit.jsonl --audit-head audit-head.
 - \`--audit-trail <FILE>\` an audit trail (JSONL), and \`--audit-head <FILE>\` its signed head; the n-th head goes with the n-th trail
 - \`--audit-head-key <KEY>\` the key the heads are checked with, or \`--audit-head-signer <DID>\` a DID you trust to sign heads, its key given with \`--key\`
 - \`--flight-recorder <FILE>\`, \`--transparency <FILE>\` (receipts with \`entry\`, \`index\`, \`proof\` and \`sth\`), \`--grants <PATH>\`, \`--vitals-dir <DIR>\` and \`--live-passes <PATH>\` the other sources
-- \`--key <DID=KEY>\` the public key (a Multikey or JWK) of a signer you trust. \`--key DID=mldsa44:MULTIKEY\` gives a signer's ML-DSA-44 key, so its post-quantum proofs are checked and its records without one fail
+- \`--key <DID=KEY>\` the public key (a Multikey or JWK) of a signer you trust. \`--key DID=mldsa:MULTIKEY\` gives a signer's ML-DSA-44 key, so its post-quantum proofs are checked and its records without one fail
 - \`--log-key <KEY>\` the transparency log's public key
 - \`--json\` print JSON instead of a table
 
@@ -9435,7 +9534,9 @@ cred = identity.mint_robot_identity(robot, root,
     owner="did:web:owner.example.com")
 
 robot_key = {robot.did: robot.get_public_key_multikey()}    # DID -> key
-ok, subject = identity.verify_robot_identity(cred, robot_key)
+# The credential carries two proofs, Ed25519 and ML-DSA. The check needs both keys.
+robot_mldsa = {robot.did: robot.public_key_mldsa_multikey()}
+ok, subject = identity.verify_robot_identity(cred, robot_key, mldsa_keys=robot_mldsa)
 assert ok and subject["make"] == "Acme Robotics"
 \`\`\`
 
@@ -9710,7 +9811,7 @@ from vouch.profiles.robotics import sign_robot_post_quantum, verify_robot_creden
 pq_identity = sign_robot_post_quantum(mint_robot_identity(robot, SoftwareRootOfTrust(kind="TPM"),
                                           make="Acme", model="AR-7", serial="SN-1"), robot)
 ok = verify_robot_credential(pq_identity, robot_key,
-                             mldsa44_public_key=robot.public_key_mldsa44_multikey())
+                             mldsa_public_key=robot.public_key_mldsa_multikey())
 \`\`\`
 
 A post-quantum credential passes only when both proofs pass, and the verifier needs the robot's ML-DSA-44 public key.
@@ -9801,12 +9902,14 @@ Motors wear, joints loosen and sensors drift. A robot can sign its own wear leve
 4. \`attenuate_for_wear\` scales the force and speed caps down by the wear level. The result is a valid narrowing of the original limits.
 
 \`\`\`python
-from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
+from vouch.profiles.robotics import (build_wear_attestation, verify_wear_chain,
+                                     attenuate_for_wear, proof_reference)
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.3,
-                            prev_proof=w1["proof"]["proofValue"], challenge="check-512")
-ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512")
+                            prev_proof=proof_reference(w1), challenge="check-512")
+# Each record carries two proofs, Ed25519 and ML-DSA. The check needs both keys.
+ok, latest = verify_wear_chain([w1, w2], robot_key, challenge="check-512", mldsa_keys=robot_mldsa)
 narrowed = attenuate_for_wear(scope, latest["wearLevel"])   # caps scaled to 0.7
 \`\`\`
 
@@ -9863,7 +9966,7 @@ from vouch.profiles.robotics import (verify_provenance_attestation, check_physic
                                      PhysicalAction, BlackBoxLog, verify_blackbox_chain)
 
 # 1. No provenance, no autonomy (att and config come from the identity guide).
-ok, _ = verify_provenance_attestation(att, robot_key, config=config)
+ok, _ = verify_provenance_attestation(att, robot_key, config=config, mldsa_keys=robot_mldsa)
 assert ok
 
 # 2. Gate the move. 3. Record the decision.
@@ -10118,7 +10221,13 @@ robot_tools = guard_robot_tools(
     [move_arm],
     robot=robot,
     grant=grant,
-    trust={operator.did: operator.signer.get_public_key_jwk()},
+    # Grants carry two signatures, Ed25519 and ML-DSA, so the pin names both keys.
+    trust={
+        operator.did: {
+            "ed25519": operator.signer.get_public_key_multikey(),
+            "mldsa": operator.signer.public_key_mldsa_multikey(),
+        }
+    },
     trail="robot-audit.jsonl",
 )
 
@@ -10130,6 +10239,8 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
 \`\`\`
 
 Your tool names, arguments and docstrings stay the same. The guard reads the point from \`x\`, \`y\`, \`z\`, and the force, speed and zone from \`force_n\`, \`speed_mps\` and \`zone\`. Use \`@robot_tool(...)\` to name others or give a fixed value.
+
+No ML-DSA keys yet? Pass \`post_quantum=False\` to \`guard_robot_tools\`, \`check_motor_command\` and \`issue_robot_grant\` (\`postQuantum: false\` in TypeScript). The guard logs a warning, and accepts an operator pinned by the Ed25519 key alone. A pin that names an ML-DSA key still needs that signature.
 
 For a risky tool, add \`@robot_tool(needs_approval=True)\`, and give the guard \`approve=\` (asks a person) and \`approvers=\` (who may say yes). The approval holds for that one call.
 
@@ -10341,8 +10452,11 @@ token = build_consent_token(person, bystander_did=person.did, capture_hash=ch,
                             robot_did=robot_did, valid_seconds=3600)
 ev = build_consent_evidence(robot, robot_did=robot_did, capture_hash=ch,
                             basis="explicit-consent", consent_tokens=[token])
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa = {robot.did: robot.public_key_mldsa_multikey(), person.did: person.public_key_mldsa_multikey()}
 ok, subject = verify_consent_evidence(ev, robot_key, capture=frame, consent_tokens=[token],
-                                      bystander_keys={person.did: person.get_public_key_multikey()})
+                                      bystander_keys={person.did: person.get_public_key_multikey()},
+                                      mldsa_keys=mldsa)
 \`\`\`
 
 ## Certified safety stacks such as NVIDIA Halos {#robotics-halos}
@@ -10471,12 +10585,16 @@ a = Signer.from_keypair(generate_identity(domain="robot-a.example.com"))
 b = Signer.from_keypair(generate_identity(domain="robot-b.example.com"))
 a_keys = {a.did: a.get_public_key_multikey()}
 b_keys = {b.did: b.get_public_key_multikey()}
+# Each message carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+a_mldsa = {a.did: a.public_key_mldsa_multikey()}
+b_mldsa = {b.did: b.public_key_mldsa_multikey()}
 
 policy = handshake.TrustPolicy(trusted_domains={"robot-a.example.com"})
 hello = handshake.build_hello(a, proposed_scope=["lift", "carry", "scan"], peer_did=b.did)
 accept = handshake.build_accept(b, hello=hello, hello_public_key=a_keys,
-    policy=policy, offered_scope=["carry", "scan", "weld"])
-ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"])
+    policy=policy, offered_scope=["carry", "scan", "weld"], mldsa_keys=a_mldsa)
+ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"],
+    mldsa_keys=b_mldsa)
 # session.scope == ["carry", "scan"]  (the overlap)
 \`\`\`
 

@@ -9,6 +9,7 @@
 import * as crypto from 'crypto';
 
 import { Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, unknown>;
 
@@ -19,7 +20,7 @@ function party(): { did: string; signer: Signer } {
   const { privateKey } = crypto.generateKeyPairSync('ed25519');
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
-  return { did, signer: new Signer({ privateKey: jwk as never, did }) };
+  return { did, signer: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: jwk as never, did }) };
 }
 
 function proofs(cred: Obj): Obj[] {
@@ -58,8 +59,8 @@ describe('every credential the TypeScript signer writes', () => {
     const opts = { trustedRoot: [root.did], replayStore: false as const };
     expect((await verify(action, undefined, opts)).valid).toBe(true);
     expect((await verify(delegated, undefined, opts)).valid).toBe(true);
-    const ml = root.signer.publicKeyMLDSA44();
-    expect((await verify(hybrid, undefined, { ...opts, mldsa44PublicKey: ml })).valid).toBe(true);
+    const ml = root.signer.publicKeyMLDSA();
+    expect((await verify(hybrid, undefined, { ...opts, mldsaPublicKey: ml })).valid).toBe(true);
   });
 
   it.each([['missing'], [''], [null], [5], [['https://api.example/x']]])(

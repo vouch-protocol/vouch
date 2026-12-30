@@ -35,6 +35,8 @@ def main() -> None:
     remote_op = new_signer()  # a remote operator at the operations centre
     supervisor = new_signer()  # the shift safety supervisor
     keys = {s.did: s.get_public_key_multikey() for s in (autonomy, remote_op, supervisor)}
+    # Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+    mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (autonomy, remote_op, supervisor)}
 
     t0 = datetime.now(timezone.utc) - timedelta(minutes=10)
 
@@ -60,7 +62,7 @@ def main() -> None:
         prev_handoff_id=h1["id"],
     )
     ok, current = verify_control_chain(
-        [h1, h2], keys, robot_did=car.did, origin_controller=autonomy.did
+        [h1, h2], keys, robot_did=car.did, origin_controller=autonomy.did, mldsa_keys=mldsa_keys
     )
     print(
         "1. control chain verifies:", ok, "| in control now is autonomy:", current == autonomy.did
@@ -86,7 +88,7 @@ def main() -> None:
         prev_handoff_id=h1["id"],
     )
     ok, _ = verify_control_chain(
-        [h1, forged], keys, robot_did=car.did, origin_controller=autonomy.did
+        [h1, forged], keys, robot_did=car.did, origin_controller=autonomy.did, mldsa_keys=mldsa_keys
     )
     print("   hand-off signed by the wrong party:", ok)
 
@@ -115,7 +117,9 @@ def main() -> None:
     stop = build_killswitch_credential(
         supervisor, target=car.did, reason="debris reported in lane 2", scope=["drive"]
     )
-    ok, sub = verify_killswitch_credential(stop, keys, trusted_authorities={supervisor.did})
+    ok, sub = verify_killswitch_credential(
+        stop, keys, trusted_authorities={supervisor.did}, mldsa_keys=mldsa_keys
+    )
     print("3. emergency stop from the supervisor:", ok, "| command:", sub["command"])
     prankster = new_signer()
     fake_stop = build_killswitch_credential(prankster, target=car.did, reason="prank")
@@ -123,6 +127,7 @@ def main() -> None:
         fake_stop,
         {prankster.did: prankster.get_public_key_multikey()},
         trusted_authorities={supervisor.did},
+        mldsa_keys={prankster.did: prankster.public_key_mldsa_multikey()},
     )
     print("   emergency stop from an outsider:", ok)
 
@@ -140,6 +145,7 @@ def main() -> None:
         approver_keys=keys,
         threshold=2,
         approver_set=approver_set,
+        mldsa_keys=mldsa_keys,
     )
     print("4. two approvals for the manoeuvre:", ok, "| approvers counted:", len(who))
     ok, who = verify_action_authorization(
@@ -149,6 +155,7 @@ def main() -> None:
         approver_keys=keys,
         threshold=2,
         approver_set=approver_set,
+        mldsa_keys=mldsa_keys,
     )
     print("   one approval sent twice:", ok, "| approvers counted:", len(who))
 

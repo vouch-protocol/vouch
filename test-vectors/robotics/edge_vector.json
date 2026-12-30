@@ -11,7 +11,8 @@
     "subjectDid": "did:web:node",
     "epoch": 100,
     "nonce": "fx",
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -488,7 +489,8 @@
     ],
     "measuredRangeM": 100.4,
     "toleranceM": 1.0,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -808,7 +810,8 @@
      "radiusM": 50.0
     },
     "validSeconds": 3600,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -1033,7 +1036,8 @@
     "measuredRangeM": 5.0,
     "nonce": "n1",
     "epoch": 3,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -1557,7 +1561,8 @@
      "did:web:edge-b.example.com"
     ],
     "epoch": 3,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -1719,7 +1724,8 @@
      0.0
     ],
     "beamwidthRad": 0.17453292519943295,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -1954,7 +1960,8 @@
     "uncertaintyS": 0.5,
     "epoch": 7,
     "nonce": "tq-1",
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -2177,7 +2184,8 @@
       }
      }
     ],
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -2695,7 +2703,8 @@
      "doseRad": 180,
      "seu": 0
     },
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -2781,7 +2790,8 @@
     "epoch": 8,
     "nonce": "ir-2",
     "prevHash": "unAASoWMknIKKZyn7_eCtkf0Gb5t38Sc0rbZxapziAlY",
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -3065,7 +3075,8 @@
     "feature": "obstacle-range",
     "value": 10.0,
     "epoch": 3,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -3269,7 +3280,8 @@
     "peerDid": "did:web:edge-node.example.com",
     "outcome": "ok",
     "epoch": 8,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -3466,7 +3478,8 @@
     "reason": "erratic",
     "evidenceRef": "u1",
     "epoch": 5,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -3730,7 +3743,8 @@
     },
     "epoch": 7,
     "failureDomain": "orbit-1",
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -4028,7 +4042,8 @@
      10,
      20
     ],
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -4077,7 +4092,8 @@
     "reissuanceId": "urn:mission:2",
     "supersedes": "urn:mission:1",
     "epoch": 12,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -4508,7 +4524,8 @@
     },
     "epoch": 7,
     "nonce": "bundle-1",
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -4656,7 +4673,8 @@
     "bundleId": "bundle-1",
     "previousCustodian": "did:web:edge-origin.example.com",
     "epoch": 1,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -4946,7 +4964,8 @@
      "cred-c"
     ],
     "epoch": 42,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -5138,7 +5157,8 @@
     "targetCredentialId": "cred-1",
     "subjectDid": "did:web:node",
     "deadlineEpoch": 100,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -5224,7 +5244,8 @@
     "targetCredentialId": "cred-1",
     "subjectDid": "did:web:node",
     "renewalEpoch": 120,
-    "created": "2026-01-01T00:00:00Z"
+    "created": "2026-01-01T00:00:00Z",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -5413,7 +5434,8 @@
     "validSeconds": 3153600000,
     "validFrom": "2026-01-01T00:00:00Z",
     "created": "2026-01-01T00:00:00Z",
-    "credentialId": "urn:uuid:55555555-5555-5555-5555-555555555555"
+    "credentialId": "urn:uuid:55555555-5555-5555-5555-555555555555",
+    "postQuantum": false
    },
    "expect": {
     "@context": [
@@ -5609,7 +5631,8 @@
       "proofValue": "z26izSsegw3CQ588fKzDzg57NLoCdCJREbDU2qcnWLWt1mKEbXYhUbA8y7CVC2fPbA9CYb5aNdifEHuiCmxe3HRvX"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": true,
@@ -5783,7 +5806,8 @@
       "proofValue": "z26izSsegw3CQ588fKzDzg57NLoCdCJREbDU2qcnWLWt1mKEbXYhUbA8y7CVC2fPbA9CYb5aNdifEHuiCmxe3HRvX"
      }
     },
-    "now": "2026-01-01T00:02:00Z"
+    "now": "2026-01-01T00:02:00Z",
+    "requirePostQuantum": false
    },
    "expect": {
     "ok": false,

@@ -13,6 +13,7 @@
 #include "vouch_governor.hpp"
 #include "vouch_pacing.hpp"
 #include "vouch_reputation.hpp"
+#include "vouch_trust.hpp"
 
 using vouch::detail::Json;
 namespace fs = std::filesystem;
@@ -567,12 +568,27 @@ static vouch::RecordSigner person(const Json& vector, const char* name) {
   Json ask = Json::object();
   ask.set("text", Json::text(multikey_of(did)));
   const Json read = vouch::guard_detail::ask_core(vouch_identity_rules, "publicKey", std::move(ask));
-  return vouch::RecordSigner(did, read.at("publicKey").as_text(),
+  return vouch::detail::RecordSignerAccess::with_mldsa(
+      vouch::RecordSigner(did, read.at("publicKey").as_text(),
                              [b64 = vouch::detail::base64_encode(seed)](const std::string& input) {
                                char* err = nullptr;
                                return vouch::detail::take(
                                    vouch_ed25519_sign(b64.c_str(), input.c_str(), &err), err);
-                             });
+                             }),
+      one.at("mldsaSecretKey").as_text(), one.at("mldsaPublicKey").as_text());
+}
+
+// The trust.keys pins of identities: a did:key names only its Ed25519 key, so
+// the ML-DSA key is pinned beside it.
+static std::string pins_of(std::initializer_list<const vouch::AgentIdentity*> people) {
+  Json pins = Json::object();
+  for (const vouch::AgentIdentity* one : people) {
+    Json& pin = pins.set(one->did(), Json::object());
+    pin.set("ed25519", Json::text(multikey_of(one->did())));
+    pin.set("mldsa", Json::text(vouch::multikey::encode_mldsa_public(
+                         vouch::detail::base64_bytes(one->mldsa_public_key_b64()))));
+  }
+  return pins.dump();
 }
 
 // A guard whose clock the test moves.
@@ -592,6 +608,7 @@ static vouch::Policy bank_policy(const Json& vector) {
   Json& tools = params.set("tools", Json::object());
   tools.set("send_email", Json::text("routine"));
   tools.set("transfer", Json::text("routine"));
+  params.set("keys", vector.at("pins"));
   return gov::tool_policy(params.dump());
 }
 
@@ -664,6 +681,7 @@ static void compiling_signing_and_checking_a_task() {
   };
   CHECK_THROWS(sign("{\"to_account\": \"LANDLORD-7\", \"amount\": 1201}"));
   const std::string call = sign(arguments);
+  CHECK(Json::parse(call).at("proof").as_list().size() == 2);  // both proofs
   CHECK(!check.check(call, "transfer", "{\"to_account\": \"EVE\", \"amount\": 1200}").allowed());
   const vouch::Decision first = check.check(call, "transfer", arguments);
   CHECK(first.allowed());
@@ -698,7 +716,8 @@ static void every_input_of_the_shared_vector_gets_its_level() {
       from = member(signed_one->at("credential"), "validFrom", from);
     }
     const auto now = std::make_shared<Clock>(at_time(from));
-    const vouch::Guard guard = guard_at(gov::input_policy(owner.did(), governor.did()), now);
+    const vouch::Guard guard =
+        guard_at(gov::input_policy(owner.did(), governor.did(), std::nullopt, vector.at("pins").dump()), now);
     gov::InputLevels levels(guard, owner.did());
     levels.worker_did(worker.did());
     const std::string got = levels.assign(one.at("request").dump());
@@ -717,7 +736,8 @@ static void an_owner_request_counts_once() {
   request.set("owner_policy", Json::text("pay the rent"));
   request.set("owner_signature", Json::object())
       .set("credential", Json::parse(gov::sign_owner_request(owner, content, governor.did())));
-  const vouch::Guard guard = guard_at(gov::input_policy(owner.did(), governor.did()), now);
+  const vouch::Guard guard =
+      guard_at(gov::input_policy(owner.did(), governor.did(), std::nullopt, pins_of({&owner})), now);
   *now = std::chrono::system_clock::now();
   const gov::InputLevels levels(guard, owner.did());
   CHECK(Json::parse(levels.assign(request.dump())).at("denied").dump() == "[]");

@@ -88,6 +88,9 @@ print("=" * 60)
 # A did:key identity kept in memory (nothing is hosted).
 agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# agent's ML-DSA key, for the post-quantum proof each credential carries.
+agent_mldsa_key = agent.signer.public_key_mldsa_multikey()
 
 
 def sign_tool_call(signer, call):
@@ -107,11 +110,15 @@ print("\n   Signing all tool calls:\n")
 for call in tool_calls:
     credential = sign_tool_call(agent, call)
     signed_calls.append(credential)
-    print(f"   {call['tool']} -> signed, proof {credential['proof']['proofValue'][:25]}...")
+    print(
+        f"   {call['tool']} -> signed, proofs {' + '.join(p['cryptosuite'] for p in credential['proof'])}"
+    )
 
 print("\n   Verify agent action audit trail:\n")
 for credential in signed_calls:
-    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+    )
     if is_valid and passport:
         print(f"   OK {passport.target} -> {passport.action}, signed by {passport.issuer[:30]}...")
 
@@ -128,7 +135,9 @@ print("=" * 60)
 
 # The agent signs the escalated transfer
 escalated = sign_tool_call(agent, escalated_call)
-is_valid, passport = vouch.verify(escalated, public_key=agent.public_key_jwk)
+is_valid, passport = vouch.verify(
+    escalated, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+)
 
 if is_valid and passport:
     amount = passport.intent["args"]["amount"]
@@ -148,7 +157,10 @@ if is_valid and passport:
 
 # Show the legitimate $100 transfer still works (replay_store=False: accepted above)
 is_valid, passport = vouch.verify(
-    signed_calls[1], public_key=agent.public_key_jwk, replay_store=False
+    signed_calls[1],
+    public_key=agent.public_key_jwk,
+    mldsa_public_key=agent_mldsa_key,
+    replay_store=False,
 )
 if is_valid and passport:
     amount = passport.intent["args"]["amount"]

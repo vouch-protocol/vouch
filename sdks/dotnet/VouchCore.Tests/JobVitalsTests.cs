@@ -111,10 +111,14 @@ public sealed class JobVitalsTests : IDisposable
         }
     }
 
+    // These tests are about counting at a vitals service, so the agents hold the
+    // Ed25519 key alone and the guards take that alone.
+    private static AgentIdentity Alone() => AgentIdentity.Create(postQuantumSuite: "");
+
     private sealed class Family
     {
-        internal readonly AgentIdentity Owner = AgentIdentity.Create();
-        internal readonly AgentIdentity Agent = AgentIdentity.Create();
+        internal readonly AgentIdentity Owner = Alone();
+        internal readonly AgentIdentity Agent = Alone();
         internal readonly PythonVitals Vitals;
         internal readonly string Card;
         internal readonly string CardId;
@@ -132,12 +136,12 @@ public sealed class JobVitalsTests : IDisposable
         internal Guard Server(IJobStore store)
         {
             Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + Owner.Did + "\"]},"
-                + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+                + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
             return new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
         }
 
         internal string Sign(string action, string arguments)
-            => Agent.Sign(action, "acme-dev", Job.CallResource(CardId, arguments), new SignOptions { ParentCredential = Card });
+            => Agent.Sign(action, "acme-dev", Job.CallResource(CardId, arguments), new SignOptions { PostQuantum = false, ParentCredential = Card });
 
         internal string At(Guard guard, string credential, string action, string arguments)
         {
@@ -208,7 +212,7 @@ public sealed class JobVitalsTests : IDisposable
         string card = made["card"]!.ToJsonString();
         string vitals = made["vitals"]!.GetValue<string>();
         Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + made["owner"]!.GetValue<string>() + "\"]},"
-            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+            + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         var guard = new Guard(policy, new GuardOptions
         {
             ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { },
@@ -217,7 +221,7 @@ public sealed class JobVitalsTests : IDisposable
         string cardId = made["card"]!["credentialSubject"]!["intent"]!["resource"]!.GetValue<string>()["job:".Length..];
         string RunTests()
         {
-            string credential = f.Agent.Sign("run_tests", "acme-dev", Job.CallResource(cardId, "{}"), new SignOptions { ParentCredential = card });
+            string credential = f.Agent.Sign("run_tests", "acme-dev", Job.CallResource(cardId, "{}"), new SignOptions { PostQuantum = false, ParentCredential = card });
             Decision d = guard.Check(credential, new Call("run_tests", Job.CallResource(cardId, "{}")) { Arguments = "{}" });
             return d.Allowed ? "allowed" : d.Code ?? d.Reason!;
         }
@@ -234,14 +238,14 @@ public sealed class JobVitalsTests : IDisposable
         // the agent after three. A guard with a key but no vitals store does not start.
         if (!CanRun()) return;
         Family f = NewFamily();
-        AgentIdentity watcher = AgentIdentity.Create();
+        AgentIdentity watcher = Alone();
         JsonObject made = f.Vitals.Send(new JsonObject { ["op"] = "watchedTries", ["guard"] = watcher.Did, ["n"] = 3 });
         JsonArray tries = made["tries"]!.AsArray();
         Assert.Equal(3, tries.Count);
         string vitals = made["vitals"]!.GetValue<string>();
         string agent = made["agent"]!.GetValue<string>();
         Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + made["owner"]!.GetValue<string>() + "\"]},"
-            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+            + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         Assert.Throws<PolicyException>(() => new Guard(policy, new GuardOptions
         {
             ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, Identity = watcher,
@@ -347,15 +351,15 @@ public sealed class JobVitalsTests : IDisposable
     public void TheLastLookDecides(string look, string expected)
     {
         var store = new TwoAnswers(look);
-        var owner = AgentIdentity.Create();
-        var agent = AgentIdentity.Create();
+        var owner = Alone();
+        var agent = Alone();
         string card = JobGuardTests.IssueCard(owner, agent.Did, Body, store.StoreId);
         string cardId = JobTesting.Text(JobTesting.Obj(card)["credentialSubject"]!["intent"]!["resource"])["job:".Length..];
         Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.Did + "\"]},"
-            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+            + "\"checks\":{\"revocation\":false},\"credential\":{\"requirePostQuantum\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         var guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = store });
         const string args = """{"customer_id":"C1"}""";
-        string credential = agent.Sign("crm_lookup", "acme-dev", Job.CallResource(cardId, args), new SignOptions { ParentCredential = card });
+        string credential = agent.Sign("crm_lookup", "acme-dev", Job.CallResource(cardId, args), new SignOptions { PostQuantum = false, ParentCredential = card });
         Decision d = guard.Check(credential, new Call("crm_lookup", Job.CallResource(cardId, args)) { Arguments = args });
         Assert.Equal(expected, d.Allowed ? "allowed" : d.Code ?? d.Reason);
         Assert.Equal((1, 1), (store.Counted, store.Looks));

@@ -2524,20 +2524,19 @@ ML-DSA-44 and SLH-DSA rest on different maths. If one turns out weaker than we t
 
 The cost is size: SLH-DSA adds about 10.5 KB to a credential.
 
-## Turning it on
+## It is already on
 
-- **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\`.
-- **TypeScript:** \`signer.signPostQuantum(...)\`.
-- **A new setup:** \`vouch onboard --post-quantum\`.
-- **From an identity in code:** \`agent.sign_post_quantum(action=..., target=..., resource=...)\` (new in 4.5.0). An identity with no post-quantum key gets one with \`agent.add_post_quantum_key()\`, and keeps the same DID. \`agent.add_post_quantum_key("slhdsa128-jcs-2024")\` adds the SLH-DSA key too.
+\`sign\` and \`delegate\` add both signatures, and verifiers expect both. A new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both.
 
-In every language, a new identity makes its ML-DSA-44 key with the Ed25519 one, and saves both (outside Python, new in the next release).
+- **An older identity** gets the key with \`agent.add_post_quantum_key()\`, and keeps the same DID.
+- **Ed25519 alone:** sign with \`post_quantum=False\`, and have the verifier pass \`require_post_quantum=False\`.
+- **A did:key signer:** the verifier pins its ML-DSA key next to the Ed25519 one.
 
 ## Grants and status lists too
 
 Everything one signer signs carries the same signatures: one for each key it publishes. That covers its calls, its grants and its status lists.
 
-A grant or a list that is missing one of those signatures is refused. So is one signed with a key the signer does not publish. So when you add a post-quantum key, keep this order: first sign your grants and your list with both keys (\`sign_status_list(lst, post_quantum=True)\`), then publish the new key.
+A grant or a list that is missing one of those signatures is refused. So is one signed with a key the signer does not publish. So when you add a post-quantum key, keep this order: first sign your grants and your list with both keys (the default), then publish the new key.
 
 ## The attack
 
@@ -2551,11 +2550,10 @@ A safe deposit box with two locks from two different makers. If a thief learns t
 
 ## Should every credential carry them?
 
-A credential grows from under 1 KB to about 4 KB with ML-DSA-44. Signing stays well under a millisecond. Your options:
+A credential grows from about 1 KB to about 4.5 KB with ML-DSA-44. Signing stays well under a millisecond. Your options:
 
-- **Everywhere.** The simplest. Check that your servers accept headers that large.
-- **Only for records that must last,** such as audit exports and grants.
-- **Required only at high-value endpoints,** with one line in the policy file. That line covers the credential itself, every grant in its chain, and the status lists it is checked against.
+- **Everywhere,** which is the default. Check that your servers accept headers that large.
+- **Ed25519 alone,** where size matters and the record need not last. Both sides have to say so.
 
 ## Signatures do not hide anything
 

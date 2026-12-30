@@ -107,10 +107,12 @@ export function readToolCall(toolCall: unknown): { name: string; args: Obj } | u
  * import { AgentIdentity, Guard, checkToolCall, policyFromObject } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * // The credential carries two signatures, so the pin names both keys.
+ * const pin = { ed25519: await agent.signer.getPublicKeyMultikey(), mldsa: agent.signer.publicKeyMLDSAMultikey() };
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'bookings',
- *   trust: { issuers: [agent.did] },
+ *   trust: { keys: { [agent.did]: pin } },
  *   rules: [{ did: agent.did, allow: [{ action: 'book_table', resource: '**' }] }],
  * }));
  * const toolCall = { function: { name: 'book_table', arguments: '{"city":"Oslo"}' } };

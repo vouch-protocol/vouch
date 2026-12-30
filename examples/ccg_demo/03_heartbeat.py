@@ -48,12 +48,24 @@ class Clock:
         self.now += timedelta(seconds=seconds)
 
 
+#: did -> both public keys, as a verifier has them pinned. A did:key names its
+#: Ed25519 key alone, and everything here is signed with an ML-DSA proof too.
+pins = {}
+
+
 def did_key_signer() -> Signer:
-    kp = generate_identity()
+    kp = generate_identity(post_quantum=True)
     raw = base64.urlsafe_b64decode(json.loads(kp.public_key_jwk)["x"] + "==")
-    return Signer(
-        private_key=kp.private_key_jwk, did="did:key:" + multikey.encode_ed25519_public(raw)
+    signer = Signer(
+        private_key=kp.private_key_jwk,
+        did="did:key:" + multikey.encode_ed25519_public(raw),
+        mldsa_keypair=kp.mldsa_keypair(),
     )
+    pins[signer.did] = {
+        "ed25519": signer.get_public_key_multikey(),
+        "mldsa": signer.public_key_mldsa_multikey(),
+    }
+    return signer
 
 
 def report(case: str, expected: str, actual: str, detail: str) -> None:
@@ -79,7 +91,10 @@ def check_call(credential, live_pass, tier, at, facts=None):
         {
             "version": 1,
             "target": intent["target"],
-            "trust": {"issuers": [credential["issuer"]]},
+            "trust": {
+                "issuers": [credential["issuer"]],
+                "keys": {did: pins[did] for did in (credential["issuer"], vitals_key.did)},
+            },
             "checks": {"revocation": False},
             "credential": {"maxLifetime": "12h"},
             "freshness": {"tiers": {tier: {"requireSession": True}}},

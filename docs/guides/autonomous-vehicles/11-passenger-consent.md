@@ -40,13 +40,15 @@ def new_signer() -> Signer:
     return Signer.from_keypair(generate_identity())
 ```
 
-**1. Bind the passenger's consent to one recording.** `verify_consent_token` checks the passenger's signature, that the token is for this capture and this car, and its window. `verify_consent_evidence` checks the car's signature and basis, recomputes the capture hash when you hand it the recording, and for explicit consent checks that every token verifies and matches a reference the evidence committed to.
+**1. Bind the passenger's consent to one recording.** `verify_consent_token` checks the passenger's signature, that the token is for this capture and this car, and its window. `verify_consent_evidence` checks the car's signature and basis, recomputes the capture hash when you hand it the recording, and for explicit consent checks that every token verifies and matches a reference the evidence committed to. Both checks now get the ML-DSA keys too.
 
 ```python
 car = new_signer()
 passenger = new_signer()  # the rider's app holds this key
 car_key = {car.did: car.get_public_key_multikey()}
 rider_key = {passenger.did: passenger.get_public_key_multikey()}
+# Each credential carries two proofs, Ed25519 and ML-DSA. A check needs both keys.
+mldsa_keys = {s.did: s.public_key_mldsa_multikey() for s in (car, passenger)}
 
 # 1. The cabin recording for ride 5521, and the rider's consent for it.
 cabin_clip = b"cabin camera, ride 5521"
@@ -59,7 +61,9 @@ token = build_consent_token(
     scope="cabin-safety-recording",
     valid_seconds=24 * 3600,
 )
-ok, _ = verify_consent_token(token, rider_key, capture_hash=clip_hash, robot_did=car.did)
+ok, _ = verify_consent_token(
+    token, rider_key, capture_hash=clip_hash, robot_did=car.did, mldsa_keys=mldsa_keys
+)
 print("1. rider's consent token verifies:", ok)
 
 evidence = build_consent_evidence(
@@ -70,14 +74,23 @@ evidence = build_consent_evidence(
     consent_tokens=[token],
 )
 ok, sub = verify_consent_evidence(
-    evidence, car_key, capture=cabin_clip, consent_tokens=[token], bystander_keys=rider_key
+    evidence,
+    car_key,
+    capture=cabin_clip,
+    consent_tokens=[token],
+    bystander_keys=rider_key,
+    mldsa_keys=mldsa_keys,
 )
 print("   car's consent evidence verifies:", ok, "| basis:", sub["basis"])
 
 # The operator tries to reuse the same consent for a different ride's footage.
 other_clip = b"cabin camera, ride 5530"
 ok, _ = verify_consent_token(
-    token, rider_key, capture_hash=hash_capture(other_clip), robot_did=car.did
+    token,
+    rider_key,
+    capture_hash=hash_capture(other_clip),
+    robot_did=car.did,
+    mldsa_keys=mldsa_keys,
 )
 print("   same token checked against another ride:", ok)
 reused = build_consent_evidence(
@@ -88,7 +101,12 @@ reused = build_consent_evidence(
     consent_tokens=[token],
 )
 ok, _ = verify_consent_evidence(
-    reused, car_key, capture=other_clip, consent_tokens=[token], bystander_keys=rider_key
+    reused,
+    car_key,
+    capture=other_clip,
+    consent_tokens=[token],
+    bystander_keys=rider_key,
+    mldsa_keys=mldsa_keys,
 )
 print("   evidence for another ride that cites this token:", ok)
 
@@ -99,6 +117,7 @@ ok, _ = verify_consent_evidence(
     capture=b"different footage",
     consent_tokens=[token],
     bystander_keys=rider_key,
+    mldsa_keys=mldsa_keys,
 )
 print("   evidence checked against swapped footage:", ok)
 ```
@@ -116,7 +135,7 @@ street_ev = build_consent_evidence(
     basis="redacted",
     redaction_hash=hash_capture(redacted),
 )
-ok, sub = verify_consent_evidence(street_ev, car_key, capture=street)
+ok, sub = verify_consent_evidence(street_ev, car_key, capture=street, mldsa_keys=mldsa_keys)
 print("2. street capture evidence verifies:", ok, "| basis:", sub["basis"])
 print("   stored copy is the redacted one:", sub["redactionHash"] == hash_capture(redacted))
 try:

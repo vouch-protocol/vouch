@@ -34,7 +34,7 @@
       "path": "init",
       "summary": "Generate a new agent identity (a did:key, or a did:web with --domain)",
       "description": "",
-      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--did DID] [--yes] [--no-passphrase]",
+      "usage": "vouch init [-h] [--domain DOMAIN] [--webvh DOMAIN] [--env] [--add-post-quantum-key] [--slh-dsa] [--post-quantum-suite SUITE] [--did DID] [--replace-old-identity] [--yes] [--no-passphrase]",
       "group": false,
       "source": "python",
       "options": [
@@ -92,11 +92,25 @@
             "--slh-dsa"
           ],
           "positional": false,
-          "help": "With --add-post-quantum-key: also add an SLH-DSA key (SLH-DSA-SHA2-128s, the hash-based signature of FIPS 205) in the #key-3 slot, next to the ML-DSA-44 key. Post-quantum credentials then carry a third proof, about 10 KB larger",
+          "help": "With --add-post-quantum-key: also add an SLH-DSA key (SLH-DSA-SHA2-128s, the hash-based signature of FIPS 205) in the #key-3 slot, next to the ML-DSA key. Post-quantum credentials then carry a third proof, about 10 KB larger",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged."
+          "useWhen": "Use it with --add-post-quantum-key when you want a third, hash-based signature next to the ML-DSA one. Credentials signed with post-quantum proofs then carry three proofs and are about 10 KB larger; ordinary signing is unchanged."
+        },
+        {
+          "name": "--post-quantum-suite SUITE",
+          "flags": [
+            "--post-quantum-suite"
+          ],
+          "positional": false,
+          "help": "The level of the new identity's ML-DSA key: mldsa44-jcs-2024 (ML-DSA-44, the default) or mldsa65-jcs-2024 (ML-DSA-65). Also for --add-post-quantum-key",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "mldsa44-jcs-2024",
+          "useWhen": "Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep the default, ML-DSA-44, which is smaller and faster to check.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--did DID",
@@ -104,11 +118,24 @@
             "--did"
           ],
           "positional": false,
-          "help": "With --add-post-quantum-key: the saved identity to add the key to. With --env: the saved identity to print. Any DID method",
+          "help": "With --add-post-quantum-key: the saved identity to add the key to. With --env: the saved identity to print. With --replace-old-identity: the identity to make again. Any DID method",
           "required": false,
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when you have saved more than one identity and need to say which one: to add the post-quantum key to it, or to print it with --env."
+        },
+        {
+          "name": "--replace-old-identity",
+          "flags": [
+            "--replace-old-identity"
+          ],
+          "positional": false,
+          "help": "Make again an identity saved by a Vouch Protocol version before 5.0, which this version cannot use. Its file is kept, renamed with .before-5.0 added. A did:key gets a new DID; a did:web (--domain or --did) keeps its DID with new keys",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when vouch init says your identity was made before Vouch Protocol 5.0. It keeps the old file with .before-5.0 added to its name and makes the identity again with both keys.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--yes, -y",
@@ -158,7 +185,7 @@
       "path": "whoami",
       "summary": "Print the DID of your saved identity, on one line",
       "description": "",
-      "usage": "vouch whoami [-h] [--did DID]",
+      "usage": "vouch whoami [-h] [--did DID] [--mldsa-key]",
       "group": false,
       "source": "python",
       "options": [
@@ -173,6 +200,19 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when you have saved several identities and want to confirm that one of them is really on this machine. It must be saved here, or the command fails."
+        },
+        {
+          "name": "--mldsa-key",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "Print the identity's ML-DSA public key instead, for a verifier to pin with --mldsa-key DID=KEY",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it when someone checks what you sign and needs your post-quantum key: a did:key names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -227,7 +267,7 @@
       "path": "did-document",
       "summary": "Print the DID document to host for your did:web identity",
       "description": "",
-      "usage": "vouch did-document [-h] [--did DID] [--post-quantum] [--out FILE]",
+      "usage": "vouch did-document [-h] [--did DID] [--post-quantum | --no-post-quantum] [--out FILE]",
       "group": false,
       "source": "python",
       "options": [
@@ -244,16 +284,18 @@
           "useWhen": "Use it when you have saved several identities and need the DID document for one of them. Without it the command uses VOUCH_DID, or the only saved identity."
         },
         {
-          "name": "--post-quantum",
+          "name": "--post-quantum, --no-post-quantum",
           "flags": [
-            "--post-quantum"
+            "--post-quantum",
+            "--no-post-quantum"
           ],
           "positional": false,
-          "help": "Also list the post-quantum key (#key-2). Verifiers then require a post-quantum proof on everything the DID signs, so use it when you sign with both proofs (for example a sidecar whose policy file sets signing.hybrid)",
+          "help": "List the post-quantum key as #key-2 (the default). Verifiers then require a post-quantum proof on everything the DID signs. --no-post-quantum leaves it out, and then verifiers need requirePostQuantum false for its credentials",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when you sign with both a classical and a post-quantum proof, for example a sidecar whose policy sets signing.hybrid. Verifiers then require both proofs on everything this DID signs, so list the key only when you really sign with it."
+          "useWhen": "The key is listed by default, and verifiers then require both proofs on everything this DID signs. Use --no-post-quantum only for a DID that signs with Ed25519 alone, such as one whose key sits in a cloud key service.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--out FILE",
@@ -326,7 +368,7 @@
       "path": "sign",
       "summary": "Sign a message or payload",
       "description": "",
-      "usage": "vouch sign [-h] [--json] [--key KEY] [--did DID] [--valid-for DURATION] [--header] [--parent FILE | --no-parent] message",
+      "usage": "vouch sign [-h] [--json] [--key KEY] [--did DID] [--valid-for DURATION] [--header] [--post-quantum | --no-post-quantum] [--parent FILE | --no-parent] message",
       "group": false,
       "source": "python",
       "options": [
@@ -400,6 +442,20 @@
           "useWhen": "Use it when you are sending the credential in an HTTP request. It prints the line with the Vouch-Credential: prefix, ready to paste into a curl call. It cannot be used when signing a grant under another grant, which outputs a list."
         },
         {
+          "name": "--post-quantum, --no-post-quantum",
+          "flags": [
+            "--post-quantum",
+            "--no-post-quantum"
+          ],
+          "positional": false,
+          "help": "Sign the credential with two proofs, Ed25519 and ML-DSA (the default). --no-post-quantum signs with Ed25519 alone; verifiers then need requirePostQuantum false",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Every credential carries both proofs by default. Use --no-post-quantum only when the key you sign with has no post-quantum key, and the verifier sets requirePostQuantum to false.",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "--parent FILE",
           "flags": [
             "--parent"
@@ -446,7 +502,7 @@
       "path": "delegate",
       "summary": "Grant another agent's DID part of what you may do",
       "description": "",
-      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--key KEY] [--did DID]",
+      "usage": "vouch delegate [-h] --to DID --action ACTION --resource RESOURCE [--target TARGET] [--parent FILE | --no-parent] [--valid-for DURATION] [--max-spend AMOUNT] [--status-list URL] [--new-list] [--out FILE] [--post-quantum | --no-post-quantum] [--key KEY] [--did DID]",
       "group": false,
       "source": "python",
       "options": [
@@ -583,6 +639,20 @@
           "useWhen": "Use it when you hand the grant over as a file, to a sub-agent's container or a teammate. Without it the grant is printed."
         },
         {
+          "name": "--post-quantum, --no-post-quantum",
+          "flags": [
+            "--post-quantum",
+            "--no-post-quantum"
+          ],
+          "positional": false,
+          "help": "Sign the grant with two proofs, Ed25519 and ML-DSA (the default). --no-post-quantum signs with Ed25519 alone; verifiers then need requirePostQuantum false",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Every grant carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and whoever checks the grant sets requirePostQuantum to false.",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "--key KEY",
           "flags": [
             "--key"
@@ -624,7 +694,7 @@
       "path": "bind",
       "summary": "Say which workspace your agent runs in, for a server that checks it",
       "description": "",
-      "usage": "vouch bind [-h] [--out FILE] [--valid-for DURATION] [--key KEY] [--did DID] CERTIFICATE",
+      "usage": "vouch bind [-h] [--out FILE] [--valid-for DURATION] [--key KEY] [--did DID] [--post-quantum | --no-post-quantum] CERTIFICATE",
       "group": false,
       "source": "python",
       "options": [
@@ -685,6 +755,20 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it when several identities are saved, to say which agent runs in the workspace."
+        },
+        {
+          "name": "--post-quantum, --no-post-quantum",
+          "flags": [
+            "--post-quantum",
+            "--no-post-quantum"
+          ],
+          "positional": false,
+          "help": "Sign the binding with two proofs, Ed25519 and ML-DSA (the default). --no-post-quantum signs with Ed25519 alone; verifiers then need requirePostQuantum false",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Every binding carries both proofs by default. Use --no-post-quantum only when your key has no post-quantum key, and the server that checks it sets requirePostQuantum to false.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -699,7 +783,7 @@
       "path": "verify",
       "summary": "Verify a Vouch Protocol credential",
       "description": "",
-      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--json] token",
+      "usage": "vouch verify [-h] [--key KEY] [--trust DID_OR_DOMAIN] [--policy FILE] [--did-log FILE] [--mldsa-key DID=KEY] [--json] token",
       "group": false,
       "source": "python",
       "options": [
@@ -759,6 +843,19 @@
           "repeatable": true,
           "takesValue": true,
           "useWhen": "Use it when you check a did:webvh identity that is not hosted yet, or while offline: read the log from a file instead of fetching it. The log is still checked."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable). A did:key names its Ed25519 key alone, so pin the other one here: the signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when a did:key signer's credential carries the post-quantum proof: its DID names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--json",
@@ -860,7 +957,7 @@
     {
       "path": "history",
       "summary": "Show one agent's history from local records, each one checked",
-      "description": "Merge everything kept locally about one agent DID into one timeline: the audit trail, the flight recorder, transparency log receipts, delegation grants it issued or received, and a heartbeat vitals service's revocations, sessions and equivocation proofs, plus live passes. Each record is checked (signature, hash chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. A record is verified only against a key you give (--key, --audit-head-key) or the agent's own did:key. History cannot tell that a post-quantum proof was expected unless you give the signer's ML-DSA-44 key (--key DID=mldsa44:MULTIKEY): without it, a post-quantum proof set is shown unverifiable, and one cut down to its Ed25519 proof reads as a plain signed record. With it, the proof set is checked whole and a grant, log entry or session opening from that signer with no post-quantum proof is FAILED. With no source named it reads the audit trail a guard writes here by default (vouch-audit.jsonl next to the policy file, or in this folder), ~/.vouch/logs/flight_recorder.log and the default vitals service data directory when they exist. Exit status 1 when any record failed its check.",
+      "description": "Merge everything kept locally about one agent DID into one timeline: the audit trail, the flight recorder, transparency log receipts, delegation grants it issued or received, and a heartbeat vitals service's revocations, sessions and equivocation proofs, plus live passes. Each record is checked (signature, hash chain under a signed head, or inclusion proof) and anything that fails is marked FAILED. A record is verified only against a key you give (--key, --audit-head-key) or the agent's own did:key. History cannot tell that a post-quantum proof was expected unless you give the signer's ML-DSA key (--key DID=mldsa:MULTIKEY): without it, a post-quantum proof set is shown unverifiable, and one cut down to its Ed25519 proof reads as a plain signed record. With it, the proof set is checked whole and a grant, log entry or session opening from that signer with no post-quantum proof is FAILED. With no source named it reads the audit trail a guard writes here by default (vouch-audit.jsonl next to the policy file, or in this folder), ~/.vouch/logs/flight_recorder.log and the default vitals service data directory when they exist. Exit status 1 when any record failed its check.",
       "usage": "vouch history [-h] [--audit-trail FILE] [--audit-head FILE] [--audit-head-key KEY] [--audit-head-signer DID] [--flight-recorder FILE] [--transparency FILE] [--grants PATH] [--vitals-dir DIR] [--live-passes PATH] [--key DID=KEY] [--log-key KEY] [--json] did",
       "group": false,
       "source": "python",
@@ -990,11 +1087,11 @@
             "--key"
           ],
           "positional": false,
-          "help": "The public key (Multikey or JWK) of a signer that is not a did:key; repeatable. DID=mldsa44:MULTIKEY gives a signer's ML-DSA-44 key (from its DID document), so its post-quantum proofs are checked and its records without one fail",
+          "help": "The public key (Multikey or JWK) of a signer that is not a did:key; repeatable. DID=mldsa:MULTIKEY gives a signer's ML-DSA key (from its DID document), so its post-quantum proofs are checked and its records without one fail",
           "required": false,
           "repeatable": true,
           "takesValue": true,
-          "useWhen": "Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a vitals service's live passes, or a signer that is not a did:key. Give DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one then fail."
+          "useWhen": "Use it to give the key of any signer you want counted: a grant from anyone other than the agent, a vitals service's live passes, or a signer that is not a did:key. Give DID=KEY. DID=mldsa:MULTIKEY adds its post-quantum key, and its records without one then fail."
         },
         {
           "name": "--log-key KEY",
@@ -1043,7 +1140,7 @@
       "path": "trust",
       "summary": "Trust a starting point for delegation chains, or list the trusted ones",
       "description": "",
-      "usage": "vouch trust [-h] [--policy FILE] [--yes] [root]",
+      "usage": "vouch trust [-h] [--mldsa-key DID=KEY] [--policy FILE] [--yes] [root]",
       "group": false,
       "source": "python",
       "options": [
@@ -1055,6 +1152,19 @@
           "required": false,
           "repeatable": false,
           "takesValue": true
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "Pin a did:key's ML-DSA public key, so its post-quantum proof can be checked (repeatable). The signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it when your server checks did:key callers: each one's post-quantum key is pinned in the policy, so their second proof can be checked. Pin the root and everyone under it; the policy must trust a root first.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--policy FILE",
@@ -1819,7 +1929,7 @@
       "path": "media verify",
       "summary": "Verify an image's Vouch Protocol signature",
       "description": "",
-      "usage": "vouch media verify [-h] [--json] [--c2pa] [--trust-anchors FILE] [--min-version {3.0,3.1,3.2}] image",
+      "usage": "vouch media verify [-h] [--json] [--c2pa] [--trust-anchors FILE] [--mldsa-key DID=KEY] [--min-version {3.0,3.1,3.2}] image",
       "group": false,
       "source": "python",
       "options": [
@@ -1867,6 +1977,19 @@
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it with --c2pa to say which CAs you trust. For local testing, pass the test CA that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real checks."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "With --c2pa: the signer's ML-DSA public key, to check the post-quantum proof of its identity with (repeatable). A did:key names its Ed25519 key alone: the signer prints the other one with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 key alone, and the identity carries a post-quantum proof. The signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--min-version {3.0,3.1,3.2}",
@@ -2146,7 +2269,7 @@
       "path": "root verify-chain",
       "summary": "Verify an agent identity against a pinned root DID",
       "description": "",
-      "usage": "vouch root verify-chain [-h] --identity IDENTITY --recognition RECOGNITION --root ROOT [--action ACTION] [--root-cred ROOT_CRED] [--action-required ACTION_REQUIRED]",
+      "usage": "vouch root verify-chain [-h] --identity IDENTITY --recognition RECOGNITION --root ROOT [--action ACTION] [--root-cred ROOT_CRED] [--action-required ACTION_REQUIRED] [--mldsa-key DID=KEY]",
       "group": false,
       "source": "python",
       "options": [
@@ -2222,6 +2345,19 @@
           "takesValue": true,
           "default": "issueAgentIdentity",
           "useWhen": "Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): the root's, the issuer's and the agent's. A did:key names its Ed25519 key alone. Each signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it for each did:key in the chain (the root, the issuer and the agent): its DID names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -2360,7 +2496,7 @@
       "path": "agent verify",
       "summary": "Verify a portable identity bundle against a pinned root DID",
       "description": "",
-      "usage": "vouch agent verify [-h] --bundle BUNDLE [--policy FILE] [--root ROOT] [--action-required ACTION_REQUIRED]",
+      "usage": "vouch agent verify [-h] --bundle BUNDLE [--policy FILE] [--root ROOT] [--action-required ACTION_REQUIRED] [--mldsa-key DID=KEY]",
       "group": false,
       "source": "python",
       "options": [
@@ -2412,6 +2548,19 @@
           "takesValue": true,
           "default": "issueAgentIdentity",
           "useWhen": "Use it when the issuer must be recognized for something other than issueAgentIdentity, which is the default."
+        },
+        {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "A signer's ML-DSA public key, to check its post-quantum proof with (repeatable): the root's, the issuer's and the agent's. A did:key names its Ed25519 key alone. Each signer prints it with vouch whoami --mldsa-key",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it for each did:key in the bundle whose post-quantum key your policy does not pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch whoami --mldsa-key.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [
@@ -3774,6 +3923,20 @@
           "useWhen": "Leave it off. This release refuses to start with it and prints why."
         },
         {
+          "name": "-hybrid",
+          "flags": [
+            "-hybrid"
+          ],
+          "positional": false,
+          "help": "Sign with both proofs, Ed25519 and ML-DSA (the default). -hybrid=false signs Ed25519 only, whatever the policy's signing.hybrid says",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "default": "true",
+          "useWhen": "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use -hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over signing.hybrid in the policy.",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "-policy file",
           "flags": [
             "-policy"
@@ -3899,7 +4062,7 @@
       "path": "vitals",
       "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
       "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--data-dir DATA_DIR]",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--counter] [--mldsa-key DID=KEY] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -4069,6 +4232,18 @@
           "useWhen": "Use it when the guards of one job run on different servers: each one counts the job card's limits here, so the whole family of agents shares one set. Start one vitals service for each job, and put the store id it prints in the card."
         },
         {
+          "name": "--mldsa-key DID=KEY",
+          "flags": [
+            "--mldsa-key"
+          ],
+          "positional": false,
+          "help": "With --counter: the ML-DSA public key of a --trusted-authority that owns job cards counted here (repeat for several). A did:key names its Ed25519 key alone; with this pin, that owner's cards, yeses, stops and reads must carry an ML-DSA proof under this key. The owner prints it with vouch whoami --mldsa-key. Calls under a card are counted only for an owner pinned this way, since helpers sign with Ed25519 alone",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses and stops signed with that very key count here. Give the key vouch whoami --mldsa-key prints for the owner."
+        },
+        {
           "name": "--data-dir DATA_DIR",
           "flags": [
             "--data-dir"
@@ -4099,7 +4274,7 @@
       "path": "onboard",
       "summary": "Guided six-step wizard to adopt Vouch Protocol (identity, allow-list, verifier, heartbeat)",
       "description": "",
-      "usage": "vouch onboard [-h] [--domain DOMAIN] [--tier TIER] [--lang {python,typescript,go}] [--out-dir OUT_DIR] [--resume] [--reset] [--non-interactive] [--quick] [--dry-run] [--no-passphrase] [--post-quantum]",
+      "usage": "vouch onboard [-h] [--domain DOMAIN] [--tier TIER] [--lang {python,typescript,go}] [--out-dir OUT_DIR] [--resume] [--reset] [--non-interactive] [--quick] [--dry-run] [--no-passphrase] [--post-quantum | --no-post-quantum]",
       "group": false,
       "source": "python",
       "options": [
@@ -4231,16 +4406,18 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "--post-quantum",
+          "name": "--post-quantum, --no-post-quantum",
           "flags": [
-            "--post-quantum"
+            "--post-quantum",
+            "--no-post-quantum"
           ],
           "positional": false,
-          "help": "Sign with both proofs: did.json lists the post-quantum key (#key-2) and vouch-policy.json sets signing.hybrid",
+          "help": "Sign with both proofs (the default): did.json lists the post-quantum key (#key-2) and the sidecar signs with both. --no-post-quantum leaves the key out and sets signing.hybrid to false",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when you want to sign with both proofs from the start. did.json lists the post-quantum key and vouch-policy.json sets signing.hybrid."
+          "useWhen": "Both proofs are the default: did.json lists the post-quantum key and the sidecar signs with both. Use --no-post-quantum only when every verifier you serve still checks Ed25519 alone.",
+          "newIn": "4.5.0"
         }
       ],
       "examples": [

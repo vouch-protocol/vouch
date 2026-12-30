@@ -192,7 +192,7 @@ AI agents are making real-world API calls with **ZERO cryptographic proof** of:
 - **Data Integrity proofs** (`eddsa-jcs-2022` cryptosuite, no JOSE/JWS dependency)
 - **Decentralized Identifiers** (`did:web`, `did:webvh`, `did:key`)
 - **Multikey verification methods** (algorithm-agnostic, post-quantum ready)
-- **Post-quantum profile** (optional proof set: `eddsa-jcs-2022` + `mldsa44-jcs-2024`, with `slhdsa128-jcs-2024` as a further optional proof)
+- **Post-quantum by default** (two proofs on every credential an agent signs: `eddsa-jcs-2022` + `mldsa44-jcs-2024`, with `slhdsa128-jcs-2024` as an optional third)
 - **Human-readable JSON** (proof attaches as a sibling object, no Base64-wrapped opaque payload)
 - **Framework-agnostic** (works with MCP, LangChain, CrewAI, AutoGPT, AutoGen, Vertex AI)
 - **Cross-language interop** (Python, TypeScript, Go, byte-identical canonical form)
@@ -243,7 +243,7 @@ flowchart TB
   subgraph CRYPTO["Cryptographic Proof"]
     JCS["JCS canonicalization (RFC 8785)"]
     DEFAULT["eddsa-jcs-2022<br/>(Ed25519, default)"]
-    PQ["mldsa44-jcs-2024<br/>(ML-DSA-44, optional second proof)"]
+    PQ["mldsa44-jcs-2024<br/>(ML-DSA-44, second proof, on by default)"]
   end
   IDENTITY --> FORMAT
   FORMAT --> CRYPTO
@@ -251,7 +251,7 @@ flowchart TB
   JCS --> PQ
 ```
 
-**Trust = Verifiable Credentials + Data Integrity + Decentralized Identifiers + Multikey, with an optional post-quantum proof set.** The same math that secures SSL/TLS, plus the standardized primitives that secure verifiable credentials elsewhere on the web, applied to AI agents.
+**Trust = Verifiable Credentials + Data Integrity + Decentralized Identifiers + Multikey, with a post-quantum proof set by default.** The same math that secures SSL/TLS, plus the standardized primitives that secure verifiable credentials elsewhere on the web, applied to AI agents.
 
 ---
 
@@ -850,33 +850,37 @@ Works with all major AI frameworks out-of-the-box:
 - **Reputation Scoring**: track agent behavior over time
 - **Revocation Registry**: revoke a single credential with a status list, or a whole DID with the registry
 - **Redis Caching**: production-scale verification, and one replay store shared by every replica (`VOUCH_REPLAY_STORE=redis://...`)
-- **Post-Quantum Profile**: an optional proof set carrying an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof for regulated deployments aligning with NIST CNSA 2.0 / NSM-10 migration timelines. An SLH-DSA proof (`slhdsa128-jcs-2024`, FIPS 205) can join the set, and a verifier can name the suites it requires with `credential.requireSuites` in its policy file
+- **Post-quantum by default**: every credential an agent signs or delegates carries an `eddsa-jcs-2022` proof and an `mldsa44-jcs-2024` proof, in line with NIST CNSA 2.0 / NSM-10 migration timelines. An SLH-DSA proof (`slhdsa128-jcs-2024`, FIPS 205) can join the set, ML-DSA-65 is an option, and a verifier can name the suites it requires with `credential.requireSuites` in its policy file
 
 ### Post-Quantum Example
 
+Both signatures are on by default, and there is nothing extra to install.
 
 ```python
-# Optional profile, bundled with `pip install vouch-protocol`
-credential = signer.sign_post_quantum(
+import vouch
+from vouch import Signer, generate_identity
+
+keys = generate_identity("agent.example.com")
+signer = Signer.from_keypair(keys)   # carries both keys
+credential = signer.sign(
   action='submit_clinical_finding',
   target='trial:NCT00000001',
   resource='https://fda-submissions.example.com/api/findings',
 )
 # The credential's `proof` is an array of independent Data Integrity proofs
-# over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024, plus
-# slhdsa128-jcs-2024 when the signer holds an SLH-DSA key.
-# Verification REQUIRES every one to validate.
+# over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024.
+# Every one has to validate.
 
-# A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44
-# key too, and name the did:key: a did:key counts only when you pin or list
-# it. A did:web DID lists its ML-DSA-44 key in its DID document instead
-# (`vouch did-document --post-quantum`).
+# A verifier needs both public keys. A did:web DID lists them in its DID
+# document (`vouch did-document`). For a local check, pass them:
 ok, passport = vouch.verify(
   credential,
-  trusted_root=[signer.did],
-  mldsa44_public_key=signer.public_key_mldsa44(),
+  public_key=keys.public_key_jwk,
+  mldsa_public_key=signer.public_key_mldsa(),
 )
 ```
+
+For Ed25519 alone, sign with `post_quantum=False`, and have the verifier pass `require_post_quantum=False`.
 
 ---
 

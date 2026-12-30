@@ -19,8 +19,12 @@ public class LimitGovernorTests
         JsonElement p = _v.GetProperty("people").GetProperty(name);
         string did = p.GetProperty("did").GetString()!;
         return AgentIdentity.Load(did, Convert.ToBase64String(Convert.FromHexString(p.GetProperty("seed").GetString()!)),
-            Convert.ToBase64String(Multikey.Decode(did["did:key:".Length..]).PublicKey));
+                Convert.ToBase64String(Multikey.Decode(did["did:key:".Length..]).PublicKey))
+            .WithMldsaKeys(p.GetProperty("mldsaSecretKey").GetString()!, p.GetProperty("mldsaPublicKey").GetString()!);
     }
+
+    // The vector's pins: each person's Ed25519 and ML-DSA keys, as trust.keys.
+    private string Pins => _v.GetProperty("pins").GetRawText();
 
     private Guard NewGuard(Policy policy) => new(policy, new GuardOptions
     {
@@ -31,7 +35,7 @@ public class LimitGovernorTests
     });
 
     private Guard ToolGuard() => NewGuard(Governor.ToolPolicy(Person("owner").Did, "bank-tool",
-        new Dictionary<string, string> { ["send_email"] = "routine", ["transfer"] = "routine" }));
+        new Dictionary<string, string> { ["send_email"] = "routine", ["transfer"] = "routine" }, Pins));
 
     private static string? Text(JsonElement e, string name)
         => e.TryGetProperty(name, out JsonElement v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
@@ -107,7 +111,7 @@ public class LimitGovernorTests
         AgentIdentity owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
         _now = Time(c.GetProperty("now"));
 
-        var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did)), owner.Did) { WorkerDid = worker.Did };
+        var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did, keysJson: Pins)), owner.Did) { WorkerDid = worker.Did };
         const string words = "Pay 1200 to LANDLORD-7, then email ana@example.com that the rent is paid.";
         string signed = Governor.SignOwnerRequest(owner, words, governor.Did, 300, _now);
         string assignment = levels.Assign("{\"owner_policy\":" + JsonSerializer.Serialize(words) + ",\"owner_signature\":{\"credential\":" + signed + "}}");
@@ -127,6 +131,7 @@ public class LimitGovernorTests
         Assert.Throws<VouchException>(() => Sign("""{"to_account":"LANDLORD-7","amount":1201}"""));
         var check = new TaskGrantGuard(ToolGuard(), governor.Did);
         string call = Sign(arguments);
+        Assert.Equal(2, JsonDocument.Parse(call).RootElement.GetProperty("proof").GetArrayLength());
         Assert.False(check.Check(call, "transfer", """{"to_account":"EVE","amount":1200}""").Allowed);
         Decision first = check.Check(call, "transfer", arguments);
         Assert.True(first.Allowed, $"{first.Reason} {first.Detail}");
@@ -160,7 +165,7 @@ public class LimitGovernorTests
         long epoch = epochs.Start(worker.Did);
 
         const string words = "Pay 1200 to LANDLORD-7, then email ana@example.com that the rent is paid.";
-        var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did)), owner.Did) { WorkerDid = worker.Did };
+        var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did, keysJson: Pins)), owner.Did) { WorkerDid = worker.Did };
         string signed = Governor.SignOwnerRequest(owner, words, governor.Did, 300, _now);
         string assignment = levels.Assign("{\"owner_policy\":" + JsonSerializer.Serialize(words) + ",\"owner_signature\":{\"credential\":" + signed + "}}");
         // The standing grant of the vector has its own dates, so the check runs at those.

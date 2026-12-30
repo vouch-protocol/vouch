@@ -85,6 +85,9 @@ print("=" * 60)
 # A did:key identity kept in memory (nothing is hosted).
 agent = vouch.AgentIdentity(persist=False)
 print(f"\n   Agent Identity: {agent.did[:50]}...")
+# A did:key names only the Ed25519 key, so a verifier is also given the
+# agent's ML-DSA key, for the post-quantum proof each credential carries.
+agent_mldsa_key = agent.signer.public_key_mldsa_multikey()
 
 
 def sign_function_call(signer, call):
@@ -110,7 +113,9 @@ for call in function_calls:
 # accepts until it expires, so the same credential is never accepted twice.
 print("\n   Verify function call audit trail:\n")
 for credential in signed_calls[:2]:
-    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
+    is_valid, passport = vouch.verify(
+        credential, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+    )
     if is_valid and passport:
         args = passport.intent.get("args", {})
         print(f"   OK {passport.action}({json.dumps(args)}), signed by {passport.issuer[:30]}...")
@@ -127,7 +132,9 @@ print("=" * 60)
 order = signed_calls[2]
 
 # First submission: accepted
-is_valid, passport = vouch.verify(order, public_key=agent.public_key_jwk)
+is_valid, passport = vouch.verify(
+    order, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+)
 if is_valid and passport:
     print("\n   First submission of the place_order credential:")
     print(f"   Valid? {is_valid}")
@@ -137,7 +144,7 @@ if is_valid and passport:
 
 # Replay attempt: the same credential submitted again
 print("\n   Attacker replays the same credential...")
-outcome = vouch.verify(order, public_key=agent.public_key_jwk)
+outcome = vouch.verify(order, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key)
 print(f"   Valid? {outcome[0]} ({outcome.reason})")
 print("   REPLAY REJECTED - this exact credential was already accepted")
 print("   The attacker's 9 replay attempts are all blocked.")
@@ -148,7 +155,9 @@ print("\n   For comparison, a new legitimate order:")
 new_order = sign_function_call(agent, function_calls[2])
 print(f"   New credential id: {new_order['id']}")
 print(f"   Old credential id: {order['id']}")
-is_valid, _ = vouch.verify(new_order, public_key=agent.public_key_jwk)
+is_valid, _ = vouch.verify(
+    new_order, public_key=agent.public_key_jwk, mldsa_public_key=agent_mldsa_key
+)
 print(f"   Different credentials? {new_order['id'] != order['id']}, new one accepted: {is_valid}")
 
 print("""

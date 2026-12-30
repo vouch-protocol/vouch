@@ -30,7 +30,7 @@ closed major gaps**:
   and folder `where` rules with path traversal refusal, shared locked counters
   across parallel helper trees (`Calls`, `Different`, `Total`), one-time
   ask-first approvals (`VouchApproval`), owner-signed cascading stops
-  (`sign_stop`), dual Ed25519 + ML-DSA-44 proofs, and strict ceiling/floor
+  (`sign_stop`), dual Ed25519 + ML-DSA proofs, and strict ceiling/floor
   delegation limit rules with currency matching (PR `#659`).
 
 The two specifications now complement each other cleanly rather than competing
@@ -80,7 +80,7 @@ on the same narrow layer.
 4. **Human step-up approvals, offline edge shares, and post-quantum proofs.**
    Vouch Protocol supports `ask: true` one-time approvals, split shares across
    disconnected devices (`test-vectors/job/edge.json`), SPIRE workload
-   certificates across 8 SDKs, and dual Ed25519 + ML-DSA-44 proofs.
+   certificates across 8 SDKs, and dual Ed25519 + ML-DSA proofs.
 
 ## How they compose in code today
 

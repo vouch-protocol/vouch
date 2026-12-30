@@ -45,8 +45,9 @@ from vouch.heartbeat.trust import evaluate_trust
 
 
 def ident(domain: str) -> tuple[object, Signer]:
+    # Both keys, Ed25519 and ML-DSA (post-quantum), go to the signer.
     kp = generate_identity(domain=domain)
-    return kp, Signer(private_key=kp.private_key_jwk, did=kp.did)
+    return kp, Signer.from_keypair(kp)
 
 
 def step(n: int, tool: str, line: str) -> None:

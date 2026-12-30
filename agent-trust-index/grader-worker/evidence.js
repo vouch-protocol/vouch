@@ -46,7 +46,7 @@ export const KEY_FORMATS = {
     { name: "P-384", base: "z", codec: 0x1201, length: 49, compressed: true },
     { name: "secp256k1", base: "z", codec: 0xe7, length: 33, compressed: true },
     { name: "RSA", base: "z", codec: 0x1205, rsa: true },
-    { name: "ML-DSA-44", base: "z", codec: 0x1210, length: 1312 },
+    { name: "ML-DSA-44", base: "u", codec: 0x1210, length: 1312 },
     { name: "SLH-DSA-SHA2-128s", base: "u", codec: 0x1220, length: 32 },
   ],
   // The private-key multicodecs, first and last: every code from ed25519-priv
@@ -569,14 +569,19 @@ export function identitySignals(did, document) {
 
 function mldsa44Claim(vm) {
   const mb = vm.publicKeyMultibase;
-  if (vm.type === "Multikey" && typeof mb === "string" && mb.startsWith("z")) {
-    const raw = b58decode(mb.slice(1));
+  if (vm.type === "Multikey" && typeof mb === "string" && mb.startsWith("u")) {
+    const raw = b64urlDecode(mb.slice(1));
     if (raw && startsWith(raw, MLDSA44_PUB_PREFIX)) {
       const size = raw.length - 2;
       return [
         size === MLDSA44_PUBLIC_KEY_LENGTH,
         `is malformed (${size} bytes, expected ${MLDSA44_PUBLIC_KEY_LENGTH})`,
       ];
+    }
+  } else if (vm.type === "Multikey" && typeof mb === "string" && mb.startsWith("z")) {
+    const raw = b58decode(mb.slice(1));
+    if (raw && startsWith(raw, MLDSA44_PUB_PREFIX)) {
+      return [false, "is written in base58btc (z), write it in base64url (u)"];
     }
   }
   const jwk = vm.publicKeyJwk;

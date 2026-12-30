@@ -22,10 +22,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AgentIdentity } from '../src/agent';
 import { buildProof, hashData } from '../src/data-integrity';
-import { buildDualProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
+import { buildDualProof, generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 import { buildCompositeProof } from './composite-helper';
 import { didWebToUrl } from '../src/did-resolve';
-import { b58encode, encodeEd25519Public, encodeMLDSA44Public } from '../src/multikey';
+import { b58encode, encodeEd25519Public, encodeMLDSAPublic } from '../src/multikey';
 import { DEFAULT_REPLAY_STORE_ENTRIES, MemoryReplayStore, ReplayStoreError } from '../src/replay';
 import { buildStatusListCredential, buildStatusListEntry, StatusList } from '../src/status-list';
 import { ProtocolTimeError } from '../src/timefmt';
@@ -263,12 +263,12 @@ describe('did:web keys come from the DID document', () => {
   });
 
   it('when the document publishes an ML-DSA-44 key, a single classical proof is refused', async () => {
-    const ml = generateMLDSA44KeyPair();
+    const ml = generateMLDSAKeyPair();
     const doc = {
       id: did,
       verificationMethod: [
         method,
-        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: encodeMLDSA44Public(ml.publicKey) },
+        { id: `${did}#key-2`, type: 'Multikey', controller: did, publicKeyMultibase: encodeMLDSAPublic(ml.publicKey) },
       ],
       assertionMethod: [vm, `${did}#key-2`],
     };
@@ -276,7 +276,7 @@ describe('did:web keys come from the DID document', () => {
     const base = unsigned(did);
     const set = { ...base, proof: buildDualProof(base, {
       ed25519PrivateKey: k.priv,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       ed25519VerificationMethod: vm,
       created: new Date(FROM),
     }) };
@@ -382,12 +382,12 @@ describe('proof binding and credential shape', () => {
 
 describe('post-quantum shapes and the one-line verify', () => {
   const k = newKey();
-  const ml = generateMLDSA44KeyPair();
+  const ml = generateMLDSAKeyPair();
   const vm = `${k.didKey}#key-1`;
   const base = unsigned(k.didKey);
   const set = { ...base, proof: buildDualProof(base, {
     ed25519PrivateKey: k.priv,
-    mldsa44SecretKey: ml.secretKey,
+    mldsaSecretKey: ml.secretKey,
     ed25519VerificationMethod: vm,
     created: new Date(FROM),
   }) };
@@ -397,11 +397,11 @@ describe('post-quantum shapes and the one-line verify', () => {
     // composite proof here carries two valid signatures.
     const composite = { ...base, proof: buildCompositeProof(base, {
       ed25519PrivateKey: k.priv,
-      mldsa44SecretKey: ml.secretKey,
+      mldsaSecretKey: ml.secretKey,
       verificationMethod: vm,
       created: new Date(FROM),
     }) };
-    const withMl = await Verifier.verify(composite, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey });
+    const withMl = await Verifier.verify(composite, k.multikey, 30, { ...offline, mldsaPublicKey: ml.publicKey });
     expect(withMl.valid).toBe(false);
     expect(withMl.reason).toBe('a proof uses an unsupported cryptosuite');
     const withoutMl = await Verifier.verify(composite, k.multikey, 30, offline);
@@ -412,23 +412,23 @@ describe('post-quantum shapes and the one-line verify', () => {
   it('checks the ML-DSA proof type exactly', async () => {
     const bad = JSON.parse(JSON.stringify(set));
     bad.proof[1].type = 'BogusProof';
-    expect((await Verifier.verify(bad, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).valid).toBe(false);
+    expect((await Verifier.verify(bad, k.multikey, 30, { ...offline, mldsaPublicKey: ml.publicKey })).valid).toBe(false);
   });
 
   it('refuses a set with an extra member', async () => {
     const extra = JSON.parse(JSON.stringify(set));
     extra.proof.push({ ...extra.proof[0] });
-    expect((await Verifier.verify(extra, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).reason).toBe(
+    expect((await Verifier.verify(extra, k.multikey, 30, { ...offline, mldsaPublicKey: ml.publicKey })).reason).toBe(
       'a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries'
     );
   });
 
-  it('verify() forwards mldsa44PublicKey: a set stripped to its classical proof is refused', async () => {
+  it('verify() forwards mldsaPublicKey: a set stripped to its classical proof is refused', async () => {
     const o = { ...offline, replayStore: false as const };
-    expect((await verify(set, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey })).valid).toBe(true);
+    expect((await verify(set, k.multikey, { ...o, mldsaPublicKey: ml.publicKey })).valid).toBe(true);
     const stripped = { ...base, proof: (set.proof as unknown[])[0] };
     expect((await verify(stripped, k.multikey, o)).valid).toBe(true);
-    const r = await verify(stripped, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey });
+    const r = await verify(stripped, k.multikey, { ...o, mldsaPublicKey: ml.publicKey });
     expect(r.valid).toBe(false);
     expect(r.reason).toBe('a post-quantum proof is required');
   });

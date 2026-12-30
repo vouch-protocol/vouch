@@ -98,7 +98,7 @@ func (e lateEpochs) Epoch(string) (int64, bool, error) { e.lookUp(); return 3, t
 
 type latePeer struct{ *lateClock }
 
-func (p latePeer) Refusal(string, string, any, ed25519.PublicKey, time.Time) string {
+func (p latePeer) Refusal(string, string, any, PeerKeys, time.Time) string {
 	p.lookUp()
 	return ""
 }
@@ -219,7 +219,7 @@ func TestTheGuardRefusesACredentialThatEndedWhileItsStatusListCame(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -697,6 +697,8 @@ func TestAnIdentityThatEndsDuringTheWalkIsRefused(t *testing.T) {
 		result, err := WalkRootOfTrust(map[string]any{
 			"op": "verifyChain", "identity": ident, "recognized": rec, "trustedRoot": root.DID(),
 			"requiredAction": ActionIssueAgentIdentity, "clockSkewSeconds": int64(lateSkew / time.Second), "hasAction": true,
+			// The credentials here carry the Ed25519 proof alone.
+			"requirePostQuantum": false,
 		}, nil, func() (bool, string) { c.lookUp(); return true, agent.DID() })
 		if err != nil {
 			t.Fatal(err)

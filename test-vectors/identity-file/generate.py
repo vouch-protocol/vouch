@@ -43,6 +43,7 @@ LEGACY_PASSPHRASE = "legacy test passphrase"
 DID = "did:web:python.example"
 SLH_DID = "did:web:slh.python.example"
 BOTH_DID = "did:web:both.python.example"
+ML_DID = "did:web:ml.python.example"
 
 #: The words for a file that names another DID than the one asked for. The
 #: check comes right after the file is read as JSON.
@@ -82,10 +83,10 @@ def keys_of(pair: Any) -> Dict[str, Any]:
         "ed25519Seed": _b64(seed),
         "ed25519PublicKey": _b64(_strict_b64url(x)),
     }
-    ml = pair.mldsa44_keypair()
+    ml = pair.mldsa_keypair()
     if ml is not None:
-        out["mldsa44SecretKey"] = _b64(ml[1])
-        out["mldsa44PublicKey"] = _b64(ml[0])
+        out["mldsaSecretKey"] = _b64(ml[1])
+        out["mldsaPublicKey"] = _b64(ml[0])
     slh = pair.slhdsa128_keypair()
     if slh is not None:
         out["slhdsa128SecretKey"] = _b64(slh[1])
@@ -100,7 +101,7 @@ def pair_of(keys: Dict[str, Any]) -> Any:
     from vouch.crypto import multikey
     from vouch.keys import (
         MLDSA44,
-        MLDSA44_KEY_ID,
+        MLDSA_KEY_ID,
         SLHDSA128,
         SLHDSA128_KEY_ID,
         KeyPair,
@@ -110,15 +111,13 @@ def pair_of(keys: Dict[str, Any]) -> Any:
 
     private_jwk, public_jwk = _ed25519_jwk_pair(base64.b64decode(keys["ed25519Seed"]))
     rows = []
-    if "mldsa44SecretKey" in keys:
+    if "mldsaSecretKey" in keys:
         rows.append(
             StoredKey(
-                id=MLDSA44_KEY_ID,
+                id=MLDSA_KEY_ID,
                 alg=MLDSA44,
-                public_key=multikey.encode_mldsa44_public(
-                    base64.b64decode(keys["mldsa44PublicKey"])
-                ),
-                private_key=base64.b64decode(keys["mldsa44SecretKey"]),
+                public_key=multikey.encode_mldsa_public(base64.b64decode(keys["mldsaPublicKey"])),
+                private_key=base64.b64decode(keys["mldsaSecretKey"]),
             )
         )
     if "slhdsa128SecretKey" in keys:
@@ -222,14 +221,20 @@ def _saved(pair: Any, passphrase: Optional[str]) -> str:
 
 
 def new_bases() -> Dict[str, Dict[str, Any]]:
-    """Saved files with new keys, for the SLH-DSA cases."""
+    """Saved files with new keys, for the ML-DSA and SLH-DSA cases. The
+    ML-DSA one is Python's own, so the key file and seal cases start from a
+    file written in the current form whatever the committed files of the
+    other languages hold."""
     from vouch.keys import generate_identity, new_slhdsa128_key
+
+    ml = generate_identity("ml.python.example")
 
     slh = generate_identity("slh.python.example")
     slh.additional_keys.append(new_slhdsa128_key())
     both = generate_identity("both.python.example", post_quantum=True)
     both.additional_keys.append(new_slhdsa128_key())
     return {
+        "unlocked-ml": {"text": _saved(ml, None), "did": ML_DID, "passphrase": None},
         "unlocked-slh": {"text": _saved(slh, None), "did": SLH_DID, "passphrase": None},
         "locked-slh": {
             "text": _saved(slh, WIDE_PASSPHRASE),
@@ -696,8 +701,8 @@ def build_key_file_cases(identities: Dict[str, Dict[str, Any]]) -> Dict[str, Lis
 def identities_from(bases: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
     both = open_file(bases["unlocked-both"]["text"].encode(), BOTH_DID, None)["keys"]
     slh = open_file(bases["unlocked-slh"]["text"].encode(), SLH_DID, None)["keys"]
-    ml = open_file(bases["unlocked"]["text"].encode(), DID, None)["keys"]
-    plain = {k: v for k, v in ml.items() if not k.startswith("mldsa44")}
+    ml = open_file(bases["unlocked-ml"]["text"].encode(), ML_DID, None)["keys"]
+    plain = {k: v for k, v in ml.items() if not k.startswith("mldsa")}
     did_key = dict(
         plain, did="did:key:" + _ed25519_multikey(base64.b64decode(plain["ed25519PublicKey"]))
     )

@@ -118,8 +118,8 @@ export default function ExtensionDemoPage() {
                 <pre className={BLOCK_CLASS}>{CREDENTIAL_EXAMPLE}</pre>
                 <p className="footnote">
                     Standards-aligned: the credential is human-readable JSON. The proof attaches as a sibling object,
-                    not as a Base64-wrapped opaque payload. Optionally upgradable to a hybrid Ed25519 + ML-DSA-44
-                    post-quantum signature.
+                    not as a Base64-wrapped opaque payload. By default a second, post-quantum proof (ML-DSA-44) sits next
+                    to the Ed25519 one.
                 </p>
             </DocSection>
 

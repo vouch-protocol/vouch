@@ -22,6 +22,7 @@
 #include <thread>
 #include <vector>
 
+#include "pinned_keys.hpp"
 #include "vouch_guard.hpp"
 
 namespace fs = std::filesystem;
@@ -91,6 +92,12 @@ extern "C" char* vouch_guard_audit(const char* request, char** err) {
 }
 
 static std::string fn_of(const Json& request) { return request.at("fn").as_text(); }
+
+// Rules that pin these agents' keys, both of them.
+static vouch::Rules pinning(const std::string& target, const std::vector<const vouch::AgentIdentity*>& agents) {
+  return vouch::Rules::from_json("{\"version\":1,\"target\":\"" + target + "\",\"trust\":{\"keys\":" +
+                                 pinned_keys(agents) + "},\"rules\":[]}");
+}
 
 // A policy the scripted core says is good.
 static std::string loaded(const std::string& store = "memory", const std::string& budget = "10s",
@@ -1536,7 +1543,12 @@ static void test_real_guard() {
   }
 
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
-  const vouch::Guard gate(vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**"));
+  // With no ML-DSA key pinned, the default asks for a proof it cannot check.
+  check(vouch::Guard(vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**"))
+                .check(agent.sign("read_customer", "crm", "customers/7"), vouch::Call("read_customer", "customers/7"))
+                .reason() == vouch::REASON_DID_NOT_VERIFY,
+        "a did:key agent with no ML-DSA key pinned is refused");
+  const vouch::Guard gate(pinning("crm", {&agent}).issuers({agent.did()}).allow("read_customer", "customers/**"));
   const vouch::Call call("read_customer", "customers/7");
   const std::string good = agent.sign("read_customer", "crm", "customers/7");
   const vouch::Decision first = gate.check(good, call);
@@ -1556,8 +1568,8 @@ static void test_real_guard() {
 
   // This server's own revoked list, by the name the policy gives it.
   const Folder folder;
-  const std::string text = "{\"version\":1,\"target\":\"crm\",\"trust\":{\"issuers\":[\"" + agent.did() +
-                           "\"]},\"checks\":{\"revokedList\":\"mine.json\"},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":"
+  const std::string text = "{\"version\":1,\"target\":\"crm\",\"trust\":{\"keys\":" + pinned_keys({&agent}) +
+                           ",\"issuers\":[\"" + agent.did() + "\"]},\"checks\":{\"revokedList\":\"mine.json\"},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":"
                            "\"read_customer\",\"resource\":\"customers/**\"}]}]}";
   const std::string file = folder.write("vouch-policy.json", text);
   check(!thrown<vouch::PolicyError>([&] { vouch::Guard none(vouch::Policy::load(file)); }).empty(), "a named list must be there");
@@ -1837,6 +1849,8 @@ static void test_telemetry_vector(const Json& vector) {
       request.set("now", given.at("now"));
       const Json* roots = given.find("trustedRoot");
       if (roots != nullptr && !roots->is_null()) request.set("trustedRoot", *roots);
+      const Json* required = given.find("requirePostQuantum");
+      if (required != nullptr) request.set("requirePostQuantum", *required);
       const std::string answer = vouch::verify_decision(request.dump());
       const Json said = Json::parse(answer);
       std::string decision = answer;
@@ -1895,7 +1909,7 @@ static void test_telemetry_vector(const Json& vector) {
 static void test_extras() {
   policy_script = guard_script = nullptr;
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
-  const vouch::Rules rules = vouch::Rules("crm").issuers({agent.did()}).allow("read_customer", "customers/**");
+  const vouch::Rules rules = pinning("crm", {&agent}).issuers({agent.did()}).allow("read_customer", "customers/**");
   const vouch::Call call("read_customer", "customers/7");
   const auto signed_now = [&] { return agent.sign("read_customer", "crm", "customers/7"); };
 
@@ -1944,7 +1958,7 @@ static void test_extras() {
   check(!plain.check_openai_tool_call(tool, stranger.sign("read_customer", "crm", "customers/7"), "customers/{id}"),
         "another key");
 
-  const vouch::Rules graph = vouch::Rules("crm").issuers({agent.did()}).allow("hasura.request", "graphql/orders");
+  const vouch::Rules graph = pinning("crm", {&agent}).issuers({agent.did()}).allow("hasura.request", "graphql/orders");
   const vouch::HasuraWebhook webhook(vouch::Guard(graph), "graphql/orders");
   const std::string good = agent.sign("hasura.request", "crm", "graphql/orders");
   std::string changed = good;

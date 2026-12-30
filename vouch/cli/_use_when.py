@@ -56,12 +56,21 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--slh-dsa": (
             "Use it with --add-post-quantum-key when you want a third, hash-based signature next "
-            "to the ML-DSA-44 one. Credentials signed with post-quantum proofs then carry three "
+            "to the ML-DSA one. Credentials signed with post-quantum proofs then carry three "
             "proofs and are about 10 KB larger; ordinary signing is unchanged."
+        ),
+        "--post-quantum-suite SUITE": (
+            "Use it when a rule you follow asks for the stronger ML-DSA-65 key. Most people keep "
+            "the default, ML-DSA-44, which is smaller and faster to check."
         ),
         "--did DID": (
             "Use it when you have saved more than one identity and need to say which one: to add "
             "the post-quantum key to it, or to print it with --env."
+        ),
+        "--replace-old-identity": (
+            "Use it when vouch init says your identity was made before Vouch Protocol 5.0. It "
+            "keeps the old file with .before-5.0 added to its name and makes the identity again "
+            "with both keys."
         ),
         "--yes, -y": (
             "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It "
@@ -79,16 +88,20 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you have saved several identities and want to confirm that one of them "
             "is really on this machine. It must be saved here, or the command fails."
         ),
+        "--mldsa-key": (
+            "Use it when someone checks what you sign and needs your post-quantum key: a did:key "
+            "names the Ed25519 key alone. Send them what it prints, for --mldsa-key DID=KEY."
+        ),
     },
     "did-document": {
         "--did DID": (
             "Use it when you have saved several identities and need the DID document for one of "
             "them. Without it the command uses VOUCH_DID, or the only saved identity."
         ),
-        "--post-quantum": (
-            "Use it when you sign with both a classical and a post-quantum proof, for example a "
-            "sidecar whose policy sets signing.hybrid. Verifiers then require both proofs on "
-            "everything this DID signs, so list the key only when you really sign with it."
+        "--post-quantum, --no-post-quantum": (
+            "The key is listed by default, and verifiers then require both proofs on everything "
+            "this DID signs. Use --no-post-quantum only for a DID that signs with Ed25519 alone, "
+            "such as one whose key sits in a cloud key service."
         ),
         "--out FILE": (
             "Use it when you are about to upload the file: write did.json here, then put it at "
@@ -134,6 +147,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--no-parent": (
             "Use it when VOUCH_GRANT is set and this one signature is not under that grant, such "
             "as a statement you make for yourself."
+        ),
+        "--post-quantum, --no-post-quantum": (
+            "Every credential carries both proofs by default. Use --no-post-quantum only when the "
+            "key you sign with has no post-quantum key, and the verifier sets requirePostQuantum "
+            "to false."
         ),
     },
     "delegate": {
@@ -187,6 +205,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when you hand the grant over as a file, to a sub-agent's container or a "
             "teammate. Without it the grant is printed."
         ),
+        "--post-quantum, --no-post-quantum": (
+            "Every grant carries both proofs by default. Use --no-post-quantum only when your key "
+            "has no post-quantum key, and whoever checks the grant sets requirePostQuantum to "
+            "false."
+        ),
         "--key KEY": _KEY_FORMS,
         "--did DID": (
             "Use it when you have saved several identities and want the grant to come from one of"
@@ -207,6 +230,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
         "--did DID": (
             "Use it when several identities are saved, to say which agent runs in the workspace."
+        ),
+        "--post-quantum, --no-post-quantum": (
+            "Every binding carries both proofs by default. Use --no-post-quantum only when your "
+            "key has no post-quantum key, and the server that checks it sets requirePostQuantum "
+            "to false."
         ),
     },
     "audit export": {
@@ -238,6 +266,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--did-log FILE": (
             "Use it when you check a did:webvh identity that is not hosted yet, or while offline:"
             " read the log from a file instead of fetching it. The log is still checked."
+        ),
+        "--mldsa-key DID=KEY": (
+            "Use it when a did:key signer's credential carries the post-quantum proof: its DID "
+            "names the Ed25519 key alone. Repeat it for each signer in a chain. The signer prints "
+            "KEY with vouch whoami --mldsa-key."
         ),
         "--json": (
             "Use it when a script reads the answer: a CI step or a gateway. You get JSON to "
@@ -285,7 +318,7 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--key DID=KEY": (
             "Use it to give the key of any signer you want counted: a grant from anyone other "
             "than the agent, a vitals service's live passes, or a signer that is not a did:key. Give "
-            "DID=KEY. DID=mldsa44:MULTIKEY adds its post-quantum key, and its records without one"
+            "DID=KEY. DID=mldsa:MULTIKEY adds its post-quantum key, and its records without one"
             " then fail."
         ),
         "--log-key KEY": (
@@ -307,6 +340,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--policy FILE": (
             "Leave it out when you run this in your server's folder: the policy there is found by "
             "itself. Use it for a policy file that is somewhere else."
+        ),
+        "--mldsa-key DID=KEY": (
+            "Use it when your server checks did:key callers: each one's post-quantum key is "
+            "pinned in the policy, so their second proof can be checked. Pin the root and "
+            "everyone under it; the policy must trust a root first."
         ),
         "--yes": (
             "Use it when the command stopped to show you that others named in the policy are "
@@ -603,6 +641,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "that 'vouch media sign --c2pa --save-test-ca' wrote. Do not use a test CA for real "
             "checks."
         ),
+        "--mldsa-key DID=KEY": (
+            "Use it with --c2pa when the image's identity is a did:key: its DID names the Ed25519 "
+            "key alone, and the identity carries a post-quantum proof. The signer prints KEY with "
+            "vouch whoami --mldsa-key."
+        ),
         "--min-version {3.0,3.1,3.2}": (
             "Use it when you want to refuse old records. 3.2 accepts only records that cover the "
             "whole file. Older formats verify with a warning by default."
@@ -700,6 +743,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it when the issuer must be recognized for something other than "
             "issueAgentIdentity, which is the default."
         ),
+        "--mldsa-key DID=KEY": (
+            "Use it for each did:key in the chain (the root, the issuer and the agent): its DID "
+            "names the Ed25519 key alone, and the chain carries post-quantum proofs. Each signer "
+            "prints KEY with vouch whoami --mldsa-key."
+        ),
     },
     "agent enroll": {
         "--agent-did AGENT_DID": (
@@ -751,6 +799,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         "--action-required ACTION_REQUIRED": (
             "Use it when the issuer must be recognized for something other than "
             "issueAgentIdentity, which is the default."
+        ),
+        "--mldsa-key DID=KEY": (
+            "Use it for each did:key in the bundle whose post-quantum key your policy does not "
+            "pin already: its DID names the Ed25519 key alone. Each signer prints KEY with vouch "
+            "whoami --mldsa-key."
         ),
     },
     "scan": {
@@ -988,6 +1041,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "sidecar": {
+        "-hybrid": (
+            "Leave it on: every credential carries both proofs, Ed25519 and ML-DSA. Use "
+            "-hybrid=false only when the verifiers you call accept Ed25519 alone; it wins over "
+            "signing.hybrid in the policy."
+        ),
         "-did string": (
             "Use it when the key store holds several identities and the sidecar must sign as one "
             "of them. It can also come from VOUCH_DID. With one identity you can leave it off."
@@ -1107,6 +1165,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "card's limits here, so the whole family of agents shares one set. Start one vitals "
             "service for each job, and put the store id it prints in the card."
         ),
+        "--mldsa-key DID=KEY": (
+            "Use it with --counter when you know a card owner's ML-DSA key: then only cards, yeses "
+            "and stops signed with that very key count here. Give the key vouch whoami --mldsa-key "
+            "prints for the owner."
+        ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "
             "mounted volume that survives restarts. Give each vitals service its own folder on a local"
@@ -1151,9 +1214,10 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "Use it to see what the wizard would do before it writes anything. Nothing is written"
             " to disk."
         ),
-        "--post-quantum": (
-            "Use it when you want to sign with both proofs from the start. did.json lists the "
-            "post-quantum key and vouch-policy.json sets signing.hybrid."
+        "--post-quantum, --no-post-quantum": (
+            "Both proofs are the default: did.json lists the post-quantum key and the sidecar "
+            "signs with both. Use --no-post-quantum only when every verifier you serve still "
+            "checks Ed25519 alone."
         ),
         "--no-passphrase": (
             "Use it in a script on a machine with no OS vault, such as a container or CI, when "

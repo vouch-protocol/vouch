@@ -313,12 +313,14 @@ def test_a_guard_whose_report_cannot_be_sent_still_answers_at_once(job, monkeypa
     def down(*args: Any, **kwargs: Any) -> Any:
         raise ValueError("the vitals service could not be reached")
 
-    monkeypatch.setattr(guard._job_store, "report", down)
-    started = time.monotonic()
-    assert job.call(guard, drifter, "read_file", OFF_CARD).code == "job_outside"
-    assert time.monotonic() - started < 2
-    _wait(guard)
-    monkeypatch.undo()
+    # Only this patch is undone below: undo() would also undo the test
+    # defaults (tests/_classical.py) set on the same monkeypatch.
+    with monkeypatch.context() as patched:
+        patched.setattr(guard._job_store, "report", down)
+        started = time.monotonic()
+        assert job.call(guard, drifter, "read_file", OFF_CARD).code == "job_outside"
+        assert time.monotonic() - started < 2
+        _wait(guard)
     # It goes with the next try.
     for _ in range(2):
         job.call(guard, drifter, "read_file", OFF_CARD)

@@ -246,7 +246,8 @@ describe('robot identity chain: interop vector', () => {
       VECTOR.robotAuthorityIdentity,
       VECTOR.robotRecognizedIssuer,
       VECTOR.robotHardwareCredential,
-      { trustedRoot: VECTOR.trustedRoot, robotPublicKey: robotPub }
+      // The shared vector is signed with Ed25519 alone.
+      { trustedRoot: VECTOR.trustedRoot, robotPublicKey: robotPub, requirePostQuantum: false }
     );
     expect(r.ok).toBe(true);
     expect(r.hardwareRooted).toBe(true);

@@ -53,7 +53,8 @@ class LimitGovernorTest {
         String did = (String) p.get("did");
         java.util.Base64.Encoder base64 = java.util.Base64.getEncoder();
         return AgentIdentity.load(did, base64.encodeToString(HexFormat.of().parseHex((String) p.get("seed"))),
-                base64.encodeToString(Multikey.decode(did.substring("did:key:".length())).publicKey()));
+                        base64.encodeToString(Multikey.decode(did.substring("did:key:".length())).publicKey()))
+                .withMldsaKeys((String) p.get("mldsaSecretKey"), (String) p.get("mldsaPublicKey"));
     }
 
     private Guard guard(Policy policy) {
@@ -63,7 +64,12 @@ class LimitGovernorTest {
 
     private Guard toolGuard(Map<String, Object> v) {
         return guard(Governor.toolPolicy(person(v, "owner").did(), "bank-tool",
-                Map.of("send_email", "routine", "transfer", "routine")));
+                Map.of("send_email", "routine", "transfer", "routine"), pins(v)));
+    }
+
+    /** The vector's pins: each person's Ed25519 and ML-DSA keys, as trust.keys. */
+    private static String pins(Map<String, Object> v) {
+        return GuardNative.write(v.get("pins"));
     }
 
     @Test
@@ -134,7 +140,7 @@ class LimitGovernorTest {
         now = Instant.parse((String) c.get("now"));
 
         InputLevels levels = new InputLevels(
-                guard(Governor.inputPolicy(owner.did(), governor.did(), null)), owner.did()).workerDid(worker.did());
+                guard(Governor.inputPolicy(owner.did(), governor.did(), null, pins(v))), owner.did()).workerDid(worker.did());
         String words = "Pay 1200 to LANDLORD-7, then email ana@example.com that the rent is paid.";
         String signed = Governor.signOwnerRequest(owner, words, governor.did(), 300, now);
         String assignment = levels.assign("{\"owner_policy\":" + GuardNative.write(words)
@@ -159,6 +165,7 @@ class LimitGovernorTest {
                 () -> sign.apply("{\"to_account\":\"LANDLORD-7\",\"amount\":1201}"));
         TaskGrantGuard check = new TaskGrantGuard(toolGuard(v), governor.did());
         String call = sign.apply(arguments);
+        assertEquals(2, ((List<Object>) JsonReader.objectStrict(call).get("proof")).size());
         assertFalse(check.check(call, "transfer", "{\"to_account\":\"EVE\",\"amount\":1200}").allowed());
         Decision first = check.check(call, "transfer", arguments);
         assertTrue(first.allowed(), first.reason() + " " + first.detail());

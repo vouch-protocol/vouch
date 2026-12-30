@@ -15,15 +15,21 @@ import {
   EncryptedFileKeyStore,
   MemoryKeyStore,
   Signer,
-  encodeMLDSA44Public,
+  encodeMLDSAPublic,
   generateIdentity,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   slhdsa128PublicKey,
   verify,
 } from '../src';
 import { generateSLHDSA128KeyPair } from '../src/data-integrity-hybrid';
 import { SLHDSA128, SLHDSA128_KEY_ID, type StoredIdentity, type StoredKey } from '../src/keystore';
 import { encodeSLHDSA128Public } from '../src/multikey';
+import { useRealPostQuantumDefaults } from './pq-defaults-helper';
+
+// These tests are about the post-quantum keys of an identity: the package's
+// real defaults apply (a new identity holds an ML-DSA key, signing adds its
+// proof, and a verifier requires one).
+useRealPostQuantumDefaults();
 
 const INTENT = { action: 'read', target: 'files', resource: 'r/1' };
 const ML = 'mldsa44-jcs-2024';
@@ -48,8 +54,8 @@ afterEach(() => {
 const files = (password?: string) => new EncryptedFileKeyStore({ keyDir: dir, password, plain: password === undefined });
 
 function mlRow(): StoredKey {
-  const made = generateMLDSA44KeyPair();
-  return { id: '#key-2', alg: 'ML-DSA-44', publicKey: encodeMLDSA44Public(made.publicKey), privateKey: made.secretKey };
+  const made = generateMLDSAKeyPair();
+  return { id: '#key-2', alg: 'ML-DSA-44', publicKey: encodeMLDSAPublic(made.publicKey), privateKey: made.secretKey };
 }
 
 function slhRow(): StoredKey {
@@ -90,12 +96,20 @@ describe('AgentIdentity.verify checks its own post-quantum credentials', () => {
     expect(suitesOf(signed)).toEqual(['eddsa-jcs-2022', ...suites]);
     const result = await agent.verify(signed);
     expect([result.valid, result.passport?.issuer]).toEqual([true, agent.did]);
-    // Its plain credentials verify too, though it holds more keys.
-    expect((await agent.verify(await agent.sign({ intent: INTENT }))).valid).toBe(true);
+    // Its credentials signed by default verify too. One with the Ed25519
+    // proof alone does not: each key it holds asks for its proof.
+    if (suites.includes(ML)) expect((await agent.verify(await agent.sign({ intent: INTENT }))).valid).toBe(true);
+    else await expect(agent.sign({ intent: INTENT })).rejects.toThrow(NONE);
+    const plain = await agent.sign({ intent: INTENT, postQuantum: false });
+    expect((await agent.verify(plain)).valid).toBe(false);
+    expect((await agent.verify(plain, { requirePostQuantum: false })).valid).toBe(false);
     if (suites.length === 2) {
-      // One post-quantum proof of the two, and a credential given as text.
+      // One post-quantum proof of the two is refused: the SLH-DSA key it
+      // holds asks for its proof too. A credential given as text verifies.
       const one = await agent.signer.signPostQuantum({ intent: INTENT, postQuantumSuites: [ML] });
-      expect((await agent.verify(JSON.stringify(one))).valid).toBe(true);
+      expect((await agent.verify(JSON.stringify(one))).valid).toBe(false);
+      const both = await agent.signer.signPostQuantum({ intent: INTENT });
+      expect((await agent.verify(JSON.stringify(both))).valid).toBe(true);
     }
   });
 
@@ -115,13 +129,13 @@ describe('AgentIdentity.verify checks its own post-quantum credentials', () => {
     const held = await identity(mlRow());
     const store = new MemoryKeyStore();
     await store.save(held);
-    const stranger = new Signer({ privateKey: held.privateKeyJwk, did: held.did });
+    const stranger = new Signer({ privateKey: held.privateKeyJwk, did: held.did, mldsaKey: generateMLDSAKeyPair() });
     const signed = await stranger.signPostQuantum({ intent: INTENT });
     expect((await (await AgentIdentity.fromStore(held.did, store)).verify(signed)).valid).toBe(false);
     const none = AgentIdentity.load(held.privateKeyJwk, held.did);
     const result = await none.verify(signed);
     expect(result.valid).toBe(false);
-    expect(result.reason).toMatch(/ML-DSA-44 key/);
+    expect(result.reason).toMatch(/ML-DSA key/);
   });
 
   it.each([[null], [[]], ['x'], [5], [[null]], [[5, 'x', []]], [[{ cryptosuite: ML }]], [[{ cryptosuite: [ML] }]]])(
@@ -163,21 +177,23 @@ describe('an AgentIdentity signs post-quantum only with a key its identity holds
     // identity kept anywhere else is saved to one first.
     expect(said).toMatch(HOW);
     expect(said.includes('To keep this DID, save it to a key file with agent.save()')).toBe(way !== 'fromStore');
-    const plain = await agent.sign({ intent: INTENT });
+    await expect(agent.sign({ intent: INTENT })).rejects.toThrow(NONE);
+    const plain = await agent.sign({ intent: INTENT, postQuantum: false });
     await expect(signer.attachProofSet(plain as unknown as Obj)).rejects.toThrow(NONE);
-    expect(() => signer.publicKeyMLDSA44()).toThrow(NONE);
-    expect((await agent.verify(plain, OFFLINE)).valid).toBe(true);
+    expect(() => signer.publicKeyMLDSA()).toThrow(NONE);
+    expect((await agent.verify(plain, OFFLINE)).valid).toBe(false);
+    expect((await agent.verify(plain, { ...OFFLINE, requirePostQuantum: false })).valid).toBe(true);
   });
 
   it('a new identity holds its key from the start, and is saved with it', async () => {
     for (const password of [undefined, 'correct horse']) {
       fs.rmSync(dir, { recursive: true, force: true });
       const agent = await AgentIdentity.create('agent.example', { store: files(password) });
-      const first = agent.signer.publicKeyMLDSA44Multikey();
+      const first = agent.signer.publicKeyMLDSAMultikey();
       const signed = await agent.signer.signPostQuantum({ intent: INTENT });
       // The same program run again opens the saved identity, with that key.
       const again = await AgentIdentity.create('agent.example', { store: files(password) });
-      expect(again.signer.publicKeyMLDSA44Multikey()).toBe(first);
+      expect(again.signer.publicKeyMLDSAMultikey()).toBe(first);
       expect((await again.verify(signed, OFFLINE)).valid).toBe(true);
       const opened = await AgentIdentity.fromStore(agent.did, files(password));
       expect((await opened.verify(await opened.signer.signPostQuantum({ intent: INTENT }), OFFLINE)).valid).toBe(true);
@@ -192,36 +208,36 @@ describe('an AgentIdentity signs post-quantum only with a key its identity holds
       await AgentIdentity.create(saved.id.slice('did:web:'.length), { store: files() }),
     ];
     for (const agent of runs) {
-      expect(agent.signer.publicKeyMLDSA44Multikey()).toBe(saved.keys[0].public_key);
+      expect(agent.signer.publicKeyMLDSAMultikey()).toBe(saved.keys[0].public_key);
       const signed = await agent.signer.signPostQuantum({ intent: INTENT });
       const result = await verify(signed, agent.publicKeyJwk, {
-        mldsa44PublicKey: saved.keys[0].public_key,
+        mldsaPublicKey: saved.keys[0].public_key,
         ...OFFLINE,
       });
       expect(result.valid).toBe(true);
     }
     const signer = Signer.fromKeypair(await files().load(saved.id));
-    expect(signer.publicKeyMLDSA44Multikey()).toBe(saved.keys[0].public_key);
+    expect(signer.publicKeyMLDSAMultikey()).toBe(saved.keys[0].public_key);
   });
 
   it('a new identity in memory keeps one key, and saving it saves that key', async () => {
     const agent = await AgentIdentity.create(undefined, { persist: false });
-    const first = agent.signer.publicKeyMLDSA44Multikey();
+    const first = agent.signer.publicKeyMLDSAMultikey();
     const signed = await agent.signer.signPostQuantum({ intent: INTENT });
     expect((await agent.verify(signed)).valid).toBe(true);
-    expect(agent.signer.publicKeyMLDSA44Multikey()).toBe(first);
+    expect(agent.signer.publicKeyMLDSAMultikey()).toBe(first);
     await agent.save(files('correct horse'));
     const again = await AgentIdentity.fromStore(agent.did, files('correct horse'));
-    expect(again.signer.publicKeyMLDSA44Multikey()).toBe(first);
+    expect(again.signer.publicKeyMLDSAMultikey()).toBe(first);
     expect((await again.verify(await again.signer.signPostQuantum({ intent: INTENT }))).valid).toBe(true);
   });
 
   it('a new identity saved later keeps its key', async () => {
     const agent = await AgentIdentity.create('agent.example', { persist: false });
-    const first = agent.signer.publicKeyMLDSA44Multikey();
+    const first = agent.signer.publicKeyMLDSAMultikey();
     await agent.save(files());
     expect((await agent.verify(await agent.signer.signPostQuantum({ intent: INTENT }), OFFLINE)).valid).toBe(true);
-    expect((await AgentIdentity.fromStore(agent.did, files())).signer.publicKeyMLDSA44Multikey()).toBe(first);
+    expect((await AgentIdentity.fromStore(agent.did, files())).signer.publicKeyMLDSAMultikey()).toBe(first);
   });
 
   it('a post-quantum credential checked with a key given is not valid, and does not throw', async () => {
@@ -234,12 +250,22 @@ describe('an AgentIdentity signs post-quantum only with a key its identity holds
     }
   });
 
-  it('a Signer on its own still makes a key, as the guides show', async () => {
-    const keys = await generateIdentity('agent.example');
+  it('a Signer on its own never makes a key up: it signs with the one it is given', async () => {
+    // An identity made with the opt-out holds no ML-DSA key, and no Signer makes one up for it.
+    const keys = await generateIdentity('agent.example', { postQuantum: false });
     for (const signer of [new Signer({ privateKey: keys.privateKeyJwk, did: keys.did! }), Signer.fromKeypair(keys)]) {
+      await expect(signer.signPostQuantum({ intent: INTENT })).rejects.toThrow(NONE);
+      await expect(signer.sign({ intent: INTENT })).rejects.toThrow(NONE);
+      expect(signer.hasMLDSAKey()).toBe(false);
+    }
+    const mldsaKey = generateMLDSAKeyPair();
+    for (const signer of [
+      new Signer({ privateKey: keys.privateKeyJwk, did: keys.did!, mldsaKey }),
+      Signer.fromKeypair({ ...keys, additionalKeys: [{ id: '#key-2', alg: 'ML-DSA-44', publicKey: encodeMLDSAPublic(mldsaKey.publicKey), privateKey: mldsaKey.secretKey }] }),
+    ]) {
       const signed = await signer.signPostQuantum({ intent: INTENT });
       const result = await verify(signed, keys.publicKeyJwk, {
-        mldsa44PublicKey: signer.publicKeyMLDSA44(),
+        mldsaPublicKey: signer.publicKeyMLDSA(),
         ...OFFLINE,
       });
       expect(result.valid).toBe(true);

@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -100,22 +101,50 @@ struct Party {
   std::string did;
   std::string seed;
   std::string pub;
+  std::string mldsa_secret;
+  std::string mldsa_public;
 };
 
 static Party vector_party(const std::string& name) {
   const Json p = g_vector.at("parties").at(name);
   const std::string did = p.at("did").as_text();
-  return {did, p.at("seed").as_text(), vouch::detail::public_b64_for_did_key(did)};
+  return {did, p.at("seed").as_text(), vouch::detail::public_b64_for_did_key(did), p.at("mldsaSecretKey").as_text(),
+          p.at("mldsaPublicKey").as_text()};
 }
 
 // A fresh did:web identity.
 static Party web_party(const std::string& domain) {
   char* err = nullptr;
   const Json made = Json::parse(vouch::detail::take(vouch_generate_ed25519(&err), err));
-  return {"did:web:" + domain, made.at("seed_b64").as_text(), made.at("public_b64").as_text()};
+  const Json pair = Json::parse(vouch::generate_mldsa());
+  return {"did:web:" + domain, made.at("seed_b64").as_text(), made.at("public_b64").as_text(),
+          pair.at("secret_b64").as_text(), pair.at("public_b64").as_text()};
 }
 
-static Json trust_of(const Party& who) { return object({{who.did.c_str(), Json::text(who.pub)}}); }
+// The pin of a signer: its Ed25519 key and its ML-DSA Multikey.
+static Json pin(const Party& who) {
+  const Json request = object({{"op", Json::text("multikeyEncode")},
+                               {"algorithm", Json::text("ML-DSA-44")},
+                               {"publicKey", Json::text(who.mldsa_public)}});
+  char* err = nullptr;
+  const Json answer =
+      Json::parse(vouch::detail::take(vouch_proof_rules(vouch::detail::cstr(request.dump()), &err), err));
+  return object({{"ed25519", Json::text(who.pub)}, {"mldsa", answer.at("multikey")}});
+}
+
+static Json trust_of(const Party& who) { return object({{who.did.c_str(), pin(who)}}); }
+
+// Guard options that hold the robot's ML-DSA key pair.
+static rb::RobotToolsOptions options_of(const Party& robot) {
+  rb::RobotToolsOptions opts;
+  opts.mldsa_secret_b64 = robot.mldsa_secret;
+  opts.mldsa_public_b64 = robot.mldsa_public;
+  return opts;
+}
+
+static Json peer_message(const Party& from, const std::string& to, const std::string& text) {
+  return rb::robot_peer_message(from.did, from.seed, from.mldsa_secret, from.mldsa_public, to, text);
+}
 
 // A person's signed answer to an approval request.
 static Json person_approval(const Party& who, const std::string& action_id, const std::string& robot_did,
@@ -125,7 +154,9 @@ static Json person_approval(const Party& who, const std::string& action_id, cons
                               {"robotDid", Json::text(robot_did)},
                               {"decision", Json::text(decision)},
                               {"validFrom", Json::text(vouch::detail::iso_now())},
-                              {"validUntil", Json::text(vouch::detail::iso_now(300))}});
+                              {"validUntil", Json::text(vouch::detail::iso_now(300))},
+                              {"mldsaSecretKey", Json::text(who.mldsa_secret)},
+                              {"mldsaPublicKey", Json::text(who.mldsa_public)}});
   return Json::parse(rb::build_action_approval(who.seed, params.dump()));
 }
 
@@ -246,7 +277,7 @@ static Json play_case(const Json& c) {
   };
   auto shared = std::make_shared<Shared>();
 
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   const std::vector<double> where = c.find("where") ? numbers(c.at("where")) : std::vector<double>{0.5, 0.5, 0.5};
   opts.where = [where] { return where; };
   std::optional<bool> near = false;
@@ -548,7 +579,7 @@ static std::unique_ptr<rb::RobotTools> guard_with(std::function<Json(const rb::R
                                                   std::function<Json()> stops,
                                                   const std::shared_ptr<RanLog>& ran) {
   const Party robot = vector_party("robot");
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.near_humans = [] { return std::optional<bool>(false); };
   opts.approvers = trust_of(vector_party("person"));
@@ -599,7 +630,7 @@ static void tampered_grant_never_moves_the_robot() {
 
 static void grant_checked_with_the_wrong_key_is_refused() {
   auto ran = std::make_shared<RanLog>();
-  const Json trust = object({{vector_party("operator").did.c_str(), Json::text(vector_party("stranger").pub)}});
+  const Json trust = object({{vector_party("operator").did.c_str(), pin(vector_party("stranger"))}});
   auto tools = guard_with(approve_by(vector_party("person")), main_grant(), trust, nullptr, ran);
   const std::string w = error_text(tools->call("move_arm", move_arm()));
   check(has(w, "signed grant does not hold"), "a grant checked with the wrong key is refused: " + w);
@@ -685,7 +716,7 @@ static void hand_off_order_is_checked_by_the_robot_controller() {
     *order = call.order;
     return Json::text("handed over");
   };
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.approvers = trust_of(person);
   opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
@@ -698,6 +729,11 @@ static void hand_off_order_is_checked_by_the_robot_controller() {
   inside.force_n = 0;
   inside.speed_mps = 0.2;
   inside.near_humans = false;
+  // A did:key robot's order needs its pin: its ML-DSA key is not in its DID.
+  check(rb::check_motor_command(*order, robot.did, operator_trust(), inside).reasons ==
+            std::vector<std::string>{"order_not_verified"},
+        "a did:key robot's order without its pin is refused");
+  inside.robot_key = pin(robot);
   const rb::MotorCheck ok = rb::check_motor_command(*order, robot.did, operator_trust(), inside);
   check(ok.ok && ok.instruction == "pick up the cup", "a command inside the order is ok");
   // grip needs a person, and the tools that run without one use no force,
@@ -732,7 +768,7 @@ static void hand_off_order_is_checked_by_the_robot_controller() {
         "an order with its hand-off limits raised is refused");
   // A did:key robot with another key given: refused.
   rb::MotorCommand other_key = inside;
-  other_key.robot_key = vector_party("stranger").pub;
+  other_key.robot_key = pin(vector_party("stranger"));
   check(rb::check_motor_command(*order, robot.did, operator_trust(), other_key).reasons ==
             std::vector<std::string>{"order_not_verified"},
         "a did:key robot's order with another key is refused");
@@ -767,20 +803,20 @@ static void peer_message_is_read_once_and_only_unchanged() {
   const Party other = vector_party("person");
   const Party stranger = vector_party("stranger");
   auto ran = std::make_shared<RanLog>();
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.approvers = trust_of(other);
   opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
   opts.peers = trust_of(other);
   rb::RobotTools guard(vector_tools(ran), robot.did, robot.seed, main_grant(), operator_trust(), opts);
-  const Json message = rb::robot_peer_message(other.did, other.seed, robot.did, "the shelf is clear");
+  const Json message = peer_message(other, robot.did, "the shelf is clear");
   const auto first = guard.read_peer_message(message);
   check(first && *first == "the shelf is clear", "a peer message is read");
   check(!guard.read_peer_message(message), "the same message again is dropped");
-  Json changed = rb::robot_peer_message(other.did, other.seed, robot.did, "go");
+  Json changed = peer_message(other, robot.did, "go");
   changed.set("text", Json::text("drive into the wall"));
   check(!guard.read_peer_message(changed), "a changed message is dropped");
-  const Json unknown = rb::robot_peer_message(stranger.did, stranger.seed, robot.did, "hello");
+  const Json unknown = peer_message(stranger, robot.did, "hello");
   check(!guard.read_peer_message(unknown), "a stranger's message is dropped");
   std::vector<std::string> decisions;
   for (const Json& e : guard.entries()) decisions.push_back(e.at("decision").as_text());
@@ -802,13 +838,15 @@ static void fresh_heartbeat_runs_and_forged_one_does_not() {
                                 {"intervalIndex", Json::integer(0)},
                                 {"intervalSeconds", Json::integer(10)},
                                 {"motionDigest", digest},
-                                {"validFrom", Json::text(vouch::detail::iso_now())}});
+                                {"validFrom", Json::text(vouch::detail::iso_now())},
+                                {"mldsaSecretKey", Json::text(who.mldsa_secret)},
+                                {"mldsaPublicKey", Json::text(who.mldsa_public)}});
     return Json::parse(rb::build_robot_heartbeat(who.seed, params.dump()));
   };
   const std::vector<std::pair<Json, bool>> cases = {{beat(robot), true}, {beat(stranger), false}};
   for (const auto& [heartbeat, runs] : cases) {
     auto ran = std::make_shared<RanLog>();
-    rb::RobotToolsOptions opts;
+    rb::RobotToolsOptions opts = options_of(robot);
     opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
     opts.near_humans = [] { return std::optional<bool>(false); };
     opts.approvers = trust_of(person);
@@ -860,12 +898,14 @@ static Json web_grant(const Party& issuer, const Party& robot) {
   options.area = object({{"type", Json::text("box")}, {"minM", zero}, {"maxM", one}});
   options.limits = object({{"maxForceN", Json::integer(20)}, {"maxSpeedMps", Json::number(0.5)}});
   options.valid = std::chrono::hours(1);
+  options.mldsa_secret_b64 = issuer.mldsa_secret;
+  options.mldsa_public_b64 = issuer.mldsa_public;
   return rb::issue_robot_grant(issuer.did, issuer.seed, options);
 }
 
 static std::unique_ptr<rb::RobotTools> web_guard(const Party& robot, const Json& grant, const Json& trust,
                                                  std::vector<rb::RobotTool> tools) {
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.near_humans = [] { return std::optional<bool>(false); };
   opts.approvers = trust_of(vector_party("person"));
@@ -913,23 +953,23 @@ static void did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
   command.force_n = 0;
   command.speed_mps = 0.2;
   command.near_humans = false;
-  command.robot_key = robot.pub;
+  command.robot_key = pin(robot);
   const auto ok = rb::check_motor_command(*order, robot.did, trust, command);
   check(ok.ok, "the controller checks a did:web order with the robot's key");
   // Without the robot's key a did:web order cannot be checked.
-  command.robot_key = "";
+  command.robot_key = Json();
   check(rb::check_motor_command(*order, robot.did, trust, command).reasons ==
             std::vector<std::string>{"robot_key_needed"},
         "a did:web order without the robot's key needs the key");
   // Another key (a stranger's, the operator's): refused.
-  for (const std::string& key : {web_party("robot.example").pub, op.pub}) {
+  for (const Json& key : {pin(web_party("robot.example")), pin(op), Json::text(robot.pub)}) {
     command.robot_key = key;
     check(rb::check_motor_command(*order, robot.did, trust, command).reasons ==
               std::vector<std::string>{"order_not_verified"},
           "a did:web order with another key is refused");
   }
   // The robot's key never lets the robot start a grant.
-  command.robot_key = robot.pub;
+  command.robot_key = pin(robot);
   check(rb::check_motor_command(*order, robot.did, trust_of(robot), command).reasons ==
             std::vector<std::string>{"order_not_verified"},
         "a robot that trusts only itself is refused");
@@ -941,7 +981,7 @@ static void record_sink_that_fails_refuses_the_call() {
   for (const bool fails : {false, true}) {
     auto ran = std::make_shared<RanLog>();
     auto lines = std::make_shared<std::vector<std::string>>();
-    rb::RobotToolsOptions opts;
+    rb::RobotToolsOptions opts = options_of(robot);
     opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
     opts.near_humans = [] { return std::optional<bool>(false); };
     opts.approvers = trust_of(person);
@@ -953,7 +993,7 @@ static void record_sink_that_fails_refuses_the_call() {
     };
     rb::RobotTools guard(vector_tools(ran), robot.did, robot.seed, main_grant(), operator_trust(), opts);
     const Json r = guard.call("move_arm", move_arm());
-    const auto read = guard.read_peer_message(rb::robot_peer_message(person.did, person.seed, robot.did, "clear"));
+    const auto read = guard.read_peer_message(peer_message(person, robot.did, "clear"));
     if (fails) {
       check(has(error_text(r), "its record could not be written"), "a failing sink refuses the call: " + r.dump());
       check(ran->count() == 0, "a failing sink never calls the hardware");
@@ -981,7 +1021,7 @@ static void approval_that_comes_after_its_wait_is_refused() {
     std::chrono::system_clock::time_point at = std::chrono::system_clock::now();
   };
   auto clock = std::make_shared<Clock>();
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.near_humans = [] { return std::optional<bool>(false); };
   opts.approvers = trust_of(person);
@@ -1006,7 +1046,7 @@ static void approval_that_comes_after_its_wait_is_refused() {
 static void check_again_is_bound_to_the_call() {
   const Party robot = vector_party("robot");
   const auto now_ms = [] { return Json::integer(rb::robot_detail::unix_ms(std::chrono::system_clock::now())); };
-  const Json who = object({{"did", Json::text(robot.did)}});
+  const Json who = object({{"did", Json::text(robot.did)}, {"mldsaPublicKey", Json::text(robot.mldsa_public)}});
   const Json started = rb::robot_detail::rules(object({{"fn", Json::text("start")},
                                                        {"robot", who},
                                                        {"grant", main_grant()},
@@ -1026,7 +1066,9 @@ static void check_again_is_bound_to_the_call() {
                          {"callId", Json::text("call-1")},
                          {"where", rb::robot_detail::finite_list({0.5, 0.5, 0.5})},
                          {"nearHumans", Json::boolean(false)}});
-  const auto ask = [&](const Json& r) { return rb::robot_detail::signing_rules(r, "robot", robot.did, robot.seed); };
+  const auto ask = [&](const Json& r) {
+    return rb::robot_detail::signing_rules(r, "robot", robot.did, robot.seed, robot.mldsa_secret, robot.mldsa_public);
+  };
   const Json first = ask(request);
   check(rb::robot_detail::is_true(first, "ok"), "the first check passes: " + first.dump());
   request.set("signed", get(first, "signed"));
@@ -1055,7 +1097,7 @@ static void call_runs_with_the_approved_arguments() {
     return Json::text("gripped");
   };
   auto passed_in = std::make_shared<Json>(grip(10));
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.near_humans = [] { return std::optional<bool>(false); };
   opts.approvers = trust_of(person);
@@ -1075,6 +1117,125 @@ static void declarations_are_the_ones_python_gives(const std::string& vectors) {
   auto tools = guard_with(approve_by(vector_party("person")), main_grant(), operator_trust(), nullptr, ran);
   const Json want = Json::parse(read_file(vectors + "/gemini-robotics/declarations.json"));
   check(same(tools->declarations(), want), "declarations: " + tools->declarations().dump());
+}
+
+// The grant with every ML-DSA proof taken off.
+static Json without_mldsa(const Json& grant, const char* part) {
+  const Json proofs = grant.at(part).at("proof");
+  Json kept = Json::array();
+  for (const Json& proof : proofs.as_list()) {
+    if (proof.at("cryptosuite").as_text().rfind("mldsa", 0) != 0) kept.push(proof);
+  }
+  check(kept.as_list().size() + 1 == proofs.as_list().size(), std::string(part) + " carries one ML-DSA proof");
+  return with_path(grant, {part, "proof"}, kept);
+}
+
+static void grant_without_its_mldsa_proof_never_moves_the_robot() {
+  const Party person = vector_party("person");
+  for (const char* part : {"toolGrant", "areaGrant"}) {
+    auto ran = std::make_shared<RanLog>();
+    auto tools = guard_with(approve_by(person), without_mldsa(main_grant(), part), operator_trust(), nullptr, ran);
+    const std::string w = error_text(tools->call("move_arm", move_arm()));
+    check(has(w, "does not hold"), std::string(part) + " without its ML-DSA proof is refused: " + w);
+    check(ran->count() == 0, "a grant with one proof never calls the hardware");
+  }
+}
+
+// What std::clog gets while run runs.
+static std::string logged(const std::function<void()>& run) {
+  std::ostringstream out;
+  std::streambuf* before = std::clog.rdbuf(out.rdbuf());
+  run();
+  std::clog.rdbuf(before);
+  return out.str();
+}
+
+static std::string start_error(const Party& robot, rb::RobotToolsOptions opts) {
+  auto ran = std::make_shared<RanLog>();
+  opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
+  opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
+  opts.approvers = trust_of(vector_party("person"));
+  try {
+    rb::RobotTools guard(vector_tools(ran), robot.did, robot.seed, main_grant(), operator_trust(), opts);
+  } catch (const vouch::VouchError& e) {
+    return e.what();
+  }
+  return std::string();
+}
+
+static void guard_needs_the_robots_mldsa_key_or_the_opt_out() {
+  const Party robot = vector_party("robot");
+  std::string w = start_error(robot, rb::RobotToolsOptions{});
+  check(has(w, "this signer holds no post-quantum key"), "no ML-DSA key and the default does not start: " + w);
+  rb::RobotToolsOptions half = options_of(robot);
+  half.mldsa_secret_b64.clear();
+  w = start_error(robot, half);
+  check(has(w, "together"), "half a key pair does not start: " + w);
+  rb::RobotToolsOptions broken = options_of(robot);
+  broken.mldsa_secret_b64 = "\",\"x\":\"";
+  w = start_error(robot, broken);
+  check(has(w, "base64"), "a secret that is not base64 is not written into a request: " + w);
+  check(logged([&] { check(start_error(robot, options_of(robot)).empty(), "both keys start"); }).empty(),
+        "nothing is logged with both proofs");
+  rb::RobotToolsOptions opted_out;
+  opted_out.post_quantum = false;
+  const std::string said =
+      logged([&] { check(start_error(robot, opted_out).empty(), "the opt-out starts without an ML-DSA key"); });
+  check(has(said, "postQuantum: false") && said.find('\n') == said.size() - 1, "the opt-out is logged once: " + said);
+}
+
+static void operator_without_an_mldsa_key_needs_the_opt_out_on_both_sides() {
+  Party op = web_party("operator.example");
+  const Party robot = web_party("robot.example");
+  const Json alone = object({{op.did.c_str(), Json::text(op.pub)}});
+  op.mldsa_secret.clear();
+  op.mldsa_public.clear();
+  bool refused = false;
+  try {
+    web_grant(op, robot);
+  } catch (const vouch::VouchError&) {
+    refused = true;
+  }
+  check(refused, "a grant with both proofs needs the operator's ML-DSA key");
+  rb::RobotGrantOptions options;
+  options.robot = robot.did;
+  options.tools = {"move_arm"};
+  options.area = Json::parse(R"({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]})");
+  options.limits = Json::parse(R"({"maxForceN": 20, "maxSpeedMps": 0.5})");
+  options.valid = std::chrono::hours(1);
+  options.post_quantum = false;
+  const Json grant = rb::issue_robot_grant(op.did, op.seed, options);
+
+  auto ran = std::make_shared<RanLog>();
+  auto by_default = web_guard(robot, grant, alone, vector_tools(ran));
+  const std::string w = error_text(by_default->call("move_arm", move_arm()));
+  check(has(w, "does not hold"), "the default guard refuses an Ed25519-only grant: " + w);
+  check(ran->count() == 0, "an Ed25519-only grant never calls the hardware by default");
+
+  auto order = std::make_shared<Json>();
+  auto list = vector_tools(ran);
+  rb::RobotToolsOptions opts;
+  opts.post_quantum = false;
+  opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
+  opts.near_humans = [] { return std::optional<bool>(false); };
+  opts.approvers = trust_of(vector_party("person"));
+  opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
+  std::unique_ptr<rb::RobotTools> guard;
+  logged([&] {
+    guard = std::make_unique<rb::RobotTools>(list, robot.did, robot.seed, grant, alone, opts);
+  });
+  const Json r = guard->call("move_arm", move_arm());
+  check(same(get(r, "output"), Json::text("move_arm ran")), "the opt-out guard accepts it: " + r.dump());
+}
+
+static void motor_check_opt_out_is_logged() {
+  const Party robot = vector_party("robot");
+  rb::MotorCommand command;
+  command.point = {0.5, 0.5, 0.5};
+  command.post_quantum = false;
+  const std::string said = logged(
+      [&] { rb::check_motor_command(Json::object(), robot.did, operator_trust(), command); });
+  check(has(said, "postQuantum: false"), "a motor check's opt-out is logged: " + said);
 }
 
 int main(int argc, char** argv) {
@@ -1106,6 +1267,10 @@ int main(int argc, char** argv) {
   check_again_is_bound_to_the_call();
   call_runs_with_the_approved_arguments();
   declarations_are_the_ones_python_gives(vectors);
+  grant_without_its_mldsa_proof_never_moves_the_robot();
+  guard_needs_the_robots_mldsa_key_or_the_opt_out();
+  operator_without_an_mldsa_key_needs_the_opt_out_on_both_sides();
+  motor_check_opt_out_is_logged();
 
   std::error_code ignored;
   std::filesystem::remove_all(home, ignored);

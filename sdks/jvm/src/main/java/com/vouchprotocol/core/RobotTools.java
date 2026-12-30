@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.Condition;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.logging.Logger;
 
 /**
  * The guard for a robot's tools (Gemini Robotics-ER 2 function calls).
@@ -42,8 +43,9 @@ import java.util.concurrent.locks.ReentrantLock;
  * avoidance and not a safety-rated controller: keep the robot's own emergency
  * stop, limits and safety controller in place.
  *
- * <p>The guard holds a copy of the robot's seed. {@link #close()} wipes it. A
- * call that signs takes a second copy for that call only and wipes it after.
+ * <p>The guard holds a copy of the robot's seed and ML-DSA secret key.
+ * {@link #close()} wipes them. A call that signs takes a second copy for that
+ * call only and wipes it after.
  */
 public final class RobotTools implements AutoCloseable {
 
@@ -80,8 +82,13 @@ public final class RobotTools implements AutoCloseable {
         }
     }
 
+    private static final Logger LOGGER = Logger.getLogger("vouch.guard");
+
     private final String robotDid;
     private final byte[] seed;
+    /** The robot's ML-DSA key pair, null with the opt-out. */
+    private final byte[] mldsaSecret;
+    private final byte[] mldsaPublic;
     private boolean closed;
     private final Object grant;
     private final Object trust;
@@ -107,15 +114,17 @@ public final class RobotTools implements AutoCloseable {
     /**
      * Guard {@code tools} for the robot whose DID is {@code robotDid} and whose
      * 32-byte Ed25519 seed is {@code robotSeed} (it signs each call under the
-     * grant), with the robot's {@code grant} (a RobotToolGrant) and
-     * {@code trust}, the DIDs and keys of the operators whose grants the robot
-     * accepts.
+     * grant, with this seed and the ML-DSA key pair in {@code options}), with
+     * the robot's {@code grant} (a RobotToolGrant) and {@code trust}, the DIDs
+     * and pins of the operators whose grants the robot accepts. A pin names
+     * both keys, {@code {"ed25519": key, "mldsa": Multikey}}, as a policy's
+     * {@code trust.keys} has it.
      *
      * @param tools the robot's tools
      * @param robotDid the robot's DID
      * @param robotSeed the robot's 32-byte Ed25519 seed
      * @param grant the robot's grant (a RobotToolGrant)
-     * @param trust the operators the robot accepts grants from, each DID with its key
+     * @param trust the operators the robot accepts grants from, each DID with its pin
      * @param options what the guard can also be given, or null
      * @throws Vouch.VouchException with what to fix when the guard cannot start
      */
@@ -128,6 +137,9 @@ public final class RobotTools implements AutoCloseable {
             throw new IllegalArgumentException("robotSeed must be the robot's 32-byte Ed25519 seed");
         }
         RobotToolsOptions o = options == null ? new RobotToolsOptions() : options.copy();
+        if ((o.mldsaSecretKey() == null) != (o.mldsaPublicKey() == null)) {
+            throw new IllegalArgumentException("give mldsaSecretKey and mldsaPublicKey together");
+        }
         List<Object> specList = new ArrayList<>();
         for (RobotTool t : tools) {
             if (t == null) {
@@ -137,7 +149,12 @@ public final class RobotTools implements AutoCloseable {
         }
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("fn", "start");
-        req.put("robot", one("did", robotDid));
+        Map<String, Object> robot = one("did", robotDid);
+        if (o.postQuantum() && o.mldsaPublicKey() != null) {
+            robot.put("mldsaPublicKey", Base64.getEncoder().encodeToString(o.mldsaPublicKey()));
+        }
+        req.put("robot", robot);
+        req.put("postQuantum", o.postQuantum());
         req.put("grant", grant);
         req.put("trust", trust);
         req.put("tools", specList);
@@ -163,9 +180,15 @@ public final class RobotTools implements AutoCloseable {
             req.put("repeatWindowSeconds", seconds(o.repeatWindow()));
         }
         Map<String, Object> started = rules(req);
+        logWarning(started);
 
         this.robotDid = robotDid;
         this.seed = robotSeed.clone();
+        boolean both = o.postQuantum() && o.mldsaSecretKey() != null;
+        this.mldsaSecret = both ? o.mldsaSecretKey().clone() : null;
+        this.mldsaPublic = both ? o.mldsaPublicKey().clone() : null;
+        // The guard's options keep no reference to the caller's secret.
+        o.mldsaSecretKey(null);
         this.grant = plain(grant);
         this.trust = plain(trust);
         this.resource = started.get("resource");
@@ -221,7 +244,7 @@ public final class RobotTools implements AutoCloseable {
     }
 
     /**
-     * Wipes the guard's copy of the robot's seed. Calls still waiting are
+     * Wipes the guard's copy of the robot's seed and ML-DSA secret key. Calls still waiting are
      * refused, and {@link #call}, {@link #respond} with function calls,
      * {@link #readPeerMessage} and {@link #signedRecord} then throw
      * {@link IllegalStateException}. The trail can still be read. The seed
@@ -234,6 +257,9 @@ public final class RobotTools implements AutoCloseable {
             closed = true;
             generation++;
             Arrays.fill(seed, (byte) 0);
+            if (mldsaSecret != null) {
+                Arrays.fill(mldsaSecret, (byte) 0);
+            }
             ran.signalAll();
         } finally {
             mu.unlock();
@@ -256,6 +282,13 @@ public final class RobotTools implements AutoCloseable {
     /** One robot-tools rule of the core. */
     private static Map<String, Object> rules(Map<String, Object> request) {
         return VouchRules.robotTools(cast(plain(request)));
+    }
+
+    /** Log the opt-out sentence the core gives, when it gives one. */
+    private static void logWarning(Map<String, Object> answer) {
+        if (answer.get("warning") instanceof String words) {
+            LOGGER.warning(words);
+        }
     }
 
     @SuppressWarnings("unchecked")
@@ -427,6 +460,7 @@ public final class RobotTools implements AutoCloseable {
         req.put("robot", robot);
         req.put("grant", grant);
         req.put("trust", trust);
+        req.put("postQuantum", opts.postQuantum());
         req.put("nowMs", now.toEpochMilli());
         req.put("utcOffsetMinutes", offsetMinutes(c, now));
         return req;
@@ -435,25 +469,32 @@ public final class RobotTools implements AutoCloseable {
     /**
      * Run a rule that signs ({@code check}, {@code readPeer} and
      * {@code signedRecord}) on {@code req}, a request from {@link #base}. The
-     * robot's seed goes into the request's bytes only for the call (see
-     * {@link VouchRules#robotToolsSigned}), and the copy taken here is wiped
-     * after it, so {@code req} itself never holds the seed.
+     * robot's seed and, with {@code withMldsa}, its ML-DSA key pair go into the
+     * request's bytes only for the call (see
+     * {@link VouchRules#robotToolsSigned}), and the copies taken here are wiped
+     * after it, so {@code req} itself never holds them.
      */
-    private Map<String, Object> signedRules(Map<String, Object> req) {
+    private Map<String, Object> signedRules(Map<String, Object> req, boolean withMldsa) {
         byte[] copy;
+        byte[] secret;
         mu.lock();
         try {
             requireOpen();
             copy = seed.clone();
+            secret = withMldsa && mldsaSecret != null ? mldsaSecret.clone() : null;
         } finally {
             mu.unlock();
         }
         try {
             Map<String, Object> request = new LinkedHashMap<>(cast(plain(req)));
             request.remove("robot");
-            return VouchRules.robotToolsSigned(request, "robot", robotDid, copy);
+            return VouchRules.robotToolsSigned(request, "robot", robotDid, copy,
+                    secret, secret != null ? mldsaPublic : null);
         } finally {
             Arrays.fill(copy, (byte) 0);
+            if (secret != null) {
+                Arrays.fill(secret, (byte) 0);
+            }
         }
     }
 
@@ -586,7 +627,7 @@ public final class RobotTools implements AutoCloseable {
         Map<String, Object> req = base("readPeer");
         req.put("peers", opts.peers());
         req.put("message", message);
-        Map<String, Object> answer = signedRules(req);
+        Map<String, Object> answer = signedRules(req, true);
         boolean accepted = isTrue(answer.get("ok"));
         if (accepted) {
             String key = str(answer.get("replayKey"));
@@ -653,7 +694,8 @@ public final class RobotTools implements AutoCloseable {
     public Map<String, Object> signedRecord() {
         Map<String, Object> req = base("signedRecord");
         req.put("text", trailText());
-        return asMap(signedRules(req).get("export"));
+        // The export is signed with the Ed25519 key alone.
+        return asMap(signedRules(req, false).get("export"));
     }
 
     // ---- the flow of one call ----------------------------------------------
@@ -699,7 +741,7 @@ public final class RobotTools implements AutoCloseable {
                 req.put("world", earlier.get("world"));
             }
         }
-        Map<String, Object> answer = signedRules(req);
+        Map<String, Object> answer = signedRules(req, true);
         if ("resolve".equals(answer.get("next"))) {
             Map<String, Object> given = asMap(answer.get("arguments"));
             RobotToolsOptions.Resolver resolve = o.resolve();
@@ -708,7 +750,7 @@ public final class RobotTools implements AutoCloseable {
             req.put("world", world);
             req.put("signed", answer.get("signed"));
             req.put("callId", answer.get("callId"));
-            return signedRules(req);
+            return signedRules(req, true);
         }
         return answer;
     }
@@ -1142,24 +1184,28 @@ public final class RobotTools implements AutoCloseable {
 
     /**
      * A signed message from the robot {@code senderDid} (its 32-byte Ed25519
-     * seed {@code senderSeed}) to the robot whose DID is {@code to}, read with
-     * {@link #readPeerMessage}.
+     * seed {@code senderSeed} and its ML-DSA-44 key pair) to the robot whose
+     * DID is {@code to}, read with {@link #readPeerMessage}.
      *
      * @param senderDid the sending robot's DID
      * @param senderSeed the sending robot's 32-byte Ed25519 seed
+     * @param mldsaSecretKey the sending robot's ML-DSA-44 secret key
+     * @param mldsaPublicKey the sending robot's ML-DSA-44 public key
      * @param to the DID of the robot it is for
      * @param text the message
      * @return the signed message
      * @throws Vouch.VouchException when it cannot be signed
      */
-    public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, String to, String text) {
+    public static Map<String, Object> robotPeerMessage(String senderDid, byte[] senderSeed, byte[] mldsaSecretKey,
+            byte[] mldsaPublicKey, String to, String text) {
         requireSeed(senderSeed, "senderSeed");
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("fn", "peerMessage");
         req.put("to", to);
         req.put("text", text);
         req.put("nowMs", System.currentTimeMillis());
-        return VouchRules.robotToolsSigned(cast(plain(req)), "sender", senderDid, senderSeed);
+        return VouchRules.robotToolsSigned(cast(plain(req)), "sender", senderDid, senderSeed,
+                mldsaSecretKey, mldsaPublicKey);
     }
 
     /**
@@ -1167,7 +1213,9 @@ public final class RobotTools implements AutoCloseable {
      * whose DID is {@code operatorDid} and whose 32-byte Ed25519 seed is
      * {@code operatorSeed}: a tool grant naming the tools the robot may call
      * and a work area grant with its area and physical limits. Give it to
-     * {@link RobotTools}; the robot trusts the operator's key.
+     * {@link RobotTools}; the robot trusts the operator's pin. Both grants carry
+     * an Ed25519 proof and an ML-DSA proof, so the options name the operator's
+     * ML-DSA key pair, unless {@code postQuantum} is false.
      *
      * @param operatorDid the operator's DID
      * @param operatorSeed the operator's 32-byte Ed25519 seed
@@ -1186,6 +1234,7 @@ public final class RobotTools implements AutoCloseable {
         req.put("tools", options.tools());
         req.put("area", options.area());
         req.put("validSeconds", options.valid().getSeconds());
+        req.put("postQuantum", options.postQuantum());
         req.put("nowMs", System.currentTimeMillis());
         if (options.limits() != null) {
             req.put("limits", options.limits());
@@ -1202,7 +1251,9 @@ public final class RobotTools implements AutoCloseable {
         if (options.grantId() != null && !options.grantId().isEmpty()) {
             req.put("grantId", options.grantId());
         }
-        return VouchRules.robotToolsSigned(cast(plain(req)), "operator", operatorDid, operatorSeed);
+        return VouchRules.robotToolsSigned(cast(plain(req)), "operator", operatorDid, operatorSeed,
+                options.postQuantum() ? options.mldsaSecretKey() : null,
+                options.postQuantum() ? options.mldsaPublicKey() : null);
     }
 
     /**
@@ -1211,7 +1262,7 @@ public final class RobotTools implements AutoCloseable {
      *
      * @param order the signed order from a hand-off tool
      * @param robotDid the robot's DID
-     * @param trust the operators the robot accepts grants from, each DID with its key
+     * @param trust the operators the robot accepts grants from, each DID with its pin
      * @param command the motor command
      * @return what the check found
      * @throws Vouch.VouchException when the order cannot be read at all
@@ -1225,7 +1276,7 @@ public final class RobotTools implements AutoCloseable {
      * Checks one motor command on the robot's side against a signed order from
      * a hand-off tool ({@link RobotCall#order()}): no trusted stop, the order
      * signed by {@code robotDid} under a grant from someone in {@code trust}
-     * and holding now, no revocation ({@code statusLists} fetches a list by
+     * and holding now, both proofs checked, no revocation ({@code statusLists} fetches a list by
      * URL; null fetches none), the point inside the signed work area and the
      * force, speed, people-near flag and zone inside the signed limits. When
      * the order carries {@code handOffLimits} (another tool needs a person's
@@ -1236,7 +1287,7 @@ public final class RobotTools implements AutoCloseable {
      *
      * @param order the signed order from a hand-off tool
      * @param robotDid the robot's DID
-     * @param trust the operators the robot accepts grants from, each DID with its key
+     * @param trust the operators the robot accepts grants from, each DID with its pin
      * @param command the motor command
      * @param statusLists fetches a signed status list by URL, or null
      * @return what the check found: send the command only when it is ok
@@ -1257,8 +1308,9 @@ public final class RobotTools implements AutoCloseable {
         req.put("nowMs", at.toInstant().toEpochMilli());
         req.put("utcOffsetMinutes", (long) (at.getOffset().getTotalSeconds() / 60));
         req.put("statusFetch", statusLists != null);
+        req.put("postQuantum", command.postQuantum());
         if (command.robotKey() != null) {
-            req.put("robotKey", Base64.getEncoder().encodeToString(command.robotKey()));
+            req.put("robotKey", command.robotKey());
         }
         if (command.forceN() != null) {
             req.put("forceN", command.forceN());
@@ -1298,6 +1350,7 @@ public final class RobotTools implements AutoCloseable {
                     }
                 }
             }
+            logWarning(answer);
             return new MotorCheck(isTrue(answer.get("ok")), reasons, str(answer.get("instruction")));
         }
         return new MotorCheck(false, List.of("status_unknown"), "");

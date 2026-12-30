@@ -621,12 +621,12 @@ func newWebvhIssuerWith(t *testing.T, params map[string]any, withML bool, assert
 	mlMK := ""
 	if withML {
 		raw, _ := mlPub.MarshalBinary()
-		mlMK, _ = EncodeMLDSA44Public(raw)
+		mlMK, _ = EncodeMLDSAPublic(raw)
 	}
 	params["updateKeys"] = []any{update.mk}
 	l := newWebvhLog(t, params,
 		webvhDocument(webvhTestDIDTemplate, edMK, mlMK, assertion...), "2025-01-01T00:00:00Z", update)
-	s, err := New(Config{DID: l.did, Ed25519Seed: seed, MLDSA44PrivateKey: mlPriv, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: l.did, Ed25519Seed: seed, MLDSAPrivateKey: mlPriv, DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -725,7 +725,7 @@ func TestVerifyWithDIDWebVHAssertionMethodOnly(t *testing.T) {
 
 	// The update key signs the log, never a credential, unless listed.
 	update := newWebvhTestKey(t, 1)
-	s, err := New(Config{DID: w.log.did, Ed25519Seed: update.priv.Seed()})
+	s, err := New(Config{DID: w.log.did, Ed25519Seed: update.priv.Seed(), MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

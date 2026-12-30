@@ -11,6 +11,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine as _;
 use serde_json::{json, Value};
 
+use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::sdk::{
     check_motor_command, issue_robot_grant, robot_peer_message, AgentIdentity, MotorCommand,
     RobotApprovalRequest, RobotGrantOptions, RobotTool, RobotTools, RobotToolsOptions,
@@ -26,7 +27,18 @@ struct Party {
     did: String,
     seed: String,
     identity: AgentIdentity,
-    key: String,
+    /// Both public keys, as a policy's trust.keys pins them.
+    pin: Value,
+    /// The ML-DSA key pair, standard base64 `(secret, public)`.
+    mldsa: (String, String),
+}
+
+impl Party {
+    fn mldsa_pair(&self) -> Arc<MlDsaKeyPair> {
+        let secret = STANDARD.decode(&self.mldsa.0).unwrap();
+        let public = STANDARD.decode(&self.mldsa.1).unwrap();
+        Arc::new(MlDsaKeyPair::from_bytes(&secret, &public).unwrap())
+    }
 }
 
 fn party(v: &Value, name: &str) -> Party {
@@ -34,12 +46,39 @@ fn party(v: &Value, name: &str) -> Party {
     let seed = STANDARD.decode(p["seed"].as_str().unwrap()).unwrap();
     let did = p["did"].as_str().unwrap().to_string();
     let identity = AgentIdentity::load(&did, &seed).unwrap();
-    let key = URL_SAFE_NO_PAD.encode(identity.public_key());
+    let public = STANDARD
+        .decode(p["mldsaPublicKey"].as_str().unwrap())
+        .unwrap();
+    let pin = json!({
+        "ed25519": URL_SAFE_NO_PAD.encode(identity.public_key()),
+        "mldsa": vouch_core::multikey::encode_mldsa_public(&public).unwrap(),
+    });
     Party {
         did,
         seed: p["seed"].as_str().unwrap().into(),
         identity,
-        key,
+        pin,
+        mldsa: (
+            p["mldsaSecretKey"].as_str().unwrap().into(),
+            p["mldsaPublicKey"].as_str().unwrap().into(),
+        ),
+    }
+}
+
+/// The pin of an identity that holds its ML-DSA key.
+fn pin_of(identity: &AgentIdentity) -> Value {
+    json!({
+        "ed25519": URL_SAFE_NO_PAD.encode(identity.public_key()),
+        "mldsa": vouch_core::multikey::encode_mldsa_public(&identity.mldsa_public_key().unwrap())
+            .unwrap(),
+    })
+}
+
+/// Guard options for the vector's robot, which signs with its ML-DSA key.
+fn robot_options(robot: &Party) -> RobotToolsOptions {
+    RobotToolsOptions {
+        mldsa_key: Some(robot.mldsa_pair()),
+        ..Default::default()
     }
 }
 
@@ -54,6 +93,7 @@ fn approval(who: &Party, action_id: &str, robot: &str, decision: &str) -> Value 
     let req = json!({"approverSeed": who.seed, "params": {
         "approverDid": who.did, "actionId": action_id, "robotDid": robot,
         "decision": decision, "validFrom": iso(now, 0), "validUntil": iso(now, 300),
+        "mldsaSecretKey": who.mldsa.0, "mldsaPublicKey": who.mldsa.1,
     }});
     let out =
         vouch_core::robotics_call::call("build_action_approval", &req.to_string(), &iso(now, 0))
@@ -99,12 +139,12 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
     let stranger = Arc::new(party(v, "stranger"));
     let ran: Ran = Arc::default();
     let orders: Orders = Arc::default();
-    let trust = json!({operator.did.clone(): operator.key.clone()});
+    let trust = json!({operator.did.clone(): operator.pin.clone()});
     let mode = Arc::new(Mutex::new(String::new()));
     let kept: Arc<Mutex<Value>> = Arc::new(Mutex::new(Value::Null));
     let guard_slot: Arc<Mutex<Option<Arc<RobotTools>>>> = Arc::default();
 
-    let mut options = RobotToolsOptions::default();
+    let mut options = robot_options(&robot);
     let where_ = case.get("where").cloned().unwrap_or(json!([0.5, 0.5, 0.5]));
     options.where_ = Some(Arc::new(move || Ok(where_.clone())));
     let near = match case.get("nearHumans") {
@@ -152,7 +192,7 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
     if let Some(w) = case.get("repeatWindow") {
         options.repeat_window_seconds = w.as_f64();
     }
-    options.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+    options.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
     options.approval_timeout_seconds = Some(10.0);
     {
         let (mode, kept, slot, person, stranger) = (
@@ -244,6 +284,7 @@ fn play(v: &Value, case: &Value) -> Vec<Value> {
                     force_n: c["forceN"].as_f64(),
                     speed_mps: c["speedMps"].as_f64(),
                     near_humans: c["nearHumans"].as_bool(),
+                    robot_key: Some(robot.pin.clone()),
                     ..Default::default()
                 };
                 let m = check_motor_command(&order, &robot.did, &trust, &command, None).unwrap();
@@ -297,9 +338,9 @@ fn the_guard_builds_or_refuses_every_shared_setup() {
             .map(|n| every.iter().find(|t| &t["name"] == n).unwrap().clone())
             .collect();
         let grant = &v["grants"][setup["grant"].as_str().unwrap_or("main")];
-        let mut options = RobotToolsOptions::default();
+        let mut options = robot_options(&robot);
         options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
-        options.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+        options.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
         options.approve = Some(Arc::new(|_| Ok(None)));
         let built = RobotTools::new(
             tools_keeping(&specs, &Ran::default(), &Orders::default()),
@@ -314,13 +355,17 @@ fn the_guard_builds_or_refuses_every_shared_setup() {
                 // its orders, as the core's setup gave them.
                 let started = vouch_core::robot_tools::rules_json(&json!({
                     "fn": "start",
-                    "robot": {"did": robot.did},
+                    "robot": {
+                        "did": robot.did,
+                        "mldsaSecretKey": robot.mldsa.0,
+                        "mldsaPublicKey": robot.mldsa.1,
+                    },
                     "grant": grant,
                     "trust": operator_trust(),
                     "tools": specs,
                     "where": true,
                     "approve": true,
-                    "approvers": {person.did.clone(): person.key.clone()},
+                    "approvers": {person.did.clone(): person.pin.clone()},
                 }))
                 .unwrap();
                 let limits = started["tools"]
@@ -362,6 +407,7 @@ fn the_controller_checks_every_shared_order() {
                 force_n: c["forceN"].as_f64(),
                 speed_mps: c["speedMps"].as_f64(),
                 near_humans: c["nearHumans"].as_bool(),
+                robot_key: Some(robot.pin.clone()),
                 ..Default::default()
             };
             let m = check_motor_command(
@@ -425,17 +471,17 @@ fn guard_with(
     let person = party(&v, "person");
     let operator = party(&v, "operator");
     let robot = party(&v, "robot");
-    let mut options = RobotToolsOptions::default();
+    let mut options = robot_options(&robot);
     options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
     options.near_humans = Some(Arc::new(|| Ok(Some(false))));
-    options.approvers = Some(json!({person.did: person.key}));
+    options.approvers = Some(json!({person.did: person.pin}));
     options.approval_timeout_seconds = Some(5.0);
     options.approve = Some(Arc::new(approve));
     if let Some(stops) = stops {
         options.stops = Some(Arc::new(move || {
             Ok(Value::Array(stops.lock().unwrap().clone()))
         }));
-        options.stop_authorities = Some(json!({operator.did: operator.key}));
+        options.stop_authorities = Some(json!({operator.did: operator.pin}));
     }
     RobotTools::new(tools(&v, ran), &robot.identity, grant, trust, options).unwrap()
 }
@@ -443,7 +489,7 @@ fn guard_with(
 fn operator_trust() -> Value {
     let v = vector();
     let operator = party(&v, "operator");
-    json!({operator.did: operator.key})
+    json!({operator.did: operator.pin})
 }
 
 fn approve_by(
@@ -510,7 +556,7 @@ fn a_grant_checked_with_the_wrong_key_is_refused() {
     let ran: Ran = Arc::default();
     let operator = party(&v, "operator");
     let stranger = party(&v, "stranger");
-    let trust = json!({operator.did: stranger.key});
+    let trust = json!({operator.did: stranger.pin});
     let guard = guard_with(
         approve_by(party(&v, "person")),
         v["grants"]["main"].clone(),
@@ -649,10 +695,10 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
         *seen.lock().unwrap() = call.order.clone();
         Ok(json!("handed over"))
     });
-    let mut options = RobotToolsOptions::default();
+    let mut options = robot_options(&robot);
     options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
     let person = party(&v, "person");
-    options.approvers = Some(json!({person.did: person.key}));
+    options.approvers = Some(json!({person.did: person.pin}));
     options.approve = Some(Arc::new(|_| Ok(None)));
     let guard = RobotTools::new(
         list,
@@ -674,6 +720,7 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
         force_n: Some(0.0),
         speed_mps: Some(0.2),
         near_humans: Some(false),
+        robot_key: Some(robot.pin.clone()),
         ..Default::default()
     };
     let ok = check_motor_command(&order, &robot.did, &operator_trust(), &inside, None).unwrap();
@@ -728,10 +775,27 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
         let no = check_motor_command(&changed, &robot.did, &operator_trust(), &grip, None).unwrap();
         assert_eq!(no.reasons, vec!["order_not_verified"], "{name}");
     }
-    // A did:key robot with another key given: refused.
+    // Without the robot's pin its ML-DSA proof cannot be checked: refused.
+    let no_pin = MotorCommand {
+        robot_key: None,
+        ..inside.clone()
+    };
+    let no = check_motor_command(&order, &robot.did, &operator_trust(), &no_pin, None).unwrap();
+    assert_eq!(no.reasons, vec!["order_not_verified"]);
+    // A pin whose ML-DSA key is another robot's: refused.
     let stranger = party(&v, "stranger");
+    let mut mixed = robot.pin.clone();
+    mixed["mldsa"] = stranger.pin["mldsa"].clone();
+    let wrong_mldsa = MotorCommand {
+        robot_key: Some(mixed),
+        ..inside.clone()
+    };
+    let no =
+        check_motor_command(&order, &robot.did, &operator_trust(), &wrong_mldsa, None).unwrap();
+    assert_eq!(no.reasons, vec!["order_not_verified"]);
+    // A did:key robot with another key given: refused.
     let other_key = MotorCommand {
-        robot_key: Some(stranger.identity.public_key().to_vec()),
+        robot_key: Some(stranger.pin.clone()),
         ..inside.clone()
     };
     let no = check_motor_command(&order, &robot.did, &operator_trust(), &other_key, None).unwrap();
@@ -765,13 +829,14 @@ fn a_hand_off_order_is_checked_by_the_robot_controller() {
 fn a_peer_message_is_read_once_and_only_unchanged() {
     let v = vector();
     let robot = party(&v, "robot");
-    let other = party(&v, "person");
+    let person = party(&v, "person");
+    let other = AgentIdentity::create().unwrap();
     let ran: Ran = Arc::default();
-    let mut options = RobotToolsOptions::default();
+    let mut options = robot_options(&robot);
     options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
-    options.approvers = Some(json!({other.did.clone(): other.key.clone()}));
+    options.approvers = Some(json!({person.did: person.pin}));
     options.approve = Some(Arc::new(|_| Ok(None)));
-    options.peers = Some(json!({other.did.clone(): other.key.clone()}));
+    options.peers = Some(json!({other.did(): pin_of(&other)}));
     let guard = RobotTools::new(
         tools(&v, &ran),
         &robot.identity,
@@ -780,19 +845,19 @@ fn a_peer_message_is_read_once_and_only_unchanged() {
         options,
     )
     .unwrap();
-    let message = robot_peer_message(&other.identity, &robot.did, "the shelf is clear").unwrap();
+    let message = robot_peer_message(&other, &robot.did, "the shelf is clear").unwrap();
     assert_eq!(
         guard.read_peer_message(&message).unwrap().as_deref(),
         Some("the shelf is clear")
     );
     // The same message again: dropped.
     assert_eq!(guard.read_peer_message(&message).unwrap(), None);
-    let mut changed = robot_peer_message(&other.identity, &robot.did, "go").unwrap();
+    let mut changed = robot_peer_message(&other, &robot.did, "go").unwrap();
     changed["text"] = json!("drive into the wall");
     assert_eq!(guard.read_peer_message(&changed).unwrap(), None);
     // From a robot this one does not know: dropped.
-    let stranger = party(&v, "stranger");
-    let unknown = robot_peer_message(&stranger.identity, &robot.did, "hello").unwrap();
+    let stranger = AgentIdentity::create().unwrap();
+    let unknown = robot_peer_message(&stranger, &robot.did, "hello").unwrap();
     assert_eq!(guard.read_peer_message(&unknown).unwrap(), None);
     let entries = guard.entries();
     let decisions: Vec<&str> = entries
@@ -827,15 +892,16 @@ impl vouch_core::sdk::ReplayStore for ClockJump {
 fn a_peer_message_whose_record_is_not_written_is_refused() {
     let v = vector();
     let robot = party(&v, "robot");
-    let other = party(&v, "person");
+    let person = party(&v, "person");
+    let other = AgentIdentity::create().unwrap();
     let ran: Ran = Arc::default();
     let jumped = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let flag = jumped.clone();
-    let mut options = RobotToolsOptions::default();
+    let mut options = robot_options(&robot);
     options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
-    options.approvers = Some(json!({other.did.clone(): other.key.clone()}));
+    options.approvers = Some(json!({person.did: person.pin}));
     options.approve = Some(Arc::new(|_| Ok(None)));
-    options.peers = Some(json!({other.did.clone(): other.key.clone()}));
+    options.peers = Some(json!({other.did(): pin_of(&other)}));
     options.peer_replay_store = Some(Arc::new(ClockJump {
         inner: vouch_core::sdk::MemoryReplayStore::new(),
         jumped,
@@ -856,7 +922,7 @@ fn a_peer_message_whose_record_is_not_written_is_refused() {
         options,
     )
     .unwrap();
-    let message = robot_peer_message(&other.identity, &robot.did, "the shelf is clear").unwrap();
+    let message = robot_peer_message(&other, &robot.did, "the shelf is clear").unwrap();
     assert_eq!(guard.read_peer_message(&message).unwrap(), None);
     assert!(guard.entries().is_empty());
 }
@@ -872,6 +938,7 @@ fn a_fresh_heartbeat_lets_the_call_run_and_a_forged_one_does_not() {
         let req = json!({"robotSeed": who.seed, "params": {
             "robotDid": robot.did, "sessionId": "urn:uuid:session-2", "intervalIndex": 0,
             "intervalSeconds": 10, "motionDigest": stale["motionDigest"], "validFrom": iso(now, 0),
+            "mldsaSecretKey": who.mldsa.0, "mldsaPublicKey": who.mldsa.1,
         }});
         let out = vouch_core::robotics_call::call(
             "build_robot_heartbeat",
@@ -883,11 +950,11 @@ fn a_fresh_heartbeat_lets_the_call_run_and_a_forged_one_does_not() {
     };
     for (heartbeat, runs) in [(beat(&robot), true), (beat(&stranger), false)] {
         let ran: Ran = Arc::default();
-        let mut options = RobotToolsOptions::default();
+        let mut options = robot_options(&robot);
         options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
         options.near_humans = Some(Arc::new(|| Ok(Some(false))));
         let person = party(&v, "person");
-        options.approvers = Some(json!({person.did: person.key}));
+        options.approvers = Some(json!({person.did: person.pin}));
         options.approve = Some(Arc::new(|_| Ok(None)));
         options.heartbeat = Some(Arc::new(move || Ok(Some(heartbeat.clone()))));
         let guard = RobotTools::new(
@@ -937,7 +1004,7 @@ fn web_guard(
     options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
     options.near_humans = Some(Arc::new(|| Ok(Some(false))));
     let person = party(v, "person");
-    options.approvers = Some(json!({person.did: person.key}));
+    options.approvers = Some(json!({person.did: person.pin}));
     options.approve = Some(Arc::new(|_| Ok(None)));
     RobotTools::new(
         list.unwrap_or_else(|| tools(v, ran)),
@@ -954,7 +1021,7 @@ fn a_did_web_robot_moves_under_a_did_web_operator_grant() {
     let v = vector();
     let operator = AgentIdentity::create_for_domain("operator.example").unwrap();
     let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
-    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let trust = json!({operator.did(): pin_of(&operator)});
     let ran: Ran = Arc::default();
     let guard = web_guard(&v, &robot, web_world(&operator, &robot), trust, &ran, None);
     let r = guard.call(
@@ -972,7 +1039,7 @@ fn a_did_web_grant_from_an_operator_the_robot_does_not_trust_is_refused() {
     let operator = AgentIdentity::create_for_domain("operator.example").unwrap();
     let stranger = AgentIdentity::create_for_domain("stranger.example").unwrap();
     let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
-    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let trust = json!({operator.did(): pin_of(&operator)});
     let ran: Ran = Arc::default();
     let guard = web_guard(&v, &robot, web_world(&stranger, &robot), trust, &ran, None);
     let r = guard.call(
@@ -995,7 +1062,7 @@ fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
     let v = vector();
     let operator = AgentIdentity::create_for_domain("operator.example").unwrap();
     let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
-    let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
+    let trust = json!({operator.did(): pin_of(&operator)});
     let ran: Ran = Arc::default();
     let order: Arc<Mutex<Option<Value>>> = Arc::default();
     let seen = order.clone();
@@ -1024,7 +1091,7 @@ fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
         force_n: Some(0.0),
         speed_mps: Some(0.2),
         near_humans: Some(false),
-        robot_key: Some(robot.public_key().to_vec()),
+        robot_key: Some(pin_of(&robot)),
         ..Default::default()
     };
     let ok = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
@@ -1035,15 +1102,15 @@ fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
     assert_eq!(no.reasons, vec!["robot_key_needed"]);
     // Another key (a stranger's, the operator's): refused.
     let other = AgentIdentity::create_for_domain("robot.example").unwrap();
-    for key in [other.public_key(), operator.public_key()] {
-        inside.robot_key = Some(key.to_vec());
+    for key in [pin_of(&other), pin_of(&operator)] {
+        inside.robot_key = Some(key);
         let no = check_motor_command(&order, robot.did(), &trust, &inside, None).unwrap();
         assert_eq!(no.reasons, vec!["order_not_verified"]);
     }
     // The robot's key never lets the robot start a grant: with only the
     // robot in trust, its order is refused.
-    inside.robot_key = Some(robot.public_key().to_vec());
-    let self_trust = json!({robot.did(): URL_SAFE_NO_PAD.encode(robot.public_key())});
+    inside.robot_key = Some(pin_of(&robot));
+    let self_trust = json!({robot.did(): pin_of(&robot)});
     let no = check_motor_command(&order, robot.did(), &self_trust, &inside, None).unwrap();
     assert_eq!(no.reasons, vec!["order_not_verified"]);
 }
@@ -1051,7 +1118,8 @@ fn a_did_web_robot_hands_off_and_its_controller_checks_with_its_key() {
 #[test]
 fn a_trusted_key_whose_base64url_text_starts_with_z_is_read() {
     // One base64url key in 64 starts with z, the letter a Multikey starts
-    // with: it is still read as base64url.
+    // with: it is still read as base64url. This operator holds no ML-DSA
+    // key, so its grants and the guard use the opt-out.
     let v = vector();
     let operator = (0u8..=255)
         .map(|i| AgentIdentity::load("did:web:operator.example", &[i; 32]).unwrap())
@@ -1059,14 +1127,46 @@ fn a_trusted_key_whose_base64url_text_starts_with_z_is_read() {
         .unwrap();
     let robot = AgentIdentity::create_for_domain("robot.example").unwrap();
     let trust = json!({operator.did(): URL_SAFE_NO_PAD.encode(operator.public_key())});
-    let ran: Ran = Arc::default();
-    let guard = web_guard(&v, &robot, web_world(&operator, &robot), trust, &ran, None);
-    let r = guard.call(
-        "move_arm",
-        &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}),
-        None,
-    );
-    assert_eq!(r, json!({"output": "move_arm ran"}));
+    let grant = issue_robot_grant(
+        &operator,
+        &RobotGrantOptions {
+            robot: robot.did().into(),
+            tools: vec!["move_arm".into()],
+            area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+            valid_seconds: 3600,
+            post_quantum: false,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let args = json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2});
+    for (post_quantum, runs) in [(false, true), (true, false)] {
+        let ran: Ran = Arc::default();
+        let person = party(&v, "person");
+        let options = RobotToolsOptions {
+            where_: Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5])))),
+            approvers: Some(json!({person.did: person.pin})),
+            approve: Some(Arc::new(|_| Ok(None))),
+            post_quantum,
+            ..Default::default()
+        };
+        let guard = RobotTools::new(
+            tools(&v, &ran),
+            &robot,
+            grant.clone(),
+            trust.clone(),
+            options,
+        )
+        .unwrap();
+        let r = guard.call("move_arm", &args, None);
+        if runs {
+            assert_eq!(r, json!({"output": "move_arm ran"}));
+        } else {
+            // By default a grant with the Ed25519 proof alone is refused.
+            assert!(r.get("output").is_none(), "{r}");
+            assert_eq!(ran.lock().unwrap().len(), 0);
+        }
+    }
 }
 
 #[test]
@@ -1076,11 +1176,11 @@ fn a_record_sink_that_fails_refuses_the_call() {
     let seen: Arc<Mutex<Vec<String>>> = Arc::default();
     for fails in [false, true] {
         let ran: Ran = Arc::default();
-        let mut options = RobotToolsOptions::default();
+        let mut options = robot_options(&robot);
         options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
         options.near_humans = Some(Arc::new(|| Ok(Some(false))));
         let person = party(&v, "person");
-        options.approvers = Some(json!({person.did: person.key}));
+        options.approvers = Some(json!({person.did: person.pin}));
         options.approve = Some(Arc::new(|_| Ok(None)));
         let lines = seen.clone();
         options.on_record = Some(Arc::new(move |line: &str| {
@@ -1130,10 +1230,10 @@ fn an_approval_that_comes_after_its_wait_is_refused() {
     let person = party(&v, "person");
     let start = SystemTime::now();
     let clock = Arc::new(Mutex::new(start));
-    let mut options = RobotToolsOptions::default();
+    let mut options = robot_options(&robot);
     options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
     options.near_humans = Some(Arc::new(|| Ok(Some(false))));
-    options.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+    options.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
     options.approval_timeout_seconds = Some(5.0);
     let read = clock.clone();
     options.clock = Some(Arc::new(move || *read.lock().unwrap()));
@@ -1166,10 +1266,11 @@ fn an_approval_that_comes_after_its_wait_is_refused() {
 #[test]
 fn shift_windows_need_the_local_offset_from_utc() {
     let v = vector();
-    let operator = party(&v, "operator");
+    let operator = AgentIdentity::create().unwrap();
+    let trust = json!({operator.did(): pin_of(&operator)});
     let robot = party(&v, "robot");
     let grant = issue_robot_grant(
-        &operator.identity,
+        &operator,
         &RobotGrantOptions {
             robot: robot.did.clone(),
             tools: vec!["move_arm".into(), "run_instruction".into()],
@@ -1183,18 +1284,18 @@ fn shift_windows_need_the_local_offset_from_utc() {
     .unwrap();
     let ran: Ran = Arc::default();
     let make = |offset: Option<i64>| {
-        let mut options = RobotToolsOptions::default();
+        let mut options = robot_options(&robot);
         options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
         options.near_humans = Some(Arc::new(|| Ok(Some(false))));
         let person = party(&v, "person");
-        options.approvers = Some(json!({person.did: person.key}));
+        options.approvers = Some(json!({person.did: person.pin}));
         options.approve = Some(Arc::new(|_| Ok(None)));
         options.utc_offset_minutes = offset;
         RobotTools::new(
             tools(&v, &ran),
             &robot.identity,
             grant.clone(),
-            operator_trust(),
+            trust.clone(),
             options,
         )
     };
@@ -1216,20 +1317,14 @@ fn shift_windows_need_the_local_offset_from_utc() {
             *keep.lock().unwrap() = call.order.clone();
             Ok(json!("handed over"))
         });
-        let mut options = RobotToolsOptions::default();
+        let mut options = robot_options(&robot);
         options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
         let person = party(&v, "person");
-        options.approvers = Some(json!({person.did: person.key}));
+        options.approvers = Some(json!({person.did: person.pin}));
         options.approve = Some(Arc::new(|_| Ok(None)));
         options.utc_offset_minutes = Some(0);
-        let g = RobotTools::new(
-            list,
-            &robot.identity,
-            grant.clone(),
-            operator_trust(),
-            options,
-        )
-        .unwrap();
+        let g =
+            RobotTools::new(list, &robot.identity, grant.clone(), trust.clone(), options).unwrap();
         g.call("run_instruction", &json!({"instruction": "go"}), None);
         let order = seen.lock().unwrap().clone();
         order.unwrap()
@@ -1239,14 +1334,15 @@ fn shift_windows_need_the_local_offset_from_utc() {
         force_n: Some(0.0),
         speed_mps: Some(0.2),
         near_humans: Some(false),
+        robot_key: Some(robot.pin.clone()),
         ..Default::default()
     };
-    let err = check_motor_command(&signed, &robot.did, &operator_trust(), &command, None)
+    let err = check_motor_command(&signed, &robot.did, &trust.clone(), &command, None)
         .unwrap_err()
         .to_string();
     assert!(err.contains("give utc_offset_minutes"), "{err}");
     command.utc_offset_minutes = Some(0);
-    let ok = check_motor_command(&signed, &robot.did, &operator_trust(), &command, None).unwrap();
+    let ok = check_motor_command(&signed, &robot.did, &trust.clone(), &command, None).unwrap();
     assert!(ok.ok, "{:?}", ok.reasons);
 }
 
@@ -1275,10 +1371,10 @@ fn an_approval_timeout_that_is_not_a_finite_number_is_refused() {
     let person = party(&v, "person");
     let ran: Ran = Arc::default();
     for timeout in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-        let mut options = RobotToolsOptions::default();
+        let mut options = robot_options(&robot);
         options.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
         options.near_humans = Some(Arc::new(|| Ok(Some(false))));
-        options.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+        options.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
         options.approve = Some(Arc::new(|_| Ok(None)));
         options.approval_timeout_seconds = Some(timeout);
         let err = RobotTools::new(
@@ -1301,7 +1397,8 @@ fn an_approval_timeout_that_is_not_a_finite_number_is_refused() {
 #[test]
 fn a_grant_that_names_a_grip_gates_it_and_narrows_the_hand_off() {
     let v = vector();
-    let operator = party(&v, "operator");
+    // An operator that holds both keys, so its grants carry both proofs.
+    let op = AgentIdentity::create().unwrap();
     let robot = party(&v, "robot");
     let options = |gated: Vec<String>| RobotGrantOptions {
         robot: robot.did.clone(),
@@ -1317,8 +1414,8 @@ fn a_grant_that_names_a_grip_gates_it_and_narrows_the_hand_off() {
         needs_approval: gated,
         ..Default::default()
     };
-    assert!(issue_robot_grant(&operator.identity, &options(vec!["open_door".into()])).is_err());
-    let grant = issue_robot_grant(&operator.identity, &options(vec!["grip".into()])).unwrap();
+    assert!(issue_robot_grant(&op, &options(vec!["open_door".into()])).is_err());
+    let grant = issue_robot_grant(&op, &options(vec!["grip".into()])).unwrap();
     assert_eq!(
         grant["toolGrant"]["credentialSubject"]["intent"]["needsApproval"],
         json!(["grip"])
@@ -1342,15 +1439,15 @@ fn a_grant_that_names_a_grip_gates_it_and_narrows_the_hand_off() {
         .remove("needsApproval");
     let (ran, orders) = (Ran::default(), Orders::default());
     let person = party(&v, "person");
-    let mut opts = RobotToolsOptions::default();
+    let mut opts = robot_options(&robot);
     opts.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
-    opts.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+    opts.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
     opts.approve = Some(Arc::new(|_| Ok(None)));
     let guard = RobotTools::new(
         tools_keeping(&specs, &ran, &orders),
         &robot.identity,
         grant,
-        json!({operator.did.clone(): operator.key.clone()}),
+        json!({op.did(): pin_of(&op)}),
         opts,
     )
     .unwrap();
@@ -1372,9 +1469,10 @@ fn a_grant_that_names_a_grip_gates_it_and_narrows_the_hand_off() {
         force_n: Some(15.0),
         speed_mps: Some(0.0),
         near_humans: Some(false),
+        robot_key: Some(robot.pin.clone()),
         ..Default::default()
     };
-    let trust = json!({operator.did.clone(): operator.key.clone()});
+    let trust = json!({op.did(): pin_of(&op)});
     let no = check_motor_command(&order, &robot.did, &trust, &grip, None).unwrap();
     assert_eq!(
         no.reasons,
@@ -1385,10 +1483,11 @@ fn a_grant_that_names_a_grip_gates_it_and_narrows_the_hand_off() {
 #[test]
 fn a_tool_the_grant_lists_waits_for_a_person_and_a_gated_hand_off_must_be_listed() {
     let v = vector();
-    let operator = party(&v, "operator");
+    // An operator that holds both keys, so its grants carry both proofs.
+    let op = AgentIdentity::create().unwrap();
     let robot = party(&v, "robot");
     let person = party(&v, "person");
-    let trust = json!({operator.did.clone(): operator.key.clone()});
+    let trust = json!({op.did(): pin_of(&op)});
     let every: Vec<Value> = v["tools"]
         .as_array()
         .unwrap()
@@ -1399,7 +1498,7 @@ fn a_tool_the_grant_lists_waits_for_a_person_and_a_gated_hand_off_must_be_listed
     let spec = |n: &str| every.iter().find(|t| t["name"] == n).unwrap().clone();
     let grant = |gated: &[&str]| {
         issue_robot_grant(
-            &operator.identity,
+            &op,
             &RobotGrantOptions {
                 robot: robot.did.clone(),
                 tools: vec![
@@ -1418,9 +1517,9 @@ fn a_tool_the_grant_lists_waits_for_a_person_and_a_gated_hand_off_must_be_listed
         .unwrap()
     };
     let build = |specs: Vec<Value>, grant: Value, ran: &Ran| {
-        let mut opts = RobotToolsOptions::default();
+        let mut opts = robot_options(&robot);
         opts.where_ = Some(Arc::new(|| Ok(json!([0.5, 0.5, 0.5]))));
-        opts.approvers = Some(json!({person.did.clone(): person.key.clone()}));
+        opts.approvers = Some(json!({person.did.clone(): person.pin.clone()}));
         opts.approve = Some(Arc::new(|_| Ok(None)));
         RobotTools::new(
             tools_keeping(&specs, ran, &Orders::default()),

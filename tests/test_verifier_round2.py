@@ -48,6 +48,18 @@ def _did_key_signer():
     return Signer(private_key=priv, did="did:key:" + multikey.encode_ed25519_public(raw))
 
 
+def _did_key_pq_signer():
+    """A did:key signer that also holds an ML-DSA-44 key."""
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
+    sk, raw, priv = _keypair()
+    return Signer(
+        private_key=priv,
+        did="did:key:" + multikey.encode_ed25519_public(raw),
+        mldsa_keypair=generate_mldsa_keypair(),
+    )
+
+
 def _resign(signer, body, vm=None):
     body = {k: v for k, v in body.items() if k != "proof"}
     body["proof"] = data_integrity.build_proof(body, signer._raw_priv, vm or signer.did + "#key-1")
@@ -406,13 +418,12 @@ def test_an_a2a_card_edited_after_signing_is_refused():
 
 
 def test_a_missing_mldsa_key_is_a_refusal_in_every_helper(tmp_path):
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.identity import fleet
     from vouch.guard.a2a import check_agent_card
     from vouch.integrations import mlflow as model_signing
     from vouch.integrations.a2a import sign_agent_card
 
-    signer = _did_key_signer()
+    signer = _did_key_pq_signer()
     key = signer.get_public_key_multikey()
     dual = signer.sign_post_quantum(INTENT)
     assert check_own_call({"keys": {signer.did: key}}, dual).allowed is False
@@ -532,11 +543,10 @@ def test_a_delegatee_that_is_not_a_did_string_makes_the_grant_malformed():
 
 
 def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     from vouch.crypto import data_integrity_hybrid as H
 
     root, agent = _did_key_signer(), _did_key_signer()
-    ml_pub, ml_sec = H.generate_mldsa44_keypair()
+    ml_pub, ml_sec = H.generate_mldsa_keypair()
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did), valid_seconds=3600)
     body = {k: v for k, v in grant.items() if k != "proof"}
     from _composite import build_composite_proof
@@ -544,12 +554,12 @@ def test_a_valid_composite_grant_is_refused_even_when_its_mldsa_key_is_known():
     body["proof"] = build_composite_proof(
         body,
         ed25519_private_key=root._raw_priv,
-        mldsa44_secret_key=ml_sec,
+        mldsa_secret_key=ml_sec,
         verification_method=root.did + "#key-1",
     )
     leaf = agent.sign(intent=INTENT, delegation_chain=[_link(body, agent.did)])
     with_key = verify_delegation_chain(
-        leaf, trusted_root=[root.did], mldsa44_key_resolver=lambda d: ml_pub
+        leaf, trusted_root=[root.did], mldsa_key_resolver=lambda d: ml_pub
     )
     # The post-quantum profile is the proof set only.
     assert with_key == "delegation_signature_invalid"

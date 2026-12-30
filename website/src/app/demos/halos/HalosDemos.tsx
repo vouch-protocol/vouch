@@ -10,12 +10,16 @@ import styles from './HalosDemos.module.css';
  * throwaway robot identity is generated, a stream of Halos safety events is
  * recorded into the tamper-evident encrypted black-box, the robot signs a
  * HalosSafetyEvidenceCredential sealing the black-box head and entry count, and a
- * verifier confirms it. The tamper and truncate paths perturb the record and let
+ * verifier confirms it. The robot signs with two keys, Ed25519 and ML-DSA, and
+ * the verifier checks both signatures, as every robot check does by default.
+ * The tamper and truncate paths perturb the record and let
  * the verifier reject it on the cryptography alone.
  */
 
 type Core = {
   generateEd25519: () => string;
+  generateMldsa: () => string;
+  encodeMldsaMultikey: (publicB64: string) => string;
   roboticsGenesisPrevHash: () => string;
   roboticsBlackboxAppend: (
     keyB64: string,
@@ -26,7 +30,14 @@ type Core = {
     prevHash: string,
   ) => string;
   roboticsBuildSafetyEvidence: (signerSeedB64: string, paramsJson: string) => string;
-  roboticsVerifySafetyEvidence: (credentialJson: string, robotPublicB64: string, entriesJson: string) => string;
+  roboticsVerifySafetyEvidence: (
+    credentialJson: string,
+    robotPublicB64: string,
+    entriesJson: string,
+    issuerDid?: string,
+    nowIso?: string,
+    postQuantumJson?: string,
+  ) => string;
 };
 
 let corePromise: Promise<Core> | null = null;
@@ -71,6 +82,8 @@ type Built = {
   credential: Record<string, unknown>;
   subject: Record<string, unknown>;
   robotPublicB64: string;
+  /** The rule the verifier checks with: the robot's ML-DSA key, by its DID. */
+  postQuantumJson: string;
 };
 
 type Check = { label: string; ok: boolean; detail: string } | null;
@@ -91,6 +104,8 @@ export default function HalosDemos() {
     setCheck(null);
     try {
       const kp = JSON.parse(core.generateEd25519()) as { seed_b64: string; public_b64: string };
+      // The robot's second key: an ML-DSA key pair, for the post-quantum signature.
+      const pq = JSON.parse(core.generateMldsa()) as { secret_b64: string; public_b64: string };
       const key = randomKeyB64();
       let prev = core.roboticsGenesisPrevHash();
       const entries: Record<string, unknown>[] = [];
@@ -111,16 +126,29 @@ export default function HalosDemos() {
         robotIdentity: 'urn:uuid:demo-robot',
         validFrom: sealedAt,
         created: sealedAt,
+        mldsaSecretKey: pq.secret_b64,
+        mldsaPublicKey: pq.public_b64,
       });
       const credential = JSON.parse(core.roboticsBuildSafetyEvidence(kp.seed_b64, params));
+      // The verifier knows the robot's ML-DSA key, so it checks both signatures.
+      const postQuantumJson = JSON.stringify({
+        mldsaKeys: { [credential.issuer as string]: core.encodeMldsaMultikey(pq.public_b64) },
+      });
       const verified = JSON.parse(
-        core.roboticsVerifySafetyEvidence(JSON.stringify(credential), kp.public_b64, JSON.stringify(entries)),
+        core.roboticsVerifySafetyEvidence(
+          JSON.stringify(credential),
+          kp.public_b64,
+          JSON.stringify(entries),
+          undefined,
+          undefined,
+          postQuantumJson,
+        ),
       );
-      setBuilt({ entries, credential, subject: verified.subject, robotPublicB64: kp.public_b64 });
+      setBuilt({ entries, credential, subject: verified.subject, robotPublicB64: kp.public_b64, postQuantumJson });
       setCheck({
         label: 'Verified',
         ok: verified.ok === true,
-        detail: 'The record is unaltered, its length and head match the seal, and the robot signed it.',
+        detail: 'The record is unaltered, its length and head match the seal, and both of the robot\'s signatures hold.',
       });
     } catch (e) {
       setError(String(e));
@@ -136,6 +164,9 @@ export default function HalosDemos() {
             JSON.stringify(built.credential),
             built.robotPublicB64,
             JSON.stringify(entries),
+            undefined,
+            undefined,
+            built.postQuantumJson,
           ),
         );
         setCheck({ label, ok: res.ok === true, detail });

@@ -535,7 +535,7 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set": {
+    "an ML-DSA proof needs its eddsa-jcs-2022 partner in a proof set": {
       "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
@@ -550,8 +550,13 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "no ML-DSA-44 key to check the post-quantum proof with": {
+    "no ML-DSA key to check the post-quantum proof with": {
       "help": "The credential has a post-quantum signature, and the verifier has no post-quantum key for the issuer. Ask the issuer to publish that key in its identity document, or pass it from a source you trust.",
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
+    },
+    "the ML-DSA proof is <value> and the issuer's ML-DSA key is <value>": {
+      "help": "The post-quantum signature is of one ML-DSA level and the issuer's post-quantum key is of another, so they cannot match. Check it with the issuer's key of the level the signature names, or ask the issuer which key it signs with.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
@@ -590,8 +595,13 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "the ML-DSA-44 public key given is not a 1312-byte key": {
-      "help": "The post-quantum key passed to the verifier is the wrong size. Pass the issuer's own post-quantum public key.",
+    "the ML-DSA public key given is not a usable ML-DSA key": {
+      "help": "The post-quantum key passed to the verifier is not an ML-DSA public key this verifier reads. Pass the issuer's own post-quantum public key, as a Multikey that starts with u.",
+      "area": "verifier",
+      "grantCode": "link_signature_invalid"
+    },
+    "ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft": {
+      "help": "The post-quantum key is in the old spelling that starts with z; since 5.0 these keys start with u. Ask the issuer for the key in the new spelling, or make the identity again with a current Vouch Protocol SDK.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
@@ -600,12 +610,12 @@
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "missing_mldsa44_key": {
+    "missing_mldsa_key": {
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
     },
-    "missing ML-DSA-44 key: this credential carries an ML-DSA-44 post-quantum proof; pass options.mldsa44PublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)": {
+    "missing ML-DSA key: this credential carries an ML-DSA post-quantum proof; pass options.mldsaPublicKey or publish the key in the issuer's DID document (a did:key encodes only the Ed25519 key)": {
       "help": "The credential has a post-quantum signature, and no post-quantum key for the issuer was given or published. Pass the issuer's post-quantum key from a source you trust, or ask the issuer to publish it in its identity document.",
       "area": "verifier",
       "grantCode": "link_signature_invalid"
@@ -851,6 +861,14 @@
     },
     "proof_invalid": {
       "help": "A link's signature does not match it. Pass each link exactly as it was issued.",
+      "area": "verifier"
+    },
+    "post_quantum_required": {
+      "help": "A link in the identity chain has only the standard signature, and this check requires the post-quantum one too. Ask its issuer to sign it again with both keys, or check with require_post_quantum=False to accept standard-only links.",
+      "area": "verifier"
+    },
+    "mldsa_key_missing": {
+      "help": "A link in the identity chain has a post-quantum signature, and no post-quantum key was given for its issuer. Pin that issuer's ML-DSA key from a source you trust, since an identity's name carries only its standard key.",
       "area": "verifier"
     },
     "no_validity_window": {
@@ -1309,7 +1327,7 @@
       "help": "A credential in the chain did not verify. Pass each credential exactly as it was signed, by its signer's current key.",
       "area": "delegation"
     },
-    "credential <index> needs an ML-DSA-44 key": {
+    "credential <index> needs an ML-DSA key": {
       "help": "A credential in the chain has a post-quantum signature, and no post-quantum key was given for its signer. Pass that key from a source you trust.",
       "area": "delegation"
     },
@@ -2329,6 +2347,48 @@
     ]
   },
   "groups": {
+    "identity-before-5-0": {
+      "help": "This identity was made before Vouch Protocol 5.0, which saves the post-quantum key in a new form, so it cannot be used. Make it again with vouch init --replace-old-identity, which keeps the old file with .before-5.0 added to its name.",
+      "prefixes": [],
+      "contains": [
+        "saved ML-DSA-44 public key: ML-DSA and SLH-DSA keys are now written in base64url (u)",
+        "saved ML-DSA-65 public key: ML-DSA and SLH-DSA keys are now written in base64url (u)",
+        "saved ML-DSA-87 public key: ML-DSA and SLH-DSA keys are now written in base64url (u)"
+      ]
+    },
+    "no-post-quantum-key": {
+      "help": "This identity has no post-quantum key, so it cannot add the post-quantum signature that every credential carries by default. Add one with vouch init --add-post-quantum-key (add_post_quantum_key() in code), or sign with post_quantum=False to use the standard key alone.",
+      "prefixes": [],
+      "contains": [
+        "holds no post-quantum key"
+      ]
+    },
+    "key-held-elsewhere": {
+      "help": "This identity's key is kept in a key service, which signs with the standard key alone. Sign with post_quantum=False, and have the verifier accept it with require_post_quantum=False.",
+      "prefixes": [],
+      "contains": [
+        "is held elsewhere, so this identity signs with the Ed25519 key alone",
+        "a key held elsewhere signs with the Ed25519 key alone"
+      ]
+    },
+    "post-quantum-option": {
+      "help": "The post_quantum option takes True or False. True signs with the standard and post-quantum keys, and False with the standard key alone.",
+      "prefixes": [],
+      "contains": [
+        "post_quantum is True or False"
+      ]
+    },
+    "mldsa-key-pin": {
+      "help": "This post-quantum key cannot be pinned as given. Pass the signer's name, an equals sign and the key that vouch whoami --mldsa-key prints, for a signer under a trusted root.",
+      "prefixes": [
+        "Error: --mldsa-key "
+      ],
+      "contains": [
+        "a did:web or did:webvh lists its ML-DSA key in its DID document",
+        "would let it call on its own, because",
+        "pins another Ed25519 key for"
+      ]
+    },
     "bad-arguments": {
       "help": "The command was given an option or argument it does not know, or is missing one. Run it again with --help to see what it takes.",
       "prefixes": [
@@ -2785,7 +2845,7 @@
       "count": "about 140"
     },
     "CoreError messages one by one": {
-      "why": "702 distinct messages (441 outside robotics). Each uses the help of its kind, the 8 core-error entries. Only missing_mldsa44_key has its own entry.",
+      "why": "702 distinct messages (441 outside robotics). Each uses the help of its kind, the 8 core-error entries. Only missing_mldsa_key has its own entry.",
       "count": 702
     }
   }

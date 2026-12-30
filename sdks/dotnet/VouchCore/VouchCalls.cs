@@ -77,6 +77,9 @@ public sealed class CallOptions
 
     /// <summary>The grant, or grant chain, to sign under, as JSON. Left out, it is the one VOUCH_GRANT names.</summary>
     public string? ParentCredential { get; init; }
+
+    /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must.</summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 public partial class AgentIdentity
@@ -109,13 +112,13 @@ public partial class AgentIdentity
 
     // Sign the core's "sign" object, under the grant the caller named (the one
     // VOUCH_GRANT names is read where every credential is made).
-    internal string SignRequest(JsonObject sign, string? parentCredential)
+    internal string SignRequest(JsonObject sign, string? parentCredential, bool postQuantum)
     {
         var what = new JsonObject();
         foreach (string name in new[] { "action", "target", "resource", "amount" })
             if (sign[name] is JsonNode value) what[name] = value.DeepClone();
         int? valid = sign["validSeconds"] is JsonNode seconds ? seconds.GetValue<int>() : null;
-        return Made(what, valid, null, parentCredential, false);
+        return Made(what, valid, null, parentCredential, postQuantum);
     }
 
     /// <summary>
@@ -166,7 +169,7 @@ public partial class AgentIdentity
                     throw new CallNotSentException(rounds["tooMany"]!.GetValue<string>());
                 string start = round == 1 ? $"{tool} was not sent" : rounds["notSent"]!.GetValue<string>();
                 string credential;
-                try { credential = SignRequest(sign, grant.FromEnvironment ? null : options.ParentCredential); }
+                try { credential = SignRequest(sign, grant.FromEnvironment ? null : options.ParentCredential, options.PostQuantum); }
                 catch (VouchException e) { throw new CallNotSentException($"{start}: it cannot be signed{grant.Under} ({e.Message})"); }
                 string result = await session.CallTool(new ToolRequest
                 {
@@ -265,6 +268,9 @@ public sealed class SignToolsOptions
 
     public int? ValidSeconds { get; init; }
 
+    /// <summary>Each call carries both proofs, Ed25519 and ML-DSA. False signs with the Ed25519 key alone, as an identity whose key is held elsewhere must.</summary>
+    public bool PostQuantum { get; init; } = true;
+
     /// <summary>Called with each credential and tool name before the function runs.</summary>
     public Action<string, string>? OnSigned { get; init; }
 }
@@ -315,7 +321,7 @@ public static partial class VouchTools
         catch (VouchException e) { throw Cannot(e.Message); }
         if (answer["refusal"] is JsonNode why) throw new SigningRefusedException(why.GetValue<string>());
         string credential;
-        try { credential = agent.SignRequest((JsonObject)answer["sign"]!, fromEnvironment ? null : options.ParentCredential); }
+        try { credential = agent.SignRequest((JsonObject)answer["sign"]!, fromEnvironment ? null : options.ParentCredential, options.PostQuantum); }
         catch (VouchException e) { throw Cannot($"it cannot be signed{under} ({e.Message})"); }
         options.OnSigned?.Invoke(credential, name);
         return run(answer["arguments"]!.ToJsonString(), credential);

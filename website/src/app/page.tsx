@@ -444,7 +444,7 @@ export default function HomePage() {
                 language: 'python',
                 code: `# One line makes an agent sign every tool call.
 # Run \`vouch init --yes\` once; identity is resolved automatically.
-from vouch import sign_tools, verify, current_credential
+from vouch import AgentIdentity, sign_tools, current_credential
 
 def submit_claim(claim_id, amount):
     return charge_api(claim_id, amount)
@@ -453,25 +453,22 @@ def submit_claim(claim_id, amount):
 agent_tools = sign_tools([submit_claim])
 agent_tools[0]("HC-001", 250)
 
-# Verify on the receiving side. In real use, list the DIDs you trust.
-credential = current_credential()
-ok, passport = verify(credential, trusted_root=[credential["issuer"]])
+# Check it. This machine knows both of its own public keys.
+# Another machine is given both: the Ed25519 one and the ML-DSA one.
+ok, passport = AgentIdentity.load().verify(current_credential())
 print(ok, passport.intent["action"])  # True submit_claim
 `,
               },
               {
                 label: 'TypeScript',
                 language: 'typescript',
-                code: `import { Signer, generateIdentity } from '@vouch-protocol-official/sdk';
+                code: `import { AgentIdentity } from '@vouch-protocol-official/sdk';
 
-const identity = await generateIdentity('agent.example.com');
-const signer = new Signer({
-  privateKey: identity.privateKeyJwk,
-  did: identity.did!,
-});
+// A new identity holds both keys: Ed25519 and ML-DSA-44.
+const agent = await AgentIdentity.create('agent.example.com');
 
 // sign takes the intent directly (action, target, resource).
-const signed = await signer.sign({
+const signed = await agent.signer.sign({
   intent: {
     action: 'submit_claim',
     target: 'claim:HC-001',
@@ -480,7 +477,7 @@ const signed = await signer.sign({
   validSeconds: 300,
 });
 
-console.log(signed.proof); // proofValue is the Ed25519 signature
+console.log(signed.proof); // two proofs: Ed25519 and ML-DSA-44
 `,
               },
               {
@@ -518,7 +515,10 @@ func main() {
 
 	var signed map[string]any
 	json.NewDecoder(resp.Body).Decode(&signed)
-	fmt.Println(signed["proof"].(map[string]any)["proofValue"])
+	// Two proofs by default: Ed25519 and ML-DSA-44.
+	for _, p := range signed["proof"].([]any) {
+		fmt.Println(p.(map[string]any)["cryptosuite"])
+	}
 }
 `,
               },
@@ -529,13 +529,12 @@ func main() {
 
 // VouchCore wraps the one Rust core via UniFFI, so a credential
 // verified on iOS matches the exact bytes from every other SDK.
-let keys = try Vouch.generateEd25519()
-let signed = try Vouch.attachProof(credentialJson, seed: keys.seed,
-  verificationMethod: keys.didKey + "#key-1", created: "2026-04-26T10:00:00Z")
+// sign adds an Ed25519 proof and a post-quantum proof.
+let agent = try AgentIdentity.create()
+let signed = try agent.sign(
+  action: "read", target: "crm", resource: "https://crm.example.com/customers/7")
 
-let result = try Vouch.verify(
-  signed, publicKey: keys.publicKey, now: "2026-04-26T10:02:00Z")
-print(result)
+print(try agent.verify(signed))
 `,
               },
               {

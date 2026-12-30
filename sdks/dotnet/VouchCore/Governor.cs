@@ -155,19 +155,24 @@ public static class Governor
     private static Policy PolicyFrom(JsonObject request)
         => Policy.FromJson(LimitRules.Json(LimitRules.Ask(request)["policy"]) ?? throw LimitRules.NoStep());
 
-    /// <summary>The policy of the governor's guard for <see cref="InputLevels"/>: the owner is the root, and others speak only under the owner's grant.</summary>
+    /// <summary>The policy of the governor's guard for <see cref="InputLevels"/>: the owner is the root, and others speak only under the owner's grant. A credential needs both proofs, Ed25519 and ML-DSA.</summary>
     /// <param name="maxLifetime">Such as <c>"1h"</c>.</param>
-    public static Policy InputPolicy(string ownerDid, string governorDid, string? maxLifetime = null)
+    /// <param name="keysJson">Keys pinned by DID, as <c>trust.keys</c>: <c>{did: {"ed25519": ..., "mldsa": ...}}</c>, each a Multikey. A did:key names only its Ed25519 key, so the guard finds a did:key's ML-DSA key here.</param>
+    public static Policy InputPolicy(string ownerDid, string governorDid, string? maxLifetime = null, string? keysJson = null)
         => PolicyFrom(LimitRules.Request(("fn", "governor.request"), ("kind", "inputPolicy"), ("owner", ownerDid),
-            ("governor", governorDid), ("maxLifetime", maxLifetime)));
+            ("governor", governorDid), ("maxLifetime", maxLifetime), ("keys", Pins(keysJson))));
 
-    /// <summary>The policy of a tool's guard.</summary>
+    /// <summary>The policy of a tool's guard. A credential needs both proofs, Ed25519 and ML-DSA.</summary>
     /// <param name="ownerDid">The owner.</param>
     /// <param name="target">The tool server's name.</param>
     /// <param name="tools">Each tool's tier: <c>routine</c>, <c>sensitive</c> or <c>critical</c>.</param>
-    public static Policy ToolPolicy(string ownerDid, string target, IReadOnlyDictionary<string, string> tools)
+    /// <param name="keysJson">Keys pinned by DID, as in <see cref="InputPolicy"/>.</param>
+    public static Policy ToolPolicy(string ownerDid, string target, IReadOnlyDictionary<string, string> tools,
+        string? keysJson = null)
         => PolicyFrom(LimitRules.Request(("fn", "governor.request"), ("kind", "toolPolicy"), ("owner", ownerDid),
-            ("target", target), ("tools", LimitRules.Map(tools))));
+            ("target", target), ("tools", LimitRules.Map(tools)), ("keys", Pins(keysJson))));
+
+    private static JsonObject? Pins(string? keysJson) => LimitRules.MaybeObject(keysJson, "keysJson");
 
     // A request's content: text, or a JSON object or list.
     private static string Hashed(JsonNode content, string member)
@@ -192,7 +197,7 @@ public static class Governor
         request["kind"] = kind;
         request["did"] = signer.Did;
         request["now"] = LimitRules.Now(now);
-        return LimitRules.Json(LimitRules.Attach(signer, LimitRules.Ask(request)))!;
+        return LimitRules.Json(LimitRules.Attach(signer, LimitRules.Ask(request), true))!;
     }
 
     /// <summary>The owner's credential for a request.</summary>
@@ -234,7 +239,7 @@ public static class Governor
             var chain = new JsonArray();
             foreach (JsonNode? link in standing is JsonArray links ? links.ToArray() : new[] { standing })
                 chain.Add(link?.DeepClone());
-            chain.Add(LimitRules.Attach(governor, LimitRules.Obj(grant.Value)));
+            chain.Add(LimitRules.Attach(governor, LimitRules.Obj(grant.Value), true));
             grants[grant.Key] = LimitRules.Json(chain)!;
         }
         return new TaskPlan(grants, LimitRules.Json(answer["sources"])!, LimitRules.Text(answer["policyHash"]),
@@ -263,8 +268,8 @@ public static class Governor
             request["signNow"] = LimitRules.Now(options.Now);
             step = LimitRules.Ask(request);
         }
-        return new GovernedCall(LimitRules.Json(LimitRules.Attach(worker, step))!,
-            LimitRules.Json(LimitRules.Attach(worker, LimitRules.Obj(step["reasonedAction"])))!);
+        return new GovernedCall(LimitRules.Json(LimitRules.Attach(worker, step, true))!,
+            LimitRules.Json(LimitRules.Attach(worker, LimitRules.Obj(step["reasonedAction"]), true))!);
     }
 
     /// <summary>A publish function for tools this program can call: every tool gets the state, and the answer is the epoch each one holds.</summary>

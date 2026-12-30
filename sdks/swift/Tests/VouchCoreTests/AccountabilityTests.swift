@@ -100,6 +100,7 @@ final class AccountabilityTests: XCTestCase {
                 "justification": try write(item["justification"]!),
                 "credential": try write(item["credential"]!),
                 "publicKey": vector["public_key_b64"]!,
+                "mldsaPublicKey": vector["mldsa_public_multikey"]!,
             ]
             if let found = item["records"] as? [String: Any] {
                 request["artifacts"] = found.mapValues { record -> Any in
@@ -108,6 +109,103 @@ final class AccountabilityTests: XCTestCase {
             }
             let got = parse(try Reasoning.verifyJustification(write(request)))
             XCTAssertEqual(got["reason"] as? String, item["expected_reason"] as? String, "\(item["name"]!)")
+        }
+    }
+
+    /// Reasoned actions and escrow receipts carry two proofs unless the caller opts out on both sides.
+    func testReasonedRecordsNeedBothProofs() throws {
+        let vector = try vector("justification/vector.json")
+        let first = (vector["sign"] as! [[String: Any]])[0]
+
+        func with(_ request: [String: Any], _ extra: [String: Any]) -> [String: Any] {
+            request.merging(extra) { _, new in new }
+        }
+        /// The Ed25519 proof of a record with two, as someone who strips one leaves it.
+        func stripped(_ record: String) throws -> String {
+            var out = parse(record)
+            out["proof"] = (out["proof"] as! [Any])[0]
+            return try write(out)
+        }
+        func rules(_ rule: String, _ request: [String: Any]) throws -> String {
+            try Vouch.reasoningRules(write(with(request, ["fn": rule])))
+        }
+        func needsKey(_ sign: () throws -> String) {
+            XCTAssertThrowsError(try sign()) { error in
+                XCTAssertTrue("\(error)".contains("holds no post-quantum key"), "\(error)")
+            }
+        }
+        let keys: [String: Any] = [
+            "mldsaSecretKey": vector["mldsa_secret_key_b64"]!, "mldsaPublicKey": vector["mldsa_public_key_b64"]!,
+        ]
+        let classical: [String: Any] = ["postQuantum": false]
+        let ml = vector["mldsa_public_multikey"]!
+
+        let action: [String: Any] = [
+            "seed": vector["seed_b64"]!, "issuerDid": vector["did"]!,
+            "verificationMethod": vector["verification_method"]!, "intent": first["intent"]!,
+            "justification": first["justification"]!, "validFrom": vector["signed_at"]!, "credentialId": "urn:uuid:1",
+        ]
+        needsKey { try Reasoning.signReasonedAction(write(action)) }
+        XCTAssertThrowsError(
+            try Reasoning.signReasonedAction(write(with(action, ["mldsaPublicKey": vector["mldsa_public_key_b64"]!]))))
+        let both = try Reasoning.signReasonedAction(write(with(action, keys)))
+        XCTAssertEqual((parse(both)["proof"] as? [Any])?.count, 2)
+        let one = try Reasoning.signReasonedAction(write(with(action, classical)))
+        XCTAssertNotNil(parse(one)["proof"] as? [String: Any])
+
+        func reason(_ credential: String, _ extra: [String: Any]) throws -> String? {
+            let request: [String: Any] = [
+                "credential": parse(credential), "publicKey": vector["public_key_b64"]!, "requireEscrow": false,
+            ]
+            return parse(try Reasoning.checkReasonedAction(write(with(request, extra))))["reason"] as? String
+        }
+        XCTAssertNil(try reason(both, ["mldsaPublicKey": ml]))
+        for alone in [one, try stripped(both)] {
+            XCTAssertEqual(try reason(alone, [:]), "invalid_proof")
+            XCTAssertNil(try reason(alone, ["requirePostQuantum": false]))
+            XCTAssertEqual(try reason(alone, ["requirePostQuantum": false, "mldsaPublicKey": ml]), "invalid_proof")
+        }
+        XCTAssertEqual(try reason(both, ["requirePostQuantum": false]), "invalid_proof")
+
+        let shown: [String: Any] = [
+            "justification": try write(first["justification"]!), "credential": try stripped(both),
+            "publicKey": vector["public_key_b64"]!,
+        ]
+        func why(_ extra: [String: Any]) throws -> String? {
+            parse(try Reasoning.verifyJustification(write(with(shown, extra))))["reason"] as? String
+        }
+        XCTAssertEqual(try why([:]), "invalid_proof")
+        XCTAssertNotEqual(try why(["requirePostQuantum": false]), "invalid_proof")
+        XCTAssertEqual(try why(["requirePostQuantum": false, "mldsaPublicKey": ml]), "invalid_proof")
+
+        let reseal: [String: Any] = [
+            "seed": vector["seed_b64"]!, "issuerDid": vector["did"]!,
+            "verificationMethod": vector["verification_method"]!, "intent": first["intent"]!,
+            "anchors": (first["justification"] as! [String: Any])["evidenceAnchors"]!,
+            "now": vector["signed_at"]!, "credentialId": "urn:uuid:2",
+        ]
+        needsKey { try rules("resealIntent", reseal) }
+        XCTAssertNotNil(parse(try rules("resealIntent", with(reseal, keys)))["proof"] as? [Any])
+        XCTAssertNotNil(parse(try rules("resealIntent", with(reseal, classical)))["proof"] as? [String: Any])
+
+        // The vector's keys stand in for the escrow's.
+        let receipt: [String: Any] = [
+            "escrowSeed": vector["seed_b64"]!, "escrowDid": vector["did"]!,
+            "escrowVerificationMethod": vector["verification_method"]!, "agentDid": vector["did"]!,
+            "committedDigest": first["expected_digest"]!, "depositedAt": vector["signed_at"]!,
+            "credentialId": "urn:uuid:3",
+        ]
+        needsKey { try rules("buildEscrowReceipt", receipt) }
+        let full = try rules("buildEscrowReceipt", with(receipt, keys))
+        func valid(_ signed: String, _ extra: [String: Any]) throws -> Bool? {
+            let request: [String: Any] = ["receipt": parse(signed), "escrowPublicKey": vector["public_key_b64"]!]
+            return parse(try rules("verifyEscrowReceipt", with(request, extra)))["valid"] as? Bool
+        }
+        XCTAssertEqual(try valid(full, ["escrowMldsaPublicKey": ml]), true)
+        for alone in [try rules("buildEscrowReceipt", with(receipt, classical)), try stripped(full)] {
+            XCTAssertEqual(try valid(alone, [:]), false)
+            XCTAssertEqual(try valid(alone, ["requirePostQuantum": false]), true)
+            XCTAssertEqual(try valid(alone, ["requirePostQuantum": false, "escrowMldsaPublicKey": ml]), false)
         }
     }
 

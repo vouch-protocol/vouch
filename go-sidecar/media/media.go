@@ -184,6 +184,13 @@ func CheckCovenantCompliance(members Members) (Members, error) {
 }
 
 // BindMediaIdentity ties an identity to a file for a C2PA manifest.
+//
+// With "seedB64", the identity's credential carries two proofs by default,
+// Ed25519 and ML-DSA: give the identity's ML-DSA key too, as
+// "mldsaSecretKey" and "mldsaPublicKey" (standard base64 of the raw key
+// bytes). "postQuantum": false signs with the Ed25519 key alone. For a key
+// held elsewhere, give "publicKeyB64" with "postQuantum": false: that key
+// signs the Ed25519 proof alone.
 func BindMediaIdentity(members Members) (Members, error) { return run("identityBind", members, true) }
 
 // MediaManifest is the C2PA manifest your C2PA library writes into the file.
@@ -195,6 +202,11 @@ func CheckSignedMedia(members Members) (Members, error) { return run("selfCheck"
 
 // C2paStep is one step of checking a signed file, from your C2PA library's
 // report.
+//
+// The identity's credential must carry a post-quantum proof by default:
+// "requirePostQuantum": false accepts an Ed25519-only one. "mldsaKeys" pins
+// ML-DSA keys by DID ({DID: "u..." Multikey}), since a did:key names only
+// its Ed25519 key. A pinned ML-DSA key always requires its proof.
 func C2paStep(members Members) (Members, error) { return run("c2paStep", members, true) }
 
 // ManifestStore gives the C2PA store in the bytes of a PNG, JPEG, WAV or WebP

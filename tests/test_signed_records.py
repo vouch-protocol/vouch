@@ -1583,7 +1583,12 @@ def test_signed_records_of_4_4_1_still_verify(made):
     from vouch.verifier import _coerce_ed25519_public_key
 
     assert data_integrity.verify_proof(made["document"], _coerce_ed25519_public_key(key)) is True
-    assert reasoning.check_reasoned_action(made["reasonedAction"], key) is None
+    # A 4.4.1 reasoned action carries the Ed25519 proof alone: refused by
+    # default, taken with the opt-out.
+    action = made["reasonedAction"]
+    refused = reasoning.check_reasoned_action(action, key, require_post_quantum=True)
+    assert refused == "invalid_proof"
+    assert reasoning.check_reasoned_action(action, key, require_post_quantum=False) is None
     got = caveats.verify_capability(
         made["capability"],
         made["capabilityKeys"].get,
@@ -2043,7 +2048,7 @@ def test_a_did_document_with_a_wide_number_still_gives_its_key(extra):
     ):
         wide = DIDDocument.from_json(doc)
         assert wide.assertion_key(did, did + "#key-1", "Ed25519") == expected
-        assert wide.publishes_mldsa44_assertion_key(did) is False
+        assert wide.publishes_mldsa_assertion_key(did) is False
         assert wide.publishes_slhdsa128_assertion_key(did) is False
     # A number where the rules want text is still refused, as before.
     for bad in (document(id=2**64), document(verificationMethod=[dict(method, controller=2**64)])):

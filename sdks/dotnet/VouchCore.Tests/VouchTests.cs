@@ -35,10 +35,15 @@ public class VouchTests
         var signed = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         Assert.True(Vouch.VerifyProof(signed, pub));
 
-        using var ok = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T10:02:00Z"));
+        // Signed with Ed25519 alone: refused by default, taken with the opt-out.
+        using var refused = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T10:02:00Z"));
+        Assert.False(refused.RootElement.GetProperty("valid").GetBoolean());
+        using var ok = JsonDocument.Parse(Vouch.VerifyWithKeys(signed,
+            new VerifyOptions { PublicKeyB64 = pub, Now = "2026-04-26T10:02:00Z", RequirePostQuantum = false }));
         Assert.True(ok.RootElement.GetProperty("valid").GetBoolean());
 
-        using var expired = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T11:00:00Z"));
+        using var expired = JsonDocument.Parse(Vouch.VerifyWithKeys(signed,
+            new VerifyOptions { PublicKeyB64 = pub, Now = "2026-04-26T11:00:00Z", RequirePostQuantum = false }));
         Assert.False(expired.RootElement.GetProperty("valid").GetBoolean());
     }
 
@@ -244,7 +249,9 @@ public class VouchTests
         var (seed, pub) = NewKey();
         const string now = "2026-04-26T10:02:00Z";
         var plain = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
-        var ok = Parse(Vouch.VerifyWithKeys(plain, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = Array.Empty<string>() }));
+        // These carry the Ed25519 proof alone, so they opt out of the post-quantum proof.
+        Assert.False(Parse(Vouch.VerifyWithKeys(plain, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = Array.Empty<string>() })).GetProperty("valid").GetBoolean());
+        var ok = Parse(Vouch.VerifyWithKeys(plain, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = Array.Empty<string>(), RequirePostQuantum = false }));
         Assert.True(ok.GetProperty("valid").GetBoolean());
         Assert.True(ok.GetProperty("chainValid").GetBoolean());
 
@@ -267,7 +274,7 @@ public class VouchTests
     {
         var vec = Parse(File.ReadAllText("hybrid-vector.json"));
         var ed = vec.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
-        var ml = vec.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        var ml = vec.GetProperty("mldsa").GetProperty("public_key_b64").GetString()!;
         var composite = vec.GetProperty("signed_credential").GetRawText();
         // The refusal vector: a composite credential whose two signatures are
         // valid is refused in 4.0, with the ML-DSA-44 key or without it. One
@@ -275,7 +282,7 @@ public class VouchTests
         var now = vec.GetProperty("now").GetString()!;
         Assert.False(vec.GetProperty("expected").GetProperty("valid").GetBoolean());
         Assert.Equal("a proof uses an unsupported cryptosuite", vec.GetProperty("expected").GetProperty("reason").GetString());
-        var withBoth = Parse(Vouch.VerifyWithKeys(composite, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Now = now }));
+        var withBoth = Parse(Vouch.VerifyWithKeys(composite, new VerifyOptions { PublicKeyB64 = ed, MldsaPublicKeyB64 = ml, Now = now }));
         Assert.False(withBoth.GetProperty("proofValid").GetBoolean());
         Assert.True(withBoth.GetProperty("timeValid").GetBoolean());
         Assert.False(withBoth.GetProperty("valid").GetBoolean());
@@ -286,11 +293,11 @@ public class VouchTests
 
         var (seed, pub) = NewKey();
         var signed = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
-        Assert.True(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Now = now })).GetProperty("valid").GetBoolean());
-        Assert.False(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Now = now, RequirePostQuantum = true })).GetProperty("proofValid").GetBoolean());
-        // A supplied ML-DSA-44 key means post-quantum is required; it must be 1312 bytes.
-        Assert.False(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Mldsa44PublicKeyB64 = ml, Now = now })).GetProperty("proofValid").GetBoolean());
-        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Mldsa44PublicKeyB64 = pub, Now = now }));
+        Assert.True(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Now = now, RequirePostQuantum = false })).GetProperty("valid").GetBoolean());
+        Assert.False(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Now = now })).GetProperty("proofValid").GetBoolean());
+        // A supplied ML-DSA key means post-quantum is required; it must be an ML-DSA key.
+        Assert.False(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, MldsaPublicKeyB64 = ml, Now = now, RequirePostQuantum = false })).GetProperty("proofValid").GetBoolean());
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, MldsaPublicKeyB64 = pub, Now = now }));
     }
 
     [Fact]
@@ -349,7 +356,7 @@ public class VouchTests
         var hybrid = Parse(File.ReadAllText("hybrid-vector.json"));
         var vec = Parse(File.ReadAllText("proof-set-issuer.json"));
         var ed = hybrid.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
-        var ml = hybrid.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        var ml = hybrid.GetProperty("mldsa").GetProperty("public_key_b64").GetString()!;
         var slhKey = slh.GetProperty("keys").GetProperty("publicKey_b64").GetString()!;
 
         var cases = vec.GetProperty("cases").EnumerateArray().ToList();
@@ -384,7 +391,7 @@ public class VouchTests
         // The keys behind the vector's Multikeys: the Ed25519 key of its seed,
         // the ML-DSA-44 key of the hybrid vector, the SLH-DSA key of its own.
         var ed = hybrid.GetProperty("ed25519").GetProperty("public_key_b64").GetString()!;
-        var ml = hybrid.GetProperty("mldsa44").GetProperty("public_key_b64").GetString()!;
+        var ml = hybrid.GetProperty("mldsa").GetProperty("public_key_b64").GetString()!;
         var slhKey = slh.GetProperty("keys").GetProperty("publicKey_b64").GetString()!;
         var other = slh.GetProperty("otherKeys").GetProperty("publicKey_b64").GetString()!;
 
@@ -398,10 +405,10 @@ public class VouchTests
         // The full verifier takes the SLH-DSA key too. A set member with
         // no key is refused, and so is another key.
         var now = vec.GetProperty("now").GetString()!;
-        Assert.Contains("\"valid\":true", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Slhdsa128PublicKeyB64 = slhKey, Now = now }));
-        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Now = now }));
-        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Slhdsa128PublicKeyB64 = other, Now = now }));
-        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Slhdsa128PublicKeyB64 = ed + "AA", Now = now }));
+        Assert.Contains("\"valid\":true", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, MldsaPublicKeyB64 = ml, Slhdsa128PublicKeyB64 = slhKey, Now = now }));
+        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, MldsaPublicKeyB64 = ml, Now = now }));
+        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, MldsaPublicKeyB64 = ml, Slhdsa128PublicKeyB64 = other, Now = now }));
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, MldsaPublicKeyB64 = ml, Slhdsa128PublicKeyB64 = ed + "AA", Now = now }));
 
         // Every case's credential, checked as a set with all three keys, agrees
         // with the vector wherever the verdict depends on the proofs alone.
@@ -414,7 +421,7 @@ public class VouchTests
             bool got;
             try { got = Vouch.VerifyProofSet(cred.GetRawText(), ed, ml, slhKey); }
             catch (VouchException) { got = false; }
-            var allKeys = request.TryGetProperty("slhdsa128PublicKey", out _) && request.TryGetProperty("mldsa44PublicKey", out _);
+            var allKeys = request.TryGetProperty("slhdsa128PublicKey", out _) && request.TryGetProperty("mldsaPublicKey", out _);
             if (!allKeys) continue;
             var expect = c.GetProperty("expect");
             var reason = expect.TryGetProperty("reason", out var r) ? r.GetString() : null;

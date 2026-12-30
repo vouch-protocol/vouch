@@ -55,6 +55,8 @@ type flatVector struct {
 		Credentials  []map[string]any  `json:"credentials"`
 		Expected     *string           `json:"expected"`
 		Index        *int              `json:"index"`
+		// RequirePostQuantum is the case's choice, passed to the verifier.
+		RequirePostQuantum *bool `json:"requirePostQuantum"`
 	} `json:"fleet"`
 }
 
@@ -335,7 +337,10 @@ func TestFlatVectorFleet(t *testing.T) {
 				}
 				roots[did] = raw
 			}
-			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true})
+			if c.RequirePostQuantum == nil {
+				t.Fatal("the case does not say requirePostQuantum")
+			}
+			r := VerifyDelegatedChain(c.Credentials, VerifyDelegatedChainOptions{TrustedRoot: roots, WithoutReplay: true, RequirePostQuantum: c.RequirePostQuantum})
 			if r.OK != (c.Expected == nil) {
 				t.Fatalf("ok = %v (%s), want %v", r.OK, r.Reason, c.Expected == nil)
 			}
@@ -362,7 +367,7 @@ func vectorSigner(t *testing.T, name string) *Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: did, Ed25519Seed: seed[:], DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: did, Ed25519Seed: seed[:], DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

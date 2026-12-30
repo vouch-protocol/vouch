@@ -40,7 +40,7 @@ import { rawEd25519 } from '../intent-freshness';
 import { codeFor, helpFor, verifierHelpCase, type RefusalCode } from '../help';
 import { canonicalizeExact, canonicalizeToString } from '../jcs';
 import { type EquivocationKey } from '../lineage';
-import { decode as decodeMultikey, encodeEd25519Public } from '../multikey';
+import { decode as decodeMultikey, encodeEd25519Public, MLDSA_ALGORITHMS } from '../multikey';
 import {
   authorityRule,
   chainRequired,
@@ -126,6 +126,7 @@ import {
   keepUntilMs,
   replayIdentity,
   statusRefusal,
+  issuerMldsaKeyOf,
   verifyWithoutSpan,
 } from '../verifier';
 
@@ -923,6 +924,93 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
   return withCode(out, decision.code ?? code, kept ? decision.helpCase : helpCase, kept ? decision.helpTime : helpTime);
 }
 
+/** The note of an allowed call under a job card that carries the Ed25519
+ * proof alone, in the core's words (guard::NOTE_JOB_CALL_ED25519_ALONE). */
+export const NOTE_JOB_CALL_ED25519_ALONE = 'the call under the job card is signed with Ed25519 alone';
+
+/**
+ * The start of the log note for a credential that did not verify because
+ * the policy pins no ML-DSA key for a did:key it trusts, in the core's words
+ * (guard::NOTE_NO_MLDSA_PIN).
+ */
+export const NOTE_NO_MLDSA_PIN = 'post-quantum checks are on, and the policy pins no ML-DSA key for';
+
+/** The note for the did:key `did` that has no ML-DSA key pinned, and how to pin it. */
+function noMldsaPinNote(did: string): string {
+  const ed25519 = did.slice('did:key:'.length);
+  return (
+    `${NOTE_NO_MLDSA_PIN} ${did}: a did:key names only its Ed25519 key. Pin its ML-DSA key in trust.keys: ` +
+    `"${did}": {"ed25519": "${ed25519}", "mldsa": "<its ML-DSA public key, starting with u>"}`
+  );
+}
+
+/** The note when a call let through on its card's pinned owner is not one the card decides. */
+const NOTE_NOT_DECIDED_BY_CARD = 'the call is not one the job card decides';
+
+/** The raw bytes of an ML-DSA public key given as a Multikey ("u..."), else undefined. */
+function mldsaRaw(key: unknown): Uint8Array | undefined {
+  if (typeof key !== 'string' || !key.startsWith('u')) return undefined;
+  try {
+    const { algorithm, rawKey } = decodeMultikey(key);
+    return (MLDSA_ALGORITHMS as readonly string[]).includes(algorithm) ? rawKey : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The grants of a credential's embedded chain, root first. */
+function chainGrants(credential: Record<string, unknown>): Record<string, unknown>[] {
+  const links = asObj(credential.credentialSubject)?.delegationChain;
+  if (!Array.isArray(links)) return [];
+  return links.map((link) => asObj(asObj(link)?.parentCredential)).filter((g): g is Record<string, unknown> => g !== undefined);
+}
+
+/** The issuer DID of a credential (a text, or an object's `id`), else undefined. */
+function issuerDid(credential: Record<string, unknown> | undefined): string | undefined {
+  const issuer = credential?.issuer;
+  const did = typeof issuer === 'string' ? issuer : asObj(issuer)?.id;
+  return typeof did === 'string' && did.startsWith('did:') && did.length > 4 ? did : undefined;
+}
+
+/**
+ * True when `credential`'s chain starts with a job card whose owner is
+ * pinned in `keys` with an ML-DSA key, and the card names that same key
+ * (the core's guard::card_owner_pinned). Only such a call may carry the
+ * Ed25519 proof alone while post-quantum checks are on: the card itself
+ * still needs both proofs, under the owner's pinned keys.
+ */
+function cardOwnerPinned(credential: Record<string, unknown>, keys: Policy['trust']['keys']): boolean {
+  const root = chainGrants(credential)[0];
+  const subject = asObj(root?.credentialSubject);
+  if (root === undefined || subject === undefined) return false;
+  // A card is a root grant: never one under another grant.
+  const links = subject.delegationChain;
+  if (subject.parentGrantDigest !== undefined || (Array.isArray(links) && links.length > 0)) return false;
+  const job = jobOf(root);
+  if (job === null) return false;
+  let named: Uint8Array | undefined;
+  try {
+    // The card as the core reads it: one it does not take names no key.
+    const read = jobRule<{ card: Record<string, unknown> }>('job.validate', { card: job }).card;
+    named = mldsaRaw(read.mldsaPublicKey);
+  } catch {
+    return false;
+  }
+  const owner = issuerDid(root);
+  const pinned = owner === undefined ? undefined : mldsaRaw(keys.get(owner)?.mldsa);
+  if (named === undefined || pinned === undefined || named.length !== pinned.length) return false;
+  return named.every((byte, i) => byte === pinned[i]);
+}
+
+/** True when the credential carries an ML-DSA proof. */
+function carriesMldsa(credential: unknown): boolean {
+  const proof = (credential as { proof?: unknown } | null)?.proof;
+  const proofs = Array.isArray(proof) ? proof : [proof];
+  return proofs.some(
+    (p) => typeof p === 'object' && p !== null && String((p as { cryptosuite?: unknown }).cryptosuite ?? '').startsWith('mldsa'),
+  );
+}
+
 /**
  * Decides whether a call may run, from one Policy.
  *
@@ -931,10 +1019,12 @@ function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
  * import { AgentIdentity, Guard, policyFromObject } from '@vouch-protocol-official/sdk';
  *
  * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * // The credential carries two signatures, so the pin names both keys.
+ * const pin = { ed25519: await agent.signer.getPublicKeyMultikey(), mldsa: agent.signer.publicKeyMLDSAMultikey() };
  * const guard = new Guard(policyFromObject({
  *   version: 1,
  *   target: 'ledger',
- *   trust: { issuers: [agent.did] },
+ *   trust: { keys: { [agent.did]: pin } },
  *   rules: [{ did: agent.did, allow: [{ action: 'transfer', resource: 'accounts/**' }] }],
  * }));
  * const credential = await agent.sign({
@@ -1134,8 +1224,11 @@ export class Guard {
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
    * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins both of the owner's keys. A call under the owner's card
+   * // then needs the Ed25519 proof alone, as signCall signs it by default.
+   * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
-   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
    *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
    * }), { jobStore: store, audit: false });
    * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
@@ -1401,6 +1494,10 @@ export class Guard {
     // This server's revoked list: read once, so that the whole call is decided
     // on one reading of it.
     const listed = this.revokedList?.text();
+    // A call under a card from an owner pinned with the card's ML-DSA key
+    // may carry the Ed25519 proof alone (a helper's call): the card itself
+    // still needs both proofs, and the card's lines must decide the call.
+    const ownerPinned = cardOwnerPinned(credential, p.trust.keys);
 
     // 5. The rules on the claimed values (D4). The excepts of the DIDs in its
     // chain wait for step 7, once the chain is verified.
@@ -1410,7 +1507,7 @@ export class Guard {
     let rules = p.rules.check(claimed, call.action, target ?? '', call.resource, [], { anyHost });
     let tier = call.tier ?? rules.tier ?? p.freshness.defaultTier;
     if (!rules.allow) {
-      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map());
+      const [failed, passport] = await this.verified(credential, claimed, tier, text, listed, new Map(), ownerPinned);
       if (!failed) return deny(rules.reason, undefined, { passport, issuer: shown, ...fenceNote(rules) });
       return withExtra(failed, { issuer: shown, note: `${RULES_FIRST}${rules.reason}` });
     }
@@ -1418,7 +1515,15 @@ export class Guard {
     // 6. Verify, without marking. `listEnds` keeps, for each status list used,
     // the last moment it counts, to judge it again below.
     const listEnds = new Map<string, bigint>();
-    const [failed, passport, issuerKey] = await this.verified(credential, claimed, tier, text, listed, listEnds);
+    const [failed, passport, issuerKey, issuerMldsaKey] = await this.verified(
+      credential,
+      claimed,
+      tier,
+      text,
+      listed,
+      listEnds,
+      ownerPinned,
+    );
     if (failed) return withExtra(failed, { issuer: shown });
     if (!passport) return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown });
 
@@ -1472,15 +1577,15 @@ export class Guard {
     if (this.options.spiffe) {
       const pinnedKeys = p.trust.keys.get(passport.issuer as string);
       // Any suite other than Ed25519, required here or on the call, is a
-      // post-quantum one: an Ed25519-only binding is refused then too.
+      // post-quantum one: the binding then needs both proofs.
       const suites = [...p.credential.requireSuites, ...proofSuites(credential)];
       const postQuantum = Boolean(
         p.credential.requirePostQuantum ||
           suites.some((suite) => suite !== 'eddsa-jcs-2022') ||
-          pinnedKeys?.mldsa44 ||
+          pinnedKeys?.mldsa ||
           pinnedKeys?.slhdsa128,
       );
-      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey };
+      const asked = { presented: call.spiffeBinding, postQuantum, issuerKey, issuerMldsaKey };
       const spiffe = this.options.spiffe;
       let detail: string | undefined;
       if (typeof spiffe.refusalUntil === 'function') {
@@ -1547,14 +1652,22 @@ export class Guard {
     const jobDone: Record<string, unknown> = {};
     let job: JobGuardStep | undefined;
     if (maybeJob(credential, call)) {
-      job = this.jobStep(credential, call, target ?? '', spend, jobDone);
+      job = this.jobStep(credential, call, target ?? '', spend, jobDone, ownerPinned);
       if (job.next === 'done') {
+        // A call let through on its card's pinned owner must be one the
+        // card's lines decide.
+        if (!job.job && ownerPinned) {
+          return deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { issuer: shown, passport, note: NOTE_NOT_DECIDED_BY_CARD });
+        }
         if (!job.job) job = undefined;
         else if (!job.decision?.allowed) return withExtra(jobRefusal(job.decision), { issuer: shown, passport });
       }
     }
 
     const allowed: Decision = { allowed: true, passport, ruleId: rules.ruleId, issuer: shown };
+    // Helpers are made while the job runs, so no guard can pin their ML-DSA
+    // keys yet: the decision and the log line say the call is Ed25519 alone.
+    if (job !== undefined && !carriesMldsa(credential)) allowed.note = NOTE_JOB_CALL_ED25519_ALONE;
     let other = extras.then?.(allowed);
     // Awaited only when it must be, so a check that answers at once stays one step.
     if (other instanceof Promise) other = await other;
@@ -1597,7 +1710,7 @@ export class Guard {
         } else {
           break;
         }
-        job = this.jobStep(credential, call, target ?? '', spend, jobDone);
+        job = this.jobStep(credential, call, target ?? '', spend, jobDone, ownerPinned);
       }
       return withExtra(jobRefusal({ allowed: false, code: 'job_store_unavailable', detail: 'the job steps did not end' }), {
         issuer: shown,
@@ -1660,6 +1773,7 @@ export class Guard {
     target: string,
     spend: boolean,
     done: Record<string, unknown>,
+    ownerPinned: boolean,
   ): JobGuardStep {
     try {
       return jobRule<JobGuardStep>('job.guard', {
@@ -1668,10 +1782,11 @@ export class Guard {
         storeId: this.options.jobStore?.storeId ?? null,
         consume: spend,
         done,
-        // credential.requirePostQuantumJobCards: the owners pinned with an
-        // ML-DSA-44 key, each with that key.
-        ...(this.policy.credential.requirePostQuantumJobCards
-          ? { pinnedOwners: Object.fromEntries([...this.policy.trust.keys].flatMap(([did, k]) => (k.mldsa44 ? [[did, k.mldsa44]] : []))) }
+        // credential.requirePostQuantumJobCards, and a call let through on
+        // its card's pinned owner: the owners pinned with an ML-DSA key, each
+        // with that key.
+        ...(this.policy.credential.requirePostQuantumJobCards || ownerPinned
+          ? { pinnedOwners: Object.fromEntries([...this.policy.trust.keys].flatMap(([did, k]) => (k.mldsa ? [[did, k.mldsa]] : []))) }
           : {}),
       });
     } catch (error) {
@@ -1838,7 +1953,8 @@ export class Guard {
     text: string | undefined,
     listed: string | undefined,
     listEnds: Map<string, bigint>,
-  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined]> {
+    ownerPinned: boolean,
+  ): Promise<[Decision | undefined, Record<string, unknown> | undefined, string | undefined, string?]> {
     const p = this.policy;
     const pinned = p.trust.keys;
     // Why a status list was not used, for the log only.
@@ -1851,6 +1967,7 @@ export class Guard {
     let result;
     const clock = (): bigint => dateToNs(this.now());
     let started = 0n;
+    const postQuantum = p.credential.requirePostQuantum && !ownerPinned;
     try {
       started = clock();
       // No vouch.verify span here: this guard's span reports the outcome, and
@@ -1858,12 +1975,14 @@ export class Guard {
       // issuer the caller wrote. Every date is read from this guard's own clock.
       result = await verifyWithoutSpan(text ?? credential, undefined, p.credential.clockSkew, {
         keyResolver: (did: string) => pinned.get(did)?.ed25519 ?? null,
-        mldsa44KeyResolver: (did: string) => pinned.get(did)?.mldsa44 ?? null,
-        mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
+        mldsaKeyResolver: (did: string) => pinned.get(did)?.mldsa ?? null,
+        mldsaPublicKey: pinned.get(claimed)?.mldsa,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
         trustedRoot: chainRoots(p.trust),
-        requirePostQuantum: p.credential.requirePostQuantum,
+        // Only a call under a card from a pinned owner may carry the Ed25519
+        // proof alone; every other call follows the policy.
+        requirePostQuantum: postQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
         ...this.didFetchers(),
@@ -1878,7 +1997,8 @@ export class Guard {
         revokedList: listed,
       }, clock, ends);
     } catch (error) {
-      return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
+      const note = this.unpinnedNote(credential, claimed, postQuantum) ?? (error instanceof Error ? error.name : 'Error');
+      return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note }), undefined, undefined];
     }
     if (!result.valid || !result.passport) {
       let refusal = verifyRefusal(result.reason);
@@ -1906,6 +2026,12 @@ export class Guard {
       const helpCase = verifierHelpCase(result.reason, result.cause);
       // The signed time, which the core gives only when the signature holds.
       const helpTime = result.windowTime;
+      // A did:key this policy trusts with no ML-DSA key pinned, while the
+      // check needed one: the log says how to pin it. The caller is told no
+      // more than before.
+      if (refusal.reason === REASON_DID_NOT_VERIFY && refusal.detail === DETAIL_FAILED) {
+        note = this.unpinnedNote(credential, claimed, postQuantum) ?? note;
+      }
       return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];
     }
     const passport = result.passport as unknown as Record<string, unknown>;
@@ -1914,7 +2040,26 @@ export class Guard {
       const kept = listEnds.get(url);
       listEnds.set(url, kept !== undefined && kept < end ? kept : end);
     }
-    return [undefined, passport, result.issuerKey];
+    return [undefined, passport, result.issuerKey, issuerMldsaKeyOf(result)];
+  }
+
+  /**
+   * For the server's log, when a credential did not verify: the did:key
+   * this policy trusts (the caller, or the owner of the card its chain
+   * starts with) that has no ML-DSA key pinned, while the check needed one,
+   * and how to pin it (the core's Check::unpinned_note).
+   */
+  private unpinnedNote(credential: Record<string, unknown>, claimed: string, postQuantum: boolean): string | undefined {
+    // Read here, never through the core: a credential that did not verify may
+    // hold text the core cannot be handed (half of a letter).
+    const needed = postQuantum || carriesMldsa(credential);
+    if (!needed) return undefined;
+    const owner = issuerDid(chainGrants(credential)[0]);
+    const did = [claimed, owner].find(
+      (d): d is string =>
+        typeof d === 'string' && d.startsWith('did:key:z6Mk') && this.named.has(d) && !this.policy.trust.keys.get(d)?.mldsa,
+    );
+    return did === undefined ? undefined : noMldsaPinNote(did);
   }
 
   /**
@@ -2113,7 +2258,9 @@ export class Guard {
   /**
    * The intent seal check, for a tier whose policy sets intentSealMaxAge
    * (Section 11.9): the credential's escrow receipt must verify under the
-   * escrowKey option, and its depositedAt must be after the last pulse (when
+   * escrowKey option (with the ML-DSA proof of the key a pin of that key
+   * names, unless the policy turns requirePostQuantum off), and its
+   * depositedAt must be after the last pulse (when
    * known) and no older than the tier allows. The refusal is "intent not
    * fresh" with the core's intent recheck reason as its note, or
    * `escrow_revoked` for an escrow this server revoked: by the did:key of its
@@ -2134,8 +2281,14 @@ export class Guard {
       const key = this.options.escrowKey;
       // No key verifies nothing: the core refuses every receipt.
       const escrow = key === undefined ? '' : Buffer.from(rawEd25519(key, 'escrowKey')).toString('base64');
+      // The receipt follows the policy's post-quantum rule; the escrow's
+      // ML-DSA key is the one a pin of its Ed25519 key names.
+      const own = escrow === '' ? '' : encodeEd25519Public(Buffer.from(escrow, 'base64'));
+      const escrowMldsa = [...this.policy.trust.keys.values()].find((pin) => pin.ed25519 === own && pin.mldsa)?.mldsa;
       const reason = ruleCall<{ reason: string | null }>('reasoningRules', {
         fn: 'recheckIntentFreshness',
+        requirePostQuantum: this.policy.credential.requirePostQuantum,
+        ...(escrowMldsa === undefined ? {} : { escrowMldsaPublicKey: escrowMldsa }),
         credential,
         tier: SEAL_TIER[tier] ?? 4,
         lastPulse: this.lastPulseOnce(issuer, pulse) || NO_PULSE,
@@ -2145,7 +2298,6 @@ export class Guard {
         escrowPublicKey: escrow,
       }).reason;
       if (reason) return [REASON_INTENT, note(reason)];
-      const own = encodeEd25519Public(Buffer.from(escrow, 'base64'));
       const named = [...this.policy.trust.keys].filter(([, pin]) => pin.ed25519 === own).map(([did]) => did);
       const subject = credential.credentialSubject as { justification?: { escrowReceipt?: unknown } } | undefined;
       const receipt = subject?.justification?.escrowReceipt;
@@ -2153,6 +2305,16 @@ export class Guard {
     } catch (error) {
       return [REASON_INTENT, `intent_recheck_error:${error instanceof Error ? error.name : 'Error'}`];
     }
+  }
+
+  /**
+   * True when `note` is the missing ML-DSA pin note for a did:key this policy
+   * names: the policy's own text, so a log line shows it as written.
+   */
+  private isUnpinnedNote(note: string): boolean {
+    if (!note.startsWith(`${NOTE_NO_MLDSA_PIN} did:key:`)) return false;
+    const did = note.slice(NOTE_NO_MLDSA_PIN.length + 1).split(':', 3).join(':');
+    return this.named.has(did) && note === noMldsaPinNote(did);
   }
 
   /** The issuer's pinned key, or the key its did:key carries. */
@@ -2174,6 +2336,7 @@ export class Guard {
       }
       const parts = shown === undefined ? [] : [loggable(cut(shown, 300), 300)];
       if (args !== undefined) parts.push(loggable(args));
+      if (decision.note === NOTE_JOB_CALL_ED25519_ALONE) parts.push(`[${NOTE_JOB_CALL_ED25519_ALONE}]`);
       // What the credential was verified for. A newline in one of these would
       // forge a log line.
       line = `ALLOW  ${decision.issuer ? loggable(decision.issuer) : '-'}  ${loggable(call.action)}  ${parts.join(' ')}`.trimEnd();
@@ -2191,7 +2354,7 @@ export class Guard {
       // A note about an except names the policy's own rule, so it is the
       // owner's text and is shown as written.
       if (decision.note) {
-        const note = this.fenceNotes.has(decision.note) ? decision.note : refusedNote(decision.note);
+        const note = this.fenceNotes.has(decision.note) || this.isUnpinnedNote(decision.note) ? decision.note : refusedNote(decision.note);
         detail += ` [${loggable(note, 400)}]`;
       }
       // The exact code, only when it says more than the reason and the detail do.
@@ -2345,6 +2508,7 @@ const FIXED_NOTES = new Set([
   'the status list host is not in network.fetchHosts',
   'the status list has no validFrom, so its age is not known',
   'the status list is older than this tier accepts',
+  NOTE_NOT_DECIDED_BY_CARD,
   // Which proof of a grant was refused (the core's causes).
   'a proof whose key is not known',
   'a post-quantum proof is missing',

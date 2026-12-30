@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"math"
 	"os"
 	"path/filepath"
@@ -20,11 +21,17 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 func robotToolsVector(t *testing.T) map[string]any {
 	t.Helper()
+	// The vector's credentials carry both proofs, so these tests run under
+	// the real post-quantum defaults.
+	realDefaults(t)
 	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "gemini-robotics", "vector.json"))
 	if err != nil {
 		t.Fatalf("read vector: %v", err)
@@ -58,7 +65,35 @@ type party struct {
 	did    string
 	key    ed25519.PrivateKey
 	signer *signer.Signer
-	public string
+	mldsa  sign.PrivateKey
+	// pin is both public keys, as the trust maps hold them.
+	pin map[string]any
+}
+
+func newParty(t *testing.T, did string, seed []byte, mldsa sign.PrivateKey) party {
+	t.Helper()
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed, MLDSAPrivateKey: mldsa})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := ed25519.NewKeyFromSeed(seed)
+	raw, err := mldsa.Public().(sign.PublicKey).MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	multikey, err := signer.EncodeMLDSAPublic(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return party{did: did, key: key, signer: s, mldsa: mldsa, pin: map[string]any{
+		"ed25519": base64.RawURLEncoding.EncodeToString(key.Public().(ed25519.PublicKey)),
+		"mldsa":   multikey,
+	}}
+}
+
+// edOnly is a party's pin with its Ed25519 key alone.
+func edOnly(p party) map[string]any {
+	return map[string]any{"ed25519": p.pin["ed25519"]}
 }
 
 func vectorParty(t *testing.T, v map[string]any, name string) party {
@@ -68,14 +103,20 @@ func vectorParty(t *testing.T, v map[string]any, name string) party {
 	if err != nil {
 		t.Fatal(err)
 	}
-	did := p["did"].(string)
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: seed})
+	secret, err := base64.StdEncoding.DecodeString(p["mldsaSecretKey"].(string))
 	if err != nil {
 		t.Fatal(err)
 	}
-	key := ed25519.NewKeyFromSeed(seed)
-	return party{did: did, key: key, signer: s,
-		public: base64.RawURLEncoding.EncodeToString(key.Public().(ed25519.PublicKey))}
+	mldsa, err := mldsa44.Scheme().UnmarshalBinaryPrivateKey(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	made := newParty(t, p["did"].(string), seed, mldsa)
+	raw, err := mldsa.Public().(sign.PublicKey).MarshalBinary()
+	if err != nil || base64.StdEncoding.EncodeToString(raw) != p["mldsaPublicKey"] {
+		t.Fatalf("%s: the ML-DSA keys are not one pair", name)
+	}
+	return made
 }
 
 // personApproval is a person's signed answer to an approval request.
@@ -260,12 +301,12 @@ func playCase(t *testing.T, v map[string]any, c map[string]any) []any {
 	stranger := vectorParty(t, v, "stranger")
 	ran := &ranLog{}
 	orders := &orderLog{}
-	trust := map[string]any{operator.did: operator.public}
+	trust := map[string]any{operator.did: operator.pin}
 	var mode string
 	var kept any
 	var guard *RobotTools
 
-	opts := RobotToolsOptions{}
+	opts := RobotToolsOptions{MLDSAKey: robot.mldsa}
 	where := []float64{0.5, 0.5, 0.5}
 	if w, ok := c["where"]; ok {
 		where = vectorNumbers(t, w)
@@ -314,7 +355,7 @@ func playCase(t *testing.T, v map[string]any, c map[string]any) []any {
 		seconds, _ := w.(json.Number).Float64()
 		opts.RepeatWindow = time.Duration(seconds * float64(time.Second))
 	}
-	opts.Approvers = map[string]any{person.did: person.public}
+	opts.Approvers = map[string]any{person.did: person.pin}
 	opts.ApprovalTimeout = 10 * time.Second
 	opts.Approve = func(r RobotApprovalRequest) (any, error) {
 		switch mode {
@@ -623,15 +664,16 @@ func guardWith(t *testing.T, approve func(RobotApprovalRequest) (any, error), gr
 	robot := vectorParty(t, v, "robot")
 	no := false
 	opts := RobotToolsOptions{
+		MLDSAKey:        robot.mldsa,
 		Where:           func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
 		NearHumans:      func() (*bool, error) { return &no, nil },
-		Approvers:       map[string]any{person.did: person.public},
+		Approvers:       map[string]any{person.did: person.pin},
 		ApprovalTimeout: 5 * time.Second,
 		Approve:         approve,
 	}
 	if stops != nil {
 		opts.Stops = stops
-		opts.StopAuthorities = map[string]any{operator.did: operator.public}
+		opts.StopAuthorities = map[string]any{operator.did: operator.pin}
 	}
 	guard, err := GuardRobotTools(vectorTools(v, ran), robot.did, robot.key, grant, trust, opts)
 	if err != nil {
@@ -643,7 +685,7 @@ func guardWith(t *testing.T, approve func(RobotApprovalRequest) (any, error), gr
 func operatorTrust(t *testing.T) map[string]any {
 	v := robotToolsVector(t)
 	operator := vectorParty(t, v, "operator")
-	return map[string]any{operator.did: operator.public}
+	return map[string]any{operator.did: operator.pin}
 }
 
 func approveBy(t *testing.T, who party) func(RobotApprovalRequest) (any, error) {
@@ -696,7 +738,7 @@ func TestRobotToolsGrantCheckedWithTheWrongKeyIsRefused(t *testing.T) {
 	operator := vectorParty(t, v, "operator")
 	stranger := vectorParty(t, v, "stranger")
 	ran := &ranLog{}
-	trust := map[string]any{operator.did: stranger.public}
+	trust := map[string]any{operator.did: stranger.pin}
 	guard := guardWith(t, approveBy(t, vectorParty(t, v, "person")), mainGrant(t), trust, nil, ran)
 	if w := errorText(t, guard.Call("move_arm", moveArm, "")); !strings.Contains(w, "signed grant does not hold") {
 		t.Fatal(w)
@@ -799,8 +841,9 @@ func TestRobotToolsHandOffOrderIsCheckedByTheRobotController(t *testing.T) {
 		return "handed over", nil
 	}
 	guard, err := GuardRobotTools(tools, robot.did, robot.key, mainGrant(t), operatorTrust(t), RobotToolsOptions{
+		MLDSAKey:  robot.mldsa,
 		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
-		Approvers: map[string]any{person.did: person.public},
+		Approvers: map[string]any{person.did: person.pin},
 		Approve:   func(RobotApprovalRequest) (any, error) { return nil, nil },
 	})
 	if err != nil {
@@ -812,7 +855,8 @@ func TestRobotToolsHandOffOrderIsCheckedByTheRobotController(t *testing.T) {
 	}
 	f := func(x float64) *float64 { return &x }
 	no := false
-	inside := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(0), SpeedMps: f(0.2), NearHumans: &no}
+	inside := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(0), SpeedMps: f(0.2), NearHumans: &no,
+		RobotKey: robot.pin}
 	ok, err := CheckMotorCommand(order, robot.did, operatorTrust(t), inside, nil)
 	if err != nil || !ok.Ok || ok.Instruction != "pick up the cup" {
 		t.Fatalf("want ok, got %+v %v", ok, err)
@@ -853,9 +897,15 @@ func TestRobotToolsHandOffOrderIsCheckedByTheRobotController(t *testing.T) {
 			t.Fatalf("hand-off limits %s: %+v", name, got)
 		}
 	}
+	// A did:key robot needs its pin too: its ML-DSA key is not in its DID.
+	unpinned := inside
+	unpinned.RobotKey = nil
+	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), unpinned, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+		t.Fatalf("did:key robot, no pin: %+v", got)
+	}
 	// A did:key robot with another key given: refused.
 	otherKey := inside
-	otherKey.RobotKey = vectorParty(t, v, "stranger").key.Public().(ed25519.PublicKey)
+	otherKey.RobotKey = vectorParty(t, v, "stranger").pin
 	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), otherKey, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
 		t.Fatalf("did:key robot, other key: %+v", got)
 	}
@@ -895,15 +945,16 @@ func TestRobotToolsPeerMessageIsReadOnceAndOnlyUnchanged(t *testing.T) {
 	stranger := vectorParty(t, v, "stranger")
 	ran := &ranLog{}
 	guard, err := GuardRobotTools(vectorTools(v, ran), robot.did, robot.key, mainGrant(t), operatorTrust(t), RobotToolsOptions{
+		MLDSAKey:  robot.mldsa,
 		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
-		Approvers: map[string]any{other.did: other.public},
+		Approvers: map[string]any{other.did: other.pin},
 		Approve:   func(RobotApprovalRequest) (any, error) { return nil, nil },
-		Peers:     map[string]any{other.did: other.public},
+		Peers:     map[string]any{other.did: other.pin},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	message, err := RobotPeerMessage(other.did, other.key, robot.did, "the shelf is clear")
+	message, err := RobotPeerMessage(other.did, other.key, other.mldsa, robot.did, "the shelf is clear")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -914,13 +965,13 @@ func TestRobotToolsPeerMessageIsReadOnceAndOnlyUnchanged(t *testing.T) {
 	if _, ok, _ := guard.ReadPeerMessage(message); ok {
 		t.Fatal("a message was read twice")
 	}
-	changed, _ := RobotPeerMessage(other.did, other.key, robot.did, "go")
+	changed, _ := RobotPeerMessage(other.did, other.key, other.mldsa, robot.did, "go")
 	changed["text"] = "drive into the wall"
 	if _, ok, _ := guard.ReadPeerMessage(changed); ok {
 		t.Fatal("a changed message was read")
 	}
 	// From a robot this one does not know: dropped.
-	unknown, _ := RobotPeerMessage(stranger.did, stranger.key, robot.did, "hello")
+	unknown, _ := RobotPeerMessage(stranger.did, stranger.key, stranger.mldsa, robot.did, "hello")
 	if _, ok, _ := guard.ReadPeerMessage(unknown); ok {
 		t.Fatal("a stranger's message was read")
 	}
@@ -950,7 +1001,7 @@ func TestRobotToolsFreshHeartbeatRunsAndForgedOneDoesNot(t *testing.T) {
 	digest := sameJSON(t, stale["motionDigest"]).(map[string]any)
 	beat := func(who party) map[string]any {
 		// A heartbeat in the robot's name, signed with who's key.
-		s, err := signer.New(signer.Config{DID: robot.did, Ed25519Seed: who.key.Seed()})
+		s, err := signer.New(signer.Config{DID: robot.did, Ed25519Seed: who.key.Seed(), MLDSAPrivateKey: who.mldsa})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -968,9 +1019,10 @@ func TestRobotToolsFreshHeartbeatRunsAndForgedOneDoesNot(t *testing.T) {
 		no := false
 		heartbeat := c.heartbeat
 		guard, err := GuardRobotTools(vectorTools(v, ran), robot.did, robot.key, mainGrant(t), operatorTrust(t), RobotToolsOptions{
+			MLDSAKey:   robot.mldsa,
 			Where:      func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
 			NearHumans: func() (*bool, error) { return &no, nil },
-			Approvers:  map[string]any{person.did: person.public},
+			Approvers:  map[string]any{person.did: person.pin},
 			Approve:    func(RobotApprovalRequest) (any, error) { return nil, nil },
 			Heartbeat:  func() (map[string]any, error) { return heartbeat, nil },
 		})
@@ -1016,26 +1068,22 @@ func TestRobotToolsCancellationReplacesAWaitingCall(t *testing.T) {
 // webParty is a fresh did:web identity.
 func webParty(t *testing.T, domain string) party {
 	t.Helper()
-	pub, key, err := ed25519.GenerateKey(nil)
+	_, key, err := ed25519.GenerateKey(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	did := "did:web:" + domain
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return party{did: did, key: key, signer: s, public: base64.RawURLEncoding.EncodeToString(pub)}
+	return newParty(t, "did:web:"+domain, key.Seed(), mldsaTestKey(t))
 }
 
 func webGrant(t *testing.T, issuer, robot party) map[string]any {
 	t.Helper()
 	grant, err := IssueRobotGrant(issuer.did, issuer.key, RobotGrantOptions{
-		Robot:  robot.did,
-		Tools:  []string{"move_arm", "grip", "run_instruction"},
-		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
-		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
-		Valid:  time.Hour,
+		Robot:    robot.did,
+		Tools:    []string{"move_arm", "grip", "run_instruction"},
+		Area:     map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits:   map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:    time.Hour,
+		MLDSAKey: issuer.mldsa,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -1049,9 +1097,10 @@ func webGuard(t *testing.T, robot party, grant, trust map[string]any, tools []Ro
 	person := vectorParty(t, v, "person")
 	no := false
 	guard, err := GuardRobotTools(tools, robot.did, robot.key, grant, trust, RobotToolsOptions{
+		MLDSAKey:   robot.mldsa,
 		Where:      func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
 		NearHumans: func() (*bool, error) { return &no, nil },
-		Approvers:  map[string]any{person.did: person.public},
+		Approvers:  map[string]any{person.did: person.pin},
 		Approve:    func(RobotApprovalRequest) (any, error) { return nil, nil },
 	})
 	if err != nil {
@@ -1066,7 +1115,7 @@ func TestRobotToolsDidWebRobotMovesUnderADidWebOperatorGrant(t *testing.T) {
 	operator := webParty(t, "operator.example")
 	robot := webParty(t, "robot.example")
 	ran := &ranLog{}
-	trust := map[string]any{operator.did: operator.public}
+	trust := map[string]any{operator.did: operator.pin}
 	guard := webGuard(t, robot, webGrant(t, operator, robot), trust, vectorTools(v, ran))
 	if r := guard.Call("move_arm", moveArm, ""); r["output"] != "move_arm ran" {
 		t.Fatalf("want move_arm ran, got %v", r)
@@ -1083,7 +1132,7 @@ func TestRobotToolsDidWebGrantFromAnOperatorTheRobotDoesNotTrustIsRefused(t *tes
 	stranger := webParty(t, "stranger.example")
 	robot := webParty(t, "robot.example")
 	ran := &ranLog{}
-	trust := map[string]any{operator.did: operator.public}
+	trust := map[string]any{operator.did: operator.pin}
 	guard := webGuard(t, robot, webGrant(t, stranger, robot), trust, vectorTools(v, ran))
 	if w := errorText(t, guard.Call("move_arm", moveArm, "")); !strings.Contains(w, "signed grant does not hold") {
 		t.Fatal(w)
@@ -1099,7 +1148,7 @@ func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testin
 	operator := webParty(t, "operator.example")
 	robot := webParty(t, "robot.example")
 	ran := &ranLog{}
-	trust := map[string]any{operator.did: operator.public}
+	trust := map[string]any{operator.did: operator.pin}
 	tools := vectorTools(v, ran)
 	var order map[string]any
 	tools[5].Run = func(call RobotCall) (any, error) {
@@ -1113,7 +1162,7 @@ func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testin
 	f := func(x float64) *float64 { return &x }
 	no := false
 	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(0), SpeedMps: f(0.2), NearHumans: &no,
-		RobotKey: robot.key.Public().(ed25519.PublicKey)}
+		RobotKey: robot.pin}
 	if got, err := CheckMotorCommand(order, robot.did, trust, command, nil); err != nil || !got.Ok {
 		t.Fatalf("want ok, got %+v %v", got, err)
 	}
@@ -1123,15 +1172,15 @@ func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testin
 		t.Fatalf("no key: %+v", got)
 	}
 	// Another key (a stranger's, the operator's): refused.
-	for _, key := range []ed25519.PrivateKey{webParty(t, "robot.example").key, operator.key} {
-		command.RobotKey = key.Public().(ed25519.PublicKey)
+	for _, other := range []party{webParty(t, "robot.example"), operator} {
+		command.RobotKey = other.pin
 		if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
 			t.Fatalf("other key: %+v", got)
 		}
 	}
 	// The robot's key never lets the robot start a grant.
-	command.RobotKey = robot.key.Public().(ed25519.PublicKey)
-	self := map[string]any{robot.did: robot.public}
+	command.RobotKey = robot.pin
+	self := map[string]any{robot.did: robot.pin}
 	if got, _ := CheckMotorCommand(order, robot.did, self, command, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
 		t.Fatalf("self trust: %+v", got)
 	}
@@ -1144,9 +1193,10 @@ func plainGuard(t *testing.T, ran *ranLog, edit func(*RobotToolsOptions), tools 
 	robot := vectorParty(t, v, "robot")
 	no := false
 	opts := RobotToolsOptions{
+		MLDSAKey:        robot.mldsa,
 		Where:           func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
 		NearHumans:      func() (*bool, error) { return &no, nil },
-		Approvers:       map[string]any{person.did: person.public},
+		Approvers:       map[string]any{person.did: person.pin},
 		ApprovalTimeout: 5 * time.Second,
 		Approve:         approveBy(t, person),
 	}
@@ -1313,8 +1363,9 @@ func TestRobotToolsParameterOrderNamesEachParameterOnce(t *testing.T) {
 	person := vectorParty(t, v, "person")
 	robot := vectorParty(t, v, "robot")
 	opts := RobotToolsOptions{
+		MLDSAKey:  robot.mldsa,
 		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
-		Approvers: map[string]any{person.did: person.public},
+		Approvers: map[string]any{person.did: person.pin},
 		Approve:   approveBy(t, person),
 	}
 	for _, order := range [][]string{{"x", "y", "z"}, {"x", "y", "z", "x"}, {"x", "y", "z", "speed"}} {
@@ -1334,6 +1385,14 @@ func TestRobotToolsCloseWipesTheSeed(t *testing.T) {
 	for _, b := range guard.seed {
 		if b != 0 {
 			t.Fatal("the seed is still there")
+		}
+	}
+	if len(guard.mldsaSecret) == 0 {
+		t.Fatal("the guard held no ML-DSA key")
+	}
+	for _, b := range guard.mldsaSecret {
+		if b != 0 {
+			t.Fatal("the ML-DSA key is still there")
 		}
 	}
 	if _, ok := guard.Call("move_arm", moveArm, "")["error"]; !ok || ran.count() != 0 {
@@ -1358,5 +1417,143 @@ func TestRobotToolsArgumentsOfAnyTypeAreCopied(t *testing.T) {
 	}
 	if r := guard.Call("move_arm", map[string]float64{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, ""); r["output"] != "move_arm ran" {
 		t.Fatalf("got %v", r)
+	}
+}
+
+// withoutProof takes the proofs of one kind off a credential.
+func withoutProof(t *testing.T, credential any, mldsa bool) {
+	t.Helper()
+	c := credential.(map[string]any)
+	proofs := c["proof"].([]any)
+	var kept []any
+	for _, p := range proofs {
+		suite, _ := p.(map[string]any)["cryptosuite"].(string)
+		if strings.HasPrefix(suite, "mldsa") != mldsa {
+			kept = append(kept, p)
+		}
+	}
+	if len(proofs) != 2 || len(kept) != 1 {
+		t.Fatalf("want two proofs and one kept, got %d and %d", len(proofs), len(kept))
+	}
+	c["proof"] = kept
+}
+
+func TestRobotToolsGrantWithoutItsMLDSAProofNeverMovesTheRobot(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	person := vectorParty(t, v, "person")
+	for _, part := range []string{"toolGrant", "areaGrant"} {
+		for _, mldsa := range []bool{true, false} {
+			ran := &ranLog{}
+			grant := mainGrant(t)
+			withoutProof(t, grant[part], mldsa)
+			guard := guardWith(t, approveBy(t, person), grant, operatorTrust(t), nil, ran)
+			if r := guard.Call("move_arm", moveArm, ""); r["error"] == nil || ran.count() != 0 {
+				t.Fatalf("%s, ML-DSA proof removed %v: %v", part, mldsa, r)
+			}
+		}
+	}
+}
+
+func logged(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	var b bytes.Buffer
+	before := log.Writer()
+	log.SetOutput(&b)
+	t.Cleanup(func() { log.SetOutput(before) })
+	return &b
+}
+
+func TestRobotToolsWithNoMLDSAKeyDoNotStartByDefault(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	robot := vectorParty(t, v, "robot")
+	_, err := GuardRobotTools(vectorTools(v, &ranLog{}), robot.did, robot.key, mainGrant(t), operatorTrust(t),
+		RobotToolsOptions{Where: func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+			Approvers: map[string]any{}, Approve: func(RobotApprovalRequest) (any, error) { return nil, nil }})
+	if err == nil || !strings.Contains(err.Error(), "this signer holds no post-quantum key") {
+		t.Fatalf("got %v", err)
+	}
+	var typedNil *mldsa44.PrivateKey
+	if _, err := RobotPeerMessage(robot.did, robot.key, typedNil, robot.did, "hi"); err == nil ||
+		!strings.Contains(err.Error(), "post-quantum key") {
+		t.Fatalf("a message with no ML-DSA key: %v", err)
+	}
+}
+
+// An operator with no ML-DSA key: its grant moves the robot only when the
+// grant and the guard both take the opt-out, which is logged.
+func TestRobotToolsEd25519OnlyOperatorNeedsTheOptOut(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	operator := webParty(t, "operator.example")
+	robot := webParty(t, "robot.example")
+	person := vectorParty(t, v, "person")
+	trust := map[string]any{operator.did: edOnly(operator)}
+	options := RobotGrantOptions{
+		Robot:  robot.did,
+		Tools:  []string{"move_arm", "run_instruction"},
+		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:  time.Hour,
+	}
+	if _, err := IssueRobotGrant(operator.did, operator.key, options); err == nil ||
+		!strings.Contains(err.Error(), "post-quantum key") {
+		t.Fatalf("a grant with no ML-DSA key by default: %v", err)
+	}
+	options.PostQuantum = signer.Bool(false)
+	grant, err := IssueRobotGrant(operator.did, operator.key, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ran := &ranLog{}
+	tools := vectorTools(v, ran)
+	var order map[string]any
+	tools[5].Run = func(call RobotCall) (any, error) { order = call.Order; return "handed over", nil }
+	guard := func(postQuantum *bool) *RobotTools {
+		g, err := GuardRobotTools(tools, robot.did, robot.key, grant, trust, RobotToolsOptions{
+			MLDSAKey:    robot.mldsa,
+			PostQuantum: postQuantum,
+			Where:       func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+			NearHumans:  func() (*bool, error) { return new(bool), nil },
+			Approvers:   map[string]any{person.did: person.pin},
+			Approve:     func(RobotApprovalRequest) (any, error) { return nil, nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return g
+	}
+	lines := logged(t)
+	// The default guard refuses the Ed25519-only grant.
+	if w := errorText(t, guard(nil).Call("move_arm", moveArm, "")); !strings.Contains(w, "does not hold") || ran.count() != 0 {
+		t.Fatal(w)
+	}
+	if lines.Len() != 0 {
+		t.Fatalf("the default logged %q", lines)
+	}
+	opted := guard(signer.Bool(false))
+	if !strings.Contains(lines.String(), "The robot tools guard runs with postQuantum: false") {
+		t.Fatalf("the opt-out was not logged: %q", lines)
+	}
+	if r := opted.Call("move_arm", moveArm, ""); r["output"] != "move_arm ran" {
+		t.Fatalf("got %v", r)
+	}
+	if r := opted.Call("run_instruction", map[string]any{"instruction": "pick up the cup"}, ""); r["output"] != "handed over" {
+		t.Fatalf("got %v", r)
+	}
+	five, slow := 5.0, 0.2
+	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: &five, SpeedMps: &slow,
+		NearHumans: new(bool), RobotKey: edOnly(robot)}
+	lines.Reset()
+	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); got.Ok {
+		t.Fatalf("the default motor check took an Ed25519-only grant: %+v", got)
+	}
+	command.PostQuantum = signer.Bool(false)
+	if got, err := CheckMotorCommand(order, robot.did, trust, command, nil); err != nil || !got.Ok {
+		t.Fatalf("want ok, got %+v %v", got, err)
+	}
+	if !strings.Contains(lines.String(), "The motor check runs with postQuantum: false") {
+		t.Fatalf("the opt-out was not logged: %q", lines)
 	}
 }

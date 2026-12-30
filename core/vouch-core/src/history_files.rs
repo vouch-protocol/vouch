@@ -137,7 +137,7 @@ fn files(named: &[&str]) -> Vec<String> {
 
 /// `{"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?,
 /// "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?,
-/// "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}` to
+/// "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}` to
 /// `{"did", "counts", "records"}`. Every source is a path. The n-th head
 /// covers the n-th audit trail; a head is a path, or the head itself as an
 /// object.

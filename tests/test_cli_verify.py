@@ -117,9 +117,13 @@ def test_encrypted_identity_still_verifies_without_a_password(temp_keystore, no_
 def test_post_quantum_credential_needs_both_proofs_checked(temp_keystore, no_network, capsys):
     """A proof set carries two proofs. With only the Ed25519 key at hand the
     command cannot check the second one, so it must not report VALID."""
-    pytest.importorskip("pqcrypto.sign.ml_dsa_44")
+    from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
+
     keys = stored_identity()
-    signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
+    # The ML-DSA key is the signer's alone: the stored identity has none.
+    signer = vouch.Signer(
+        private_key=keys.private_key_jwk, did=keys.did, mldsa_keypair=generate_mldsa_keypair()
+    )
     credential = signer.sign_post_quantum(intent=INTENT)
     assert isinstance(credential["proof"], list)
 

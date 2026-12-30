@@ -145,6 +145,10 @@ type BuildHelloOptions struct {
 	ProposedScope []string
 	Nonce         string // "" generates a fresh 16-byte hex nonce
 	PeerDID       string // "" leaves "to" as null
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildHello opens the handshake (initiator A) with a proposed scope and a fresh
@@ -162,7 +166,7 @@ func BuildHello(s *signer.Signer, opts BuildHelloOptions) (map[string]any, error
 	hello, err := build(s, "build_hello", withParams(map[string]any{
 		"fromDid": s.DID(), "proposedScope": scope, "nonce": nonce,
 		"peerDid": optStr(opts.PeerDID), "issuedAt": iso(time.Now().UTC()),
-	}))
+	}), opts.PostQuantum)
 	if err != nil {
 		return nil, handshakeErr("%s", err.Error())
 	}
@@ -171,7 +175,9 @@ func BuildHello(s *signer.Signer, opts BuildHelloOptions) (map[string]any, error
 
 // BuildAcceptOptions configures BuildAccept. HelloKeys is the key source for
 // the HELLO's from DID (a {did: key} map, or the bare key of a did:key
-// initiator). A zero Now uses the host clock (it also judges the HELLO's age).
+// initiator); its MLDSAKeys and RequirePostQuantum are the rule for the
+// HELLO's ML-DSA proof. A zero Now uses the host clock (it also judges the
+// HELLO's age).
 type BuildAcceptOptions struct {
 	Hello        map[string]any
 	HelloKeys    Keys
@@ -180,6 +186,10 @@ type BuildAcceptOptions struct {
 	ValidSeconds int    // 0 defaults to 300
 	SessionID    string // "" generates a urn:uuid
 	Now          time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildAccept verifies A's HELLO, checks A's domain, intersects the scope, and
@@ -227,7 +237,7 @@ func BuildAccept(s *signer.Signer, opts BuildAcceptOptions) (map[string]any, err
 		params["helloFromDid"] = did
 		delete(req, "issuerDid")
 	}
-	accept, err := build(s, "build_accept", with(req, "hello", opts.Hello, "policy", policyJSON(opts.Policy), "params", params))
+	accept, err := build(s, "build_accept", with(req, "hello", opts.Hello, "policy", policyJSON(opts.Policy), "params", params), opts.PostQuantum)
 	if err != nil {
 		return nil, handshakeErr("%s", strings.TrimPrefix(err.Error(), "robotics: "))
 	}
@@ -305,14 +315,15 @@ func VerifyAccept(accept map[string]any, acceptKeys Keys, opts VerifyAcceptOptio
 
 // BuildConfirm signs A's confirmation of the bounded session to B. Refuses an
 // expired session (checked at the host clock).
-func BuildConfirm(s *signer.Signer, session BoundedSession) (map[string]any, error) {
+func BuildConfirm(s *signer.Signer, session BoundedSession, how ...Signing) (map[string]any, error) {
 	confirm, err := build(s, "build_confirm", map[string]any{
 		"fromDid": s.DID(), "created": iso(time.Now().UTC()),
 		"session": map[string]any{
 			"sessionId": session.SessionID, "initiator": session.Initiator, "responder": session.Responder,
 			"scope": strsToAny(session.Scope), "nonce": session.Nonce, "validUntil": session.ValidUntil,
 		},
-	})
+		"params": map[string]any{},
+	}, signing(how))
 	if err != nil {
 		return nil, handshakeErr("%s", strings.TrimPrefix(err.Error(), "robotics: "))
 	}

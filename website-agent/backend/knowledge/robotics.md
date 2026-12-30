@@ -1882,7 +1882,13 @@ robot_tools = guard_robot_tools(
     [move_arm],
     robot=robot,
     grant=grant,
-    trust={operator.did: operator.signer.get_public_key_jwk()},
+    # Grants carry two signatures, Ed25519 and ML-DSA, so the pin names both keys.
+    trust={
+        operator.did: {
+            "ed25519": operator.signer.get_public_key_multikey(),
+            "mldsa": operator.signer.public_key_mldsa_multikey(),
+        }
+    },
     trail="robot-audit.jsonl",
 )
 
@@ -1907,28 +1913,38 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   function turns the points into meters first. The pixels are never checked.
 - **Hand-off tools.** A tool that passes a plain instruction to the robot's own
   controller gets a signed order. The controller checks each motor command with
-  `check_motor_command`, so a stop or a revocation halts that order too. For a
-  robot with a did:web identity, give the controller the robot's public key
-  with `robot_key=` (`robotKey` in TypeScript). A hand-off step can only do
-  what the tools that run without a person may do: when another tool needs a
-  person's approval, the order carries `handOffLimits` (the most force and
-  speed those tools may use), and `check_motor_command` holds each motor
-  command to them. So a grip that waits for a person is refused when it is
-  asked for through the hand-off, with `hand_off_limits: force_exceeded`. When
-  the limits cannot tell the two apart, setup asks you to mark the hand-off
-  tool `needs_approval=True` (`needsApproval` in TypeScript). Each motor
-  command must say the force and speed these limits name. The operator can also list the tools
-  that need a person in the grant:
+  `check_motor_command`, so a stop or a revocation halts that order too. Give
+  the controller the robot's pin, both public keys, with `robot_key=`
+  (`robotKey` in TypeScript), for did:key and did:web robots alike. A hand-off
+  step can only do what the tools that run without a person may do: when
+  another tool needs a person's approval, the order carries `handOffLimits`
+  (the most force and speed those tools may use), and `check_motor_command`
+  holds each motor command to them. So a grip that waits for a person is
+  refused when it is asked for through the hand-off, with `hand_off_limits:
+  force_exceeded`. When the limits cannot tell the two apart, setup asks you
+  to mark the hand-off tool `needs_approval=True` (`needsApproval` in
+  TypeScript). Each motor command must say the force and speed these limits
+  name. The operator can also list the tools that need a person in the grant:
   `issue_robot_grant(..., needs_approval=["grip"])` (`needsApproval: ['grip']`
-  in TypeScript). Then
-  every guard under that grant asks a person before a grip, even when its own
-  code does not mark it as risky, and narrows its hand-off orders. A guard
-  without a grip tool cannot tell what a grip does, so setup asks you to mark its hand-off tools as needing a person (adding the
-  grip tool to the guard also works). The
-  controller refuses a hand-off order under that grant that carries no
-  `handOffLimits`, as `order_not_verified`, unless the hand-off tool is on
-  the list itself. We recommend listing your risky
-  tools in the grant.
+  in TypeScript). Then every guard under that grant asks a person before a
+  grip, even when its own code does not mark it as risky, and narrows its
+  hand-off orders. A guard without a grip tool cannot tell what a grip does,
+  so setup asks you to mark its hand-off tools as needing a person (adding the
+  grip tool to the guard also works). The controller refuses a hand-off order
+  under that grant that carries no `handOffLimits`, as `order_not_verified`,
+  unless the hand-off tool is on the list itself. We recommend listing your
+  risky tools in the grant.
+- **Both signatures.** Grants, approvals and orders carry two signatures,
+  Ed25519 and ML-DSA, and both are checked. Each key in `trust`, `approvers`,
+  `peers` and `stop_authorities` is a pin with both public keys, as a policy's
+  `trust.keys` pins them: `{"ed25519": ..., "mldsa": ...}`. An operator pinned
+  by the Ed25519 key alone is refused. A stop signed by the Ed25519 key still
+  counts.
+- **Ed25519 alone.** `post_quantum=False` on `guard_robot_tools`,
+  `check_motor_command` and `issue_robot_grant` (`postQuantum: false` in
+  TypeScript) runs the robot with Ed25519 alone, and the guard logs a warning.
+  An operator pinned by the Ed25519 key alone is then accepted. A pin that
+  names an ML-DSA key still needs that signature.
 - **Robot to robot.** `robot_peer_message` signs a message, and the receiver
   reads it with `read_peer_message`. An old or repeated message is dropped.
 - **TypeScript.** The same guard is `guardRobotTools` with `issueRobotGrant`, and
@@ -1938,6 +1954,10 @@ print(robot_tools.call("move_arm", {"x": 1.4, "y": 0.4, "z": 0.3, "speed_mps": 0
   `guardRobotTools`, Rust `vouch_core::sdk::RobotTools::new`, Go
   `robotics.GuardRobotTools`, C++ `vouch::robotics::RobotTools`, .NET
   `RobotTools`, Java `RobotTools`, Swift `RobotTools`.
+- **Both proofs in every language.** In Rust, Go, C++, .NET, Java and Swift
+  the guard takes the robot's ML-DSA key pair and a `postQuantum` option, the
+  grant issuer takes the operator's key pair, a peer message takes the
+  sender's, and the motor check takes the robot's pin.
 - **Record.** `vouch audit export robot-audit.jsonl --format bigquery --out robot-actions`
   writes rows and a schema ready for `bq load`.
 

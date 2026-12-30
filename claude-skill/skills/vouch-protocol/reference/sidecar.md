@@ -196,9 +196,9 @@ The sidecar speaks the same HTTP to every language.
 - `GET /pubkey`
 - `GET /.well-known/did.json`
 
-When the identity has no saved post-quantum key, `/sign/hybrid` answers 409. The
-advice is to run `vouch init --did <did> --add-post-quantum-key` (then set
-`signing.hybrid`).
+Both proofs are the default. When the identity has no saved post-quantum key,
+the sidecar does not start: run `vouch init --did <did> --add-post-quantum-key`,
+or set `"signing": {"hybrid": false}` to sign with Ed25519 alone.
 
 **What a request carries.** A request carries `intent`. It may add
 `validSeconds`, `reputationScore`, `credentialStatus` and `parentCredential` (a
@@ -582,7 +582,7 @@ chain, or Google application default credentials.
 
 - Without `--did`, the cloud key signs as a `did:key` of its public key. A
   `--did` that is the did:key of a different key is refused.
-- A cloud key can't be combined with `signing.hybrid`. A cloud key signs Ed25519
+- A cloud key needs `"signing": {"hybrid": false}`. A cloud key signs Ed25519
   proofs only, so `/sign/hybrid` with a cloud key answers 409. The post-quantum
   key stays with a saved identity.
 - AWS: make the key with key spec `ECC_NIST_EDWARDS25519` and key usage

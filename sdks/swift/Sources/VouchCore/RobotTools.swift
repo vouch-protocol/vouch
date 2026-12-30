@@ -10,15 +10,35 @@
 // refusal in plain words, so it can plan another step. Every decision goes into
 // a hash-chained audit trail.
 //
-// Every JSON value here is JSON text, so no number changes on the way. Keys are
-// raw bytes (`Data`); a DID's key in a trust list is text (a Multikey, or the
-// 32 bytes in base64 or base64url).
+// Every grant, signed call, approval and hand-over carries two proofs, Ed25519
+// and ML-DSA-44, and both must hold, so each trusted DID is pinned with both
+// public keys (``KeyPin``). `postQuantum: false` is the opt-out, and it is
+// logged. An emergency stop counts with its Ed25519 proof alone.
+//
+// Every JSON value here is JSON text, so no number changes on the way. A
+// signer's keys are raw bytes (`Data`, and ``MlDsaKeyPair`` for ML-DSA).
 //
 // Vouch Protocol is the permission and record layer. It is not collision
 // avoidance and not a safety-rated controller: keep the robot's own emergency
 // stop, limits and safety controller in place.
 
 import Foundation
+
+/// The keys pinned for one DID, as a policy's `trust.keys` has them.
+public struct KeyPin: Sendable, Equatable {
+    /// The Ed25519 public key: a Multikey, or the 32 bytes in base64 or base64url.
+    public var ed25519: String
+    /// The ML-DSA public key as a Multikey ("u..."), from
+    /// ``Multikey/encodeMldsaPublic(_:)``. nil pins the Ed25519 key alone,
+    /// which counts for a signature only with `postQuantum: false` (an
+    /// emergency stop needs no more).
+    public var mldsa: String?
+
+    public init(ed25519: String, mldsa: String? = nil) {
+        self.ed25519 = ed25519
+        self.mldsa = mldsa
+    }
+}
 
 /// What a tool function gets: the arguments it runs with (read and checked,
 /// defaults filled in), the function call id and, for a hand-off tool, the
@@ -103,8 +123,8 @@ public struct RobotToolsOptions {
     /// Asks a person and returns the signed approvals as JSON (one, or a list),
     /// or nil.
     public var approve: ((RobotApprovalRequest) throws -> String?)?
-    /// The DIDs of the people who may approve, each mapped to its key.
-    public var approvers: [String: String]?
+    /// The DIDs of the people who may approve, each mapped to its pinned keys.
+    public var approvers: [String: KeyPin]?
     /// How many of them must approve (1 when not given).
     public var threshold: Int?
     /// How long to wait for a person, in seconds (60 when not given, at most
@@ -112,16 +132,17 @@ public struct RobotToolsOptions {
     public var approvalTimeout: TimeInterval?
     /// The emergency stops seen so far, a JSON list.
     public var stops: (() throws -> String)?
-    /// The DIDs that may stop this robot, each mapped to its key.
-    public var stopAuthorities: [String: String]?
+    /// The DIDs that may stop this robot, each mapped to its pinned keys. A
+    /// stop counts with its Ed25519 proof alone.
+    public var stopAuthorities: [String: KeyPin]?
     /// The fleets this robot answers to.
     public var fleet: [String]?
     /// Fetches a signed status list (JSON) by its URL, or nil.
     public var statusLists: ((String) throws -> String?)?
     /// The robot's latest signed heartbeat (JSON), or nil.
     public var heartbeat: (() throws -> String?)?
-    /// The DIDs of robots that may message this one, each mapped to its key.
-    public var peers: [String: String]?
+    /// The DIDs of robots that may message this one, each mapped to its pinned keys.
+    public var peers: [String: KeyPin]?
     /// Keeps the messages already read (in memory when not given).
     public var peerReplayStore: ReplayStore?
     /// How long the same call, sent again, is not run again, in seconds.
@@ -135,6 +156,15 @@ public struct RobotToolsOptions {
     /// refused. Refusals still stand. It is called while the guard holds its
     /// lock, so it must not call back into the guard.
     public var onRecord: ((String) throws -> Void)?
+    /// The robot's ML-DSA-44 key pair (``Vouch/generateMldsa(level:)`` makes
+    /// one). The robot signs its calls and hand-overs with it beside its
+    /// Ed25519 seed. Needed unless `postQuantum` is false.
+    public var mldsaKeys: MlDsaKeyPair?
+    /// Both proofs, Ed25519 and ML-DSA. false is the opt-out, and it is
+    /// logged: the robot signs with its Ed25519 key alone, and a signer pinned
+    /// by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs
+    /// its proof.
+    public var postQuantum: Bool = true
 
     public init() {}
 }
@@ -148,12 +178,24 @@ private func robotRules(_ request: Json) throws -> Json {
 }
 
 /// A robot tools rule that signs. The request `members` gets the member `who`,
-/// `{"did": did, "seed": <seed in standard base64>}`. Swift strings cannot be
-/// wiped, so the request text that carries the seed stays in memory until it
-/// is freed. The seed's own bytes (`Data`) are wiped by their owner.
-private func signedRobotRules(_ members: [Member], who: String, did: String, seed: Data) throws -> Json {
-    let person: Json = .object([Member("did", .string(did)), Member("seed", .string(seed.base64EncodedString()))])
-    return try robotRules(.object([Member(who, person)] + members.filter { $0.name != who }))
+/// `{"did": did, "seed": <seed in standard base64>}` and, with `mldsaKeys`,
+/// `mldsaSecretKey` and `mldsaPublicKey` in standard base64. Swift strings
+/// cannot be wiped, so the request text that carries the secrets stays in
+/// memory until it is freed. Their own bytes (`Data`) are wiped by their owner.
+private func signedRobotRules(_ members: [Member], who: String, did: String, seed: Data,
+                              mldsaKeys: MlDsaKeyPair? = nil) throws -> Json {
+    var person = [Member("did", .string(did)), Member("seed", .string(seed.base64EncodedString()))]
+    if let mldsaKeys {
+        person.append(Member("mldsaSecretKey", .string(mldsaKeys.secretKey.base64EncodedString())))
+        person.append(Member("mldsaPublicKey", .string(mldsaKeys.publicKey.base64EncodedString())))
+    }
+    return try robotRules(.object([Member(who, .object(person))] + members.filter { $0.name != who }))
+}
+
+/// Writes the core's sentence about an opt-out to standard error, when it gives one.
+private func logWarning(_ answer: Json) {
+    guard let words = answer["warning"]?.string else { return }
+    FileHandle.standardError.write(Data((words + "\n").utf8))
 }
 
 private func get(_ value: Json, _ name: String) -> Json { value[name] ?? .null }
@@ -175,9 +217,14 @@ private func list(_ point: [Double]) -> Json { .array(point.map(number)) }
 
 private func texts(_ items: [String]) -> Json { .array(items.map(Json.string)) }
 
-private func keys(_ keys: [String: String]?) -> Json {
-    guard let keys else { return .null }
-    return .object(keys.keys.sorted().map { Member($0, .string(keys[$0]!)) })
+private func pin(_ pin: KeyPin) -> Json {
+    guard let mldsa = pin.mldsa else { return .string(pin.ed25519) }
+    return .object([Member("ed25519", .string(pin.ed25519)), Member("mldsa", .string(mldsa))])
+}
+
+private func pins(_ pins: [String: KeyPin]?) -> Json {
+    guard let pins else { return .null }
+    return .object(pins.keys.sorted().map { Member($0, pin(pins[$0]!)) })
 }
 
 private func readOrNull(_ text: String?) -> Json {
@@ -214,10 +261,10 @@ private func oneLine(_ value: Json) -> String { value.text }
 // MARK: - The guard
 
 /// The guarded tools. Build them with the robot's DID and its 32-byte Ed25519
-/// seed (it signs each call under the grant), the robot's grant (a
-/// RobotToolGrant, JSON) and trust: the DIDs of the operators whose grants the
-/// robot accepts, each mapped to its key. A guard that cannot be built throws,
-/// saying what to fix.
+/// seed, its ML-DSA key pair in `options.mldsaKeys` (both sign each call under
+/// the grant), the robot's grant (a RobotToolGrant, JSON) and trust: the DIDs
+/// of the operators whose grants the robot accepts, each mapped to its pinned
+/// keys. A guard that cannot be built throws, saying what to fix.
 public final class RobotTools: @unchecked Sendable {
     private struct LastRun {
         var key: String
@@ -243,6 +290,7 @@ public final class RobotTools: @unchecked Sendable {
     /// The robot's DID.
     public let robotDid: String
     private var seed: Data
+    private var mldsaKeys: MlDsaKeyPair?
     private let grant: Json
     private let trust: Json
     private let options: RobotToolsOptions
@@ -264,7 +312,7 @@ public final class RobotTools: @unchecked Sendable {
     private var trail = ""
     private var trailEntries: [Json] = []
 
-    public init(tools: [RobotTool], robotDid: String, robotSeed: Data, grant: String, trust: [String: String],
+    public init(tools: [RobotTool], robotDid: String, robotSeed: Data, grant: String, trust: [String: KeyPin],
                 options: RobotToolsOptions = RobotToolsOptions()) throws {
         guard robotSeed.count == 32 else {
             throw RequestRefused(description: "robotSeed must be the robot's 32-byte Ed25519 seed")
@@ -285,12 +333,21 @@ public final class RobotTools: @unchecked Sendable {
         self.robotDid = robotDid
         self.seed = robotSeed
         self.grant = grantValue
-        self.trust = keys(trust)
-        self.options = options
+        self.trust = pins(trust)
+        // The opt-out signs with the Ed25519 key alone, so the pair is not kept.
+        self.mldsaKeys = options.postQuantum ? options.mldsaKeys : nil
+        var kept = options
+        kept.mldsaKeys = nil
+        self.options = kept
         self.peerStore = options.peerReplayStore ?? MemoryReplayStore()
+        var robot = [Member("did", .string(robotDid))]
+        if options.postQuantum, let keys = options.mldsaKeys {
+            robot.append(Member("mldsaPublicKey", .string(keys.publicKey.base64EncodedString())))
+        }
         var request: [Member] = [
             Member("fn", .string("start")),
-            Member("robot", .object([Member("did", .string(robotDid))])),
+            Member("robot", .object(robot)),
+            Member("postQuantum", .bool(options.postQuantum)),
             Member("grant", grantValue),
             Member("trust", self.trust),
             Member("tools", .array(specs)),
@@ -298,13 +355,14 @@ public final class RobotTools: @unchecked Sendable {
             Member("approve", .bool(options.approve != nil)),
             Member("stops", .bool(options.stops != nil)),
         ]
-        if options.approvers != nil { request.append(Member("approvers", keys(options.approvers))) }
+        if options.approvers != nil { request.append(Member("approvers", pins(options.approvers))) }
         if let threshold = options.threshold { request.append(Member("threshold", integer(Int64(threshold)))) }
         if let timeout = options.approvalTimeout { request.append(Member("approvalTimeoutSeconds", number(timeout))) }
-        if options.stopAuthorities != nil { request.append(Member("stopAuthorities", keys(options.stopAuthorities))) }
+        if options.stopAuthorities != nil { request.append(Member("stopAuthorities", pins(options.stopAuthorities))) }
         if let fleet = options.fleet { request.append(Member("fleet", texts(fleet))) }
         if let window = options.repeatWindow { request.append(Member("repeatWindowSeconds", number(window))) }
         let started = try robotRules(.object(request))
+        logWarning(started)
         resource = get(started, "resource")
         if case .array(let normalized) = get(started, "tools") {
             for (index, spec) in normalized.enumerated() where index < tools.count {
@@ -319,6 +377,10 @@ public final class RobotTools: @unchecked Sendable {
 
     deinit {
         seed.resetBytes(in: 0..<seed.count)
+        if var secret = mldsaKeys?.secretKey {
+            mldsaKeys = nil
+            secret.resetBytes(in: 0..<secret.count)
+        }
     }
 
     /// The Gemini function declarations for the tools, a JSON list, to give the
@@ -388,7 +450,7 @@ public final class RobotTools: @unchecked Sendable {
     /// message, accepted or not, goes into the audit trail.
     public func readPeerMessage(_ message: String) throws -> String? {
         var request = base("readPeer")
-        request.append(Member("peers", keys(options.peers)))
+        request.append(Member("peers", pins(options.peers)))
         request.append(Member("message", readOrNull(message)))
         let answer = try signedRules(request)
         var accepted = isTrue(answer, "ok")
@@ -431,7 +493,8 @@ public final class RobotTools: @unchecked Sendable {
     public func signedRecord() throws -> String {
         var request = base("signedRecord")
         request.append(Member("text", .string(trailText)))
-        return get(try signedRules(request), "export").text
+        // The record is signed with the Ed25519 key alone.
+        return get(try signedRobotRules(request, who: "robot", did: robotDid, seed: seed), "export").text
     }
 
     // MARK: Inside
@@ -443,14 +506,15 @@ public final class RobotTools: @unchecked Sendable {
         let at = now()
         return [Member("fn", .string(fn)), Member("robot", .object([Member("did", .string(robotDid))])),
                 Member("grant", grant),
-                Member("trust", trust), Member("nowMs", integer(unixMs(at))),
+                Member("trust", trust), Member("postQuantum", .bool(options.postQuantum)),
+                Member("nowMs", integer(unixMs(at))),
                 Member("utcOffsetMinutes", integer(offsetMinutes(at)))]
     }
 
-    /// A request for a rule that signs, so it carries the robot's seed
-    /// (`check`, `readPeer` and `signedRecord`).
+    /// A request for a rule that signs, so it carries the robot's seed and
+    /// ML-DSA key pair (`check` and `readPeer`).
     private func signedRules(_ request: [Member]) throws -> Json {
-        try signedRobotRules(request, who: "robot", did: robotDid, seed: seed)
+        try signedRobotRules(request, who: "robot", did: robotDid, seed: seed, mldsaKeys: mldsaKeys)
     }
 
     private func replacedLocked(_ generation: UInt64, _ callId: String) -> Bool {
@@ -471,7 +535,7 @@ public final class RobotTools: @unchecked Sendable {
             let got: Json
             if let said = try? stops(), let read = try? JsonReader.read(said) { got = plain(read) } else { got = .bool(false) }
             request.append(Member("stops", got))
-            request.append(Member("stopAuthorities", keys(o.stopAuthorities)))
+            request.append(Member("stopAuthorities", pins(o.stopAuthorities)))
             request.append(Member("fleet", o.fleet.map(texts) ?? .null))
         }
         if let heartbeat = o.heartbeat {
@@ -758,7 +822,7 @@ public final class RobotTools: @unchecked Sendable {
         verdictRequest.append(contentsOf: [
             Member("actionId", .string(asked.actionId)), Member("tool", .string(name)), Member("callId", .string(cid)),
             Member("arguments", args), Member("answer", readOrNull(answer)),
-            Member("used", .bool(usedActions.contains(asked.actionId))), Member("approvers", keys(options.approvers)),
+            Member("used", .bool(usedActions.contains(asked.actionId))), Member("approvers", pins(options.approvers)),
             Member("threshold", integer(Int64(options.threshold ?? 1))), Member("expires", .string(asked.expires)),
         ])
         guard let verdict = try? robotRules(.object(verdictRequest)) else {
@@ -802,6 +866,12 @@ public struct RobotGrantOptions {
     public var resource: String?
     /// The work area's grant id (a fresh urn:uuid when not given).
     public var grantId: String?
+    /// The operator's ML-DSA-44 key pair. Both grants carry an ML-DSA proof
+    /// beside the Ed25519 one. Needed unless `postQuantum` is false.
+    public var mldsaKeys: MlDsaKeyPair?
+    /// false signs both grants with the Ed25519 key alone, which a robot
+    /// accepts only when its guard runs with `postQuantum: false` too.
+    public var postQuantum: Bool = true
 
     public init(robot: String, tools: [String], area: String, valid: TimeInterval) {
         self.robot = robot
@@ -824,17 +894,23 @@ public struct MotorCommand {
     /// The emergency stops seen so far (a JSON list), with `stopAuthorities`
     /// (who may stop the robot) and `fleet`. nil checks none.
     public var stops: String?
-    public var stopAuthorities: [String: String]?
+    public var stopAuthorities: [String: KeyPin]?
     public var fleet: [String]?
-    /// The robot's 32-byte Ed25519 public key, for a robot whose DID is not a
-    /// did:key (a did:web robot, for example). Without it such a command is
-    /// refused with `robot_key_needed`. Take it from the controller's own
+    /// The robot's pinned keys: the order carries two proofs, and the ML-DSA
+    /// key here checks the second. A did:key robot carries its Ed25519 key in
+    /// its DID, and its pin still names its ML-DSA key. Any other robot
+    /// (did:web, for example) is refused with `robot_key_needed` without it.
+    /// Take it from the controller's own
     /// configuration, never from the order or a message: it is what ties the
     /// order to the robot. It only checks the robot's own signature: it never
     /// lets the robot start a grant.
-    public var robotKey: Data?
+    public var robotKey: KeyPin?
     /// The time to check at (the system clock when not given).
     public var now: Date?
+    /// Both proofs. false is the opt-out, for a robot whose guard runs with
+    /// it, and it is logged: an order or grant signed with the Ed25519 key
+    /// alone is accepted when its signer's pin names no ML-DSA key.
+    public var postQuantum: Bool = true
 
     public init(point: [Double]) {
         self.point = point
@@ -851,20 +927,23 @@ public struct MotorCheck: Sendable {
 
 extension VouchRobotics {
     /// A signed message (JSON) from the robot `senderDid` (its 32-byte Ed25519
-    /// seed `senderSeed`) to the robot whose DID is `to`, read with
-    /// ``RobotTools/readPeerMessage(_:)``.
-    public static func robotPeerMessage(senderDid: String, senderSeed: Data, to: String, text: String) throws -> String {
+    /// seed `senderSeed` and ML-DSA key pair) to the robot whose DID is `to`,
+    /// read with ``RobotTools/readPeerMessage(_:)``. It carries both proofs.
+    public static func robotPeerMessage(senderDid: String, senderSeed: Data, senderMldsaKeys: MlDsaKeyPair,
+                                        to: String, text: String) throws -> String {
         guard senderSeed.count == 32 else { throw RequestRefused(description: "senderSeed must be a 32-byte Ed25519 seed") }
         return try signedRobotRules([Member("fn", .string("peerMessage")), Member("to", .string(to)),
                                      Member("text", .string(text)), Member("nowMs", integer(unixMs(Date())))],
-                                    who: "sender", did: senderDid, seed: senderSeed).text
+                                    who: "sender", did: senderDid, seed: senderSeed,
+                                    mldsaKeys: senderMldsaKeys).text
     }
 
     /// A robot's grant for its tools (a RobotToolGrant, JSON), signed by the
     /// operator whose DID is `operatorDid` and whose 32-byte Ed25519 seed is
-    /// `operatorSeed`: a tool grant naming the tools the robot may call and a
-    /// work area grant with its area and physical limits. Give it to
-    /// ``RobotTools``; the robot trusts the operator's key.
+    /// `operatorSeed`, with the ML-DSA key pair in `options.mldsaKeys`: a tool
+    /// grant naming the tools the robot may call and a work area grant with its
+    /// area and physical limits. Give it to ``RobotTools``; the robot trusts
+    /// the operator's pinned keys.
     public static func issueRobotGrant(operatorDid: String, operatorSeed: Data, options: RobotGrantOptions) throws -> String {
         guard operatorSeed.count == 32 else {
             throw RequestRefused(description: "operatorSeed must be the operator's 32-byte Ed25519 seed")
@@ -874,7 +953,7 @@ extension VouchRobotics {
             throw RequestRefused(description: "valid must be a number of seconds")
         }
         var request: [Member] = [
-            Member("fn", .string("issueGrant")),
+            Member("fn", .string("issueGrant")), Member("postQuantum", .bool(options.postQuantum)),
             Member("robot", .string(options.robot)), Member("tools", texts(options.tools)), Member("area", area),
             Member("validSeconds", integer(Int64(options.valid.rounded(.towardZero)))),
             Member("nowMs", integer(unixMs(Date()))),
@@ -887,13 +966,14 @@ extension VouchRobotics {
         if !options.needsApproval.isEmpty { request.append(Member("needsApproval", texts(options.needsApproval))) }
         if let resource = options.resource { request.append(Member("resource", .string(resource))) }
         if let grantId = options.grantId { request.append(Member("grantId", .string(grantId))) }
-        return try signedRobotRules(request, who: "operator", did: operatorDid, seed: operatorSeed).text
+        return try signedRobotRules(request, who: "operator", did: operatorDid, seed: operatorSeed,
+                                    mldsaKeys: options.postQuantum ? options.mldsaKeys : nil).text
     }
 
     /// Checks one motor command on the robot's side against a signed order
     /// (JSON) from a hand-off tool (``RobotCall/order``): no trusted stop, the
     /// order signed by `robotDid` under a grant from someone in `trust` and
-    /// holding now, no revocation (`statusLists` fetches a list by URL; nil
+    /// holding now, both proofs checked, no revocation (`statusLists` fetches a list by URL; nil
     /// fetches none), the point inside the signed work area and the force,
     /// speed, people-near flag and zone inside the signed limits. When the
     /// order carries handOffLimits (another tool needs a person's approval),
@@ -901,23 +981,24 @@ extension VouchRobotics {
     /// "hand_off_limits: ". A hand-off order with no such limits, under a grant
     /// that names tools needing approval, is refused as order_not_verified,
     /// unless its own tool is on that list.
-    public static func checkMotorCommand(order: String, robotDid: String, trust: [String: String],
+    public static func checkMotorCommand(order: String, robotDid: String, trust: [String: KeyPin],
                                          command: MotorCommand,
                                          statusLists: ((String) throws -> String?)? = nil) throws -> MotorCheck {
         let at = command.now ?? Date()
         var request: [Member] = [
             Member("fn", .string("motorCheck")), Member("order", readOrNull(order)), Member("robot", .string(robotDid)),
-            Member("trust", keys(trust)), Member("point", list(command.point)), Member("nowMs", integer(unixMs(at))),
+            Member("trust", pins(trust)), Member("point", list(command.point)), Member("nowMs", integer(unixMs(at))),
             Member("utcOffsetMinutes", integer(offsetMinutes(at))), Member("statusFetch", .bool(statusLists != nil)),
         ]
-        if let key = command.robotKey { request.append(Member("robotKey", .string(key.base64EncodedString()))) }
+        if let key = command.robotKey { request.append(Member("robotKey", pin(key))) }
+        request.append(Member("postQuantum", .bool(command.postQuantum)))
         if let force = command.forceN { request.append(Member("forceN", number(force))) }
         if let speed = command.speedMps { request.append(Member("speedMps", number(speed))) }
         if let near = command.nearHumans { request.append(Member("nearHumans", .bool(near))) }
         if let zone = command.zone { request.append(Member("zone", .string(zone))) }
         if let stops = command.stops {
             request.append(Member("stops", plain(readOrNull(stops))))
-            request.append(Member("stopAuthorities", keys(command.stopAuthorities)))
+            request.append(Member("stopAuthorities", pins(command.stopAuthorities)))
             request.append(Member("fleet", command.fleet.map(texts) ?? .null))
         }
         var lists: [Member] = []
@@ -931,6 +1012,7 @@ extension VouchRobotics {
                 }
                 continue
             }
+            logWarning(answer)
             return MotorCheck(ok: isTrue(answer, "ok"), reasons: get(answer, "reasons").strings ?? [],
                               instruction: text(answer, "instruction"))
         }

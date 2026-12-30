@@ -130,11 +130,11 @@ _TIER_DEFAULTS = {
 @dataclass(frozen=True)
 class PinnedKey:
     """A pinned key: an Ed25519 Multikey and, optionally, an ML-DSA-44 one
-    and an SLH-DSA-SHA2-128s one. With ``mldsa44`` or ``slhdsa128`` the
+    and an SLH-DSA-SHA2-128s one. With ``mldsa`` or ``slhdsa128`` the
     issuer's credentials must carry that suite's post-quantum proof too."""
 
     ed25519: str
-    mldsa44: Optional[str] = None
+    mldsa: Optional[str] = None
     slhdsa128: Optional[str] = None
 
 
@@ -187,12 +187,12 @@ class CredentialPolicy:
     max_lifetime: float = DEFAULT_MAX_LIFETIME
     max_presentation_lifetime: float = DEFAULT_MAX_PRESENTATION_LIFETIME
     clock_skew: int = 30
-    require_post_quantum: bool = False
+    require_post_quantum: bool = True
     #: ``requirePostQuantumJobCards``: a call under a job card is refused
-    #: unless the card's owner has an ML-DSA-44 key pinned in ``trust.keys``
+    #: unless the card's owner has an ML-DSA key pinned in ``trust.keys``
     #: and the card names that key. The card, its yeses and its stop then
-    #: carry both proofs under the pinned key. The agent's own call is left
-    #: as it is.
+    #: carry both proofs under the pinned key. ``require_post_quantum``, on by
+    #: default, asks the same of every card.
     require_post_quantum_job_cards: bool = False
     # The cryptosuites a credential's proofs must include (requireSuites), in
     # the order written. Empty: no such rule.
@@ -357,7 +357,7 @@ class SigningPolicy:
 
     default_validity: float = 300.0
     max_validity: float = 3600.0
-    hybrid: bool = False
+    hybrid: bool = True
     consent: str = "never"
     allow_any_action: bool = False
     #: Sign an intent that names a delegatee (a grant). Off by default.
@@ -473,12 +473,12 @@ class Policy:
         def keys() -> Dict[str, Any]:
             out: Dict[str, Any] = {}
             for did, key in self.trust.keys.items():
-                if key.mldsa44 is None and key.slhdsa128 is None:
+                if key.mldsa is None and key.slhdsa128 is None:
                     out[did] = key.ed25519
                     continue
                 entry = {"ed25519": key.ed25519}
-                if key.mldsa44 is not None:
-                    entry["mldsa44"] = key.mldsa44
+                if key.mldsa is not None:
+                    entry["mldsa"] = key.mldsa
                 if key.slhdsa128 is not None:
                     entry["slhdsa128"] = key.slhdsa128
                 out[did] = entry
@@ -695,6 +695,7 @@ _ORIGIN_RE = re.compile(
 )
 _MULTIKEY_RE = re.compile(r"^z[1-9A-HJ-NP-Za-km-z]+$")
 _SLHDSA128_MULTIKEY_RE = re.compile(r"^u[A-Za-z0-9_-]{46}$")
+_MLDSA_MULTIKEY_RE = re.compile(r"^u[A-Za-z0-9_-]+$")
 _REPLAY_RE = re.compile(r"^(memory|(redis|rediss|unix)://.+)$", re.DOTALL)
 
 
@@ -714,8 +715,10 @@ _URL_RE = re.compile(r"^https?://")
 _NAME_MAX = 256
 _LIST_MAX = 10000
 # The cryptosuites credential.requireSuites can name.
-REQUIRE_SUITES = ("eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024")
-_NOT_A_SUITE = 'must be "eddsa-jcs-2022", "mldsa44-jcs-2024" or "slhdsa128-jcs-2024"'
+REQUIRE_SUITES = ("eddsa-jcs-2022", "mldsa44-jcs-2024", "mldsa65-jcs-2024", "slhdsa128-jcs-2024")
+_NOT_A_SUITE = (
+    'must be "eddsa-jcs-2022", "mldsa44-jcs-2024", "mldsa65-jcs-2024" or "slhdsa128-jcs-2024"'
+)
 _HOSTS_MAX = 1000
 
 #: Duration limits, in seconds, that JSON Schema cannot say on strings.
@@ -968,13 +971,21 @@ class _Reader:
         from vouch.crypto.ed25519_check import WeakKeyError
         from vouch.crypto.multikey import decode
 
-        want = {"ed25519": "Ed25519", "mldsa44": "ML-DSA-44", "slhdsa128": "SLH-DSA-SHA2-128s"}[
-            kind
-        ]
-        # An SLH-DSA Multikey is base64url ("u"); the other two are base58btc.
-        shape = _SLHDSA128_MULTIKEY_RE if kind == "slhdsa128" else _MULTIKEY_RE
+        from vouch.crypto.multikey import MLDSA_ALGORITHMS, REASON_PQ_KEY_NOT_BASE64URL
+
+        want = {"ed25519": "Ed25519", "mldsa": "ML-DSA", "slhdsa128": "SLH-DSA-SHA2-128s"}[kind]
+        # An Ed25519 Multikey is base58btc ("z"); a post-quantum one is
+        # base64url ("u"), as the W3C draft writes it.
+        shape = {
+            "ed25519": _MULTIKEY_RE,
+            "mldsa": _MLDSA_MULTIKEY_RE,
+            "slhdsa128": _SLHDSA128_MULTIKEY_RE,
+        }[kind]
         if not isinstance(value, str) or len(value) > 4096 or not shape.fullmatch(value):
-            self.err(pointer, f"is not an {want} Multikey")
+            if kind != "ed25519" and isinstance(value, str) and value.startswith("z"):
+                self.err(pointer, REASON_PQ_KEY_NOT_BASE64URL)
+            else:
+                self.err(pointer, f"is not an {want} Multikey")
             return None
         try:
             algorithm, _raw = decode(value)
@@ -983,7 +994,7 @@ class _Reader:
             return None
         except Exception:  # noqa: BLE001 - reported as a policy error
             algorithm = None
-        if algorithm != want:
+        if algorithm != want and not (kind == "mldsa" and algorithm in MLDSA_ALGORITHMS):
             self.err(pointer, f"is not an {want} Multikey")
             return None
         return value
@@ -1106,15 +1117,15 @@ class _Reader:
             kp = f"{p}/keys/{pointer_token(_cut(raw_did))}"
             did = self.did(raw_did, kp, root=True)
             if isinstance(raw_key, dict):
-                self.obj(raw_key, kp, ("ed25519", "mldsa44", "slhdsa128"))
+                self.obj(raw_key, kp, ("ed25519", "mldsa", "slhdsa128"))
                 if "ed25519" not in raw_key:
                     self.err(kp, "ed25519 is required")
                     ed = None
                 else:
                     ed = self.multikey(raw_key.get("ed25519"), f"{kp}/ed25519", "ed25519")
                 ml = (
-                    self.multikey(raw_key["mldsa44"], f"{kp}/mldsa44", "mldsa44")
-                    if "mldsa44" in raw_key
+                    self.multikey(raw_key["mldsa"], f"{kp}/mldsa", "mldsa")
+                    if "mldsa" in raw_key
                     else None
                 )
                 slh = (
@@ -1166,7 +1177,9 @@ class _Reader:
                 "maxPresentationLifetime",
             ),
             clock_skew=int(self.seconds(s, "clockSkew", p, 30, "clockSkew")),
-            require_post_quantum=self.boolean(s, "requirePostQuantum", p, False),
+            require_post_quantum=self.boolean(
+                s, "requirePostQuantum", p, CredentialPolicy().require_post_quantum
+            ),
             require_post_quantum_job_cards=self.boolean(s, "requirePostQuantumJobCards", p, False),
             require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),

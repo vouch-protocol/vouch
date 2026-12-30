@@ -34,6 +34,10 @@ type AttachStatusOptions struct {
 	StatusListIndex      int
 	StatusPurpose        string // "" defaults to revocation
 	EntryID              string // "" derives "<statusListCredential>#<index>"
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // AttachCredentialStatus adds a BitstringStatusList credentialStatus entry to a
@@ -53,7 +57,7 @@ func AttachCredentialStatus(cred map[string]any, s *signer.Signer, opts AttachSt
 	signed, err := build(s, "attach_credential_status", map[string]any{"credential": jsonOrEmpty(cred), "params": map[string]any{
 		"statusListCredential": opts.StatusListCredential, "statusListIndex": opts.StatusListIndex,
 		"statusPurpose": purpose, "entryId": optStr(opts.EntryID), "created": iso(time.Now().UTC()),
-	}})
+	}}, opts.PostQuantum)
 	if err != nil {
 		return nil, err
 	}
@@ -121,10 +125,10 @@ func CheckRobotCredentialStatus(cred, statusList map[string]any, statusPurpose s
 		// Present but empty: the core still checks the list's signature.
 		pk = map[string]any{}
 	}
-	res, err := rcallObject("check_credential_status_signed", map[string]any{"now": nowArg(now), "params": map[string]any{
+	res, err := rcallObject("check_credential_status_signed", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"credential": jsonOrEmpty(cred), "statusList": jsonOrEmpty(statusList),
 		"statusPurpose": statusPurpose, "publicKeys": pk,
-	}})
+	}}, keys))
 	if err != nil {
 		return false, &StatusError{err.Error()}
 	}

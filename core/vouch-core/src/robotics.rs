@@ -24,8 +24,8 @@ use serde_json::{json, Map, Value};
 use crate::data_integrity::{self, BuildProofOptions};
 use crate::error::{CoreError, Result};
 use crate::keys;
-use crate::pq::{MlDsa44KeyPair, MLDSA44_PUBLIC_LEN};
-use crate::robotics_verify::{self as rv, Keys, VerifyOptions, Window};
+use crate::pq::{MlDsaKeyPair, MlDsaLevel};
+use crate::robotics_verify::{self as rv, Keys, Source, VerifyOptions, Window};
 use crate::root_of_trust::{self, ACTION_ISSUE_ROBOT_IDENTITY};
 use crate::{hybrid, jcs, multikey};
 
@@ -314,6 +314,7 @@ pub fn build_robot_identity(
     credential_status: Option<Value>,
     credential_id: &str,
     hardware_root_key_multibase: Option<&str>,
+    mldsa: Option<&crate::pq::MlDsaKeyPair>,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
     if robot_did.is_empty() {
@@ -352,6 +353,7 @@ pub fn build_robot_identity(
         created,
         credential_status,
         credential_id,
+        mldsa,
     )
 }
 
@@ -373,7 +375,9 @@ pub fn build_robot_identity(
 ///
 /// `robot_public_key` is the robot's raw 32-byte Ed25519 public key. `now_iso` is
 /// the current instant used for the temporal window; `clock_skew_seconds` is the
-/// allowed drift. Reason codes on failure match the Python reference exactly.
+/// allowed drift. `post_quantum` is the verifier's post-quantum rule for the
+/// authority chain (see [`root_of_trust::walk_identity_chain`]). Reason codes
+/// on failure match the Python reference exactly.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_robot_identity_chain(
     authority_identity: &Value,
@@ -384,6 +388,7 @@ pub fn verify_robot_identity_chain(
     root_credential: Option<&Value>,
     now_iso: &str,
     clock_skew_seconds: i64,
+    post_quantum: &root_of_trust::TrustPostQuantum,
 ) -> RobotIdentityChainResult {
     crate::nesting::deep_guard!(RobotIdentityChainResult { ok: false, reason: Some(crate::nesting::TOO_DEEP.into()), robot_did: None, issuer_did: None, root_did: None, attributes: None, hardware_rooted: false }; authority_identity, recognized_issuer_credential, robot_hardware_credential, root_credential);
     let chain = root_of_trust::verify_identity_chain(
@@ -395,6 +400,7 @@ pub fn verify_robot_identity_chain(
         ACTION_ISSUE_ROBOT_IDENTITY,
         now_iso,
         clock_skew_seconds,
+        post_quantum,
     );
     robot_identity_chain_tail(
         chain,
@@ -402,6 +408,7 @@ pub fn verify_robot_identity_chain(
         trusted_root,
         robot_public_key,
         now_iso,
+        post_quantum,
     )
 }
 
@@ -415,6 +422,7 @@ pub fn robot_identity_chain_tail(
     trusted_root: &str,
     robot_public_key: &[u8],
     now_iso: &str,
+    post_quantum: &root_of_trust::TrustPostQuantum,
 ) -> RobotIdentityChainResult {
     // `chain` is the caller's and is dropped here: a deep `attributes` is
     // taken apart without recursion before the refusal.
@@ -453,7 +461,7 @@ pub fn robot_identity_chain_tail(
     let any_did = |_: &str| Some(robot_public_key.to_vec());
     let hw_subject = match verify_robot_identity(
         robot_hardware_credential,
-        Keys::Resolver(&any_did),
+        Keys::Resolver(&any_did).with_rule(post_quantum),
         None,
         now_iso,
     ) {
@@ -1181,7 +1189,7 @@ fn handshake_message_ok(obj: &Value, keys: Keys<'_>, expected_type: &str) -> boo
         Some(s) if s.starts_with("did:") => s,
         _ => return false,
     };
-    if rv::proof_unbound_reason(obj.get("proof").unwrap_or(&Value::Null), sender).is_some() {
+    if rv::proof_shape(obj, sender).is_err() {
         return false;
     }
     // The handshake binds each message to the DID in `from`; whether that
@@ -1191,7 +1199,7 @@ fn handshake_message_ok(obj: &Value, keys: Keys<'_>, expected_type: &str) -> boo
         Ok(k) => k,
         Err(_) => return false,
     };
-    matches!(data_integrity::verify_proof(obj, &key), Ok(true))
+    rv::signed_by(obj, sender, &key, keys).is_ok()
 }
 
 fn scope_list(v: Option<&Value>) -> Option<Vec<String>> {
@@ -2024,6 +2032,10 @@ pub fn build_killswitch_credential(
 
 /// Verify a `KillSwitchCredential`. When `trusted_authorities` is supplied, the
 /// issuer DID MUST be in it. Returns the subject on success.
+///
+/// A stop fails safe: a proof list that holds one Ed25519 proof counts as
+/// that proof on its own, so it passes exactly when the single-object form
+/// passes. Every other credential keeps refusing that shape.
 pub fn verify_killswitch_credential(
     credential: &Value,
     keys: Keys<'_>,
@@ -2036,6 +2048,8 @@ pub fn verify_killswitch_credential(
         trusted_issuers: trusted_authorities,
         ..VerifyOptions::window(Window::FromRequired)
     };
+    let single = one_ed25519_proof_alone(credential);
+    let credential = single.as_ref().unwrap_or(credential);
     let v = match rv::verify_robotics_credential(credential, keys, Some(KILLSWITCH_TYPE), now, opts)
     {
         Ok(v) => v,
@@ -2048,6 +2062,24 @@ pub fn verify_killswitch_credential(
         }
     }
     Ok(Some(v.subject))
+}
+
+/// `credential` with its proof list of one Ed25519 proof put in the
+/// single-object form, or None when the proof is any other shape.
+fn one_ed25519_proof_alone(credential: &Value) -> Option<Value> {
+    let only = match credential.get("proof")? {
+        Value::Array(items) if items.len() == 1 => &items[0],
+        _ => return None,
+    };
+    if !only.is_object()
+        || only.get("cryptosuite").and_then(Value::as_str)
+            != Some(crate::data_integrity::CRYPTOSUITE_ID)
+    {
+        return None;
+    }
+    let mut alone = credential.clone();
+    alone.as_object_mut()?.insert("proof".into(), only.clone());
+    Some(alone)
 }
 
 /// Verify the hash links AND that the log ends at a known head: `head` and
@@ -4078,11 +4110,13 @@ pub fn verify_action_authorization(
         approver_set,
         MAX_APPROVAL_SECONDS,
         now_iso,
+        None,
     )
 }
 
 /// [`verify_action_authorization`] with the caller's longest approval
-/// lifetime instead of [`MAX_APPROVAL_SECONDS`].
+/// lifetime instead of [`MAX_APPROVAL_SECONDS`], and the post-quantum rule
+/// each approval is checked under (`rule`, none for no rule).
 #[allow(clippy::too_many_arguments)]
 pub fn verify_action_authorization_with(
     approvals: &[Value],
@@ -4093,6 +4127,7 @@ pub fn verify_action_authorization_with(
     approver_set: Option<&HashSet<String>>,
     max_approval_seconds: i64,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Vec<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); approvals);
     if max_approval_seconds < 1 {
@@ -4106,7 +4141,7 @@ pub fn verify_action_authorization_with(
     let now = rv::require_now(now_iso)?;
     let map: alloc::collections::BTreeMap<String, Vec<u8>> =
         Keys::map_of(approver_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
-    let keys = Keys::Map(&map);
+    let keys = Keys::Map(&map).under(rule);
 
     // The approver set is a named member set: with no key on file, its
     // did:key members verify under their own keys. A freshly minted did:key
@@ -4302,6 +4337,7 @@ fn custody_links(
     robot_did: &str,
     origin_owner: Option<&str>,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Option<String>, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers);
     rv::require_now(now_iso)?;
@@ -4314,7 +4350,7 @@ fn custody_links(
     let mut prev_id: Option<String> = None;
     let mut prev_time: Option<i128> = None;
     for (i, transfer) in transfers.iter().enumerate() {
-        let keys = rv::pin_if_keyless(Keys::Map(&map), expected_from.as_deref());
+        let keys = rv::pin_if_keyless(Keys::Map(&map).under(rule), expected_from.as_deref());
         let subject = match verify_ownership_transfer(transfer, keys, Some(robot_did), now_iso)? {
             Some(s) => s,
             None => return Ok((false, None, None)),
@@ -4423,6 +4459,8 @@ pub struct CustodyCheck<'a> {
     pub max_age_seconds: Option<i64>,
     /// When given, the head must carry exactly this challenge.
     pub challenge: Option<&'a str>,
+    /// The post-quantum rule the transfers and the head are checked under.
+    pub rule: Option<&'a root_of_trust::TrustPostQuantum>,
 }
 
 /// The outcome of [`verify_custody_chain`].
@@ -4462,8 +4500,14 @@ pub fn verify_custody_chain(
 ) -> Result<CustodyResult> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); transfers, check);
     let refused = CustodyResult::default();
-    let (ok, last_owner, last_id) =
-        custody_links(transfers, public_keys, robot_did, origin_owner, now_iso)?;
+    let (ok, last_owner, last_id) = custody_links(
+        transfers,
+        public_keys,
+        robot_did,
+        origin_owner,
+        now_iso,
+        check.rule,
+    )?;
     if !ok {
         return Ok(refused);
     }
@@ -4485,7 +4529,8 @@ pub fn verify_custody_chain(
         Keys::Map(&map)
     } else {
         Keys::Pinned(robot_did)
-    };
+    }
+    .under(check.rule);
     let v = match bound(head, keys, CUSTODY_HEAD_TYPE, now_iso, Window::FromRequired)? {
         Some(v) if issuer_is_subject(&v) && v.issuer == robot_did => v,
         _ => return Ok(refused),
@@ -4584,12 +4629,12 @@ pub fn verify_key_rotation(
         Some(i) => i.to_string(),
         None => return Ok(None),
     };
-    let trusted: Option<Vec<u8>> = match old_keys {
-        Keys::Embedded | Keys::Pinned(_) => None,
-        Keys::Bare(k) => Some(k.to_vec()),
-        Keys::One(did, k) => (did == issuer).then(|| k.to_vec()),
-        Keys::Map(m) => m.get(&issuer).cloned(),
-        Keys::Resolver(f) => f(&issuer),
+    let trusted: Option<Vec<u8>> = match old_keys.source {
+        Source::Embedded | Source::Pinned(_) => None,
+        Source::Bare(k) => Some(k.to_vec()),
+        Source::One(did, k) => (did == issuer).then(|| k.to_vec()),
+        Source::Map(m) => m.get(&issuer).cloned(),
+        Source::Resolver(f) => f(&issuer),
     };
     let trusted = match trusted {
         Some(t) if t.len() == 32 => t,
@@ -4603,7 +4648,7 @@ pub fn verify_key_rotation(
     }
     let v = match rv::verify_robotics_credential(
         credential,
-        Keys::One(&issuer, &trusted),
+        old_keys.same_rule(Keys::One(&issuer, &trusted)),
         Some(KEY_ROTATION_TYPE),
         now,
         VerifyOptions::window(Window::FromRequired),
@@ -4631,6 +4676,7 @@ pub fn verify_key_history(
     origin_key_multibase: &str,
     robot_did: Option<&str>,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); rotations);
     rv::require_now(now_iso)?;
@@ -4646,7 +4692,7 @@ pub fn verify_key_history(
     for rotation in rotations {
         let subject = match verify_key_rotation(
             rotation,
-            Keys::Bare(&current_raw),
+            Keys::Bare(&current_raw).under(rule),
             pinned.as_deref(),
             now_iso,
         )? {
@@ -5533,34 +5579,34 @@ pub fn verify_conformance_attestation(
 
 /// The classical (Ed25519-only) robot credential cryptosuite.
 pub const CLASSICAL_CRYPTOSUITE: &str = data_integrity::CRYPTOSUITE_ID;
-/// The ML-DSA-44 proof a post-quantum robot credential carries next to its
-/// classical proof, in a proof set.
+/// The ML-DSA proof a post-quantum robot credential carries next to its
+/// classical proof, in a proof set, at the default level (ML-DSA-44). A robot
+/// that holds an ML-DSA-65 key signs with `mldsa65-jcs-2024`.
 pub const POST_QUANTUM_CRYPTOSUITE: &str = hybrid::MLDSA44_CRYPTOSUITE_ID;
 
-/// Coerce an ML-DSA-44 public key supplied either as raw 1312-byte bytes or as a
-/// Multikey string into raw bytes. Errors on the wrong length or a non-ML-DSA
-/// multikey.
-pub fn coerce_mldsa44_public(mldsa44_public: &[u8]) -> Result<Vec<u8>> {
-    if mldsa44_public.len() != MLDSA44_PUBLIC_LEN {
+/// Check a raw ML-DSA public key of any level (1312, 1952 or 2592 bytes).
+/// Errors on any other length.
+pub fn coerce_mldsa_public(mldsa_public: &[u8]) -> Result<Vec<u8>> {
+    if MlDsaLevel::of_public_len(mldsa_public.len()).is_none() {
         return Err(CoreError::InvalidKeyLength {
-            expected: MLDSA44_PUBLIC_LEN,
-            got: mldsa44_public.len(),
+            expected: crate::pq::MLDSA44_PUBLIC_LEN,
+            got: mldsa_public.len(),
         });
     }
-    Ok(mldsa44_public.to_vec())
+    Ok(mldsa_public.to_vec())
 }
 
-/// Coerce an ML-DSA-44 Multikey string into raw public-key bytes. Errors if the
-/// multikey does not carry an ML-DSA-44 key.
-pub fn mldsa44_public_from_multikey(multikey_str: &str) -> Result<Vec<u8>> {
+/// Coerce an ML-DSA Multikey string (of any level) into raw public-key
+/// bytes. Errors if the multikey does not carry an ML-DSA key.
+pub fn mldsa_public_from_multikey(multikey_str: &str) -> Result<Vec<u8>> {
     let decoded = multikey::decode(multikey_str)?;
-    if decoded.algorithm != "ML-DSA-44" {
+    if multikey::mldsa_level_of(&decoded.algorithm).is_none() {
         return Err(CoreError::InvalidMultikey(format!(
-            "expected an ML-DSA-44 multikey, got {}",
+            "expected an ML-DSA multikey, got {}",
             decoded.algorithm
         )));
     }
-    coerce_mldsa44_public(&decoded.raw_key)
+    coerce_mldsa_public(&decoded.raw_key)
 }
 
 fn pq_verification_method(credential: &Value) -> String {
@@ -5590,7 +5636,7 @@ fn pq_mldsa_verification_method(credential: &Value) -> String {
 pub fn sign_pq(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     created: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
@@ -5600,14 +5646,14 @@ pub fn sign_pq(
 }
 
 /// Return true if `credential` carries a post-quantum proof: a `proof` array
-/// holding an ML-DSA-44 proof. One proof object is never post-quantum (the
+/// holding an ML-DSA proof (any level). One proof object is never post-quantum (the
 /// earlier composite proof is refused by every verifier).
 pub fn is_pq(credential: &Value) -> bool {
     crate::nesting::deep_guard!(false; credential);
     match credential.as_object().and_then(|o| o.get("proof")) {
         Some(Value::Array(proofs)) => proofs
             .iter()
-            .any(|p| hybrid::Suite::of_proof(p) == Some(hybrid::Suite::Mldsa44)),
+            .any(|p| hybrid::Suite::of_proof(p).is_some_and(|s| s.mldsa_level().is_some())),
         _ => false,
     }
 }
@@ -5618,26 +5664,26 @@ pub fn is_pq(credential: &Value) -> bool {
 fn verify_pq_proof_set(
     credential: &Value,
     ed25519_public_key: &[u8],
-    mldsa44_public_key: &[u8],
+    mldsa_public_key: &[u8],
 ) -> Result<bool> {
     match credential.as_object().and_then(|o| o.get("proof")) {
         Some(Value::Array(_)) => {
-            hybrid::verify_dual(credential, ed25519_public_key, mldsa44_public_key)
+            hybrid::verify_dual(credential, ed25519_public_key, mldsa_public_key)
         }
         _ => Ok(false),
     }
 }
 
 /// Verify a hybrid robot credential. Both the Ed25519 and the ML-DSA-44 signature
-/// MUST validate. `mldsa44_public_key` is raw 1312-byte bytes or an ML-DSA-44
-/// Multikey string (pass `mldsa44_multikey` for the string form).
+/// MUST validate. `mldsa_public_key` is raw 1312-byte bytes or an ML-DSA-44
+/// Multikey string (pass `mldsa_multikey` for the string form).
 pub fn verify_pq(
     credential: &Value,
     ed25519_public_key: &[u8],
-    mldsa44_public_key: &[u8],
+    mldsa_public_key: &[u8],
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let resolved_ml = coerce_mldsa44_public(mldsa44_public_key)?;
+    let resolved_ml = coerce_mldsa_public(mldsa_public_key)?;
     verify_pq_proof_set(credential, ed25519_public_key, &resolved_ml)
 }
 
@@ -5649,27 +5695,44 @@ pub fn verify_pq(
 pub fn verify_robot_credential_keyed(
     credential: &Value,
     ed_keys: Keys<'_>,
-    mldsa44_keys: Option<Keys<'_>>,
+    mldsa_keys: Option<Keys<'_>>,
     expected_type: Option<&str>,
     now_iso: &str,
+    require_post_quantum: bool,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
-    let ml = match mldsa44_keys {
-        None => return verify_robot_credential(credential, ed_keys, None, expected_type, now_iso),
+    let ml = match mldsa_keys {
+        None => {
+            return verify_robot_credential_with(
+                credential,
+                ed_keys,
+                None,
+                expected_type,
+                now_iso,
+                require_post_quantum,
+            )
+        }
         Some(k) => k,
     };
     let issuer = rv::issuer_id(credential.get("issuer"))
         .unwrap_or("")
         .to_string();
-    let picked: Option<Vec<u8>> = match ml {
-        Keys::Embedded | Keys::Pinned(_) => None,
-        Keys::Bare(k) => Some(k.to_vec()),
-        Keys::One(d, k) => (d == issuer).then(|| k.to_vec()),
-        Keys::Map(m) => m.get(&issuer).cloned(),
-        Keys::Resolver(f) => f(&issuer),
+    let picked: Option<Vec<u8>> = match ml.source {
+        Source::Embedded | Source::Pinned(_) => None,
+        Source::Bare(k) => Some(k.to_vec()),
+        Source::One(d, k) => (d == issuer).then(|| k.to_vec()),
+        Source::Map(m) => m.get(&issuer).cloned(),
+        Source::Resolver(f) => f(&issuer),
     };
     match picked {
-        Some(k) => verify_robot_credential(credential, ed_keys, Some(&k), expected_type, now_iso),
+        Some(k) => verify_robot_credential_with(
+            credential,
+            ed_keys,
+            Some(&k),
+            expected_type,
+            now_iso,
+            require_post_quantum,
+        ),
         // A post-quantum credential needs its issuer's ML-DSA key; a classical
         // one given an ML-DSA source is refused by the same rule as a bare key.
         None => Ok(false),
@@ -5684,15 +5747,40 @@ pub fn verify_robot_credential_keyed(
 /// the issuer (the key inside a did:key, or `ed_keys` as a `{did: key}`
 /// source for any other DID). Present validity bounds must be strict protocol
 /// times with `now_iso` inside. When `expected_type` is given the credential
-/// must carry it. A post-quantum credential requires `mldsa44_public_key`;
-/// supplying one for a classical credential refuses it (so a stripped ML-DSA
+/// must carry it. A post-quantum credential requires `mldsa_public_key`. A
+/// classical credential is refused: since 5.0 the post-quantum proof is
+/// required ([`verify_robot_credential_with`] takes the opt-out), and
+/// supplying a key for a classical credential refuses it (so a stripped ML-DSA
 /// proof cannot pass as classical). Malformed input returns `false`.
 pub fn verify_robot_credential(
     credential: &Value,
     ed_keys: Keys<'_>,
-    mldsa44_public_key: Option<&[u8]>,
+    mldsa_public_key: Option<&[u8]>,
     expected_type: Option<&str>,
     now_iso: &str,
+) -> Result<bool> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
+    verify_robot_credential_with(
+        credential,
+        ed_keys,
+        mldsa_public_key,
+        expected_type,
+        now_iso,
+        true,
+    )
+}
+
+/// [`verify_robot_credential`] with the post-quantum requirement spelled
+/// out. With `require_post_quantum` false a classical (Ed25519-only)
+/// credential verifies when no ML-DSA key is given; an ML-DSA key given
+/// still requires the post-quantum proof set either way.
+pub fn verify_robot_credential_with(
+    credential: &Value,
+    ed_keys: Keys<'_>,
+    mldsa_public_key: Option<&[u8]>,
+    expected_type: Option<&str>,
+    now_iso: &str,
+    require_post_quantum: bool,
 ) -> Result<bool> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
     let now = rv::require_now(now_iso)?;
@@ -5700,7 +5788,7 @@ pub fn verify_robot_credential(
         return Ok(false);
     }
     if is_pq(credential) {
-        let ml = match mldsa44_public_key {
+        let ml = match mldsa_public_key {
             Some(k) => k,
             None => return Ok(false),
         };
@@ -5740,13 +5828,16 @@ pub fn verify_robot_credential(
             Ok(k) => k,
             Err(_) => return Ok(false),
         };
-        let resolved_ml = match resolve_mldsa44_public(ml) {
+        let resolved_ml = match resolve_mldsa_public(ml) {
             Ok(m) => m,
             Err(_) => return Ok(false),
         };
         return Ok(verify_pq_proof_set(credential, &ed, &resolved_ml).unwrap_or(false));
     }
-    if mldsa44_public_key.is_some() {
+    // A classical credential: refused when post-quantum is required (the
+    // default), and when an ML-DSA key was given, so a stripped proof set
+    // never passes as classical.
+    if mldsa_public_key.is_some() || require_post_quantum {
         return Ok(false);
     }
     Ok(rv::verify_robotics_credential(
@@ -5761,14 +5852,14 @@ pub fn verify_robot_credential(
 
 /// Resolve an ML-DSA-44 public key given either raw bytes or a Multikey string.
 /// A 1312-byte input is the raw key; otherwise it is parsed as a UTF-8 Multikey.
-pub fn resolve_mldsa44_public(mldsa44_public_key: &[u8]) -> Result<Vec<u8>> {
-    if mldsa44_public_key.len() == MLDSA44_PUBLIC_LEN {
-        return Ok(mldsa44_public_key.to_vec());
+pub fn resolve_mldsa_public(mldsa_public_key: &[u8]) -> Result<Vec<u8>> {
+    if MlDsaLevel::of_public_len(mldsa_public_key.len()).is_some() {
+        return Ok(mldsa_public_key.to_vec());
     }
-    let s = core::str::from_utf8(mldsa44_public_key).map_err(|_| {
-        CoreError::InvalidMultikey("ML-DSA-44 key must be raw bytes or a Multikey string".into())
+    let s = core::str::from_utf8(mldsa_public_key).map_err(|_| {
+        CoreError::InvalidMultikey("ML-DSA key must be raw bytes or a Multikey string".into())
     })?;
-    mldsa44_public_from_multikey(s)
+    mldsa_public_from_multikey(s)
 }
 
 /// Re-sign a fielded robot's classical `credential` under the hybrid PQ
@@ -5777,7 +5868,7 @@ pub fn resolve_mldsa44_public(mldsa44_public_key: &[u8]) -> Result<Vec<u8>> {
 pub fn migrate_to_pq(
     credential: &Value,
     ed25519_seed: &[u8],
-    mldsa: &MlDsa44KeyPair,
+    mldsa: &MlDsaKeyPair,
     created: &str,
 ) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); credential);
@@ -6607,6 +6698,7 @@ pub fn verify_handoff_chain(
     origin_actor: Option<&str>,
     require_release: bool,
     now_iso: &str,
+    rule: Option<&root_of_trust::TrustPostQuantum>,
 ) -> Result<(bool, Option<String>)> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); handoffs);
     rv::require_now(now_iso)?;
@@ -6614,7 +6706,7 @@ pub fn verify_handoff_chain(
         return Ok((false, None));
     }
     let map = Keys::map_of(public_keys.iter().map(|k| (k.did.clone(), &k.public_key)));
-    let keys = Keys::Map(&map);
+    let keys = Keys::Map(&map).under(rule);
     let mut expected_from: Option<String> = origin_actor.map(String::from);
     let mut current_holder: Option<String> = origin_actor.map(String::from);
     let mut prev_id: Option<String> = None;
@@ -7440,8 +7532,9 @@ pub struct BuildWearAttestation {
 
 /// Build a signed `RobotWearAttestation`: the robot attests its own degradation as
 /// a normalized `wear_level` in `[0, 1]`, optionally with detailed `metrics`. When
-/// `prev_proof` is the proof value of the previous attestation, the new one links
-/// to it, forming a tamper-evident wear history. Signed by the robot.
+/// `prev_proof` is the proof reference of the previous attestation
+/// ([`rv::proof_reference`]: its proof value, or for two proofs the hash of
+/// both), the new one links to it, forming a tamper-evident wear history. Signed by the robot.
 pub fn build_wear_attestation(robot_seed: &[u8], params: &BuildWearAttestation) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); params);
     if params.robot_did.is_empty() {
@@ -7621,11 +7714,7 @@ pub fn verify_wear_chain(
             Some(t) if prev_time.is_none_or(|p| t >= p) => prev_time = Some(t),
             _ => return Ok(None),
         }
-        prev_proof = att
-            .get("proof")
-            .and_then(|p| p.get("proofValue"))
-            .and_then(|v| v.as_str())
-            .map(String::from);
+        prev_proof = rv::proof_reference(att);
         latest = Some(subject);
     }
     let Some(latest) = latest else {
@@ -7826,14 +7915,10 @@ pub struct BuildConsentEvidence {
     pub valid_until: Option<String>,
 }
 
-/// A privacy-preserving reference to a token: its proof value. Never embeds a
-/// bystander's identifying data.
+/// A privacy-preserving reference to a token: its proof reference
+/// ([`rv::proof_reference`]). Never embeds a bystander's identifying data.
 fn consent_token_ref(token: &Value) -> Result<String> {
-    token
-        .get("proof")
-        .and_then(|p| p.get("proofValue"))
-        .and_then(|v| v.as_str())
-        .map(String::from)
+    rv::proof_reference(token)
         .ok_or_else(|| CoreError::Json("consent token is missing a proof value".into()))
 }
 
@@ -7971,8 +8056,14 @@ pub fn verify_consent_evidence(
         let mut matched: HashSet<String> = HashSet::new();
         for token in tokens {
             let tok_ok = !map.is_empty()
-                && verify_consent_token(token, Keys::Map(&map), &capture_hash, &v.issuer, now_iso)?
-                    .is_some();
+                && verify_consent_token(
+                    token,
+                    robot_keys.same_rule(Keys::Map(&map)),
+                    &capture_hash,
+                    &v.issuer,
+                    now_iso,
+                )?
+                .is_some();
             if !tok_ok {
                 return Ok(None);
             }
@@ -8759,6 +8850,31 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+
+        // A stop fails safe: its Ed25519 proof in a one-item list counts as
+        // the proof alone. Two copies of it, or a changed stop, do not.
+        let listed = |proofs: Vec<Value>| {
+            let mut c = cred.clone();
+            c["proof"] = Value::Array(proofs);
+            c
+        };
+        let one = listed(vec![cred["proof"].clone()]);
+        let subject =
+            verify_killswitch_credential(&one, kd(&one, &kp.public_key()), Some(&trusted), TNOW)
+                .unwrap()
+                .expect("a one-item proof list counts as a stop");
+        assert_eq!(subject["command"], json!(EMERGENCY_STOP));
+        let twice = listed(vec![cred["proof"].clone(), cred["proof"].clone()]);
+        let mut changed = one.clone();
+        changed["credentialSubject"]["reason"] = json!("changed");
+        for no in [twice, changed, listed(vec![])] {
+            assert!(
+                verify_killswitch_credential(&no, kd(&no, &kp.public_key()), Some(&trusted), TNOW)
+                    .unwrap()
+                    .is_none(),
+                "{no}"
+            );
+        }
     }
 
     #[test]
@@ -10059,6 +10175,7 @@ mod tests {
             &k1.public_multikey(),
             None,
             "2026-03-01T00:00:00Z",
+            None,
         )
         .unwrap();
         assert!(ok);
@@ -10070,6 +10187,7 @@ mod tests {
             &k3.public_multikey(),
             None,
             "2026-03-01T00:00:00Z",
+            None,
         )
         .unwrap();
         assert!(!bad_origin);
@@ -10294,7 +10412,13 @@ mod tests {
     fn conformance_p1_killswitch_and_p6_machinery_clause() {
         // P1: EU AI Act Art. 14(4)(e) requires a KillSwitchCredential with a
         // non-empty string command, scoped to robot_did when robot_did is given.
-        for bad_command in [json!(""), json!("   "), json!(false), json!(42), json!(null)] {
+        for bad_command in [
+            json!(""),
+            json!("   "),
+            json!(false),
+            json!(42),
+            json!(null),
+        ] {
             let bad = vec![json!({
                 "type": ["VerifiableCredential", "KillSwitchCredential"],
                 "credentialSubject": {
@@ -10323,9 +10447,12 @@ mod tests {
                 "command": "emergency_stop"
             }
         })];
-        let ok_report =
-            check_conformance_for(&good, "eu-ai-act-high-risk", Some("did:web:robot.example.com"))
-                .unwrap();
+        let ok_report = check_conformance_for(
+            &good,
+            "eu-ai-act-high-risk",
+            Some("did:web:robot.example.com"),
+        )
+        .unwrap();
         let ok_req = ok_report["requirements"]
             .as_array()
             .unwrap()
@@ -10336,9 +10463,12 @@ mod tests {
         assert_eq!(ok_req["satisfied"], json!(true));
 
         // A kill switch targeting another robot must not satisfy robot A.
-        let wrong_robot =
-            check_conformance_for(&good, "eu-ai-act-high-risk", Some("did:web:other.example.com"))
-                .unwrap();
+        let wrong_robot = check_conformance_for(
+            &good,
+            "eu-ai-act-high-risk",
+            Some("did:web:other.example.com"),
+        )
+        .unwrap();
         let wrong_req = wrong_robot["requirements"]
             .as_array()
             .unwrap()
@@ -10354,7 +10484,10 @@ mod tests {
             .iter()
             .find(|r| r["id"] == json!("eu-mr-records"))
             .unwrap();
-        assert_eq!(mr_records["clause"], json!("Reg (EU) 2023/1230, Annex III 1.1.9"));
+        assert_eq!(
+            mr_records["clause"],
+            json!("Reg (EU) 2023/1230, Annex III 1.1.9")
+        );
         let on_121 = mr_reqs
             .iter()
             .filter(|r| r["clause"] == json!("Reg (EU) 2023/1230, Annex III 1.2.1"))
@@ -10474,7 +10607,7 @@ mod tests {
     fn verifies_python_pq_robot_identity_interop_vector() {
         let vector = load_vector();
         let ed_pub = jwk_pub(&vector["robot_public_key_jwk"]);
-        let ml_multikey = vector["robot_mldsa44_public_multikey"].as_str().unwrap();
+        let ml_multikey = vector["robot_mldsa_public_multikey"].as_str().unwrap();
         let cred = vector["pq_robot_identity_credential"].clone();
 
         // (b) the credential is detected as post-quantum.
@@ -10492,7 +10625,7 @@ mod tests {
         assert!(ok);
 
         // verify_pq accepts the multikey string form directly.
-        let resolved = mldsa44_public_from_multikey(ml_multikey).unwrap();
+        let resolved = mldsa_public_from_multikey(ml_multikey).unwrap();
         assert!(verify_pq(&cred, &ed_pub, &resolved).unwrap());
     }
 
@@ -10502,7 +10635,7 @@ mod tests {
         let issuer = "did:web:robot.example.com";
         let seed = [21u8; 32];
         let kp = Ed25519KeyPair::from_seed(&seed);
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
 
         let classical = classical_robot_credential(issuer, &seed);
         assert!(!is_pq(&classical));
@@ -10537,7 +10670,7 @@ mod tests {
         .unwrap());
 
         // The multikey string form is accepted too (as UTF-8 bytes).
-        let ml_mk = multikey::encode_mldsa44_public(&ml.public_key()).unwrap();
+        let ml_mk = multikey::encode_mldsa_public(&ml.public_key()).unwrap();
         assert!(verify_robot_credential(
             &signed,
             kd(&signed, &kp.public_key()),
@@ -10557,7 +10690,7 @@ mod tests {
         assert!(!verify_pq(&signed, &other_ed.public_key(), &ml.public_key()).unwrap());
 
         // Wrong ML-DSA-44 key is rejected.
-        let other_ml = MlDsa44KeyPair::generate().unwrap();
+        let other_ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         assert!(!verify_pq(&signed, &kp.public_key(), &other_ml.public_key()).unwrap());
 
         // A hybrid credential without the ML-DSA key returns false, not true.
@@ -10591,12 +10724,23 @@ mod tests {
         );
         // The extracted classical proof is genuine, so a caller that only does
         // classical verification (no ML-DSA key) still accepts it.
-        assert!(verify_robot_credential(
+        // With no ML-DSA key the classical credential is refused by default
+        // (post-quantum is required), and verifies only with the opt-out.
+        assert!(!verify_robot_credential(
             &stripped,
             kd(&stripped, &kp.public_key()),
             None,
             None,
             TNOW
+        )
+        .unwrap());
+        assert!(verify_robot_credential_with(
+            &stripped,
+            kd(&stripped, &kp.public_key()),
+            None,
+            None,
+            TNOW,
+            false
         )
         .unwrap());
     }
@@ -10609,8 +10753,9 @@ mod tests {
         let classical = classical_robot_credential(issuer, &seed);
 
         assert!(!is_pq(&classical));
-        // A classical credential verifies through the dual path with no ML-DSA key.
-        assert!(verify_robot_credential(
+        // Since 5.0 a classical credential is refused by default, and verifies
+        // through the dual path with no ML-DSA key only with the opt-out.
+        assert!(!verify_robot_credential(
             &classical,
             kd(&classical, &kp.public_key()),
             None,
@@ -10618,15 +10763,25 @@ mod tests {
             TNOW
         )
         .unwrap());
+        assert!(verify_robot_credential_with(
+            &classical,
+            kd(&classical, &kp.public_key()),
+            None,
+            None,
+            TNOW,
+            false
+        )
+        .unwrap());
 
         // A wrong key still fails.
         let other = Ed25519KeyPair::from_seed(&[7u8; 32]);
-        assert!(!verify_robot_credential(
+        assert!(!verify_robot_credential_with(
             &classical,
             kd(&classical, &other.public_key()),
             None,
             None,
-            TNOW
+            TNOW,
+            false
         )
         .unwrap());
     }
@@ -10637,15 +10792,16 @@ mod tests {
         let issuer = "did:web:robot.example.com";
         let seed = [23u8; 32];
         let kp = Ed25519KeyPair::from_seed(&seed);
-        let ml = MlDsa44KeyPair::generate().unwrap();
+        let ml = MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
 
         let classical = classical_robot_credential(issuer, &seed);
-        assert!(verify_robot_credential(
+        assert!(verify_robot_credential_with(
             &classical,
             kd(&classical, &kp.public_key()),
             None,
             None,
-            TNOW
+            TNOW,
+            false
         )
         .unwrap());
 
@@ -10951,7 +11107,8 @@ mod tests {
         let origin = vector["custody_origin_actor"].as_str().unwrap();
 
         let (ok, current) =
-            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW).unwrap();
+            verify_handoff_chain(&chain, &keys, "tote-42", Some(origin), false, TNOW, None)
+                .unwrap();
         assert!(ok, "the Python custody chain must verify in Rust");
         assert_eq!(
             current.as_deref(),
@@ -11090,6 +11247,7 @@ mod tests {
             Some(worker),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(ok);
@@ -11103,6 +11261,7 @@ mod tests {
             Some(robot_b),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(!bad_origin);
@@ -11131,6 +11290,7 @@ mod tests {
             Some(worker),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(!bad_link);
@@ -11147,6 +11307,7 @@ mod tests {
             Some(worker),
             false,
             TNOW,
+            None,
         )
         .unwrap();
         assert!(!no_key);
@@ -11417,6 +11578,10 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(r.ok, "robot chain must verify: {:?}", r.reason);
         assert_eq!(
@@ -11450,6 +11615,10 @@ mod robot_root_identity_tests {
             None,
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("recognized_issuer_not_from_root"));
@@ -11473,6 +11642,7 @@ mod robot_root_identity_tests {
             None,
             FORGED_ID,
             None,
+            None,
         )
         .unwrap();
         let r = verify_robot_identity_chain(
@@ -11484,6 +11654,10 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_key_mismatch"));
@@ -11505,6 +11679,10 @@ mod robot_root_identity_tests {
             Some(&v["rootOfTrust"]),
             NOW,
             30,
+            &crate::root_of_trust::TrustPostQuantum {
+                require: false,
+                ..Default::default()
+            },
         );
         assert!(!r.ok);
         assert_eq!(r.reason.as_deref(), Some("hardware_root_invalid"));

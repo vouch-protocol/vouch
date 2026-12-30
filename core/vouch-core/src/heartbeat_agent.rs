@@ -638,8 +638,16 @@ impl AgentSession {
     /// `lastCallAt`. Nothing is kept when any of them is refused.
     pub fn record(&mut self, members: &Map<String, Value>) -> Result<()> {
         if let Some(name) = members.keys().find(|k| {
-            !["type", "actions", "leafHashes", "calls", "tokens", "resources", "now"]
-                .contains(&k.as_str())
+            ![
+                "type",
+                "actions",
+                "leafHashes",
+                "calls",
+                "tokens",
+                "resources",
+                "now",
+            ]
+            .contains(&k.as_str())
         }) {
             return Err(no(format!("a record takes no {name}")));
         }
@@ -1559,7 +1567,12 @@ pub(crate) fn agent_step_json(request: &Value) -> Result<Value> {
             let given = Value::Object(event.clone());
             let keep = object(
                 &given,
-                &["type", "sessionKey", "restartCommitment", "predecessorReveal"],
+                &[
+                    "type",
+                    "sessionKey",
+                    "restartCommitment",
+                    "predecessorReveal",
+                ],
             )?;
             session.set_job_key(keep)?
         }

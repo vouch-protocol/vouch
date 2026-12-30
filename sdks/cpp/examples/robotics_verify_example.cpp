@@ -147,11 +147,25 @@ int main(int argc, char** argv) {
   // The robot's key is trusted for its DID only: a bare key never vouches for
   // a did:web issuer.
   const std::string robot_did = "did:web:robot.example.com";
-  const std::string subject = vouch::robotics::verify_robot_identity(identity, robot_pub, robot_did);
+  // The vector's identity carries the Ed25519 proof alone, so this verifier
+  // opts out of the post-quantum default for it.
+  const std::string classical = "{\"requirePostQuantum\":false}";
+  const std::string subject =
+      vouch::robotics::verify_robot_identity(identity, robot_pub, robot_did, classical);
   const bool identity_ok = subject != "null" && contains(subject, "Acme Robotics");
-  const bool proof_ok = vouch::robotics::verify_robot_credential(identity, robot_pub, "", robot_did);
+  const bool proof_ok =
+      vouch::robotics::verify_robot_credential(identity, robot_pub, "", robot_did, "", false);
   std::printf("robot identity verifies: %s (%s)\n", identity_ok ? "true" : "false",
               proof_ok ? "proof ok" : "proof FAILED");
+
+  // The assessor signs with two proofs, the Ed25519 proof and an ML-DSA-44
+  // proof beside it, and the verifier pins the assessor's ML-DSA key.
+  const std::string assessor_mldsa = vouch::generate_mldsa();
+  const std::string signer =
+      ",\"mldsaSecretKey\":\"" + vouch::detail::json_string(assessor_mldsa, "secret_b64") +
+      "\",\"mldsaPublicKey\":\"" + vouch::detail::json_string(assessor_mldsa, "public_b64") + "\"}";
+  const std::string pinned = "{\"mldsaKeys\":{\"did:web:assessor.example.com\":\"" +
+                             vouch::detail::json_string(assessor_mldsa, "multikey") + "\"}}";
 
   // 2. The evidence pack from the verify side: CONFORMS or the open clause,
   //    per profile, then one signed attestation per profile.
@@ -171,12 +185,12 @@ int main(int argc, char** argv) {
     const std::string params =
         std::string("{\"issuerDid\":\"did:web:assessor.example.com\",") +
         "\"robotDid\":\"did:web:robot.example.com\"," + "\"report\":" + report +
-        "," + "\"validFrom\":\"2026-01-01T00:00:00Z\"}";
+        "," + "\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer;
     const std::string attestation =
         vouch::robotics::build_conformance_attestation(kAssessorSeedB64, params);
     const std::string att_subject =
         vouch::robotics::verify_conformance_attestation(attestation, kAssessorPubB64,
-                                                        "did:web:assessor.example.com");
+                                                        "did:web:assessor.example.com", pinned);
     if (att_subject != "null" && contains(att_subject, pid)) attested++;
   }
   std::printf("signed attestations verified: %d/5\n", attested);
@@ -190,7 +204,7 @@ int main(int argc, char** argv) {
       "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:robot.example.com\","
       "\"maxForceN\":80.0,\"maxSpeedMps\":1.5,"
       "\"maxSpeedNearHumansMps\":0.5,\"allowedZones\":[\"cell-3\"],"
-      "\"validFrom\":\"2026-01-01T00:00:00Z\"}");
+      "\"validFrom\":\"2026-01-01T00:00:00Z\"" + signer);
   struct Case {
     const char* task;
     const char* action;
@@ -212,7 +226,7 @@ int main(int argc, char** argv) {
   bool gate_ok = true;
   for (const Case& c : cases) {
     const std::string result = vouch::robotics::check_signed_physical_action(
-        scope, c.action, kAssessorPubB64, "did:web:assessor.example.com", robot_did);
+        scope, c.action, kAssessorPubB64, "did:web:assessor.example.com", robot_did, pinned);
     const bool ok = contains(result, "\"ok\":true");
     if (ok != c.want_ok) gate_ok = false;
     std::printf("  [%s] %s\n", ok ? "ALLOW" : "DENY ", c.task);

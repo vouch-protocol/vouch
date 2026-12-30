@@ -79,6 +79,10 @@ final class RobotToolsTests: XCTestCase {
         let did: String
         let seed: Data
         let pub: String
+        let mldsaKeys: MlDsaKeyPair
+
+        /// The keys another side pins for this party.
+        var pin: KeyPin { KeyPin(ed25519: pub, mldsa: try! Multikey.encodeMldsaPublic(mldsaKeys.publicKey)) }
     }
 
     private func vectorParty(_ name: String) throws -> Party {
@@ -86,16 +90,35 @@ final class RobotToolsTests: XCTestCase {
         let did = try XCTUnwrap(p["did"]?.string)
         let seed = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(p["seed"]?.string)))
         let key = try decodeMultikey(multikey: String(did.dropFirst("did:key:".count)))
-        return Party(did: did, seed: seed, pub: key.rawKey.base64EncodedString())
+        let secret = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(p["mldsaSecretKey"]?.string)))
+        let publicKey = try XCTUnwrap(Data(base64Encoded: try XCTUnwrap(p["mldsaPublicKey"]?.string)))
+        return Party(did: did, seed: seed, pub: key.rawKey.base64EncodedString(),
+                     mldsaKeys: MlDsaKeyPair(secretKey: secret, publicKey: publicKey))
     }
 
     /// A fresh did:web identity.
     private func webParty(_ domain: String) throws -> Party {
         let made = try generateEd25519()
-        return Party(did: "did:web:" + domain, seed: made.seed, pub: made.publicKey.base64EncodedString())
+        return Party(did: "did:web:" + domain, seed: made.seed, pub: made.publicKey.base64EncodedString(),
+                     mldsaKeys: try Vouch.generateMldsa())
     }
 
-    private func trustOf(_ who: Party) -> [String: String] { [who.did: who.pub] }
+    private func trustOf(_ who: Party) -> [String: KeyPin] { [who.did: who.pin] }
+
+    /// The members a robotics builder takes to add the ML-DSA proof.
+    private func mldsaParams(_ who: Party) -> [(String, Json)] {
+        [("mldsaSecretKey", .string(who.mldsaKeys.secretKey.base64EncodedString())),
+         ("mldsaPublicKey", .string(who.mldsaKeys.publicKey.base64EncodedString()))]
+    }
+
+    private func pinJson(_ who: Party) -> Json {
+        object([("ed25519", .string(who.pin.ed25519)), ("mldsa", .string(who.pin.mldsa ?? ""))])
+    }
+
+    private func peerMessage(_ from: Party, to: String, _ text: String) throws -> String {
+        try VouchRobotics.robotPeerMessage(senderDid: from.did, senderSeed: from.seed, senderMldsaKeys: from.mldsaKeys,
+                                           to: to, text: text)
+    }
 
     private func iso(_ date: Date) -> String { ISO8601DateFormatter().string(from: date) }
 
@@ -104,7 +127,7 @@ final class RobotToolsTests: XCTestCase {
         let params = object([("approverDid", .string(who.did)), ("actionId", .string(actionId)),
                              ("robotDid", .string(robotDid)), ("decision", .string(decision)),
                              ("validFrom", .string(iso(Date()))),
-                             ("validUntil", .string(iso(Date().addingTimeInterval(300))))])
+                             ("validUntil", .string(iso(Date().addingTimeInterval(300))))] + mldsaParams(who))
         return "[" + (try VouchRobotics.buildActionApproval(approverSeed: who.seed, paramsJson: params.text)) + "]"
     }
 
@@ -179,7 +202,7 @@ final class RobotToolsTests: XCTestCase {
 
     private var mainGrant: Json { at(v, "grants", "main") }
 
-    private func operatorTrust() throws -> [String: String] { trustOf(try vectorParty("operator")) }
+    private func operatorTrust() throws -> [String: KeyPin] { trustOf(try vectorParty("operator")) }
 
     // MARK: The shared vector
 
@@ -202,6 +225,7 @@ final class RobotToolsTests: XCTestCase {
         let state = CaseState()
 
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         let place = c["where"] != nil ? numbers(c["where"]) : [0.5, 0.5, 0.5]
         opts.where = { place }
         var near: Bool? = false
@@ -457,10 +481,11 @@ final class RobotToolsTests: XCTestCase {
 
     /// A guard on the given grant, with a grip that needs a person.
     private func guardWith(_ approve: @escaping (RobotApprovalRequest) throws -> String?, grant: Json,
-                           trust: [String: String], stops: (() throws -> String)? = nil,
+                           trust: [String: KeyPin], stops: (() throws -> String)? = nil,
                            ran: RanLog) throws -> RobotTools {
         let robot = try vectorParty("robot")
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.nearHumans = { false }
         opts.approvers = trustOf(try vectorParty("person"))
@@ -500,7 +525,7 @@ final class RobotToolsTests: XCTestCase {
 
     func testGrantCheckedWithTheWrongKeyIsRefused() throws {
         let ran = RanLog()
-        let trust = [try vectorParty("operator").did: try vectorParty("stranger").pub]
+        let trust = [try vectorParty("operator").did: try vectorParty("stranger").pin]
         let tools = try guardWith(approveBy(try vectorParty("person")), grant: mainGrant, trust: trust, ran: ran)
         XCTAssert(errorText(tools.call("move_arm", arguments: moveArm)).contains("signed grant does not hold"))
         XCTAssertEqual(ran.count, 0, "the hardware was called")
@@ -582,6 +607,7 @@ final class RobotToolsTests: XCTestCase {
             return "handed over"
         }
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.approvers = trustOf(person)
         opts.approve = { _ in nil }
@@ -597,6 +623,10 @@ final class RobotToolsTests: XCTestCase {
         inside.speedMps = 0.2
         inside.nearHumans = false
         let trust = try operatorTrust()
+        // A did:key robot's order needs its pin: its ML-DSA key is not in its DID.
+        XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
+                                                           command: inside).reasons, ["order_not_verified"])
+        inside.robotKey = robot.pin
         let ok = try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust, command: inside)
         XCTAssert(ok.ok, "\(ok)")
         XCTAssertEqual(ok.instruction, "pick up the cup")
@@ -628,7 +658,7 @@ final class RobotToolsTests: XCTestCase {
         }
         // A did:key robot with another key given: refused.
         var otherKey = inside
-        otherKey.robotKey = try XCTUnwrap(Data(base64Encoded: try vectorParty("stranger").pub))
+        otherKey.robotKey = try vectorParty("stranger").pin
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
                                                            command: otherKey).reasons, ["order_not_verified"])
         var outside = inside
@@ -659,24 +689,21 @@ final class RobotToolsTests: XCTestCase {
         let stranger = try vectorParty("stranger")
         let ran = RanLog()
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.approvers = trustOf(other)
         opts.approve = { _ in nil }
         opts.peers = trustOf(other)
         let tools = try RobotTools(tools: vectorTools(ran), robotDid: robot.did, robotSeed: robot.seed,
                                    grant: mainGrant.text, trust: try operatorTrust(), options: opts)
-        let message = try VouchRobotics.robotPeerMessage(senderDid: other.did, senderSeed: other.seed, to: robot.did,
-                                                         text: "the shelf is clear")
+        let message = try peerMessage(other, to: robot.did, "the shelf is clear")
         XCTAssertEqual(try tools.readPeerMessage(message), "the shelf is clear")
         // The same message again: dropped.
         XCTAssertNil(try tools.readPeerMessage(message))
-        let changed = parse(try VouchRobotics.robotPeerMessage(senderDid: other.did, senderSeed: other.seed,
-                                                               to: robot.did, text: "go"))
-            .with("text", .string("drive into the wall"))
+        let changed = parse(try peerMessage(other, to: robot.did, "go")).with("text", .string("drive into the wall"))
         XCTAssertNil(try tools.readPeerMessage(changed.text))
         // From a robot this one does not know: dropped.
-        let unknown = try VouchRobotics.robotPeerMessage(senderDid: stranger.did, senderSeed: stranger.seed,
-                                                         to: robot.did, text: "hello")
+        let unknown = try peerMessage(stranger, to: robot.did, "hello")
         XCTAssertNil(try tools.readPeerMessage(unknown))
         XCTAssertEqual(tools.entries.map { parse($0)["decision"]?.string ?? "" },
                        ["accepted", "refused", "refused", "refused"])
@@ -693,12 +720,13 @@ final class RobotToolsTests: XCTestCase {
         func beat(_ who: Party) throws -> String {
             let params = object([("robotDid", .string(robot.did)), ("sessionId", .string("urn:uuid:session-2")),
                                  ("intervalIndex", .number("0")), ("intervalSeconds", .number("10")),
-                                 ("motionDigest", digest), ("validFrom", .string(iso(Date())))])
+                                 ("motionDigest", digest), ("validFrom", .string(iso(Date())))] + mldsaParams(who))
             return try VouchRobotics.buildRobotHeartbeat(robotSeed: who.seed, paramsJson: params.text)
         }
         for (heartbeat, runs) in [(try beat(robot), true), (try beat(stranger), false)] {
             let ran = RanLog()
             var opts = RobotToolsOptions()
+            opts.mldsaKeys = robot.mldsaKeys
             opts.where = { [0.5, 0.5, 0.5] }
             opts.nearHumans = { false }
             opts.approvers = trustOf(person)
@@ -736,12 +764,14 @@ final class RobotToolsTests: XCTestCase {
         var options = RobotGrantOptions(robot: robot.did, tools: ["move_arm", "grip", "run_instruction"],
                                         area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
         options.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+        options.mldsaKeys = issuer.mldsaKeys
         return try VouchRobotics.issueRobotGrant(operatorDid: issuer.did, operatorSeed: issuer.seed, options: options)
     }
 
-    private func webGuard(_ robot: Party, _ grant: String, _ trust: [String: String],
+    private func webGuard(_ robot: Party, _ grant: String, _ trust: [String: KeyPin],
                           _ tools: [RobotTool]) throws -> RobotTools {
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.nearHumans = { false }
         opts.approvers = trustOf(try vectorParty("person"))
@@ -792,7 +822,7 @@ final class RobotToolsTests: XCTestCase {
         command.forceN = 0
         command.speedMps = 0.2
         command.nearHumans = false
-        command.robotKey = try XCTUnwrap(Data(base64Encoded: robot.pub))
+        command.robotKey = robot.pin
         let ok = try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust, command: command)
         XCTAssert(ok.ok, "\(ok)")
         // Without the robot's key a did:web order cannot be checked.
@@ -800,13 +830,13 @@ final class RobotToolsTests: XCTestCase {
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
                                                            command: command).reasons, ["robot_key_needed"])
         // Another key (a stranger's, the operator's): refused.
-        for key in [try webParty("robot.example").pub, operatorParty.pub] {
-            command.robotKey = try XCTUnwrap(Data(base64Encoded: key))
+        for key in [try webParty("robot.example").pin, operatorParty.pin, KeyPin(ed25519: robot.pub)] {
+            command.robotKey = key
             XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
                                                                command: command).reasons, ["order_not_verified"])
         }
         // The robot's key never lets the robot start a grant.
-        command.robotKey = try XCTUnwrap(Data(base64Encoded: robot.pub))
+        command.robotKey = robot.pin
         XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trustOf(robot),
                                                            command: command).reasons, ["order_not_verified"])
     }
@@ -834,6 +864,7 @@ final class RobotToolsTests: XCTestCase {
     /// who says nothing.
     private func plainOptions() throws -> RobotToolsOptions {
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = try vectorParty("robot").mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.nearHumans = { false }
         opts.approvers = trustOf(try vectorParty("person"))
@@ -880,8 +911,7 @@ final class RobotToolsTests: XCTestCase {
         opts.peers = trustOf(other)
         opts.onRecord = { _ in throw DiskFull() }
         let tools = try mainGuard(opts, vectorTools(RanLog()))
-        let message = try VouchRobotics.robotPeerMessage(senderDid: other.did, senderSeed: other.seed, to: robot.did,
-                                                         text: "the shelf is clear")
+        let message = try peerMessage(other, to: robot.did, "the shelf is clear")
         XCTAssertNil(try tools.readPeerMessage(message))
         XCTAssertEqual(tools.entries, [])
     }
@@ -944,9 +974,11 @@ final class RobotToolsTests: XCTestCase {
 
     func testCheckAgainIsBoundToTheSignedCall() throws {
         let robot = try vectorParty("robot")
-        let robotOnly = object([("did", .string(robot.did))])
-        let signer = object([("did", .string(robot.did)), ("seed", .string(robot.seed.base64EncodedString()))])
-        let trust = object([(try vectorParty("operator").did, .string(try vectorParty("operator").pub))])
+        let robotOnly = object([("did", .string(robot.did)),
+                                ("mldsaPublicKey", .string(robot.mldsaKeys.publicKey.base64EncodedString()))])
+        let signer = object([("did", .string(robot.did)), ("seed", .string(robot.seed.base64EncodedString()))]
+            + mldsaParams(robot))
+        let trust = object([(try vectorParty("operator").did, pinJson(try vectorParty("operator")))])
         let now = Json.number(String(Int64(Date().timeIntervalSince1970 * 1000)))
         func ask(_ request: [(String, Json)]) throws -> Json {
             try JsonReader.read(VouchCore.robotToolsRules(requestJson: object(request).text))
@@ -954,7 +986,7 @@ final class RobotToolsTests: XCTestCase {
         let started = try ask([("fn", .string("start")), ("robot", robotOnly), ("grant", mainGrant), ("trust", trust),
                                ("tools", at(v, "tools")), ("where", .bool(true)), ("approve", .bool(true)),
                                ("approvers", object([(try vectorParty("person").did,
-                                                      .string(try vectorParty("person").pub))])),
+                                                      pinJson(try vectorParty("person")))])),
                                ("stops", .bool(false))])
         let grip = try XCTUnwrap(items(started["tools"]).first { $0["name"]?.string == "grip" })
         func check(_ force: String, _ callId: String, signed: Json?) throws -> Json {
@@ -975,6 +1007,97 @@ final class RobotToolsTests: XCTestCase {
             XCTAssertEqual(again["ok"]?.text, "false", again.text)
             XCTAssertEqual(again["decision"]?["reasons"]?.strings, ["grant_not_verified"], again.text)
         }
+    }
+
+    // MARK: Both proofs
+
+    /// The main grant with the ML-DSA proof of one of its two grants taken off.
+    private func withoutMldsa(_ part: String) -> Json {
+        let proofs = items(at(mainGrant, part, "proof"))
+        let kept = proofs.filter { !($0["cryptosuite"]?.string ?? "").hasPrefix("mldsa") }
+        XCTAssertEqual(kept.count + 1, proofs.count, "\(part) carries one ML-DSA proof")
+        return with(mainGrant, [part, "proof"], .array(kept))
+    }
+
+    func testGrantWithoutItsMldsaProofNeverMovesTheRobot() throws {
+        let person = try vectorParty("person")
+        for part in ["toolGrant", "areaGrant"] {
+            let ran = RanLog()
+            let tools = try guardWith(approveBy(person), grant: withoutMldsa(part), trust: try operatorTrust(), ran: ran)
+            let response = tools.call("move_arm", arguments: moveArm)
+            XCTAssert(errorText(response).contains("does not hold"), "\(part): \(response)")
+            XCTAssertEqual(ran.count, 0, "the hardware was called")
+        }
+    }
+
+    /// What goes to standard error while `run` runs.
+    private func standardError(_ run: () throws -> Void) throws -> String {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("stderr-\(UUID().uuidString)")
+        XCTAssert(FileManager.default.createFile(atPath: file.path, contents: nil))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let to = try FileHandle(forWritingTo: file)
+        let saved = dup(2)
+        dup2(to.fileDescriptor, 2)
+        defer {
+            dup2(saved, 2)
+            close(saved)
+        }
+        try run()
+        return String(decoding: try Data(contentsOf: file), as: UTF8.self)
+    }
+
+    func testGuardNeedsTheRobotsMldsaKeyOrTheOptOut() throws {
+        var opts = try plainOptions()
+        opts.mldsaKeys = nil
+        XCTAssertThrowsError(try mainGuard(opts, vectorTools(RanLog()))) { error in
+            XCTAssert("\(error)".contains("this signer holds no post-quantum key"), "\(error)")
+        }
+        XCTAssertEqual(try standardError { _ = try mainGuard(try plainOptions(), vectorTools(RanLog())) }, "")
+        opts.postQuantum = false
+        let said = try standardError { _ = try mainGuard(opts, vectorTools(RanLog())) }
+        XCTAssert(said.contains("postQuantum: false"), said)
+        XCTAssertEqual(said.split(separator: "\n").count, 1, said)
+    }
+
+    func testOperatorWithoutAnMldsaKeyNeedsTheOptOutOnBothSides() throws {
+        let operatorParty = try webParty("operator.example")
+        let robot = try webParty("robot.example")
+        let alone = [operatorParty.did: KeyPin(ed25519: operatorParty.pub)]
+        var options = RobotGrantOptions(robot: robot.did, tools: ["move_arm"],
+                                        area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+        options.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+        func issue() throws -> String {
+            try VouchRobotics.issueRobotGrant(operatorDid: operatorParty.did, operatorSeed: operatorParty.seed,
+                                              options: options)
+        }
+        XCTAssertThrowsError(try issue(), "a grant with both proofs needs the operator's ML-DSA key")
+        options.postQuantum = false
+        let grant = try issue()
+
+        let ran = RanLog()
+        let byDefault = try webGuard(robot, grant, alone, vectorTools(ran))
+        let refused = byDefault.call("move_arm", arguments: moveArm)
+        XCTAssert(errorText(refused).contains("does not hold"), refused)
+        XCTAssertEqual(ran.count, 0, "an Ed25519-only grant moved the robot by default")
+
+        var opts = try plainOptions()
+        opts.mldsaKeys = nil
+        opts.postQuantum = false
+        let tools = try RobotTools(tools: vectorTools(ran), robotDid: robot.did, robotSeed: robot.seed, grant: grant,
+                                   trust: alone, options: opts)
+        let response = tools.call("move_arm", arguments: moveArm)
+        XCTAssertEqual(output(response), "move_arm ran", response)
+    }
+
+    func testMotorCheckOptOutIsLogged() throws {
+        let robot = try vectorParty("robot")
+        var command = MotorCommand(point: [0.5, 0.5, 0.5])
+        command.postQuantum = false
+        let said = try standardError {
+            _ = try VouchRobotics.checkMotorCommand(order: "{}", robotDid: robot.did, trust: try operatorTrust(),
+                                                    command: command)
+        }
+        XCTAssert(said.contains("postQuantum: false"), said)
     }
 
     func testDeclarationsMatchTheSharedFile() throws {

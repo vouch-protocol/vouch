@@ -69,15 +69,20 @@ stop and safety controller in place.
     python3 gemini_er2_bridge.py --config bridge.json < calls.jsonl
 
 ``bridge.json`` holds ``robotDid`` and ``robotPrivateKey`` (the robot's DID
-and private JWK), ``grant`` (from ``issue_robot_grant``, best with
-``needs_approval=["grip"]`` so the grant itself says a grip needs a person),
-``trust`` and ``approvers`` (``{did: public key}``).
-It may also hold ``stopAuthorities`` and ``peers`` (``{did: public key}``),
-``fleet`` (names a stop may use for this robot), ``trail`` and
-``peerReplayStore`` (file paths).
+and private JWK), ``robotMldsaPublicKey`` and ``robotMldsaSecretKey`` (the
+robot's ML-DSA key pair, standard base64), ``grant`` (from
+``issue_robot_grant``, best with ``needs_approval=["grip"]`` so the grant
+itself says a grip needs a person), and ``trust`` and ``approvers``. Every credential
+carries two signatures, Ed25519 and ML-DSA, so ``trust`` and ``approvers``
+pin both keys of each DID, as a policy's ``trust.keys`` does:
+``{did: {"ed25519": Multikey, "mldsa": Multikey}}``. It may also hold
+``stopAuthorities`` and ``peers`` (pins the same way), ``fleet`` (names a
+stop may use for this robot), ``trail`` and ``peerReplayStore`` (file
+paths).
 """
 
 import argparse
+import base64
 import json
 import sys
 import threading
@@ -121,7 +126,7 @@ class Er2Bridge(Node):
     def __init__(self, robot_did, robot_key, trust, stop_authorities, fleet):
         super().__init__('vouch_er2_bridge')
         self.robot_did = robot_did
-        self.robot_key = robot_key  # the robot's public key, from this config
+        self.robot_key = robot_key  # the robot's pin (both public keys), from this config
         self.trust = trust
         self.stop_authorities = stop_authorities
         self.fleet = fleet
@@ -206,8 +211,17 @@ class Er2Bridge(Node):
         """Keep a stop signed by a stop authority; anything else is dropped."""
         try:
             stop = json.loads(msg.data)
+            # A stop fails safe: one signed by a stop authority's Ed25519 key
+            # is honored, with or without its ML-DSA proof.
+            ed25519 = {
+                did: key['ed25519'] if isinstance(key, dict) and 'ed25519' in key else key
+                for did, key in self.stop_authorities.items()
+            }
             ok, _ = verify_killswitch_credential(
-                stop, self.stop_authorities, trusted_authorities=set(self.stop_authorities)
+                stop,
+                ed25519,
+                trusted_authorities=set(ed25519),
+                require_post_quantum=False,
             )
         except Exception:  # noqa: BLE001 - a stop that cannot be read is dropped
             ok = False
@@ -288,12 +302,19 @@ def main():
     with open(args.config, encoding='utf-8') as f:
         config = json.load(f)
     key = config['robotPrivateKey']
-    robot = Signer(private_key=json.dumps(key), did=config['robotDid'])
+    mldsa = (
+        base64.b64decode(config['robotMldsaPublicKey']),
+        base64.b64decode(config['robotMldsaSecretKey']),
+    )
+    robot = Signer(private_key=json.dumps(key), did=config['robotDid'], mldsa_keypair=mldsa)
 
     rclpy.init()
     bridge = Er2Bridge(
         config['robotDid'],
-        robot.get_public_key_jwk(),
+        {
+            'ed25519': robot.get_public_key_multikey(),
+            'mldsa': robot.public_key_mldsa_multikey(),
+        },
         config['trust'],
         config.get('stopAuthorities', {}),
         config.get('fleet', []),

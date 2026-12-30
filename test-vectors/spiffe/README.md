@@ -6,7 +6,7 @@ files.
 
 | File | What it has |
 |---|---|
-| `binding.json` | One binding, byte for byte, from a fixed key. Made by `generate.py`. |
+| `binding.json` | One binding with the Ed25519 proof alone, byte for byte, from a fixed key. Made by `generate.py`. |
 | `svid-chains.json` | Certificate chains that every SDK takes or refuses alike. Made by `generate.py`. |
 | `bindings.json` | IDs, bindings and files of bindings. Made by `bindings_generate.py`. |
 | `peer-certificates.json` | TLS client certificates, and the SPIFFE ID or refusal each SDK reads from them. Made by `peer_certificates_generate.py`. |
@@ -45,6 +45,14 @@ says why when it is about the SPIFFE ID. A binding lasts from 1 second to 30 day
 | `clockSkewSeconds` | How far two clocks may be apart. |
 | `maxLifetimeSeconds` | The longest binding this server takes. |
 | `checkWindow` | False: do not look at the time. |
+| `mldsaPublicKey` | The agent's ML-DSA key, when the server has one, as a `u` Multikey. A `did:key` does not carry it, so the server pins it. |
+| `requirePostQuantum` | True: a binding counts only with both proofs, the ML-DSA one under `mldsaPublicKey`. |
+
+A binding carries the Ed25519 proof alone, or a proof set of it and an ML-DSA
+proof. With `mldsaPublicKey`, both must hold. Without it, the Ed25519 proof
+alone, or the one in a set, counts only when `requirePostQuantum` is false.
+`mldsa` is the agent's ML-DSA key pair, for an SDK that signs one itself, and
+`otherMldsa` a key that signed nothing here.
 
 The checks run in this order, and the first problem is the one it says: how it
 looks, the key, the signature, how long it lasts, the time, the trust domain.

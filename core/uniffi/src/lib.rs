@@ -102,17 +102,19 @@ fn verify_result(r: credentials::VerifyResult, reason: Option<String>) -> Verify
 fn verify_inner(
     credential_json: &str,
     ed25519_public_key: &[u8],
-    mldsa44_public_key: Option<&[u8]>,
+    mldsa_public_key: Option<&[u8]>,
     slhdsa128_public_key: Option<&[u8]>,
     now_iso: &str,
     clock_skew_seconds: i64,
     roots: Option<&[String]>,
     grant_keys: Option<&BTreeMap<String, Vec<u8>>>,
+    grant_mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
     require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
     let opts = delegation::ChainOptions {
         trusted_root: roots,
         grant_keys,
+        mldsa_keys: grant_mldsa_keys,
         require_pq: require_post_quantum,
         slhdsa128_key: slhdsa128_public_key,
         ..Default::default()
@@ -120,7 +122,7 @@ fn verify_inner(
     let (r, reason) = credentials::verify_with_keys(
         &parse_credential(credential_json)?,
         ed25519_public_key,
-        mldsa44_public_key,
+        mldsa_public_key,
         now_iso,
         clock_skew_seconds,
         &opts,
@@ -236,9 +238,13 @@ pub fn verify_proof(credential_json: String, public_key: Vec<u8>) -> Result<bool
     )?)
 }
 
-/// Verify a credential's proof, validity window and delegation chain. A
-/// credential that carries a delegation chain is refused here because no
-/// trusted starting point is named: use [`verify_with_roots`] for those.
+/// Verify a credential's proof, validity window and delegation chain. The
+/// post-quantum proof is required, and this call takes no ML-DSA key, so a
+/// proof set's ML-DSA member has no key and is refused: use
+/// [`verify_with_keys`] (the ML-DSA key, or `require_post_quantum` false to
+/// accept an Ed25519-only credential). A credential that carries a delegation
+/// chain is refused here because no trusted starting point is named: use
+/// [`verify_with_roots`] for those.
 /// `credentialStatus` is not checked here (call [`check_credential_status`]),
 /// and the core keeps no replay store: the caller keeps one.
 pub fn verify(
@@ -256,31 +262,43 @@ pub fn verify(
         clock_skew_seconds,
         None,
         None,
-        false,
+        None,
+        true,
     )
 }
 
 /// [`verify`] with the trusted starting points (root DIDs, or bare domains for
 /// their did:web) a delegation chain must begin from; an empty list trusts
 /// nobody. A credential without a chain needs none. Status and replay are the
-/// caller's, as for [`verify`].
+/// caller's, as for [`verify`]. `mldsa_public_key` is the issuer's ML-DSA
+/// key, `grant_mldsa_keys` the ML-DSA keys of the chain's grant issuers by
+/// DID, and `require_post_quantum` (true is the default rule) refuses a
+/// credential or grant without its ML-DSA proof. A known ML-DSA key always
+/// needs its proof.
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_roots(
     credential_json: String,
     public_key: Vec<u8>,
+    mldsa_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
     trusted_root: Vec<String>,
+    grant_mldsa_keys: Option<HashMap<String, Vec<u8>>>,
+    require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
+    let grant_mldsa: Option<BTreeMap<String, Vec<u8>>> =
+        grant_mldsa_keys.map(|m| m.into_iter().collect());
     verify_inner(
         &credential_json,
         &public_key,
-        None,
+        mldsa_public_key.as_deref(),
         None,
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_root),
         None,
-        false,
+        grant_mldsa.as_ref(),
+        require_post_quantum,
     )
 }
 
@@ -293,25 +311,34 @@ pub fn verify_with_roots(
 /// replay are the caller's, as for [`verify`]. Every key here also makes its
 /// DID a trusted root: to give keys for grant issuers that are not trusted
 /// roots, use [`verify_credential_request`] (`grantKeys`).
+/// `mldsa_public_key`, `grant_mldsa_keys` and `require_post_quantum` are as
+/// for [`verify_with_roots`].
+#[allow(clippy::too_many_arguments)]
 pub fn verify_with_root_keys(
     credential_json: String,
     public_key: Vec<u8>,
+    mldsa_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
     root_keys: HashMap<String, Vec<u8>>,
+    grant_mldsa_keys: Option<HashMap<String, Vec<u8>>>,
+    require_post_quantum: bool,
 ) -> Result<VerifyResult, VouchError> {
     let grant_keys: BTreeMap<String, Vec<u8>> = root_keys.into_iter().collect();
     let roots: Vec<String> = grant_keys.keys().cloned().collect();
+    let grant_mldsa: Option<BTreeMap<String, Vec<u8>>> =
+        grant_mldsa_keys.map(|m| m.into_iter().collect());
     verify_inner(
         &credential_json,
         &public_key,
-        None,
+        mldsa_public_key.as_deref(),
         None,
         &now_iso,
         clock_skew_seconds,
         Some(&roots),
         Some(&grant_keys),
-        false,
+        grant_mldsa.as_ref(),
+        require_post_quantum,
     )
 }
 
@@ -327,7 +354,7 @@ pub fn verify_with_root_keys(
 pub fn verify_with_keys(
     credential_json: String,
     ed25519_public_key: Vec<u8>,
-    mldsa44_public_key: Option<Vec<u8>>,
+    mldsa_public_key: Option<Vec<u8>>,
     slhdsa128_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
@@ -337,11 +364,12 @@ pub fn verify_with_keys(
     verify_inner(
         &credential_json,
         &ed25519_public_key,
-        mldsa44_public_key.as_deref(),
+        mldsa_public_key.as_deref(),
         slhdsa128_public_key.as_deref(),
         &now_iso,
         clock_skew_seconds,
         Some(&trusted_root),
+        None,
         None,
         require_post_quantum,
     )
@@ -539,9 +567,9 @@ pub fn verify_with_did_webvh_log(request_json: String) -> Result<String, VouchEr
 /// Verify a credential with the issuer's keys the caller holds, as one JSON
 /// request that keeps the delegation chain's grant keys apart from its
 /// trusted roots: `{"credential", "publicKey" (base64 Ed25519),
-/// "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
+/// "mldsaPublicKey" (optional; giving it requires the post-quantum proof),
 /// "now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
-/// "grantKeys", "grantMldsa44Keys", "grantLogs" or "grantLogsB64",
+/// "grantKeys", "grantMldsaKeys", "grantLogs" or "grantLogsB64",
 /// "grantSeenVersionIds", "limits", "logNow"}`. A key in `grantKeys` (DID to
 /// base64 Ed25519 key) resolves a grant signature and never makes its DID a
 /// trusted root. A did:webvh grant issuer with no key there takes its keys
@@ -594,6 +622,13 @@ pub struct FleetOptions {
     pub check_status: bool,
     pub status_lists_json: Option<String>,
     pub max_depth: Option<u32>,
+    /// ML-DSA public keys by DID, for issuers whose ML-DSA key you pinned (a
+    /// did:key names only its Ed25519 key). A credential whose issuer has a
+    /// key here must carry its ML-DSA proof.
+    pub mldsa_keys: Option<HashMap<String, Vec<u8>>>,
+    /// Refuse a credential or grant without a post-quantum proof (the
+    /// default); `false` accepts Ed25519-only chains.
+    pub require_post_quantum: bool,
 }
 
 /// The outcome of [`verify_delegated_chain`]: `leaf_json` is the leaf
@@ -622,8 +657,17 @@ pub(crate) fn fleet_verify(
     check_status: bool,
     status_lists: Option<&serde_json::Map<String, Value>>,
     max_depth: Option<usize>,
+    mldsa_keys: Option<&BTreeMap<String, Vec<u8>>>,
+    require_post_quantum: bool,
 ) -> Result<vouch_core::fleet::FleetResult, VouchError> {
     vouch_core::time::check_clock_skew(clock_skew_seconds)?;
+    for (did, key) in mldsa_keys.into_iter().flatten() {
+        if vouch_core::pq::MlDsaLevel::of_public_len(key.len()).is_none() {
+            return Err(VouchError::Core(format!(
+                "the ML-DSA key given for {did} is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key"
+            )));
+        }
+    }
     vouch_core::time::parse_protocol_time_ns(now_iso)?;
     let parsed: Vec<Value> = credentials
         .iter()
@@ -642,6 +686,8 @@ pub(crate) fn fleet_verify(
             check_status,
             status_lists,
             max_depth,
+            mldsa_keys,
+            require_post_quantum,
         },
     ))
 }
@@ -684,6 +730,11 @@ pub fn verify_delegated_chain(
         options.check_status,
         lists.as_ref(),
         options.max_depth.map(|d| d as usize),
+        options
+            .mldsa_keys
+            .map(|keys| keys.into_iter().collect::<BTreeMap<_, _>>())
+            .as_ref(),
+        options.require_post_quantum,
     )?;
     Ok(FleetResult {
         ok: r.ok,
@@ -829,30 +880,57 @@ pub fn recovery_recover_identity(shares_json: String, did: String) -> Result<Str
     Ok(recovery_json::recover_identity(&shares_json, &did)?)
 }
 
-pub fn generate_mldsa44() -> Result<MlDsaKeyPair, VouchError> {
-    let kp = pq::MlDsa44KeyPair::generate()?;
+/// The ML-DSA level a name gives: "ML-DSA-44" (also when none is given),
+/// "ML-DSA-65" or "ML-DSA-87".
+fn mldsa_level(level: Option<&str>) -> Result<vouch_core::pq::MlDsaLevel, VouchError> {
+    match level {
+        None => Ok(vouch_core::pq::MlDsaLevel::L44),
+        Some(name) => vouch_core::pq::MlDsaLevel::of_name(name).ok_or_else(|| {
+            VouchError::from(vouch_core::CoreError::Json(
+                "the ML-DSA level is ML-DSA-44, ML-DSA-65 or ML-DSA-87".into(),
+            ))
+        }),
+    }
+}
+
+/// A new ML-DSA key pair of a level (ML-DSA-44 when none is named).
+pub fn generate_mldsa(level: Option<String>) -> Result<MlDsaKeyPair, VouchError> {
+    let kp = pq::MlDsaKeyPair::generate(mldsa_level(level.as_deref())?)?;
     Ok(MlDsaKeyPair {
         secret_key: kp.secret_key().to_vec(),
         public_key: kp.public_key().to_vec(),
     })
 }
 
-pub fn mldsa44_sign(
+/// Sign raw bytes with an ML-DSA key; the key's length says its level. The
+/// signature carries the fixed FIPS 204 context "vouch-raw-v1", so it never
+/// checks as a credential proof (which signs with an empty context). Check it
+/// with [`mldsa_verify`].
+pub fn mldsa_sign(
     secret: Vec<u8>,
     public_key: Vec<u8>,
     message: Vec<u8>,
 ) -> Result<Vec<u8>, VouchError> {
     let secret = zeroize::Zeroizing::new(secret);
-    let kp = pq::MlDsa44KeyPair::from_bytes(&secret, &public_key)?;
-    Ok(kp.sign(&message)?)
+    let kp = pq::MlDsaKeyPair::from_bytes(&secret, &public_key)?;
+    Ok(kp.sign_raw(&message)?)
 }
 
-pub fn mldsa44_verify(
+/// Verify a raw ML-DSA signature made by [`mldsa_sign`] (the context
+/// "vouch-raw-v1"); the key's length says its level. A key of no ML-DSA level
+/// is an error.
+pub fn mldsa_verify(
     public_key: Vec<u8>,
     message: Vec<u8>,
     signature: Vec<u8>,
 ) -> Result<bool, VouchError> {
-    Ok(pq::verify(&public_key, &message, &signature)?)
+    let level = vouch_core::pq::MlDsaLevel::of_public_len(public_key.len()).ok_or_else(|| {
+        VouchError::from(vouch_core::CoreError::InvalidKeyLength {
+            expected: vouch_core::pq::MLDSA44_PUBLIC_LEN,
+            got: public_key.len(),
+        })
+    })?;
+    Ok(pq::verify_raw(level, &public_key, &message, &signature)?)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -867,7 +945,7 @@ pub fn sign_dual(
 ) -> Result<String, VouchError> {
     let ed25519_seed = zeroize::Zeroizing::new(ed25519_seed);
     let mldsa_secret = zeroize::Zeroizing::new(mldsa_secret);
-    let ml = pq::MlDsa44KeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
+    let ml = pq::MlDsaKeyPair::from_bytes(&mldsa_secret, &mldsa_public)?;
     Ok(hybrid::sign_dual(
         &parse_credential(&credential_json)?,
         &ed25519_seed,
@@ -965,7 +1043,7 @@ pub fn check_credential_status(
     credential_json: String,
     status_lists_json: String,
     issuer_public_key: Option<Vec<u8>>,
-    issuer_mldsa44_public_key: Option<Vec<u8>>,
+    issuer_mldsa_public_key: Option<Vec<u8>>,
     now_iso: String,
     clock_skew_seconds: i64,
 ) -> Result<String, VouchError> {
@@ -977,7 +1055,7 @@ pub fn check_credential_status(
         &parse_credential(&credential_json)?,
         lists,
         issuer_public_key.as_deref(),
-        issuer_mldsa44_public_key.as_deref(),
+        issuer_mldsa_public_key.as_deref(),
         &now_iso,
         clock_skew_seconds,
     )?;
@@ -1002,6 +1080,7 @@ pub fn robotics_verify_identity(
     issuer_did: Option<String>,
     hardware_root_mb: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_robot_identity(
         &credential_json,
@@ -1009,6 +1088,7 @@ pub fn robotics_verify_identity(
         issuer_did.as_deref(),
         hardware_root_mb.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_config_hash(config_json: String) -> Result<String, VouchError> {
@@ -1030,6 +1110,7 @@ pub fn robotics_verify_provenance(
     config_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_provenance_attestation(
         &attestation_json,
@@ -1037,6 +1118,7 @@ pub fn robotics_verify_provenance(
         config_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_scope(
@@ -1056,6 +1138,7 @@ pub fn robotics_check_action(
     issuer_did: Option<String>,
     robot_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::check_physical_action(
         &scope_credential_json,
@@ -1064,6 +1147,7 @@ pub fn robotics_check_action(
         issuer_did.as_deref(),
         robot_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_attenuates(parent_json: String, child_json: String) -> Result<bool, VouchError> {
@@ -1083,6 +1167,7 @@ pub fn robotics_build_accept(
     hello_public_key: Vec<u8>,
     policy_json: String,
     params_json: String,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_accept(
@@ -1091,6 +1176,7 @@ pub fn robotics_build_accept(
         &hello_public_key,
         &policy_json,
         &params_json,
+        post_quantum_json.as_deref(),
     )?)
 }
 #[allow(clippy::too_many_arguments)]
@@ -1102,6 +1188,7 @@ pub fn robotics_verify_accept(
     policy_json: Option<String>,
     responder_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_accept(
         &accept_json,
@@ -1111,6 +1198,7 @@ pub fn robotics_verify_accept(
         policy_json.as_deref(),
         responder_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_confirm(
@@ -1118,6 +1206,7 @@ pub fn robotics_build_confirm(
     from_did: String,
     session_json: String,
     created: String,
+    params_json: String,
 ) -> Result<String, VouchError> {
     let signer_seed = zeroize::Zeroizing::new(signer_seed);
     Ok(rjson::build_confirm(
@@ -1125,6 +1214,7 @@ pub fn robotics_build_confirm(
         &from_did,
         &session_json,
         &created,
+        &params_json,
     )?)
 }
 pub fn robotics_verify_confirm(
@@ -1133,6 +1223,7 @@ pub fn robotics_verify_confirm(
     accept_json: String,
     initiator_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<bool, VouchError> {
     Ok(rjson::verify_confirm(
         &confirm_json,
@@ -1140,6 +1231,7 @@ pub fn robotics_verify_confirm(
         &accept_json,
         initiator_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_genesis_prev_hash() -> String {
@@ -1191,6 +1283,7 @@ pub fn robotics_verify_killswitch(
     trusted_authorities_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_killswitch_credential(
         &credential_json,
@@ -1198,6 +1291,7 @@ pub fn robotics_verify_killswitch(
         trusted_authorities_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_passport(
@@ -1218,12 +1312,14 @@ pub fn robotics_verify_passport(
     public_key: Vec<u8>,
     now_iso: String,
     issuer_did: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_passport(
         &passport_json,
         &public_key,
         &now_iso,
         issuer_did.as_deref(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_verify_passport_uri(
@@ -1231,12 +1327,14 @@ pub fn robotics_verify_passport_uri(
     public_key: Vec<u8>,
     now_iso: String,
     issuer_did: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_passport_uri(
         &uri,
         &public_key,
         &now_iso,
         issuer_did.as_deref(),
+        post_quantum_json.as_deref(),
     )?)
 }
 
@@ -1259,12 +1357,14 @@ pub fn robotics_verify_heartbeat(
     robot_public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_robot_heartbeat(
         &credential_json,
         &robot_public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_is_live(
@@ -1351,6 +1451,7 @@ pub fn robotics_verify_safety_record(
     entries_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_safety_record(
         &credential_json,
@@ -1358,6 +1459,7 @@ pub fn robotics_verify_safety_record(
         entries_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 
@@ -1393,6 +1495,7 @@ pub fn robotics_verify_perception(
     frame_mb: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_perception_attestation(
         &credential_json,
@@ -1400,6 +1503,7 @@ pub fn robotics_verify_perception(
         frame_mb.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_lease(
@@ -1431,6 +1535,7 @@ pub fn robotics_verify_lease(
     parent_scope_json: Option<String>,
     issuer_did: Option<String>,
     expected_robot: String,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     // No `now` means the host clock; an empty or malformed `now` is an error.
     Ok(rjson::verify_delegation_lease(
@@ -1440,10 +1545,11 @@ pub fn robotics_verify_lease(
         parent_scope_json.as_deref(),
         issuer_did.as_deref(),
         &expected_robot,
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_lease_permits(params_json: String) -> Result<bool, VouchError> {
-    Ok(rjson::lease_permits(&params_json, &host_now_iso())?)
+pub fn robotics_lease_permits(params_json: String, post_quantum_json: Option<String>) -> Result<bool, VouchError> {
+    Ok(rjson::lease_permits(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_build_action_approval(
     approver_seed: Vec<u8>,
@@ -1466,12 +1572,14 @@ pub fn robotics_verify_blackbox_head(
     robot_public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_blackbox_head(
         &params_json,
         &robot_public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_verify_perception_segment(
@@ -1479,12 +1587,14 @@ pub fn robotics_verify_perception_segment(
     public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_perception_segment(
         &params_json,
         &public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_release(
@@ -1494,8 +1604,8 @@ pub fn robotics_build_release(
     let releaser_seed = zeroize::Zeroizing::new(releaser_seed);
     Ok(rjson::build_release(&releaser_seed, &params_json)?)
 }
-pub fn robotics_verify_lease_chain(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_lease_chain(&params_json, &host_now_iso())?)
+pub fn robotics_verify_lease_chain(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_lease_chain(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_build_revocation_accumulator_root(
     seed: Vec<u8>,
@@ -1743,37 +1853,41 @@ pub fn robotics_verify_non_revocation_proof(params_json: String) -> Result<Strin
         &host_now_iso(),
     )?)
 }
-pub fn robotics_verify_conditional_revocation(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_conditional_revocation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_conditional_revocation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_conditional_revocation_active(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_conditional_revocation_active(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::conditional_revocation_active(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_non_revocation(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_non_revocation(&params_json, &host_now_iso())?)
+pub fn robotics_verify_non_revocation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_non_revocation(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_bundle_trust(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_bundle_trust(&params_json, &host_now_iso())?)
+pub fn robotics_verify_bundle_trust(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_bundle_trust(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_custody_transfer(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_custody_transfer(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_custody_transfer(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_custody_chain_ok(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::custody_chain_ok(&params_json, &host_now_iso())?)
+pub fn robotics_custody_chain_ok(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::custody_chain_ok(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_time_quality_attestation(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_time_quality_attestation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_time_quality_attestation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_time_quality_permits(params_json: String) -> Result<String, VouchError> {
@@ -1782,10 +1896,11 @@ pub fn robotics_time_quality_permits(params_json: String) -> Result<String, Vouc
 pub fn robotics_schedule_problem(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::schedule_problem(&params_json, &host_now_iso())?)
 }
-pub fn robotics_verify_autonomy_schedule(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_autonomy_schedule(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_autonomy_schedule(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_select_envelope(params_json: String) -> Result<String, VouchError> {
@@ -1802,16 +1917,19 @@ pub fn robotics_integrity_attestation_hash(params_json: String) -> Result<String
 }
 pub fn robotics_verify_integrity_risk_attestation(
     params_json: String,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_integrity_risk_attestation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_integrity_chain(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_integrity_chain(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_integrity_chain(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_integrity_authority_level(params_json: String) -> Result<String, VouchError> {
@@ -1820,10 +1938,11 @@ pub fn robotics_integrity_authority_level(params_json: String) -> Result<String,
         &host_now_iso(),
     )?)
 }
-pub fn robotics_verify_freshness_token(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_freshness_token(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_freshness_token(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_epoch_gap_budget(params_json: String) -> Result<String, VouchError> {
@@ -1847,26 +1966,28 @@ pub fn robotics_region_contains(params_json: String) -> Result<String, VouchErro
 pub fn robotics_region_attenuates(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::region_attenuates(&params_json, &host_now_iso())?)
 }
-pub fn robotics_verify_geoscoped_grant(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_geoscoped_grant(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_geoscoped_grant(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_geoscope_permits(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::geoscope_permits(&params_json, &host_now_iso())?)
 }
-pub fn robotics_verify_range_observation(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_range_observation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_range_observation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_count_consistent(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::count_consistent(&params_json, &host_now_iso())?)
+pub fn robotics_count_consistent(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::count_consistent(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_location_confirmed(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::location_confirmed(&params_json, &host_now_iso())?)
+pub fn robotics_location_confirmed(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::location_confirmed(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_kinematically_reachable(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::kinematically_reachable(
@@ -1877,8 +1998,8 @@ pub fn robotics_kinematically_reachable(params_json: String) -> Result<String, V
 pub fn robotics_within_beam(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::within_beam(&params_json, &host_now_iso())?)
 }
-pub fn robotics_verify_beam_presence(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_beam_presence(&params_json, &host_now_iso())?)
+pub fn robotics_verify_beam_presence(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_beam_presence(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_propagate_two_body(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::propagate_two_body(&params_json, &host_now_iso())?)
@@ -1886,26 +2007,29 @@ pub fn robotics_propagate_two_body(params_json: String) -> Result<String, VouchE
 pub fn robotics_reachable_two_body(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::reachable_two_body(&params_json, &host_now_iso())?)
 }
-pub fn robotics_verify_perception_claim(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_perception_claim(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_perception_claim(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_cross_check_perception(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_cross_check_perception(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::cross_check_perception(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_interaction_attestation(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_interaction_attestation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_interaction_attestation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_node_standing(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::node_standing(&params_json, &host_now_iso())?)
+pub fn robotics_node_standing(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::node_standing(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_expected_range_m(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::expected_range_m(&params_json, &host_now_iso())?)
@@ -1919,10 +2043,11 @@ pub fn robotics_expected_doppler_hz(params_json: String) -> Result<String, Vouch
 pub fn robotics_check_presence(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::check_presence(&params_json, &host_now_iso())?)
 }
-pub fn robotics_verify_presence_attestation(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_presence_attestation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_presence_attestation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_provenance_attestation_id(params_json: String) -> Result<String, VouchError> {
@@ -1931,35 +2056,39 @@ pub fn robotics_provenance_attestation_id(params_json: String) -> Result<String,
         &host_now_iso(),
     )?)
 }
-pub fn robotics_verify_provenance_chain(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_provenance_chain(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_provenance_chain(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_distress_attestation(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_distress_attestation(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_distress_attestation(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_is_quarantined(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::is_quarantined(&params_json, &host_now_iso())?)
+pub fn robotics_is_quarantined(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::is_quarantined(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_trust_state_update(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_trust_state_update(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_trust_state_update(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_accept_trust_state_update(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_accept_trust_state_update(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::accept_trust_state_update(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_key_continuity(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_key_continuity(&params_json, &host_now_iso())?)
+pub fn robotics_verify_key_continuity(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_key_continuity(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_preserves_or_narrows(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::preserves_or_narrows(&params_json, &host_now_iso())?)
@@ -1994,6 +2123,7 @@ pub fn robotics_verify_safety_evidence(
     robot_public_key: Vec<u8>,
     entries_json: String,
     issuer_did: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_safety_evidence(
         &credential_json,
@@ -2001,6 +2131,7 @@ pub fn robotics_verify_safety_evidence(
         &entries_json,
         issuer_did.as_deref(),
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_odd_credential(
@@ -2038,43 +2169,48 @@ pub fn robotics_build_validity_root(
     let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_validity_root(&seed, &params_json)?)
 }
-pub fn robotics_verify_odd_credential(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_odd_credential(&params_json, &host_now_iso())?)
+pub fn robotics_verify_odd_credential(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_odd_credential(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_odd_conformance(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_odd_conformance(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_odd_conformance(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_human_handover(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_human_handover(&params_json, &host_now_iso())?)
+pub fn robotics_verify_human_handover(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_human_handover(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_handover_ack(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_handover_ack(&params_json, &host_now_iso())?)
+pub fn robotics_verify_handover_ack(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_handover_ack(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
-pub fn robotics_verify_validity_witness(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_validity_witness(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_validity_witness(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_evaluate_snapshot_freshness(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_evaluate_snapshot_freshness(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::evaluate_snapshot_freshness(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_check_credential_status_signed(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_check_credential_status_signed(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::check_credential_status_signed(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_passport_summary(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_passport_summary(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_passport_summary(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_check_in_domain(params_json: String) -> Result<String, VouchError> {
@@ -2090,10 +2226,11 @@ pub fn robotics_build_swarm_membership(
     let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_swarm_membership(&seed, &params_json)?)
 }
-pub fn robotics_verify_swarm_membership(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_swarm_membership(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_swarm_membership(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_collective_action(
@@ -2103,10 +2240,11 @@ pub fn robotics_build_collective_action(
     let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_collective_action(&seed, &params_json)?)
 }
-pub fn robotics_verify_collective_action(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_collective_action(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_collective_action(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_control_handoff(
@@ -2116,14 +2254,15 @@ pub fn robotics_build_control_handoff(
     let seed = zeroize::Zeroizing::new(seed);
     Ok(rjson::build_control_handoff(&seed, &params_json)?)
 }
-pub fn robotics_verify_control_handoff(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_control_handoff(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_control_handoff(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_control_chain(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_control_chain(&params_json, &host_now_iso())?)
+pub fn robotics_verify_control_chain(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_control_chain(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_controller_at(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::controller_at(&params_json)?)
@@ -2131,10 +2270,11 @@ pub fn robotics_controller_at(params_json: String) -> Result<String, VouchError>
 pub fn robotics_check_control_continuity(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::check_control_continuity(&params_json)?)
 }
-pub fn robotics_verify_action_authorization(params_json: String) -> Result<String, VouchError> {
+pub fn robotics_verify_action_authorization(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
     Ok(rjson::verify_action_authorization(
         &params_json,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_ownership_transfer(
@@ -2153,6 +2293,7 @@ pub fn robotics_verify_ownership_transfer(
     issuer_did: Option<String>,
     robot_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_ownership_transfer(
         &credential_json,
@@ -2160,10 +2301,11 @@ pub fn robotics_verify_ownership_transfer(
         issuer_did.as_deref(),
         robot_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_custody_chain(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_custody_chain(&params_json, &host_now_iso())?)
+pub fn robotics_verify_custody_chain(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_custody_chain(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_build_key_rotation(
     old_key_seed: Vec<u8>,
@@ -2177,16 +2319,18 @@ pub fn robotics_verify_key_rotation(
     old_public_key: Vec<u8>,
     robot_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_key_rotation(
         &credential_json,
         &old_public_key,
         robot_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_key_history(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_key_history(&params_json, &host_now_iso())?)
+pub fn robotics_verify_key_history(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_key_history(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_build_decommission(
     signer_seed: Vec<u8>,
@@ -2201,6 +2345,7 @@ pub fn robotics_verify_decommission(
     trusted_authorities_json: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_decommission(
         &credential_json,
@@ -2208,6 +2353,7 @@ pub fn robotics_verify_decommission(
         trusted_authorities_json.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_check_conformance(
@@ -2234,12 +2380,14 @@ pub fn robotics_verify_conformance_attestation(
     public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_conformance_attestation(
         &credential_json,
         &public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_sign_pq(
@@ -2265,27 +2413,29 @@ pub fn robotics_is_pq(credential_json: String) -> Result<bool, VouchError> {
 pub fn robotics_verify_pq(
     credential_json: String,
     ed25519_public: Vec<u8>,
-    mldsa44_public: Vec<u8>,
+    mldsa_public: Vec<u8>,
 ) -> Result<bool, VouchError> {
     Ok(rjson::verify_pq(
         &credential_json,
         &ed25519_public,
-        &mldsa44_public,
+        &mldsa_public,
     )?)
 }
 pub fn robotics_verify_robot_credential(
     credential_json: String,
     ed25519_public: Vec<u8>,
-    mldsa44_public: Option<Vec<u8>>,
+    mldsa_public: Option<Vec<u8>>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    require_post_quantum: Option<bool>,
 ) -> Result<bool, VouchError> {
     Ok(rjson::verify_robot_credential(
         &credential_json,
         &ed25519_public,
-        mldsa44_public.as_deref(),
+        mldsa_public.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        require_post_quantum.unwrap_or(true),
     )?)
 }
 pub fn robotics_migrate_to_pq(
@@ -2317,22 +2467,26 @@ pub fn robotics_verify_embodiment(
     agent_public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_embodiment(
         &credential_json,
         &agent_public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_verify_continuity_chain(
     params_json: String,
     agent_public_key: Vec<u8>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_continuity_chain(
         &params_json,
         &agent_public_key,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_check_no_fork(params_json: String) -> Result<String, VouchError> {
@@ -2386,16 +2540,18 @@ pub fn robotics_verify_handoff(
     receiver_public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_handoff(
         &credential_json,
         &receiver_public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
-pub fn robotics_verify_handoff_chain(params_json: String) -> Result<String, VouchError> {
-    Ok(rjson::verify_handoff_chain(&params_json, &host_now_iso())?)
+pub fn robotics_verify_handoff_chain(params_json: String, post_quantum_json: Option<String>) -> Result<String, VouchError> {
+    Ok(rjson::verify_handoff_chain(&params_json, &host_now_iso(), post_quantum_json.as_deref())?)
 }
 pub fn robotics_holder_at(params_json: String) -> Result<String, VouchError> {
     Ok(rjson::holder_at(&params_json)?)
@@ -2413,11 +2569,13 @@ pub fn robotics_build_access_grant(
 pub fn robotics_verify_access_grant(
     credential_json: String,
     operator_public_key: Vec<u8>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_access_grant(
         &credential_json,
         &operator_public_key,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_access_request(
@@ -2431,12 +2589,14 @@ pub fn robotics_authorize_access(
     params_json: String,
     operator_public_key: Vec<u8>,
     robot_public_key: Vec<u8>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::authorize_access(
         &params_json,
         &operator_public_key,
         &robot_public_key,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_attenuates_grant(params_json: String) -> Result<String, VouchError> {
@@ -2463,6 +2623,7 @@ pub fn robotics_verify_fused_attestation(
     fused_output_mb: Option<String>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_fused_attestation(
         &credential_json,
@@ -2470,6 +2631,7 @@ pub fn robotics_verify_fused_attestation(
         fused_output_mb.as_deref(),
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_verify_fusion_inputs(params_json: String) -> Result<String, VouchError> {
@@ -2489,22 +2651,26 @@ pub fn robotics_verify_wear_attestation(
     public_key: Vec<u8>,
     issuer_did: Option<String>,
     now_iso: Option<String>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_wear_attestation(
         &credential_json,
         &public_key,
         issuer_did.as_deref(),
         &now_or_host(now_iso),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_verify_wear_chain(
     params_json: String,
     public_key: Vec<u8>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_wear_chain(
         &params_json,
         &public_key,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_attenuate_for_wear(params_json: String) -> Result<String, VouchError> {
@@ -2525,11 +2691,13 @@ pub fn robotics_build_consent_token(
 pub fn robotics_verify_consent_token(
     params_json: String,
     bystander_public_key: Vec<u8>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_consent_token(
         &params_json,
         &bystander_public_key,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 pub fn robotics_build_consent_evidence(
@@ -2542,11 +2710,13 @@ pub fn robotics_build_consent_evidence(
 pub fn robotics_verify_consent_evidence(
     params_json: String,
     robot_public_key: Vec<u8>,
+    post_quantum_json: Option<String>,
 ) -> Result<String, VouchError> {
     Ok(rjson::verify_consent_evidence(
         &params_json,
         &robot_public_key,
         &host_now_iso(),
+        post_quantum_json.as_deref(),
     )?)
 }
 

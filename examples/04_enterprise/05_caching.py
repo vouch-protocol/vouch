@@ -39,18 +39,19 @@ async def main():
 
     print("\n🔑 Caching public keys:")
 
-    # Store public key in cache
+    # Store the agent's two public keys in the cache: Ed25519, and ML-DSA for
+    # the post-quantum proof (a did:key names only the Ed25519 one).
     await cache.set(
         key=f"pubkey:{agent.did}",
-        value=agent.public_key_jwk,
+        value={"ed25519": agent.public_key_jwk, "mldsa": agent.signer.public_key_mldsa_multikey()},
         ttl=3600,  # 1 hour
     )
-    print(f"   ✅ Cached public key for {agent.did}")
+    print(f"   ✅ Cached public keys for {agent.did}")
 
     # Retrieve from cache
-    cached_key = await cache.get(f"pubkey:{agent.did}")
-    if cached_key:
-        print(f"   📤 Retrieved from cache: {cached_key[:40]}...")
+    cached_keys = await cache.get(f"pubkey:{agent.did}")
+    if cached_keys:
+        print(f"   📤 Retrieved from cache: {cached_keys['ed25519'][:40]}...")
 
     # =============================================================================
     # Verify with Cached Keys
@@ -61,19 +62,21 @@ async def main():
     async def verify_with_cache(credential: dict, did: str, cache: MemoryCache):
         """Verify a credential using a cached public key."""
 
-        # Try to get public key from cache
+        # Try to get the public keys from cache
         cache_key = f"pubkey:{did}"
-        public_key = await cache.get(cache_key)
+        keys = await cache.get(cache_key)
 
-        if public_key:
+        if keys:
             print(f"   Cache HIT for {did}")
         else:
             print(f"   Cache MISS for {did} - would fetch from DID document")
             # In real implementation, resolve DID and cache the key
             return {"valid": False, "error": "Key not in cache"}
 
-        # Verify with cached key
-        is_valid, passport = vouch.verify(credential, public_key=public_key)
+        # Verify with the cached keys
+        is_valid, passport = vouch.verify(
+            credential, public_key=keys["ed25519"], mldsa_public_key=keys["mldsa"]
+        )
 
         return {"valid": is_valid, "passport": passport}
 

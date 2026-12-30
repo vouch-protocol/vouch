@@ -566,6 +566,23 @@ func Robotics(name string, request any) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
+	return roboticsText(name, b)
+}
+
+// RoboticsSecret is Robotics with secrets (an ML-DSA "mldsaSecretKey")
+// spliced into the request and wiped after the call.
+func RoboticsSecret(name string, request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	b, err := withSecrets(request, secrets)
+	if err != nil {
+		return nil, err
+	}
+	return roboticsText(name, b)
+}
+
+// roboticsText runs the robotics facade name on the request text b. Both
+// copies of the request, b and the C one, are wiped after the call.
+func roboticsText(name string, b []byte) ([]byte, error) {
+	defer clear(b)
 	n, err := cText([]byte(name))
 	if err != nil {
 		return nil, err
@@ -578,9 +595,6 @@ func Robotics(name string, request any) ([]byte, error) {
 	var cerr *C.char
 	out := C.vouch_call2(C.vouch_fn2(C.vouch_robotics_call), n, r, &cerr)
 	wipeFree(r, len(b))
-	for i := range b {
-		b[i] = 0
-	}
 	return take(out, cerr)
 }
 
@@ -646,7 +660,7 @@ func callSecret(f C.vouch_fn1, request map[string]any, secrets map[string][]byte
 
 // ProofRules runs one Data Integrity proof or key-format rule
 // (vouch_proof_rules): {"op": "hashData" | "prepare" | "attach" | "verify" |
-// "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA-44 "secretKey")
+// "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA "secretKey")
 // are spliced into the request and wiped after the call. A refusal of a key
 // or signature by the strict Ed25519 rules starts "Ed25519 public key " or
 // "Ed25519 signature ".
@@ -765,6 +779,12 @@ func IdentityRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_identity_rules), request)
 }
 
+// IdentityRulesSecret is IdentityRules with secrets (an ML-DSA
+// "mldsaSecretKey") spliced into the request and wiped after the call.
+func IdentityRulesSecret(request map[string]any, secrets map[string][]byte) ([]byte, error) {
+	return callSecret(C.vouch_fn1(C.vouch_identity_rules), request, secrets)
+}
+
 // IdentityStore finds, opens and saves the identity (vouch_identity_store):
 // {"fn": "load" | "save" | "grant"}. The answer may hold keys: the request text
 // is wiped after the call, and the caller clears the answer.
@@ -866,10 +886,12 @@ func RobotToolsRules(request any) ([]byte, error) {
 
 // RobotToolsRulesSigned runs one robot-tools rule that signs ("check",
 // "readPeer", "signedRecord", "peerMessage" or "issueGrant"). The request
-// gets the member who, {"did": did, "seed": <seed in standard base64>}: the
-// seed is spliced into the request text, which is made at its full size once
-// and wiped after the call, so no copy of it is left behind.
-func RobotToolsRulesSigned(request map[string]any, who, did string, seed []byte) ([]byte, error) {
+// gets the member who, {"did": did, "seed": <seed in standard base64>}, with
+// "mldsaSecretKey" and "mldsaPublicKey" (standard base64) beside them when
+// mldsaSecret is given. The seed and the keys are spliced into the request
+// text, which is made at its full size once and wiped after the call, so no
+// copy of them is left behind.
+func RobotToolsRulesSigned(request map[string]any, who, did string, seed, mldsaSecret, mldsaPublic []byte) ([]byte, error) {
 	if _, taken := request[who]; taken {
 		return nil, errors.New("vouch core: the request already has " + who)
 	}
@@ -890,11 +912,17 @@ func RobotToolsRulesSigned(request map[string]any, who, did string, seed []byte)
 		return nil, err
 	}
 	const (
-		open = `:{"did":`
-		mid  = `,"seed":"`
+		open   = `:{"did":`
+		mid    = `,"seed":"`
+		secret = `","mldsaSecretKey":"`
+		public = `","mldsaPublicKey":"`
 	)
 	size := 1 + len(name) + len(open) + len(didText) + len(mid) +
 		base64.StdEncoding.EncodedLen(len(seed)) + 2 + 1 + len(b) - 1
+	if mldsaSecret != nil {
+		size += len(secret) + base64.StdEncoding.EncodedLen(len(mldsaSecret)) +
+			len(public) + base64.StdEncoding.EncodedLen(len(mldsaPublic))
+	}
 	buf := make([]byte, 0, size)
 	defer clear(buf[:cap(buf)])
 	buf = append(buf, '{')
@@ -902,9 +930,19 @@ func RobotToolsRulesSigned(request map[string]any, who, did string, seed []byte)
 	buf = append(buf, open...)
 	buf = append(buf, didText...)
 	buf = append(buf, mid...)
-	start := len(buf)
-	buf = buf[:start+base64.StdEncoding.EncodedLen(len(seed))]
-	base64.StdEncoding.Encode(buf[start:], seed)
+	// The buffer has its full size, so growing the slice never moves it.
+	encode := func(value []byte) {
+		start := len(buf)
+		buf = buf[:start+base64.StdEncoding.EncodedLen(len(value))]
+		base64.StdEncoding.Encode(buf[start:], value)
+	}
+	encode(seed)
+	if mldsaSecret != nil {
+		buf = append(buf, secret...)
+		encode(mldsaSecret)
+		buf = append(buf, public...)
+		encode(mldsaPublic)
+	}
 	buf = append(buf, '"', '}')
 	if len(b) > 2 {
 		buf = append(buf, ',')

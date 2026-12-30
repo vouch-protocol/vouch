@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
+	"github.com/cloudflare/circl/sign"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
@@ -27,7 +27,7 @@ import (
 //	  ]
 //	}
 //
-// The Ed25519 key (#key-1) is required. The ML-DSA-44 key (#key-2) is
+// The Ed25519 key (#key-1) is required. The ML-DSA key (#key-2, of any level) is
 // optional and makes the post-quantum proof set possible. An
 // SLH-DSA-SHA2-128s key (#key-3) is optional too and adds its proof to the
 // set; its two Multikey values are base64url ("u"). The same text is
@@ -129,24 +129,28 @@ func keyFileMethod(id *identity, method map[string]json.RawMessage) error {
 			return errors.New("its publicKeyMultibase does not match its secret key")
 		}
 		id.seed = raw
-	case "ML-DSA-44":
-		if id.mldsa44 != nil {
-			return errors.New("the key file holds two ML-DSA-44 keys")
-		}
-		var key mldsa44.PrivateKey
-		if err := key.UnmarshalBinary(raw); err != nil {
-			return errors.New("its ML-DSA-44 secret key cannot be read")
-		}
-		packed, _ := key.Public().(*mldsa44.PublicKey).MarshalBinary()
-		own, _ := signer.EncodeMLDSA44Public(packed)
-		if public != own {
-			return errors.New("its publicKeyMultibase does not match its secret key")
+	case signer.AlgorithmMLDSA44, signer.AlgorithmMLDSA65, signer.AlgorithmMLDSA87:
+		if id.mldsa != nil {
+			return errors.New("the key file holds two ML-DSA keys")
 		}
 		_, wantID := signer.HybridVerificationMethodPair(id.did + "#key-1")
 		if methodID != wantID {
-			return fmt.Errorf("the ML-DSA-44 key's id must be %s", wantID)
+			return fmt.Errorf("the ML-DSA key's id must be %s", wantID)
 		}
-		id.mldsa44 = &key
+		// The public half is base64url ("u") and names the same level as the
+		// secret half, and the two belong together.
+		publicAlg, stated, err := signer.MultikeyDecode(public)
+		if err != nil && err.Error() == signer.ReasonPQKeyNotBase64URL {
+			return err
+		}
+		if err != nil || publicAlg != algorithm || !signer.MLDSAKeysMatch(stated, raw) {
+			return errors.New("its publicKeyMultibase does not match its secret key")
+		}
+		key, err := signer.ParseMLDSAPrivateKey(raw)
+		if err != nil {
+			return errors.New("its publicKeyMultibase does not match its secret key")
+		}
+		id.mldsa = key
 	case signer.AlgorithmSLHDSA128:
 		if id.slhdsa128 != nil {
 			return errors.New("the key file holds two SLH-DSA keys")
@@ -169,7 +173,7 @@ func keyFileMethod(id *identity, method map[string]json.RawMessage) error {
 
 // encodeKeyFile writes an identity as a Multikey key file (the form
 // `vouch keys convert` writes, here for tests and the keyring).
-func encodeKeyFile(did string, seed []byte, pq *mldsa44.PrivateKey, slh ...[]byte) ([]byte, error) {
+func encodeKeyFile(did string, seed []byte, pq sign.PrivateKey, slh ...[]byte) ([]byte, error) {
 	edPublic, err := signer.EncodeEd25519Public(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey))
 	if err != nil {
 		return nil, err
@@ -183,13 +187,13 @@ func encodeKeyFile(did string, seed []byte, pq *mldsa44.PrivateKey, slh ...[]byt
 		"publicKeyMultibase": edPublic, "secretKeyMultibase": edSecret,
 	}}
 	if pq != nil {
-		packedPublic, _ := pq.Public().(*mldsa44.PublicKey).MarshalBinary()
+		packedPublic, _ := pq.Public().(sign.PublicKey).MarshalBinary()
 		packedSecret, _ := pq.MarshalBinary()
-		pqPublic, err := signer.EncodeMLDSA44Public(packedPublic)
+		pqPublic, err := signer.EncodeMLDSAPublic(packedPublic)
 		if err != nil {
 			return nil, err
 		}
-		pqSecret, err := signer.EncodeSecretMultikey("ML-DSA-44", packedSecret)
+		pqSecret, err := signer.EncodeSecretMultikey(pq.Scheme().Name(), packedSecret)
 		if err != nil {
 			return nil, err
 		}

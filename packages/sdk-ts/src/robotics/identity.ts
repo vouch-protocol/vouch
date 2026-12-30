@@ -19,6 +19,7 @@ import type { Signer } from '../signer';
 
 import { coreMessage } from '../core';
 import { defined, keyArgs, nowArg, rverify, signedBuild } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 import { lifetimeMs } from '../lifetime';
 
@@ -103,7 +104,7 @@ export class SoftwareRootOfTrust implements HardwareRootOfTrust {
 // Mint and verify
 // ---------------------------------------------------------------------------
 
-export interface MintRobotIdentityOptions {
+export interface MintRobotIdentityOptions extends PostQuantumSigning {
   make: string;
   model: string;
   serial: string;
@@ -146,7 +147,8 @@ export async function mintRobotIdentity(
           opts.validSeconds !== undefined ? iso(new Date(issued.getTime() + lifetimeMs(opts.validSeconds))) : undefined,
       }),
     },
-    (e) => new RoboticsError(coreMessage(e))
+    (e) => new RoboticsError(coreMessage(e)),
+    opts.postQuantum
   );
 }
 
@@ -161,7 +163,7 @@ export async function mintRobotIdentity(
 export function verifyRobotIdentity(
   credential: Record<string, unknown>,
   robotKeys: Keys,
-  opts: { hardwareRootKey?: Uint8Array; now?: Date | string } = {}
+  opts: { hardwareRootKey?: Uint8Array; now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(credential, robotKeys);
   if (!k) return { ok: false };
@@ -171,6 +173,7 @@ export function verifyRobotIdentity(
     hardwareRootMb = encodeEd25519Public(opts.hardwareRootKey);
   }
   const subject = rverify('verify_robot_identity', {
+    ...pqRule(opts),
     credential,
     robotPub: k.publicKey,
     issuerDid: k.issuerDid,

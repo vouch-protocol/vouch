@@ -942,7 +942,6 @@ class FamilyWatch:
         read of this card's family at this vitals service, used once; else
         the refusal to send."""
         from vouch.guard import Call, Guard
-        from vouch.policy import Rules
         from vouch.servers.vitals.count import _card_id, _no
 
         counter = self.counter
@@ -953,23 +952,23 @@ class FamilyWatch:
         digest, refused = counter._card_here(card)
         if refused is not None:
             return None, refused
-        if not isinstance(read, dict):
+        if not isinstance(read, dict) or _issuer(read) != _issuer(card):
             return None, (403, _no("not_the_owners_read"))
-        if self._reader is None:
-            rules = Rules(target=counter.vitals, issuers=list(counter._owners)).allow(
-                READ_ACTION, resource=f"{READ_PREFIX}*"
-            )
-            self._reader = Guard(
-                rules,
-                replay_store=counter._replay,
-                clock=counter._clock,
-                audit=False,
-                revocation_registry=counter._revocation or self.revocation,
-            )
-        decision = self._reader.check(
+        # The owner's keys: pinned, or the ML-DSA key its card names.
+        rules = counter.owner_rules(card, counter.vitals)
+        if rules is None:
+            return None, (403, _no("not_the_owners_read"))
+        reader = Guard(
+            rules.allow(READ_ACTION, resource=f"{READ_PREFIX}*"),
+            replay_store=counter._replay,
+            clock=counter._clock,
+            audit=False,
+            revocation_registry=counter._revocation or self.revocation,
+        )
+        decision = reader.check(
             read, Call(action=READ_ACTION, resource=f"{READ_PREFIX}{_card_id(card)}")
         )
-        if not decision.allowed or _issuer(read) != _issuer(card):
+        if not decision.allowed:
             return None, (403, _no("not_the_owners_read"))
         self._family(digest, card)
         return digest, None

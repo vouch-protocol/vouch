@@ -73,7 +73,7 @@ def test_with_no_passphrase_the_lock_goes_to_the_vault():
     assert not km.is_locked(pair.did)
     again = km.load_identity(pair.did)
     assert again.private_key_jwk == pair.private_key_jwk
-    assert again.mldsa44_keypair() == pair.mldsa44_keypair()
+    assert again.mldsa_keypair() == pair.mldsa_keypair()
 
 
 def test_a_passphrase_in_the_environment_does_not_get_in_the_way(monkeypatch):
@@ -224,7 +224,7 @@ def test_saving_again_makes_a_new_lock_and_deleting_takes_it_out():
     before = _kept()
     km.ensure_post_quantum_key(pair.did)
     assert len(_kept()) == 1 and _kept() != before
-    assert km.load_identity(pair.did).mldsa44_keypair() is not None
+    assert km.load_identity(pair.did).mldsa_keypair() is not None
     # A passphrase save drops the vault lock it no longer uses.
     km.save_identity(pair, PASSPHRASE)
     assert _kept() == []
@@ -246,7 +246,7 @@ def test_the_core_and_python_open_each_others_files():
         _core.call_secret("identity_store", json.dumps({"fn": "load", "did": pair.did}))
     )
     assert answer["keys"]["did"] == pair.did, answer
-    assert "mldsa44SecretKey" in answer["keys"]
+    assert "mldsaSecretKey" in answer["keys"]
     # The core saves one; Python opens it.
     keys = answer["keys"]
     os.remove(km._get_filename(pair.did))

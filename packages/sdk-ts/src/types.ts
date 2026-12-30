@@ -119,11 +119,13 @@ export interface SignerConfig {
   /** Default token expiry in seconds (default: 300) */
   defaultExpirySeconds?: number;
   /**
-   * The identity's saved ML-DSA-44 key (a 1312-byte public key and its
-   * 2560-byte secret key), for example from a key file. Without it a key is
-   * made on first post-quantum use and lasts for this process.
+   * The identity's saved ML-DSA key: ML-DSA-44 (a 1312-byte public key and
+   * its 2560-byte secret key) or ML-DSA-65 (1952 and 4032 bytes), for
+   * example from a key file. Without it the signer holds no post-quantum
+   * key: it signs only with `postQuantum: false`, and refuses otherwise. A
+   * key is never made up on the spot, because no verifier could know it.
    */
-  mldsa44Key?: { publicKey: Uint8Array; secretKey: Uint8Array };
+  mldsaKey?: { publicKey: Uint8Array; secretKey: Uint8Array };
   /**
    * The identity's SLH-DSA-SHA2-128s secret key (64 bytes, the #key-3 slot).
    * A signer that holds one adds an `slhdsa128-jcs-2024` proof to its
@@ -218,11 +220,19 @@ export interface SignOptions {
   /** Pre-built delegation chain to attach (advanced). */
   delegationChain?: DelegationLink[];
   /**
-   * For signPostQuantum: the post-quantum
-   * proofs of the proof set, by cryptosuite name (`mldsa44-jcs-2024`,
-   * `slhdsa128-jcs-2024` or both). Left out, the set carries the ML-DSA-44
-   * proof, plus the SLH-DSA proof when the signer holds an SLH-DSA key. The
-   * Ed25519 proof is always there.
+   * Add the post-quantum proof (true by default): the credential then
+   * carries a proof set, the Ed25519 proof plus the ML-DSA proof of the key
+   * the signer holds (and SLH-DSA when it holds that key). `false` signs
+   * with the Ed25519 key alone. A signer with no ML-DSA key, or whose key is
+   * held elsewhere, refuses unless this is `false`.
+   */
+  postQuantum?: boolean;
+  /**
+   * The post-quantum proofs of the proof set, by cryptosuite name: the
+   * ML-DSA suite of the key held (`mldsa44-jcs-2024` or
+   * `mldsa65-jcs-2024`), `slhdsa128-jcs-2024`, or one of each. Left out, the
+   * set carries the ML-DSA proof, plus the SLH-DSA proof when the signer
+   * holds an SLH-DSA key. The Ed25519 proof is always there.
    */
   postQuantumSuites?: string[];
 }

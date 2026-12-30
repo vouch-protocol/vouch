@@ -7,8 +7,10 @@
  *     action credential  ->  authority-issued identity credential
  *         ->  recognized-issuer credential  ->  Vouch root
  *
- * Three credential types compose this chain, all secured with the same
- * `eddsa-jcs-2022` Data Integrity proof used elsewhere in Vouch Protocol:
+ * Three credential types compose this chain. Each carries two proofs by
+ * default, as every Vouch Protocol credential does: the `eddsa-jcs-2022`
+ * proof (Ed25519) and the ML-DSA proof beside it. `postQuantum: false` signs
+ * with the Ed25519 key alone:
  *
  *   1. Root of Trust credential      self-issued by the root (issuer == subject)
  *   2. Recognized-issuer credential  issued by the root, naming an issuer that
@@ -41,6 +43,9 @@ import {
   verifyOnClock,
 } from './verifier';
 import { refuseRenamed } from './renamed';
+import { requiresPostQuantum, signsPostQuantum } from './pq-defaults';
+import { pinnedMldsaKeys, type MldsaKeyMap } from './mldsa-pins';
+import { MLDSA44_CRYPTOSUITE_ID, mldsaSuiteOfPublic } from './data-integrity-hybrid';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -95,6 +100,11 @@ export interface BuildRootOfTrustOptions {
   created?: Date;
   /** Optional credential id. Defaults to a fresh UUID URN. */
   credentialId?: string;
+  /**
+   * Sign with the ML-DSA key too (default true): two proofs, Ed25519 and
+   * ML-DSA. `false` signs with the Ed25519 key alone.
+   */
+  postQuantum?: boolean;
 }
 
 export interface BuildRecognizedIssuerOptions {
@@ -109,6 +119,11 @@ export interface BuildRecognizedIssuerOptions {
   /** Optional W3C `credentialStatus` entry for revocation. */
   credentialStatus?: Record<string, unknown>;
   credentialId?: string;
+  /**
+   * Sign with the ML-DSA key too (default true): two proofs, Ed25519 and
+   * ML-DSA. `false` signs with the Ed25519 key alone.
+   */
+  postQuantum?: boolean;
 }
 
 export interface BuildAgentIdentityCredentialOptions {
@@ -123,6 +138,11 @@ export interface BuildAgentIdentityCredentialOptions {
   /** Optional W3C `credentialStatus` entry for revocation. */
   credentialStatus?: Record<string, unknown>;
   credentialId?: string;
+  /**
+   * Sign with the ML-DSA key too (default true): two proofs, Ed25519 and
+   * ML-DSA. `false` signs with the Ed25519 key alone.
+   */
+  postQuantum?: boolean;
 }
 
 export interface VerifyIdentityChainOptions {
@@ -156,6 +176,19 @@ export interface VerifyIdentityChainOptions {
    * default store `verify()` uses; `false` turns this off).
    */
   replayStore?: ReplayStore | false | null;
+  /**
+   * Every credential of the chain, and the action credential, must carry
+   * its ML-DSA proof (default true). `false` takes credentials signed with
+   * the Ed25519 key alone, unless the issuer's ML-DSA key is pinned in
+   * `mldsaKeys`: a pinned key always asks for its proof.
+   */
+  requirePostQuantum?: boolean;
+  /**
+   * The ML-DSA public keys you pinned, by DID (raw bytes or a "u" Multikey).
+   * A did:key names only its Ed25519 key, so each issuer's ML-DSA key, and
+   * the agent's for its action credential, comes from here.
+   */
+  mldsaKeys?: MldsaKeyMap;
 }
 
 // ---------------------------------------------------------------------------
@@ -172,9 +205,11 @@ export async function buildTrustCredential(
     validFrom?: Date;
     created?: Date;
     credentialId?: string;
+    postQuantum?: boolean;
   }
 ): Promise<Record<string, unknown>> {
-  const { created, validFrom, credentialId, ...rest } = request;
+  const { created, validFrom, credentialId, postQuantum, ...rest } = request;
+  const withMldsa = signsPostQuantum(postQuantum);
   // The SDK's one lifetime rule (its own wording, as every TS builder).
   checkValidSeconds(rest.validSeconds);
   const { credential } = ruleCall<{ credential: Record<string, unknown> }>('rootOfTrustRules', {
@@ -184,7 +219,13 @@ export async function buildTrustCredential(
     credentialId: credentialId ?? newUuidUrn(),
     validFrom: iso(validFrom ?? new Date()),
   });
-  return signer.attachProof(credential, { created });
+  if (!withMldsa) return signer.attachProof(credential, { created });
+  // Two proofs, each standing on its own: Ed25519 (#key-1) and ML-DSA
+  // (#key-2), at the level of the key the signer holds. A signer whose key
+  // is held elsewhere, or that holds no ML-DSA key, refuses here and says
+  // how to sign with postQuantum: false.
+  const suite = signer.hasMLDSAKey() ? mldsaSuiteOfPublic(signer.publicKeyMLDSA()) : MLDSA44_CRYPTOSUITE_ID;
+  return signer.attachProofSet(credential, { created, suites: [suite] });
 }
 
 /**
@@ -205,6 +246,7 @@ export async function buildRootOfTrust(
     validFrom: opts.validFrom,
     created: opts.created,
     credentialId: opts.credentialId,
+    postQuantum: opts.postQuantum,
   });
 }
 
@@ -228,6 +270,7 @@ export async function buildRecognizedIssuer(
     created: opts.created,
     credentialStatus: opts.credentialStatus,
     credentialId: opts.credentialId,
+    postQuantum: opts.postQuantum,
   });
 }
 
@@ -238,7 +281,9 @@ export async function buildRecognizedIssuer(
  * agent's DID to real attributes. This turns a self-asserted agent DID into an
  * identity a third party stands behind.
  *
- * The credential carries one signature: the issuer's Ed25519 proof.
+ * By default the credential carries two proofs, the issuer's Ed25519 proof
+ * and its ML-DSA proof. `postQuantum: false` signs with the Ed25519 key
+ * alone.
  */
 export async function buildAgentIdentityCredential(
   issuerSigner: Signer,
@@ -253,6 +298,7 @@ export async function buildAgentIdentityCredential(
     created: opts.created,
     credentialStatus: opts.credentialStatus,
     credentialId: opts.credentialId,
+    postQuantum: opts.postQuantum,
   });
 }
 
@@ -263,6 +309,10 @@ export async function buildAgentIdentityCredential(
 /** What a chain walk needs from this host besides the credentials. */
 export interface ChainHostOptions {
   pinnedKeys?: Record<string, string>;
+  /** Whether the chain's credentials need their ML-DSA proof (default true). */
+  requirePostQuantum?: boolean;
+  /** The ML-DSA keys the verifier pinned, by DID. */
+  mldsaKeys?: MldsaKeyMap;
   isRevoked?: (credential: Record<string, unknown>) => boolean | Promise<boolean>;
 }
 
@@ -365,6 +415,9 @@ export async function walkChain(
     unreadable.push('requiredAction');
   }
   if ('trustedRoot' in request) request.trustedRoot = rootOfTrustPin(request.trustedRoot);
+  request.requirePostQuantum = requiresPostQuantum(host.requirePostQuantum);
+  const mldsaKeys = pinnedMldsaKeys(host.mldsaKeys);
+  if (mldsaKeys !== undefined) request.mldsaKeys = mldsaKeys;
   if (unreadable.length) request.unreadable = unreadable;
   for (;;) {
     const out = ruleCall<{ ask?: { kind: string; did?: string; vm?: string; which?: string }; result?: ChainOutcome }>(
@@ -425,11 +478,18 @@ function trustEnded(held: Array<[string, unknown]>, clockSkewSeconds: number): s
  * With did:key identities this runs fully offline; other issuers need their
  * keys given in `pinnedKeys`.
  *
- * Each credential in the chain needs one signature, its issuer's Ed25519
- * proof. The action credential is checked as `verify` checks it: the Ed25519
- * proof always, and the ML-DSA-44 and SLH-DSA proofs too when it carries them.
+ * Post-quantum by default: each credential in the chain needs its issuer's
+ * Ed25519 proof and its ML-DSA proof, checked with the ML-DSA key pinned for
+ * the issuer in `mldsaKeys`. A proof set whose issuer has no pinned ML-DSA
+ * key is refused (`<slot>mldsa_key_missing`), and so is a credential with
+ * the Ed25519 proof alone (`<slot>post_quantum_required`), unless
+ * `requirePostQuantum: false` and no ML-DSA key is pinned for its issuer.
+ * The action credential is checked as `verify` checks it, with the agent's
+ * pinned ML-DSA key and the same rule.
  *
  * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
+ * @throws TypeError `requirePostQuantum` is not true or false, or
+ *   `mldsaKeys` does not map each DID to an ML-DSA public key.
  */
 export async function verifyIdentityChain(
   identityCredential: Record<string, unknown>,
@@ -439,6 +499,9 @@ export async function verifyIdentityChain(
   refuseRenamed(opts, { trustedRoots: 'pinnedKeys' });
   const pinnedKeys = opts.pinnedKeys;
   const clockSkew = opts.clockSkewSeconds ?? 30;
+  // Read once, before anything is checked: a bad value is a TypeError.
+  const requirePostQuantum = requiresPostQuantum(opts.requirePostQuantum);
+  const mldsaKeys = pinnedMldsaKeys(opts.mldsaKeys);
   const hasAction = opts.actionCredential !== undefined && opts.actionCredential !== null;
   let actionPassport: CredentialPassport | undefined;
   // The last moment each status list the action was checked with still
@@ -456,7 +519,7 @@ export async function verifyIdentityChain(
       clockSkewSeconds: clockSkew,
     },
     { recognized: recognizedIssuerCredential, identity: identityCredential },
-    { pinnedKeys, isRevoked: opts.isRevoked },
+    { pinnedKeys, isRevoked: opts.isRevoked, requirePostQuantum, mldsaKeys },
     async () => {
       // Checked without marking: the action is marked as used only once every
       // check of the binding has passed, so a refused binding does not use it up.
@@ -464,7 +527,8 @@ export async function verifyIdentityChain(
         opts.actionCredential as Record<string, unknown>,
         pinnedKeys,
         clockSkew,
-        actionListEnds
+        actionListEnds,
+        { requirePostQuantum, mldsaKeys }
       );
       actionPassport = passport ?? undefined;
       return { valid: passport !== null, issuer: passport ? passport.issuer : null };
@@ -551,9 +615,18 @@ async function verifyActionCredential(
   actionCredential: Record<string, unknown>,
   pinnedKeys: Record<string, string> | undefined,
   clockSkew: number,
-  listEnds: Map<string, bigint>
+  listEnds: Map<string, bigint>,
+  postQuantum: { requirePostQuantum: boolean; mldsaKeys: Record<string, string> | undefined }
 ): Promise<{ passport: CredentialPassport | null; error?: string }> {
   const issuer = issuerOf(actionCredential);
+  // The agent's ML-DSA key, and those of the issuers of its grants, come
+  // from the keys the verifier pinned.
+  const keys = postQuantum.mldsaKeys;
+  const pq = {
+    requirePostQuantum: postQuantum.requirePostQuantum,
+    mldsaKeyResolver: (did: string) =>
+      keys !== undefined && Object.prototype.hasOwnProperty.call(keys, did) ? keys[did] : null,
+  };
   try {
     const res =
       issuer && issuer.startsWith('did:key:')
@@ -566,13 +639,14 @@ async function verifyActionCredential(
               // The root-of-trust credential names this agent's DID; the caller
               // binds the two, so the did:key is pinned by the root.
               requirePinnedDidKey: false,
+              ...pq,
             },
             undefined,
             listEnds
           )
         : await new Verifier({ trustedRoot: pinnedKeys, clockSkewSeconds: clockSkew }).checkKeepingListEnds(
             actionCredential,
-            { replayStore: false },
+            { replayStore: false, ...pq },
             listEnds
           );
     return { passport: res.valid && res.passport ? res.passport : null, error: res.reason };

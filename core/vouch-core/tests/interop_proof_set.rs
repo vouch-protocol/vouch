@@ -28,7 +28,7 @@ fn full_verifier_matches_proof_set_profile() {
     let ed = multikey::decode(v["publicKey"].as_str().unwrap())
         .unwrap()
         .raw_key;
-    let ml = multikey::decode(v["mldsa44PublicKey"].as_str().unwrap())
+    let ml = multikey::decode(v["mldsaPublicKey"].as_str().unwrap())
         .unwrap()
         .raw_key;
     let now = v["now"].as_str().unwrap();
@@ -53,7 +53,7 @@ fn a_proof_set_speaks_for_the_issuer_it_names() {
     let key = |name: &str| multikey::decode(v[name].as_str().unwrap()).unwrap().raw_key;
     let (ed, ml, slh) = (
         key("publicKey"),
-        key("mldsa44PublicKey"),
+        key("mldsaPublicKey"),
         key("slhdsa128PublicKey"),
     );
     let now = v["now"].as_str().unwrap();
@@ -125,7 +125,7 @@ fn a_proof_set_speaks_for_the_issuer_it_names() {
 fn both_entry_points_accept_the_same_proofs() {
     let v = load("proof-set/issuer.json");
     let key = |name: &str| multikey::decode(v[name].as_str().unwrap()).unwrap().raw_key;
-    let (ed, ml) = (key("publicKey"), key("mldsa44PublicKey"));
+    let (ed, ml) = (key("publicKey"), key("mldsaPublicKey"));
     let good = &v["cases"][0]["credential"];
     let values = [
         Value::Null,

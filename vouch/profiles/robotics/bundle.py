@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Collection, Dict, List, Optional, Set, Tuple
+from typing import Any, Collection, Dict, List, Mapping, Optional, Set, Tuple
 
 from vouch.status.list import CONSEQUENCE_ROUTINE
 from vouch.timefmt import format_protocol_time
@@ -49,10 +49,19 @@ def bind_credential_to_bundle(
     nonce: Optional[str] = None,
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """Bind the originator's identity, intent/authority and the payload hash to a
     bundle, at network `epoch`, with a one-time `nonce` and (when `valid_seconds`
-    is given) a validity window."""
+    is given) a validity window.
+
+    ``post_quantum`` (True by default) signs the binding with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
+    """
+    how = _core.signing_params(originator_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not (bundle_id and payload_hash):
         raise RoboticsError("bundle_id and payload_hash are required")
@@ -77,6 +86,7 @@ def bind_credential_to_bundle(
                 "epoch": epoch,
                 "nonce": nonce or uuid.uuid4().hex,
                 "validWindow": window,
+                **how,
             },
         },
     )
@@ -94,6 +104,8 @@ def verify_bundle_trust(
     max_epoch_gap: Any = None,
     seen_epoch: Optional[int] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify a bundle's trust binding on arrival.
 
@@ -107,7 +119,13 @@ def verify_bundle_trust(
     ``originator_public_key`` is a ``{did: key}`` map, a resolver, or the
     bare key of a did:key originator. None is refused: a bundle claim from
     a freshly minted did:key proves nothing about who sent it.
+
+    The bundle credential must carry two proofs, Ed25519 and ML-DSA, by
+    default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the
+    originator's ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519
+    proof alone, unless the originator's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     require_nonce_rule(expected_nonce, seen_nonces)
     check_replay_args(verifier_epoch, seen_epoch)
     if not isinstance(payload_hash, str):
@@ -124,7 +142,8 @@ def verify_bundle_trust(
                 **replay_fields(
                     verifier_epoch, tier, max_epoch_gap, seen_epoch, expected_nonce, seen_nonces
                 ),
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -141,8 +160,17 @@ def build_bundle_custody_transfer(
     bundle_id: str,
     previous_custodian: Optional[str],
     epoch: int,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
-    """A relay signs acceptance of custody, linking to the previous custodian, forming a chain."""
+    """A relay signs acceptance of custody, linking to the previous custodian, forming a chain.
+
+    ``post_quantum`` (True by default) signs the transfer with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
+    """
+    how = _core.signing_params(relay_signer, post_quantum)
     return _core.call(
         "build_custody_transfer",
         {
@@ -152,6 +180,7 @@ def build_bundle_custody_transfer(
                 "bundleId": bundle_id,
                 "previousCustodian": previous_custodian,
                 "epoch": int(epoch),
+                **how,
             },
         },
     )
@@ -163,13 +192,21 @@ def verify_bundle_custody_transfer(
     *,
     custodian_did: Optional[str] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """Verify one transfer, bound to its issuer, whose ``custodian`` is that issuer.
 
     With ``custodian_public_key`` None, a did:key custodian verifies under
     its own key only when ``custodian_did`` names it. ``now`` is the
     verifier's clock for any validity window (default: the wall clock).
+
+    The transfer must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the custodian's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the custodian's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     subject = _core.check(
         "verify_custody_transfer",
         {
@@ -178,7 +215,8 @@ def verify_bundle_custody_transfer(
                 "publicKeys": _core.key_map(
                     custodian_public_key, _core.issuers_of([transfer]), issuer_did=custodian_did
                 ),
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -195,6 +233,8 @@ def bundle_custody_chain_ok(
     public_keys: Any = None,
     trusted_issuers: Optional[Collection[str]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> bool:
     """
     True if the signed ``BundleCustodyTransfer`` credentials, in chain order,
@@ -208,7 +248,13 @@ def bundle_custody_chain_ok(
     or a resolver for the signers, `trusted_issuers` a set of member DIDs
     (with no keys, its did:key members verify under the keys inside their
     DIDs). With neither, nothing counts. `now` is the verifier's clock.
+
+    Each transfer must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its custodian's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    its custodian's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     keys = _core.pair_params(transfers, public_keys, trusted_issuers)
     if keys is None or not isinstance(bundle_id, str) or not isinstance(originator, str):
         return False
@@ -221,7 +267,8 @@ def bundle_custody_chain_ok(
                     "bundleId": bundle_id,
                     "originator": originator,
                     **keys,
-                }
+                },
+                **rule,
             },
             now,
         )

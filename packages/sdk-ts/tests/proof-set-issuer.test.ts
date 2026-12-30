@@ -45,7 +45,7 @@ const ed = crypto.createPublicKey({
   key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(edRaw).toString('base64url') },
   format: 'jwk',
 });
-const ml = raw('mldsa44PublicKey');
+const ml = raw('mldsaPublicKey');
 const slh = raw('slhdsa128PublicKey');
 
 describe('a proof set speaks for the issuer it names', () => {
@@ -59,7 +59,7 @@ describe('a proof set speaks for the issuer it names', () => {
     test(c.name, async () => {
       const mlKey = has('mldsa44-jcs-2024') ? ml : undefined;
       const slhKey = has('slhdsa128-jcs-2024') ? slh : undefined;
-      expect(verifyProofSet(c.credential, ed, { mldsa44PublicKey: mlKey, slhdsa128PublicKey: slhKey })).toBe(c.valid);
+      expect(verifyProofSet(c.credential, ed, { mldsaPublicKey: mlKey, slhdsa128PublicKey: slhKey })).toBe(c.valid);
       expect(verifyDualProof(c.credential, ed, ml)).toBe(c.dual);
       expect(verifyRobotPostQuantum(c.credential, ed, ml)).toBe(c.dual);
 
@@ -72,7 +72,7 @@ describe('a proof set speaks for the issuer it names', () => {
       const full = await Verifier.verify(c.credential, VECTOR.publicKey as string, 30, {
         now: VECTOR.now as string,
         replayStore: false,
-        ...(mlKey ? { mldsa44PublicKey: VECTOR.mldsa44PublicKey as string } : {}),
+        ...(mlKey ? { mldsaPublicKey: VECTOR.mldsaPublicKey as string } : {}),
         ...(slhKey ? { slhdsa128PublicKey: VECTOR.slhdsa128PublicKey as string } : {}),
       });
       expect(full.valid, full.reason).toBe(c.valid);

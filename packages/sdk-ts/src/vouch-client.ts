@@ -33,6 +33,7 @@ import { codeFor, helpFor, type RefusalCode } from './help';
 import { throughForeignLink } from './link-owner';
 import { nodeBuiltin } from './node-builtin';
 import { refuseRenamed } from './renamed';
+import { POST_QUANTUM_DEFAULTS } from './pq-defaults';
 
 /** Where a sidecar listens unless told otherwise. */
 export const DEFAULT_SIDECAR_URL = 'http://127.0.0.1:8877';
@@ -90,10 +91,11 @@ export interface SidecarSignOptions {
   reputationScore?: number;
   credentialStatus?: Record<string, unknown>;
   /**
-   * Ask for post-quantum signatures too (/sign/hybrid). The credential then
-   * carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the
-   * sidecar's identity has that key. Left out, null or false: one
-   * signature, Ed25519. The same name in every Vouch Protocol SDK.
+   * Ask for post-quantum signatures too (/sign/hybrid), the default (left
+   * out or null). The credential then carries a proof set: Ed25519 and
+   * ML-DSA, and SLH-DSA too when the sidecar's identity has that key.
+   * `false`: one signature, Ed25519. The same name in every Vouch Protocol
+   * SDK.
    */
   postQuantum?: boolean;
 }
@@ -439,9 +441,9 @@ export class SidecarClient {
    * `parentCredential` out. When `intent` names a `delegatee` it then resolves
    * to the whole grant chain (a list), ready to hand on.
    *
-   * The credential carries one signature, Ed25519. With `postQuantum: true`
-   * it carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the
-   * sidecar's identity has that key.
+   * By default the credential carries a proof set: Ed25519 and ML-DSA, and
+   * SLH-DSA too when the sidecar's identity has that key. With
+   * `postQuantum: false` it carries one signature, Ed25519.
    */
   async sign(
     intent: Record<string, unknown> & { delegatee: string },
@@ -458,7 +460,12 @@ export class SidecarClient {
     if (options.parentCredential !== undefined) body.parentCredential = options.parentCredential;
     if (options.reputationScore !== undefined) body.reputationScore = options.reputationScore;
     if (options.credentialStatus !== undefined) body.credentialStatus = options.credentialStatus;
-    return this.call('POST', options.postQuantum ? '/sign/hybrid' : '/sign', body);
+    // Left out or null: the default (both proofs); any other value as it reads.
+    const postQuantum =
+      options.postQuantum === undefined || options.postQuantum === null
+        ? POST_QUANTUM_DEFAULTS.sign
+        : Boolean(options.postQuantum);
+    return this.call('POST', postQuantum ? '/sign/hybrid' : '/sign', body);
   }
 
   /**

@@ -38,12 +38,12 @@ asks for the passphrase.
 To sign everything with a post-quantum proof as well:
 
 ```
-python scripts/remint_root_grants.py --key-file /path/to/root-key.json --post-quantum --mldsa44-secret /path/to/root-mldsa44.key
+python scripts/remint_root_grants.py --key-file /path/to/root-key.json --post-quantum --mldsa-secret /path/to/root-mldsa.key
 ```
 
 The ML-DSA-44 secret is the base64 file `scripts/mint_delegation.py` saves. It
-can also come from `VOUCH_MLDSA44_SECRET_KEY`, or from the identity's own
-post-quantum key. `--mldsa44-secret-out FILE` makes a new one when there is
+can also come from `VOUCH_MLDSA_SECRET_KEY`, or from the identity's own
+post-quantum key. `--mldsa-secret-out FILE` makes a new one when there is
 none.
 
 ### What it does

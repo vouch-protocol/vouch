@@ -14,7 +14,7 @@ import {
   buildStatusListEntry,
   verifyCredentialStatus as checkCredentialStatus,
   encodeEd25519Public,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   generateSLHDSA128KeyPair,
 } from '../src';
 
@@ -87,13 +87,13 @@ describe('a status list of an issuer whose DID document lists two post-quantum k
     const signer = new Signer({
       privateKey: privateKey.export({ format: 'jwk' }) as never,
       did: DID,
-      mldsa44Key: generateMLDSA44KeyPair(),
+      mldsaKey: generateMLDSAKeyPair(),
       slhdsa128SecretKey: slh.secretKey,
     });
     const method = (n: number, key: string) => ({ id: `${DID}#key-${n}`, type: 'Multikey', controller: DID, publicKeyMultibase: key });
     const document = (...keys: Array<'ml' | 'slh'>) => {
       const methods = [method(1, edKey)];
-      if (keys.includes('ml')) methods.push(method(2, signer.publicKeyMLDSA44Multikey()));
+      if (keys.includes('ml')) methods.push(method(2, signer.publicKeyMLDSAMultikey()));
       if (keys.includes('slh')) methods.push(method(3, signer.publicKeySLHDSA128Multikey()));
       return { id: DID, verificationMethod: methods, assertionMethod: methods.map((m) => m.id) };
     };

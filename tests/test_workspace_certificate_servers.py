@@ -1026,6 +1026,20 @@ def test_the_guide_from_start_to_end(site, tmp_path, workers):
     assert "spiffe://example.org/alice" in said
     (here / "bindings.json").write_bytes((there / "bindings.json").read_bytes())
     _vouch(here, policy.replace("yourcompany.com", root))
+    # The guide's root is a did:web, whose DID document lists its ML-DSA key.
+    # Here the root and the agent are did:key identities, which name their
+    # Ed25519 key alone, so the server pins both keys of each.
+    from vouch.keys import KeyManager
+
+    written = json.loads((here / "vouch-policy.json").read_text())
+    keys = written.setdefault("trust", {}).setdefault("keys", {})
+    for folder, did in ((owner, root), (there, agent)):
+        saved = KeyManager(key_dir=str(folder / "home" / ".vouch" / "keys"))
+        keys[did] = {
+            "ed25519": did[len("did:key:") :],
+            "mldsa": saved.post_quantum_public_key(did),
+        }
+    (here / "vouch-policy.json").write_text(json.dumps(written))
     if workers > 1:
         server = server.replace("    hostname=", "    stateless_http=True,\n    hostname=")
     (here / "server.py").write_text(server)
