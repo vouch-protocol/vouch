@@ -557,7 +557,7 @@ export interface GuardOptions {
    */
   log?: boolean | GuardLogSink;
   /**
-   * Where the guard records each decision (new in 4.5.0). By default it
+   * Where the guard records each decision (new in SDK 6.0.0). By default it
    * writes one entry for each decision, allowed or refused, to
    * `vouch-audit.jsonl` next to the policy file (or in the current folder for
    * rules written in code), before the answer goes back, as the policy's
@@ -1133,7 +1133,7 @@ export class Guard {
   }
 
   /**
-   * The file this guard records each decision in (new in 4.5.0), or null when
+   * The file this guard records each decision in (new in SDK 6.0.0), or null when
    * recording is off. Read it with `vouch history <DID>`.
    */
   get auditPath(): string | null {
@@ -1142,7 +1142,7 @@ export class Guard {
 
   /**
    * Stop an agent, or one grant, at this server, from its next call on (new
-   * in 4.5.0). The terminal does the same: `vouch revoke`.
+   * in SDK 6.0.0). The terminal does the same: `vouch revoke`.
    *
    * `what` is the agent's DID (it stops the agent and everything under it),
    * or a grant: its object, its chain, its JSON text, or its file as

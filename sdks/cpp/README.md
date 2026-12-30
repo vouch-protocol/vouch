@@ -152,7 +152,7 @@ std::string row = gate.run(credential, vouch::Call("read_customer", "customers/7
 
 `vouch::telemetry::enable(hook)` gives your tracer one span for each sign, verify and live pass check, with the same names and fields as the Python SDK. A guard gives its own spans to its span option. Heartbeat checks give no span.
 
-## Stop an agent from code (new in 4.5.0)
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -169,7 +169,7 @@ gate.unrevoke("did:key:z6Mk...");                           // let it in again
 - The guard needs its policy in a file, or a list named in `checks.revokedList`. A policy written only in code has no list, so it throws `vouch::PolicyError`.
 - Status-list slots, on the computer that gave a grant, stay with the terminal command `vouch revoke` there.
 
-## Audit trail of every decision (new in 4.5.0)
+## Audit trail of every decision (new in 5.0.0)
 
 A guard writes down every decision it makes, allowed or refused, before its answer goes back. You do not have to turn it on. The trail is `vouch-audit.jsonl` next to the policy file, or in the current folder for rules written in code. When the guard starts, it says where it records on `std::clog`. Read the trail with `vouch history <DID>`.
 
@@ -188,7 +188,7 @@ options.audit = vouch::Audit::default_place().required();           // the defau
 - When the default place cannot be written, the guard keeps serving and says how to fix it. A file you named that cannot be written stops the guard from starting with `vouch::PolicyError`. With `required()`, a call whose entry cannot be written is refused with `vouch::REASON_AUDIT_NOT_WRITTEN`.
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 
-## Heartbeats and live passes (new in 4.5.0)
+## Heartbeats and live passes (new in 5.0.0)
 
 An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass, which the agent sends with each call. Include `vouch_heartbeat.hpp` and build with `-pthread`.
 

@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python).`,
+Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python).`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -311,7 +311,7 @@ This protects a call only where the guard requires a live pass. Once a guard's p
       },
       {
         q: 'Which languages can send heartbeats and run a vitals service?',
-        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names follow each language's style:
+        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python). The names follow each language's style:
 
 | Language | Send one | Check it | Keep beating |
 |---|---|---|---|
@@ -374,17 +374,31 @@ Then run \`vouch\` with no arguments and pick from a short menu: sign your git c
 
 Want a full agent setup with no questions? \`vouch onboard --quick\` writes an identity, a policy file (\`vouch-policy.json\`), a verifier and a heartbeat config in one go.
 
-New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes. With Vouch Protocol 4.5.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
+New to this and want to learn by doing? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds a protected MCP server (one with customer tools) in about ten minutes. With Vouch Protocol 5.0.0 or newer, [a second notebook](https://github.com/vouch-protocol/vouch/blob/main/examples/notebooks/01-first-guarded-server.ipynb) lets you start a guarded server, sign a call, and share a smaller permission with a second agent.`,
         helpLinks: [
           { label: 'Python quickstart', href: '/help/#quickstart-python' },
           { label: 'Onboarding wizard', href: '/onboard/' },
         ],
       },
       {
+        q: 'Can I see it all work in 5 minutes?',
+        a: `Yes. The 5-minute quickstart takes you from nothing to a working result, in Python or TypeScript:
+
+1. Install: \`pip install vouch-protocol\` (and \`npm i @vouch-protocol-official/sdk\` for TypeScript).
+2. Run \`vouch init\` to make your identity.
+3. Sign a credential. It carries two signatures by default: Ed25519, and ML-DSA, which is built to hold up against quantum computers.
+4. Check it.
+5. Give a helper a job card from one prompt, such as "Look up 3 customers".
+6. Watch the guard let 3 lookups through, and refuse the 4th and a delete the prompt never asked for.
+
+Each step is one command or a few lines, and the guide shows what you will see. It needs Vouch Protocol 5.0.0 or newer. The Python steps are also one file you can run: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py).`,
+        helpLinks: [{ label: '5-minute quickstart', href: '/help/#quickstart-5-minutes' }],
+      },
+      {
         q: 'How do I use the identity I saved, the next time my Python program runs?',
         a: `One line opens it:
 
-(new in 4.5.0: \`AgentIdentity.load()\` with no key; on 4.4.1, \`sign_tools\` already finds the identity \`vouch init\` saved)
+(new in 5.0.0: \`AgentIdentity.load()\` with no key; on 4.4.1, \`sign_tools\` already finds the identity \`vouch init\` saved)
 
 \`\`\`python
 from vouch import AgentIdentity
@@ -571,7 +585,7 @@ Unknown or duplicate keys are refused, and \`vouch policy check\` points at each
         q: 'Can I write the rules in Python instead of JSON?',
         a: `Yes. \`Rules\` writes the same rules as the policy file, in Python:
 
-(\`Rules\` is new in 4.5.0; on 4.4.1 write the rules in a policy file.)
+(\`Rules\` is new in 5.0.0; on 4.4.1 write the rules in a policy file.)
 
 \`\`\`python
 from vouch.policy import Rules
@@ -634,7 +648,7 @@ To start, run \`vouch policy init --root yourcompany.com\`. To add another compa
         q: 'How do I let an agent into a folder but keep a few files out?',
         a: `Add an \`except\` list to the rule. It names the parts the rule leaves out.
 
-(\`except\` and \`--except\` are new in 4.5.0; not in 4.4.1.)
+(\`except\` and \`--except\` are new in 5.0.0; not in 4.4.1.)
 
 \`\`\`json
 {
@@ -700,7 +714,7 @@ The verifier has its own cap too: \`credential.maxLifetime\`, 1 hour by default 
       },
       {
         q: 'Can my server limit how long a grant may last?',
-        a: `Yes. Add \`maxGrantLifetime\` (new in 4.5.0; not in 4.4.1) to the credential section of the server's policy:
+        a: `Yes. Add \`maxGrantLifetime\` (new in 5.0.0; not in 4.4.1) to the credential section of the server's policy:
 
 \`"credential": { "maxGrantLifetime": "30d" }\`
 
@@ -759,7 +773,7 @@ From the next call on, the server refuses that agent, and every call under a gra
       },
       {
         q: 'Can I stop an agent from Python?',
-        a: `Yes (new in 4.5.0). Ask the guard on your server:
+        a: `Yes (new in 5.0.0). Ask the guard on your server:
 
 \`\`\`python
 guard.revoke("did:key:z6Mk...")    # stop this agent
@@ -1127,7 +1141,7 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **One call**: a grant can say how much a single call may spend: \`vouch delegate --to AGENT_DID --action pay --resource pay --max-spend 100\`. On the server, name the argument that holds the amount, with \`@mcp.tool(resource="pay/{to}", amount="amount")\`. The agent signs the amount, and the server refuses a call that spends another one.
 
-**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 4.5.0; not in 4.4.1), with the file's full path.
+**Per day**: give the agent a signed budget credential, with limits per payment and per day. Check every payment with a \`BudgetVerifier\`. It checks and records in one step, so two payments at the same moment can't both use the same headroom. The day's and the month's total carry on when you renew the budget. To keep them over a restart too, add \`store=FileLimitStore("/var/lib/myapp/limits.db")\` (new in 5.0.0; not in 4.4.1), with the file's full path.
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
@@ -1157,7 +1171,7 @@ Each one is an ordinary signed credential.`,
       },
       {
         q: 'Where is the audit trail saved? Is it automatic?',
-        a: `Yes, it is automatic (new in 4.5.0). Each guard writes \`vouch-audit.jsonl\` next to your policy file. With rules written in code and no policy file, it is in the current folder.
+        a: `Yes, it is automatic (new in 5.0.0). Each guard writes \`vouch-audit.jsonl\` next to your policy file. With rules written in code and no policy file, it is in the current folder.
 
 - One line for each decision, allowed or refused, written before the answer goes back.
 - Each line holds the time, the agent's DID, the tool or route, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or secrets.

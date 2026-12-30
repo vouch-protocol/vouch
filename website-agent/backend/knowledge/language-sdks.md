@@ -194,7 +194,7 @@ reported to you instead, because it means a second copy of the key is running.
 
 ## Signed media, envelopes and tool checks
 
-Every SDK can sign a picture or a sound and check who made it (new in 4.5.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
+Every SDK can sign a picture or a sound and check who made it (new in 5.0.0 outside Python). It can also send a credential in a sealed envelope, sign where an agent can be reached, and check a signed tool before calling it.
 
 ```typescript
 const { record } = signImageNative(data, seed, { did, displayName: 'Ana' });

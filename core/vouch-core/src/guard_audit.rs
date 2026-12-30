@@ -1,4 +1,4 @@
-//! Audit by default (new in 4.5.0): a guard writes one entry for each
+//! Audit by default (new in 5.0.0): a guard writes one entry for each
 //! decision, allowed or refused, before its answer goes back.
 //!
 //! The trail is `vouch-audit.jsonl` next to the policy file, the same place

@@ -127,7 +127,7 @@ Where you find the code:
 - `@signed` and the framework helpers: `.code` on `SigningRefusedError`.
 - C++, .NET, JVM and Swift: a `code` on the error. In C, `vouch_code_for` gives the code of a reason.
 
-(The `code` and `help` values, and `code_for`, are new in 4.5.0; not in 4.4.1.)
+(The `code` and `help` values, and `code_for`, are new in 5.0.0; not in 4.4.1.)
 
 To get the code of a reason you already have, use `code_for` from `vouch.refusals`
 in Python, `codeFor` in TypeScript and the JVM, `help.CodeFor` in Go,

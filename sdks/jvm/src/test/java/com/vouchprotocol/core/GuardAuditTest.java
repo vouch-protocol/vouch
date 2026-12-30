@@ -35,7 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-/** Audit by default (new in 4.5.0): a guard records each decision before its answer goes back, with the real core. */
+/** Audit by default (new in 5.0.0): a guard records each decision before its answer goes back, with the real core. */
 class GuardAuditTest {
 
     private static final String TRAIL = "vouch-audit.jsonl";

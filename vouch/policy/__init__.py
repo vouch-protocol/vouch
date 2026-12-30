@@ -376,7 +376,7 @@ class RoboticsPolicy:
 
 @dataclass(frozen=True)
 class AuditPolicy:
-    """Where a guard records each decision (``audit``, new in 4.5.0).
+    """Where a guard records each decision (``audit``, new in 5.0.0).
 
     Recording is on by default, in ``vouch-audit.jsonl`` next to the policy
     file. ``"audit": false`` turns it off, ``{"file": ...}`` names the file,
@@ -1777,7 +1777,7 @@ from vouch.policy._builder import Rules  # noqa: E402
 
 def revoke(what: Any, *, policy: Any = None) -> Any:
     """Stop an agent, or one grant, at the server of ``policy``, from its next
-    call on (new in 4.5.0). See :func:`vouch.policy.revoking.revoke`."""
+    call on (new in 5.0.0). See :func:`vouch.policy.revoking.revoke`."""
     from vouch.policy.revoking import revoke as stop
 
     return stop(what, policy=policy)
@@ -1785,14 +1785,14 @@ def revoke(what: Any, *, policy: Any = None) -> Any:
 
 def unrevoke(what: Any, *, policy: Any = None) -> Any:
     """Let an agent or a grant in again at the server of ``policy`` (new in
-    4.5.0). See :func:`vouch.policy.revoking.unrevoke`."""
+    5.0.0). See :func:`vouch.policy.revoking.unrevoke`."""
     from vouch.policy.revoking import unrevoke as let_in
 
     return let_in(what, policy=policy)
 
 
 def revoked(*, policy: Any = None) -> Any:
-    """What the server of ``policy`` has revoked (new in 4.5.0). See
+    """What the server of ``policy`` has revoked (new in 5.0.0). See
     :func:`vouch.policy.revoking.revoked`."""
     from vouch.policy.revoking import revoked as listed
 

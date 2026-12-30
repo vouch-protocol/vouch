@@ -1,4 +1,4 @@
-// Tests for the guard's audit trail (new in 4.5.0): one entry for each
+// Tests for the guard's audit trail (new in 5.0.0): one entry for each
 // decision, written before the answer goes back, against the real core.
 //   g++ -std=c++17 -I../include test_guard_audit.cpp -o test_guard_audit -L../lib -lvouch_core_uniffi -pthread
 //   LD_LIBRARY_PATH=../lib ./test_guard_audit [the test-vectors folder]

@@ -817,7 +817,7 @@ The first two answers come from the copy's own signer, so nothing is sent. A ver
         'It does not let a copy make more copies. Only the agent makes them.',
       ],
       example: `
-Save this as \`copies.py\` and run \`python copies.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
+Save this as \`copies.py\` and run \`python copies.py\`. It needs only \`pip install vouch-protocol\`, release 5.0.0 or later.
 
 \`\`\`python
 import json
@@ -1420,7 +1420,7 @@ That is about 17,000 heartbeats a second. Your options:
 
 ## Part of every install
 
-Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
+Heartbeats are not an add-on. They come with every install of Vouch Protocol. An agent can send heartbeats, and a program can run the vitals service, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 5.0.0 outside Python). Each one runs the same shared rules, so a refusal reads the same in all eight.
 `,
     related: [
       { label: 'Help: heartbeat quickstart', href: '/help/#state-verifiability-quickstart' },
@@ -1446,7 +1446,7 @@ These are the guard's answers. They run only on the tiers of the policy that ask
         'It does not show the agent is behaving. A heartbeat shows it is alive and still allowed. Guards decide what it may do, one call at a time.',
       ],
       example: `
-Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
+Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`pip install vouch-protocol\`, release 5.0.0 or later.
 
 \`\`\`python
 from vouch import AgentIdentity, Call, Guard, Vitals
@@ -2362,7 +2362,7 @@ The first answer is a signed credential for paying from account 7. The second is
     body: `
 ## Every guard records by itself
 
-You don't have to switch it on. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused, before it answers (new in 4.5.0).
+You don't have to switch it on. Each guard writes \`vouch-audit.jsonl\` next to your policy file, one line for each decision, allowed or refused, before it answers (new in 5.0.0).
 
 One line looks like this:
 
@@ -2649,7 +2649,7 @@ These are a few of the guard's questions, the ones the example below asks. Each 
         'It does not change what is allowed. Only the owner can, in the policy.',
       ],
       example: `
-Save this as \`refused.py\` and run \`python refused.py\`. It needs \`pip install vouch-protocol\`, release 4.5.0 or later.
+Save this as \`refused.py\` and run \`python refused.py\`. It needs \`pip install vouch-protocol\`, release 5.0.0 or later.
 
 \`\`\`python
 from vouch import AgentIdentity, Call, Guard
@@ -2774,7 +2774,7 @@ The first no comes from the agent's own signer, so nothing is sent. The second c
         'It does not take the agent\'s word for the amount. The guard reads it from the call.',
       ],
       example: `
-Save this as \`spend.py\` and run \`python spend.py\`. It needs \`pip install vouch-protocol\`, release 4.5.0 or later.
+Save this as \`spend.py\` and run \`python spend.py\`. It needs \`pip install vouch-protocol\`, release 5.0.0 or later.
 
 \`\`\`python
 from vouch import AgentIdentity, Guard

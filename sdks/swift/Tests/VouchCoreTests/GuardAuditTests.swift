@@ -9,7 +9,7 @@ import Darwin
 
 @testable import VouchCore
 
-/// Audit by default (new in 4.5.0): a guard records each decision before its
+/// Audit by default (new in 5.0.0): a guard records each decision before its
 /// answer goes back, with the real core.
 final class GuardAuditTests: XCTestCase {
     private static let trail = "vouch-audit.jsonl"
