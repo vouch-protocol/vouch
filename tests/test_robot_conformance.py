@@ -6,6 +6,7 @@ from vouch import Signer, generate_identity
 from vouch.profiles.robotics import (
     PROFILES,
     build_conformance_attestation,
+    build_killswitch_credential,
     build_physical_scope_credential,
     build_provenance_attestation,
     build_safety_record,
@@ -54,7 +55,10 @@ def _full_credential_set(robot, robot_did, authority):
     log = SafetyEventLog()
     log.append("near_miss", severity="low")
     record = build_safety_record(authority, robot_did=robot_did, summary=log.summarize())
-    return [identity, prov, scope, record]
+    killswitch = build_killswitch_credential(
+        authority, target=robot_did, reason="operator stop capability"
+    )
+    return [identity, prov, scope, record, killswitch]
 
 
 class TestProfiles(unittest.TestCase):
@@ -95,6 +99,7 @@ class TestChecker(unittest.TestCase):
         report = check_conformance(self.creds, "eu-ai-act-high-risk")
         self.assertTrue(report["conforms"])
         self.assertEqual(report["satisfiedCount"], report["totalCount"])
+        self.assertEqual(report["totalCount"], 5)
         self.assertTrue(all(r["satisfied"] for r in report["requirements"]))
 
     def test_full_set_conforms_to_iso_10218(self):
@@ -102,7 +107,7 @@ class TestChecker(unittest.TestCase):
 
     def test_missing_credential_fails_its_requirement(self):
         # Drop the safety record: the record-keeping requirement should fail.
-        without_record = self.creds[:-1]
+        without_record = [c for c in self.creds if "RobotSafetyRecordCredential" not in c["type"]]
         report = check_conformance(without_record, "eu-ai-act-high-risk")
         self.assertFalse(report["conforms"])
         failed = [r for r in report["requirements"] if not r["satisfied"]]
@@ -296,3 +301,38 @@ class TestRequirementStrength(unittest.TestCase):
             }
         ]
         self.assertFalse(self._satisfied(no_zones, "iso-10218", "iso10218-limits"))
+
+    def test_eu_ai_act_requires_non_empty_killswitch_command(self):
+        for bad in ("", "   ", False, 42, None):
+            creds = [
+                {
+                    "type": ["VerifiableCredential", "KillSwitchCredential"],
+                    "credentialSubject": {"id": "did:web:r", "command": bad},
+                }
+            ]
+            self.assertFalse(
+                self._satisfied(creds, "eu-ai-act-high-risk", "eu-aia-human-interrupt"),
+                f"bad command {bad!r} must not satisfy eu-aia-human-interrupt",
+            )
+
+        good = [
+            {
+                "type": ["VerifiableCredential", "KillSwitchCredential"],
+                "credentialSubject": {"id": "did:web:r", "command": "emergency_stop"},
+            }
+        ]
+        self.assertTrue(self._satisfied(good, "eu-ai-act-high-risk", "eu-aia-human-interrupt"))
+
+        # Scoped to robot_did: another robot's kill switch cannot fill the gap.
+        report_other = check_conformance(good, "eu-ai-act-high-risk", robot_did="did:web:other")
+        req_other = next(
+            r for r in report_other["requirements"] if r["id"] == "eu-aia-human-interrupt"
+        )
+        self.assertFalse(req_other["satisfied"])
+
+    def test_eu_machinery_records_cites_annex_iii_1_1_9(self):
+        reqs = profile("eu-machinery-2023-1230")["requirements"]
+        mr_records = next(r for r in reqs if r["id"] == "eu-mr-records")
+        self.assertEqual(mr_records["clause"], "Reg (EU) 2023/1230, Annex III 1.1.9")
+        on_121 = [r for r in reqs if r["clause"] == "Reg (EU) 2023/1230, Annex III 1.2.1"]
+        self.assertEqual(len(on_121), 1)

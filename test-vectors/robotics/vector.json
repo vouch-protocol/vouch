@@ -598,6 +598,18 @@
         "totalEvents": 2,
         "logHead": "uHEAD"
       }
+    },
+    {
+      "type": [
+        "VerifiableCredential",
+        "KillSwitchCredential"
+      ],
+      "credentialSubject": {
+        "id": "did:web:robot.example.com",
+        "command": "emergency_stop",
+        "reason": "operator stop capability",
+        "issuedBy": "did:web:authority.example.com"
+      }
     }
   ],
   "conformance_profile_id": "eu-ai-act-high-risk",
@@ -606,11 +618,11 @@
     "regime": "EU AI Act high-risk systems",
     "version": "2024",
     "conforms": true,
-    "satisfiedCount": 4,
-    "totalCount": 4,
+    "satisfiedCount": 5,
+    "totalCount": 5,
     "citations": {
       "verified-primary": 0,
-      "unverified-secondary": 4,
+      "unverified-secondary": 5,
       "descriptive": 0
     },
     "requirements": [
@@ -636,7 +648,15 @@
         "title": "Human oversight through enforced operating limits",
         "satisfied": true,
         "citation": "unverified-secondary",
-        "citationNote": "Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself. Art. 14 also requires a means for the overseer to intervene or stop the system, which an operating-limit scope alone does not evidence."
+        "citationNote": "Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself."
+      },
+      {
+        "id": "eu-aia-human-interrupt",
+        "clause": "Reg (EU) 2024/1689, Art. 14(4)(e)",
+        "title": "Human oversight ability to intervene or interrupt (stop)",
+        "satisfied": true,
+        "citation": "unverified-secondary",
+        "citationNote": "Article number taken from a third-party reproduction of the Official Journal text, not from EUR-Lex itself."
       },
       {
         "id": "eu-aia-accuracy-robustness",
@@ -648,7 +668,7 @@
       }
     ]
   },
-  "expected_conformance_report_digest": "u3UyS_2gIlWA89dQ7nQBYLBV2vV2ls3PQMM4jyhnVZu4",
+  "expected_conformance_report_digest": "uF-qbq9wic4JtFtxwEm6b6EuZCaWQAYmgBn2AHg7F5os",
   "pq_robot_identity_credential": {
     "@context": [
       "https://www.w3.org/ns/credentials/v2",
