@@ -57,6 +57,12 @@ lets it in.
     only with ``--status-dir``: the list is written there for the gate to
     read (start the gate with ``request.status_list_dir`` set to the same
     directory). Must be denied (grant_revoked).
+  * ``grant_live_before_revoke`` and ``grant_revoked_mid_session``: sent only
+    with ``--status-dir``. Two messages under the same grant from the same
+    live publisher: the first is sent while its status list marks the grant
+    active (must be allowed), then the synced status list file is overwritten
+    in place to revoke the grant without restarting either node, and the
+    second message must be denied (grant_revoked).
   * ``grant_unlisted_operator``: a grant from an operator the gate does not
     list. Must be denied (grant_operator_not_trusted).
 
@@ -86,7 +92,7 @@ import json
 import os
 import sys
 import time
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 import uuid
 
 from vouch import generate_identity, Signer
@@ -143,6 +149,9 @@ class Case:
     expect_allowed: bool
     #: Text one of the deny reasons must contain (denied cases only).
     expect_reason: str = ''
+    #: Optional setup step run right before sending this case (for example,
+    #: updating a synced status list mid-session without restarting the gate).
+    before_send: Optional[Callable[[], None]] = None
 
 
 @dataclass
@@ -346,6 +355,48 @@ def _sign_under_expired_grant(
     return signed
 
 
+def write_status_list(
+    operator: Signer,
+    status_dir: str,
+    *,
+    revoked: bool = False,
+    url: Optional[str] = None,
+    index: Optional[int] = None,
+) -> Tuple[Dict[str, Any], str, int]:
+    """
+    Write a signed status list into ``status_dir`` atomically.
+
+    Pass the returned ``url`` and ``index`` back with ``revoked=True`` to
+    overwrite the same file in place while a gate is running, testing live
+    mid-session revocation without restarting either node. Returns
+    ``(credential_status_entry, url, index)``.
+    """
+    from vouch.status.list import StatusList, build_status_list_entry
+
+    list_url = url or f'https://status.example.invalid/vouch-selftest/{uuid.uuid4().hex}'
+    status_list = StatusList(status_list_id=list_url)
+    list_index = status_list.allocate_index() if index is None else index
+    if revoked:
+        status_list.revoke(list_index)
+    published = operator.sign_status_list(status_list)
+    os.makedirs(status_dir, exist_ok=True)
+    path = os.path.join(status_dir, status_list_filename(list_url))
+    tmp_path = f'{path}.tmp.{os.getpid()}.{uuid.uuid4().hex}'
+    try:
+        with open(tmp_path, 'w', encoding='utf-8') as handle:
+            json.dump(published, handle)
+            handle.flush()
+        os.replace(tmp_path, path)
+    except BaseException:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+        raise
+    entry = build_status_list_entry(status_list_credential=list_url, status_list_index=list_index)
+    return entry, list_url, list_index
+
+
 def write_revoked_status_list(operator: Signer, status_dir: str) -> Dict[str, Any]:
     """
     Make a status list with one revoked entry and save it.
@@ -354,18 +405,8 @@ def write_revoked_status_list(operator: Signer, status_dir: str) -> Dict[str, An
     ``request.status_list_dir`` reads it. Returns the ``credentialStatus`` entry
     to put on the grant.
     """
-    from vouch.status.list import StatusList, build_status_list_entry
-
-    url = f'https://status.example.invalid/vouch-selftest/{uuid.uuid4().hex}'
-    status_list = StatusList(status_list_id=url)
-    index = status_list.allocate_index()
-    status_list.revoke(index)
-    published = operator.sign_status_list(status_list)
-    os.makedirs(status_dir, exist_ok=True)
-    path = os.path.join(status_dir, status_list_filename(url))
-    with open(path, 'w', encoding='utf-8') as handle:
-        json.dump(published, handle)
-    return build_status_list_entry(status_list_credential=url, status_list_index=index)
+    entry, _, _ = write_status_list(operator, status_dir, revoked=True)
+    return entry
 
 
 def build_grant_cases(
@@ -381,7 +422,7 @@ def build_grant_cases(
     Build the operator-grant cases.
 
     ``delegate`` must not be on the gate's planner list and ``operator`` must be
-    on its operator list. The revoked case is built only with ``status_dir``.
+    on its operator list. The revoked cases are built only with ``status_dir``.
     """
     moment = now or datetime.now(timezone.utc)
     planner_did = delegate.get_did()
@@ -453,6 +494,31 @@ def build_grant_cases(
                 under(grant(credential_status=entry), 'selftest-grant-revoked'),
                 False,
                 GRANT_REVOKED,
+            )
+        )
+        # Live mid-session revocation: message 1 succeeds while the synced
+        # status list marks the grant active; before message 2, overwrite that
+        # exact file with the index revoked without restarting either node.
+        live_entry, live_url, live_index = write_status_list(operator, status_dir, revoked=False)
+        live_grant = grant(credential_status=live_entry)
+
+        def _revoke_live() -> None:
+            write_status_list(operator, status_dir, revoked=True, url=live_url, index=live_index)
+
+        cases.append(
+            Case(
+                'grant_live_before_revoke',
+                under(live_grant, 'selftest-grant-live-before-revoke'),
+                True,
+            )
+        )
+        cases.append(
+            Case(
+                'grant_revoked_mid_session',
+                under(live_grant, 'selftest-grant-revoked-mid-session'),
+                False,
+                GRANT_REVOKED,
+                before_send=_revoke_live,
             )
         )
     cases.append(
@@ -630,7 +696,17 @@ class GateSelfTest(_RclpyNode):
         if self._index >= len(self._cases):
             self.done = True
             return
-        self._publisher.publish(String(data=self._cases[self._index].payload))
+        case = self._cases[self._index]
+        if case.before_send is not None:
+            try:
+                case.before_send()
+            except Exception as exc:  # noqa: BLE001 - report setup hook failure cleanly
+                self.results.append(
+                    CaseResult(case.name, False, None, [], f'before_send failed: {exc}')
+                )
+                self._index += 1
+                return
+        self._publisher.publish(String(data=case.payload))
         self._waiting_since = now
 
     def passed(self) -> bool:
@@ -761,6 +837,7 @@ __all__ = [
     'new_planner',
     'trusted_planners_json',
     'write_revoked_status_list',
+    'write_status_list',
 ]
 
 

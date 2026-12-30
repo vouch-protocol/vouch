@@ -124,13 +124,15 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
         'grant_too_long',
         'grant_expired',
         'grant_revoked',
+        'grant_live_before_revoke',
+        'grant_revoked_mid_session',
         'grant_unlisted_operator',
     ]
     failed = [c for c in summary['cases'] if not c['passed']]
     assert not failed, failed
     assert summary['passed']
-    assert summary['blackboxHead']['allowed'] == 2
-    assert summary['blackboxHead']['denied'] == 11
+    assert summary['blackboxHead']['allowed'] == 3
+    assert summary['blackboxHead']['denied'] == 12
 
     from vouch.profiles.robotics import verify_blackbox_chain
 
@@ -138,6 +140,10 @@ def test_gate_allows_the_valid_request_and_denies_the_rest(tmp_path):
         entries = [json.loads(line) for line in handle if line.strip()]
     allowed, denied = 'actuation_allowed', 'actuation_denied'
     assert [e['event'] for e in entries] == (
-        ['provenance_recorded', allowed] + [denied] * 5 + [allowed] + [denied] * 6
+        ['provenance_recorded', allowed]
+        + [denied] * 5
+        + [allowed]
+        + [denied] * 5
+        + [allowed, denied, denied]
     )
     assert verify_blackbox_chain(entries) == (True, None)

@@ -2587,7 +2587,7 @@
       "why": "Left for a later wave, as asked.",
       "count": {
         "core reason codes": 31,
-        "ROS 2 gate reasons in refusals.json": 13,
+        "ROS 2 gate reasons in refusals.json": 14,
         "robotics CoreError construction sites": 337,
         "vouch_robotics_* C functions returning {ok, reason}": "about 90"
       },
@@ -2635,6 +2635,7 @@
         "grant_widens_scope",
         "grant_revoked",
         "grant_status_invalid",
+        "grant_status_unreachable",
         "outside_grant",
         "request_predates_gate_start",
         "field_missing"

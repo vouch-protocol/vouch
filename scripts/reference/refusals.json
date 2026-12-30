@@ -839,6 +839,10 @@
     "meaning": "The grant's status list was found, but it is not signed by the grant's issuer or cannot be read.",
     "fix": "Sync the status list the operator signed into request.status_list_dir, or let the gate fetch it."
   },
+  "grant_status_unreachable": {
+    "meaning": "The grant's status list could not be reached and request.fail_closed_on_unreachable_status is true.",
+    "fix": "Sync the operator's status list into request.status_list_dir, restore network access to the status list URL, or set request.fail_closed_on_unreachable_status to false to rely on short grant lifetimes while offline."
+  },
   "outside_grant": {
     "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",
     "fix": "Keep the action inside every grant's limits and tasks, or ask the operator for a wider grant."
