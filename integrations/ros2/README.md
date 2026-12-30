@@ -486,6 +486,13 @@ limits) and passes it on to `vouch/motor_command` only when it fits. Send
 `{"supersede": true}` on stdin when the app gives ER 2 new text or speech, or
 reconnects: a call still waiting for approval is then dropped.
 
+Because `grip` needs a person's approval, the signed order also limits a
+hand-off step to what `navigate` may do: no force, and at most `navigate`'s
+speed. So a grip asked for through `run_instruction` is refused. Each motor
+command must carry `force_n` and `speed_mps`, and a command that leaves one out
+is dropped. Issue the bridge's grant with `needs_approval=["grip"]`, so the
+operator's signed grant itself says that a grip needs a person.
+
 Emergency stops arrive on `vouch/emergency_stop` and signed status lists on
 `vouch/status_list`. A stop from one of the `stopAuthorities` in the config
 halts every call and every motor command, including the commands of an order

@@ -22,6 +22,7 @@ Python guard and fails when any answer differs.
 
 import base64
 import copy
+import hashlib
 import inspect
 import json
 import logging
@@ -38,6 +39,8 @@ from vouch import Signer
 from vouch.crypto import multikey
 from vouch.integrations.gemini_robotics import (
     ROBOT_GRANT_TYPE,
+    check_motor_command,
+    current_robot_order,
     guard_robot_tools,
     issue_robot_grant,
     robot_tool,
@@ -242,8 +245,26 @@ def make_grants(parties: Dict[str, Party]) -> Dict[str, Any]:
         valid_seconds=TWENTY_YEARS,
         grant_id="urn:vouch:test:cell-stranger",
     )
+
+    def gating(tools: List[str], grant_id: str, limits: Any = LIMITS) -> Dict[str, Any]:
+        return issue_robot_grant(
+            op.signer,
+            robot=robot.did,
+            tools=GRANTED,
+            area=AREA,
+            limits=limits,
+            needs_approval=tools,
+            valid_seconds=TWENTY_YEARS,
+            grant_id=grant_id,
+        )
+
     return {
         "main": main,
+        "gatesGrip": gating(["grip"], "urn:vouch:test:cell-gates-grip"),
+        "gatesHandOff": gating(["run_instruction"], "urn:vouch:test:cell-gates-hand-off"),
+        "gatesDrive": gating(["drive"], "urn:vouch:test:cell-gates-drive"),
+        "speedOnly": gating([], "urn:vouch:test:cell-speed-only", {"maxSpeedMps": 0.5}),
+        "noLimits": gating([], "urn:vouch:test:cell-no-limits", None),
         "nearPeople": near_people,
         "areaEnded": ended,
         "areaForAnotherRobot": other,
@@ -301,13 +322,30 @@ def make_heartbeats(parties: Dict[str, Party]) -> Dict[str, Any]:
     }
 
 
-def step(name: str, args: Any, approval: str = "", call_id: str = "") -> Dict[str, Any]:
+def step(
+    name: str, args: Any, approval: str = "", call_id: str = "", motor: Any = None
+) -> Dict[str, Any]:
     s: Dict[str, Any] = {"call": {"name": name, "args": args}}
     if call_id:
         s["call"]["id"] = call_id
     if approval:
         s["approval"] = approval
+    if motor is not None:
+        s["motor"] = motor
     return s
+
+
+def command(force: Any, speed: Any, point: Any = None) -> Dict[str, Any]:
+    """A motor command the robot's controller checks against a hand-off order."""
+    return {
+        "point": point or [0.4, 0.5, 0.2],
+        "forceN": force,
+        "speedMps": speed,
+        "nearHumans": False,
+    }
+
+
+HAND_OFF_GRIP = {"instruction": "grip the red block with 15 N force"}
 
 
 CASES: List[Dict[str, Any]] = [
@@ -565,6 +603,17 @@ CASES: List[Dict[str, Any]] = [
         "steps": [step("move_arm", MOVE), step("move_arm", MOVE)],
     },
     {
+        "name": "a grip a person said no to is refused when handed to the controller",
+        "steps": [
+            step("grip", {"force_n": 15}, approval="reject"),
+            step(
+                "run_instruction",
+                HAND_OFF_GRIP,
+                motor=[command(15, 0), command(0, 0.4), command(0, 0.6)],
+            ),
+        ],
+    },
+    {
         "name": "an approval that comes after new speech does not move the robot",
         "steps": [
             step("grip", {"force_n": 10}, approval="supersede"),
@@ -574,8 +623,9 @@ CASES: List[Dict[str, Any]] = [
 ]
 
 
-def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
-    """A Python function with the tool's name and arguments; it answers '<name> ran'."""
+def make_tool(spec: Dict[str, Any], ran: List[Any], orders: Any = None) -> Any:
+    """A Python function with the tool's name and arguments; it answers '<name> ran'.
+    A hand-off tool keeps its signed order in ``orders``."""
     name = spec["name"]
     defaults = spec.get("defaults", {})
     params = [
@@ -590,6 +640,8 @@ def make_tool(spec: Dict[str, Any], ran: List[Any]) -> Any:
 
     def tool(**kwargs: Any) -> str:
         ran.append((name, kwargs))
+        if orders is not None:
+            orders.append(current_robot_order())
         return f"{name} ran"
 
     tool.__name__ = name
@@ -613,7 +665,8 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
     parties = {k: party_from(v) for k, v in vector["parties"].items()}
     person, stranger = parties["person"], parties["stranger"]
     ran: List[Any] = []
-    tools = [make_tool(spec, ran) for spec in vector["tools"]]
+    orders: List[Any] = []
+    tools = [make_tool(spec, ran, orders) for spec in vector["tools"]]
     kept: List[Any] = []
     mode = {"now": ""}
 
@@ -677,6 +730,19 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
             s["call"]["name"], copy.deepcopy(s["call"]["args"]), call_id=s["call"].get("id")
         )
         entry = rt.trail.entries[-1]
+        motor: List[Dict[str, Any]] = []
+        for c in s.get("motor", []):
+            # The robot's controller checks each motor command against the order.
+            checked = check_motor_command(
+                orders[-1] if len(ran) > before else None,
+                robot=parties["robot"].did,
+                trust=trust,
+                point=c["point"],
+                force_n=c["forceN"],
+                speed_mps=c["speedMps"],
+                near_humans=c["nearHumans"],
+            )
+            motor.append({"ok": checked.ok, "reasons": checked.reasons})
         if entry.decision == "already_done":
             # The time of the first run is the only part that changes from run to run.
             note = response["output"]["repeat"]
@@ -691,6 +757,233 @@ def play(vector: Dict[str, Any], case: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "hardwareCalled": len(ran) > before,
             }
         )
+        if "motor" in s:
+            order = orders[-1] if len(ran) > before else None
+            intent = (order or {}).get("credentialSubject", {}).get("intent", {})
+            out[-1]["handOffLimits"] = intent.get("handOffLimits")
+            out[-1]["motor"] = motor
+    return out
+
+
+#: Tool sets the guard is built with, and whether setup refuses them: a
+#: hand-off tool that needs no person must not be able to do what a tool
+#: that needs a person does.
+SETUPS: List[Dict[str, Any]] = [
+    {
+        "name": "a grip that reads its force is held apart by the hand-off limits",
+        "tools": ["move_arm", "grip", "open_gripper", "run_instruction"],
+    },
+    {
+        "name": "a tool that needs approval and uses no force or speed cannot be held apart",
+        "tools": ["move_arm", "unlock_door", "run_instruction"],
+    },
+    {
+        "name": "a tool that reads its force with no person means a grip cannot be held apart",
+        "tools": ["push", "grip", "run_instruction"],
+    },
+    {
+        "name": "a drive that reads its velocity means a speed cannot be held apart",
+        "tools": ["drive", "spin", "run_instruction"],
+    },
+    {
+        "name": "a second hand-off that needs approval cannot be held apart",
+        "tools": ["open_gripper", "run_task", "run_instruction"],
+    },
+    {
+        "name": "every hand-off that needs no approval is named",
+        "tools": ["unlock_door", "run_instruction", "run_other"],
+    },
+    {
+        "name": "a hand-off that needs approval needs no limits of its own",
+        "tools": ["unlock_door", "run_task"],
+    },
+    {
+        "name": "with no tool that needs approval nothing is narrowed",
+        "tools": ["push", "run_instruction"],
+    },
+    {
+        "name": "a grip beside a hand-off alone leaves the hand-off no force and no speed",
+        "tools": ["grip", "run_instruction"],
+    },
+    {
+        "name": "a fixed force above the work area counts as the work area's limit",
+        "tools": ["press", "spin", "run_instruction"],
+    },
+    {
+        "name": "a fixed force or speed below zero counts as zero",
+        "tools": ["nudge", "spin", "run_instruction"],
+    },
+    {
+        "name": "every free tool fixing its force gives a force limit the work area does not set",
+        "tools": ["move_arm", "grip", "run_instruction"],
+        "grant": "speedOnly",
+    },
+    {
+        "name": "a work area with no limits leaves only the force the free tools fix",
+        "tools": ["move_arm", "grip", "run_instruction"],
+        "grant": "noLimits",
+    },
+    {
+        "name": "a grant that gates a grip this guard does not have refuses its free hand-off",
+        "tools": ["move_arm", "open_gripper", "run_instruction"],
+        "grant": "gatesGrip",
+    },
+    {
+        "name": "a grant that gates a drive this guard does not have refuses its free hand-off",
+        "tools": ["move_arm", "open_gripper", "run_instruction"],
+        "grant": "gatesDrive",
+    },
+    {
+        "name": "a tool the grant gates needs approval whatever its own definition says",
+        "tools": ["drive", "run_instruction"],
+        "grant": "gatesDrive",
+    },
+    {
+        "name": "a grant that gates the hand-off leaves it unnarrowed",
+        "tools": ["move_arm", "open_gripper", "run_instruction"],
+        "grant": "gatesHandOff",
+    },
+]
+
+#: The extra tools the setups use, beside the vector's own.
+SETUP_TOOLS = [
+    {
+        "name": "unlock_door",
+        "parameters": {},
+        "robotTool": {"force": 0, "speed": 0, "needsApproval": True},
+    },
+    {
+        "name": "push",
+        "parameters": {"force_n": "number"},
+        "robotTool": {"speed": 0},
+    },
+    {
+        "name": "spin",
+        "parameters": {"speed_mps": "number"},
+        "robotTool": {"force": 0, "needsApproval": True},
+    },
+    {
+        "name": "run_task",
+        "parameters": {"instruction": "string"},
+        "robotTool": {"instruction": "instruction", "needsApproval": True},
+    },
+    {
+        "name": "run_other",
+        "parameters": {"instruction": "string"},
+        "robotTool": {"instruction": "instruction"},
+    },
+    {
+        "name": "press",
+        "parameters": {},
+        "robotTool": {"force": 30, "speed": 0},
+    },
+    {
+        "name": "nudge",
+        "parameters": {},
+        "robotTool": {"force": -5, "speed": -1},
+    },
+]
+
+
+def play_setup(vector: Dict[str, Any], setup: Dict[str, Any]) -> Dict[str, Any]:
+    """Whether the Python guard builds with the setup's tools, the hand-off
+    tools the refusal names (it says to mark them as needing approval), and the
+    limits a hand-off tool that runs with no person's approval signs into its
+    orders (None when it is refused or not narrowed)."""
+    parties = {k: party_from(v) for k, v in vector["parties"].items()}
+    person = parties["person"]
+    every = {t["name"]: t for t in vector["tools"] + vector["setupTools"]}
+    try:
+        rt = guard_robot_tools(
+            [make_tool(every[n], []) for n in setup["tools"]],
+            robot=parties["robot"].signer,
+            grant=vector["grants"][setup.get("grant", "main")],
+            trust={parties["operator"].did: parties["operator"].public_jwk},
+            where=lambda: [0.5, 0.5, 0.5],
+            approve=lambda request: None,
+            approvers={person.did: person.public_jwk},
+        )
+    except ValueError as exc:
+        named = re.search(r"so mark (.+?) needs_approval=True", str(exc))
+        if named is None:
+            raise
+        return {"refused": True, "mark": named.group(1).split(", "), "handOffLimits": None}
+    return {"refused": False, "mark": [], "handOffLimits": rt._hand_off_limits}
+
+
+#: Orders the robot itself signed for run_instruction, played through the
+#: robot's controller: the grant they are under and the handOffLimits they
+#: carry ("absent": none).
+ORDERS: List[Dict[str, Any]] = [
+    {"name": "limits that are null refuse every command", "limits": None},
+    {"name": "limits that are text refuse every command", "limits": "none"},
+    {"name": "limits that set nothing refuse every command", "limits": {}},
+    {"name": "a limit below zero refuses every command", "limits": {"maxForceN": -1}},
+    {"name": "an unknown limit refuses every command", "limits": {"maxForceN": 0, "pushes": 1}},
+    {"name": "a grant with no approval list needs no limits", "limits": "absent"},
+    {
+        "name": "a grant that gates a grip refuses an order with no limits",
+        "limits": "absent",
+        "grant": "gatesGrip",
+    },
+    {
+        "name": "a grant that gates a grip holds an order to its limits",
+        "limits": {"maxForceN": 0, "maxSpeedMps": 0.5},
+        "grant": "gatesGrip",
+    },
+    {
+        "name": "a grant that gates the hand-off needs no limits on it",
+        "limits": "absent",
+        "grant": "gatesHandOff",
+    },
+]
+
+#: The motor commands each order is checked with.
+ORDER_COMMANDS = [command(0, 0.1), command(15, 0)]
+
+
+def make_order(vector: Dict[str, Any], spec: Dict[str, Any]) -> Dict[str, Any]:
+    """An order for run_instruction the robot signs itself, holding for as
+    long as its grant."""
+    from vouch.autosign import sign_intent
+
+    robot = party_from(vector["parties"]["robot"])
+    grant = vector["grants"][spec.get("grant", "main")]
+    extra: Dict[str, Any] = {
+        "argumentsSha256": hashlib.sha256(b"vector").hexdigest(),
+        "callId": "call-" + re.sub(r"[^a-z]+", "-", spec["name"]),
+        "instruction": "grip the red block with 15 N force",
+        "areaGrant": grant["areaGrant"],
+    }
+    if spec["limits"] != "absent":
+        extra["handOffLimits"] = spec["limits"]
+    return sign_intent(
+        "run_instruction",
+        target=robot.did,
+        resource=grant["toolGrant"]["credentialSubject"]["intent"]["resource"],
+        signer=robot.signer,
+        parent_credential=grant["toolGrant"],
+        publish=False,
+        extra=extra,
+        valid_seconds=TWENTY_YEARS,
+    )
+
+
+def play_order(vector: Dict[str, Any], played: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """What the robot's controller answers for each of the order's commands."""
+    operator = party_from(vector["parties"]["operator"])
+    out = []
+    for c in played["commands"]:
+        checked = check_motor_command(
+            played["order"],
+            robot=party_from(vector["parties"]["robot"]).did,
+            trust={operator.did: operator.public_jwk},
+            point=c["point"],
+            force_n=c["forceN"],
+            speed_mps=c["speedMps"],
+            near_humans=c["nearHumans"],
+        )
+        out.append({"ok": checked.ok, "reasons": checked.reasons})
     return out
 
 
@@ -738,23 +1031,47 @@ def build() -> Dict[str, Any]:
             "no fetch is given); 'resolve' is what the image-point resolver returns ('nan': a "
             "point whose first number is NaN; left out: no resolver); 'repeatWindow' is the "
             "repeat window in seconds. A call's 'id' is its function call id; in a repeat answer the "
-            "time of the first run is written as <time>."
+            "time of the first run is written as <time>. A step's 'motor' lists motor commands the "
+            "robot's controller checks against the step's hand-off order (no order: the call did "
+            "not run), with the robot and the trust of the case; its expect holds the order's "
+            "'handOffLimits' (null when it has none) and each command's ok and reasons. "
+            "'setups' are tool sets (named from 'tools' and 'setupTools') the guard is built with "
+            "under the grant 'grant' names (default main), with where, approve and the person as "
+            "approver given; 'refused' says setup refuses them, 'mark' names the hand-off tools "
+            "the refusal says to mark as needing approval, and 'handOffLimits' is what a hand-off "
+            "tool that needs no approval signs into its orders (null when refused or not "
+            "narrowed). 'orders' are orders for run_instruction the robot signed itself; each "
+            "of its 'commands' is checked by the robot's controller against the order, with "
+            "the robot as robot and the operator as the only trusted issuer, and 'expect' "
+            "holds each command's ok and reasons."
         ),
-        "version": "2.0",
+        "version": "2.2",
         "parties": {k: p.saved() for k, p in parties.items()},
         "grantType": ROBOT_GRANT_TYPE,
         "tools": TOOLS,
+        "setupTools": SETUP_TOOLS,
         "grants": make_grants(parties),
         "statusLists": make_status_lists(parties),
         "stops": make_stops(parties),
         "heartbeats": make_heartbeats(parties),
         "cases": [],
+        "setups": [],
+        "orders": [],
     }
     for case in CASES:
         played = copy.deepcopy(case)
         for s, got in zip(played["steps"], play(vector, case)):
             s["expect"] = got
         vector["cases"].append(played)
+    for setup in SETUPS:
+        vector["setups"].append({**setup, "expect": play_setup(vector, setup)})
+    for spec in ORDERS:
+        played = {
+            "name": spec["name"],
+            "order": make_order(vector, spec),
+            "commands": ORDER_COMMANDS,
+        }
+        vector["orders"].append({**played, "expect": play_order(vector, played)})
     return vector
 
 
@@ -772,6 +1089,14 @@ def main() -> None:
             if got != want:
                 bad += 1
                 print(f"differs: {case['name']}\n  want {want}\n  got  {got}")
+        for setup in vector["setups"]:
+            if play_setup(vector, setup) != setup["expect"]:
+                bad += 1
+                print(f"differs: {setup['name']}")
+        for played in vector["orders"]:
+            if play_order(vector, played) != played["expect"]:
+                bad += 1
+                print(f"differs: {played['name']}")
         if json.loads(DECLARATIONS.read_text(encoding="utf-8")) != declarations():
             bad += 1
             print("differs: the function declarations")

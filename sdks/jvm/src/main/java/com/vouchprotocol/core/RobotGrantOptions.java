@@ -12,6 +12,7 @@ public final class RobotGrantOptions {
     private Duration valid = Duration.ZERO;
     private Map<String, ?> limits;
     private Map<String, ?> rate;
+    private List<String> needsApproval = List.of();
     private String resource;
     private String grantId;
 
@@ -84,6 +85,20 @@ public final class RobotGrantOptions {
     }
 
     /**
+     * The tools that need a person's approval, for example {@code ["grip"]}.
+     * Every guard under the grant asks a person before they run, and a step
+     * handed to the robot's controller may then do only what the other tools
+     * may do.
+     *
+     * @param value the tool names
+     * @return these options
+     */
+    public RobotGrantOptions needsApproval(List<String> value) {
+        needsApproval = value == null ? List.of() : List.copyOf(value);
+        return this;
+    }
+
+    /**
      * The resource. Left out, {@code robot/<robot DID>}.
      *
      * @param value the resource
@@ -127,6 +142,10 @@ public final class RobotGrantOptions {
 
     Map<String, ?> rate() {
         return rate;
+    }
+
+    List<String> needsApproval() {
+        return needsApproval;
     }
 
     String resource() {

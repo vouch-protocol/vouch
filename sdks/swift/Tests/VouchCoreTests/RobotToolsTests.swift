@@ -123,11 +123,33 @@ final class RobotToolsTests: XCTestCase {
         }
     }
 
-    private func vectorTools(_ ran: RanLog) -> [RobotTool] {
-        items(v["tools"]).map { spec in
+    /// The signed orders the tools ran under, one per call (nil for a tool
+    /// that is not a hand-off).
+    final class Orders: @unchecked Sendable {
+        private let lock = NSLock()
+        private var kept: [String?] = []
+        func add(_ order: String?) {
+            lock.lock()
+            kept.append(order)
+            lock.unlock()
+        }
+        var all: [String?] {
+            lock.lock()
+            defer { lock.unlock() }
+            return kept
+        }
+    }
+
+    private func vectorTools(_ ran: RanLog) -> [RobotTool] { toolsKeeping(items(v["tools"]), ran, nil) }
+
+    /// The tools, each answering "<name> ran". Every call's signed order goes
+    /// into orders.
+    private func toolsKeeping(_ specs: [Json], _ ran: RanLog, _ orders: Orders?) -> [RobotTool] {
+        specs.map { spec in
             let name = spec["name"]?.string ?? ""
-            return RobotTool(spec: spec.text) { _ in
+            return RobotTool(spec: spec.text) { call in
                 ran.add(name)
+                orders?.add(call.order)
                 return name + " ran"
             }
         }
@@ -138,6 +160,21 @@ final class RobotToolsTests: XCTestCase {
     private func timeFree(_ note: String) -> String {
         let start = "already done at ".count
         return String(note.prefix(start)) + "<time>" + String(note.dropFirst(start + 20))
+    }
+
+    /// A motor command as the vector writes it: point, forceN, speedMps and
+    /// nearHumans (each but point may be left out).
+    private func vectorMotorCommand(_ m: Json) -> MotorCommand {
+        var command = MotorCommand(point: numbers(m["point"]))
+        command.forceN = double(m["forceN"])
+        command.speedMps = double(m["speedMps"])
+        if case .bool(let yes)? = m["nearHumans"] { command.nearHumans = yes }
+        return command
+    }
+
+    /// What the controller answered, as the vector writes it.
+    private func checkedJson(_ got: MotorCheck) -> Json {
+        object([("ok", .bool(got.ok)), ("reasons", .array(got.reasons.map(Json.string)))])
     }
 
     private var mainGrant: Json { at(v, "grants", "main") }
@@ -160,6 +197,7 @@ final class RobotToolsTests: XCTestCase {
         let person = try vectorParty("person")
         let stranger = try vectorParty("stranger")
         let ran = RanLog()
+        let orders = Orders()
         let trust = trustOf(operatorParty)
         let state = CaseState()
 
@@ -224,8 +262,9 @@ final class RobotToolsTests: XCTestCase {
             return made
         }
         let grantName = c["grant"]?.string ?? "main"
-        let tools = try RobotTools(tools: vectorTools(ran), robotDid: robot.did, robotSeed: robot.seed,
-                                   grant: at(v, "grants", grantName).text, trust: trust, options: opts)
+        let tools = try RobotTools(tools: toolsKeeping(items(v["tools"]), ran, orders), robotDid: robot.did,
+                                   robotSeed: robot.seed, grant: at(v, "grants", grantName).text, trust: trust,
+                                   options: opts)
         state.tools = tools
 
         var out: [Json] = []
@@ -242,17 +281,30 @@ final class RobotToolsTests: XCTestCase {
                let note = output["repeat"]?.string {
                 response = response.with("output", output.with("repeat", .string(timeFree(note))))
             }
-            out.append(object([("decision", entry["decision"] ?? .null),
-                               ("reasons", at(entry, "metadata", "reasons")),
-                               ("response", response),
-                               ("hardwareCalled", .bool(ran.count > before))]))
+            let called = ran.count > before
+            var answer = object([("decision", entry["decision"] ?? .null),
+                                 ("reasons", at(entry, "metadata", "reasons")),
+                                 ("response", response),
+                                 ("hardwareCalled", .bool(called))])
+            if let commands = step["motor"] {
+                // The robot's controller checks each motor command against the order.
+                let order = called ? (orders.all.last ?? nil) : nil
+                var checked: [Json] = []
+                for m in items(commands) {
+                    checked.append(checkedJson(try VouchRobotics.checkMotorCommand(
+                        order: order ?? "null", robotDid: robot.did, trust: trust, command: vectorMotorCommand(m))))
+                }
+                let limits = at(order.map(parse), "credentialSubject", "intent", "handOffLimits")
+                answer = answer.with("handOffLimits", limits).with("motor", .array(checked))
+            }
+            out.append(answer)
         }
         return .array(out)
     }
 
     func testPlayEverySharedCase() throws {
         let cases = items(v["cases"])
-        XCTAssertEqual(cases.count, 52)
+        XCTAssertEqual(cases.count, 53)
         var differ: [String] = []
         for c in cases {
             let want = Json.array(items(c["steps"]).map { $0["expect"] ?? .null })
@@ -262,6 +314,143 @@ final class RobotToolsTests: XCTestCase {
             }
         }
         XCTAssert(differ.isEmpty, "\(differ.count) cases differ:\n" + differ.joined(separator: "\n"))
+    }
+
+    /// The vector's tool (or setup tool) with this name.
+    private func vectorTool(_ name: String) throws -> Json {
+        try XCTUnwrap((items(v["tools"]) + items(v["setupTools"])).first { $0["name"]?.string == name }, name)
+    }
+
+    /// A guard on grant with the tools in specs, a place, an approver and an
+    /// approve function that answers nothing.
+    private func setupGuard(_ grant: Json, _ specs: [Json], _ orders: Orders) throws -> RobotTools {
+        let robot = try vectorParty("robot")
+        var opts = RobotToolsOptions()
+        opts.where = { [0.5, 0.5, 0.5] }
+        opts.approvers = trustOf(try vectorParty("person"))
+        opts.approve = { _ in nil }
+        return try RobotTools(tools: toolsKeeping(specs, RanLog(), orders), robotDid: robot.did, robotSeed: robot.seed,
+                              grant: grant.text, trust: try operatorTrust(), options: opts)
+    }
+
+    /// The words of an error from the core.
+    private func words(_ error: Error) -> String {
+        if let core = error as? VouchError, case .Core(let message) = core { return message }
+        return "\(error)"
+    }
+
+    /// The tool names a refusal asks to mark as needing approval.
+    private func markNamed(_ words: String) -> [String] {
+        guard let start = words.range(of: "so mark "), let end = words.range(of: " needsApproval: true"),
+              start.upperBound <= end.lowerBound else {
+            XCTFail("no tools to mark in: \(words)")
+            return []
+        }
+        return words[start.upperBound..<end.lowerBound].components(separatedBy: ", ")
+    }
+
+    /// The limits the guard's hand-off tools that need no approval sign into
+    /// their orders: what the order of the first hand-off call that runs
+    /// carries (null when none runs or it carries none). A hand-off that needs
+    /// approval is refused here, since nobody approves.
+    private func handOffLimits(_ tools: RobotTools, _ specs: [Json], _ orders: Orders) -> Json {
+        for spec in specs where at(spec, "robotTool", "instruction").string != nil {
+            _ = tools.call(spec["name"]?.string ?? "", arguments: #"{"instruction": "wave"}"#)
+            if let order = orders.all.last ?? nil {
+                return at(parse(order), "credentialSubject", "intent", "handOffLimits")
+            }
+        }
+        return .null
+    }
+
+    func testGuardBuildsOrRefusesEverySharedSetup() throws {
+        let setups = items(v["setups"])
+        XCTAssertEqual(setups.count, 17)
+        for setup in setups {
+            let specs = try items(setup["tools"]).compactMap(\.string).map(vectorTool)
+            let grant = at(v, "grants", setup["grant"]?.string ?? "main")
+            let orders = Orders()
+            let got: Json
+            do {
+                let tools = try setupGuard(grant, specs, orders)
+                got = object([("refused", .bool(false)), ("mark", .array([])),
+                              ("handOffLimits", handOffLimits(tools, specs, orders))])
+            } catch {
+                got = object([("refused", .bool(true)), ("mark", .array(markNamed(words(error)).map(Json.string))),
+                              ("handOffLimits", .null)])
+            }
+            XCTAssert(same(got, setup["expect"]),
+                      "\(setup["name"]?.string ?? ""): want \(setup["expect"]?.text ?? ""), got \(got.text)")
+        }
+    }
+
+    func testControllerChecksEverySharedOrder() throws {
+        let robot = try vectorParty("robot")
+        let trust = try operatorTrust()
+        let orders = items(v["orders"])
+        XCTAssertEqual(orders.count, 9)
+        for played in orders {
+            let got = Json.array(try items(played["commands"]).map { c in
+                checkedJson(try VouchRobotics.checkMotorCommand(order: at(played, "order").text, robotDid: robot.did,
+                                                                trust: trust, command: vectorMotorCommand(c)))
+            })
+            XCTAssert(same(got, played["expect"]),
+                      "\(played["name"]?.string ?? ""): want \(played["expect"]?.text ?? ""), got \(got.text)")
+        }
+    }
+
+    func testGrantNamingAGripGatesItAndNarrowsTheHandOff() throws {
+        let op = try vectorParty("operator")
+        let robot = try vectorParty("robot")
+        func gating(_ gated: [String]) throws -> String {
+            var options = RobotGrantOptions(robot: robot.did, tools: ["move_arm", "grip", "open_gripper", "run_instruction"],
+                                            area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+            options.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+            options.needsApproval = gated
+            return try VouchRobotics.issueRobotGrant(operatorDid: op.did, operatorSeed: op.seed, options: options)
+        }
+        let grant = try gating(["grip"])
+        // A guard without the grip cannot tell what the grant's grip does.
+        var bare = RobotToolsOptions()
+        bare.where = { [0.5, 0.5, 0.5] }
+        let without = try ["move_arm", "open_gripper", "run_instruction"].map(vectorTool)
+        XCTAssertThrowsError(try RobotTools(tools: toolsKeeping(without, RanLog(), nil), robotDid: robot.did,
+                                            robotSeed: robot.seed, grant: grant, trust: try operatorTrust(),
+                                            options: bare)) { error in
+            XCTAssert(words(error).contains("so mark run_instruction needsApproval: true"), words(error))
+        }
+        // A grip whose own definition asks no person: the grant gates it.
+        let grip = try vectorTool("grip")
+        let freeGrip = Json.object(try XCTUnwrap(grip.members).map { (member: Json.Member) -> Json.Member in
+            guard member.name == "robotTool", let inner = member.value.members else { return member }
+            return Json.Member(member.name, .object(inner.filter { $0.name != "needsApproval" }))
+        })
+        let specs = [try vectorTool("move_arm"), freeGrip, try vectorTool("open_gripper"), try vectorTool("run_instruction")]
+        let ran = RanLog()
+        let orders = Orders()
+        var opts = RobotToolsOptions()
+        opts.where = { [0.5, 0.5, 0.5] }
+        opts.approvers = trustOf(try vectorParty("person"))
+        opts.approve = { _ in nil }
+        let tools = try RobotTools(tools: toolsKeeping(specs, ran, orders), robotDid: robot.did,
+                                   robotSeed: robot.seed, grant: grant, trust: try operatorTrust(), options: opts)
+        let gripped = parse(tools.call("grip", arguments: #"{"force_n": 15}"#))
+        XCTAssertNotNil(gripped["error"]?.string, gripped.text)
+        XCTAssertEqual(ran.count, 0)
+        XCTAssertEqual(output(tools.call("run_instruction", arguments: #"{"instruction": "wave"}"#)), "run_instruction ran")
+        XCTAssertEqual(orders.all.count, 1)
+        let order = try XCTUnwrap(orders.all.first ?? nil)
+        let limits = at(parse(order), "credentialSubject", "intent", "handOffLimits")
+        XCTAssert(same(limits, parse(#"{"maxForceN": 0, "maxSpeedMps": 0.5}"#)), limits.text)
+        var command = MotorCommand(point: [0.5, 0.5, 0.5])
+        command.forceN = 15
+        command.speedMps = 0
+        command.nearHumans = false
+        let checked = try VouchRobotics.checkMotorCommand(order: order, robotDid: robot.did, trust: try operatorTrust(),
+                                                          command: command)
+        XCTAssertFalse(checked.ok)
+        XCTAssertEqual(checked.reasons, ["over_limits", "hand_off_limits: force_exceeded: 15N > 0N"])
+        XCTAssertThrowsError(try gating(["open_door"]))
     }
 
     // MARK: Adversarial
@@ -401,14 +590,42 @@ final class RobotToolsTests: XCTestCase {
         XCTAssertEqual(output(guarded.call("run_instruction", arguments: #"{"instruction": "pick up the cup"}"#)),
                        "handed over")
         let signed = try XCTUnwrap(order)
+        // grip needs a person and the tools that run without one use no force,
+        // so a command handed to the controller uses none either.
         var inside = MotorCommand(point: [0.5, 0.5, 0.5])
-        inside.forceN = 5
+        inside.forceN = 0
         inside.speedMps = 0.2
         inside.nearHumans = false
         let trust = try operatorTrust()
         let ok = try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust, command: inside)
         XCTAssert(ok.ok, "\(ok)")
         XCTAssertEqual(ok.instruction, "pick up the cup")
+        let limits = at(parse(signed), "credentialSubject", "intent", "handOffLimits")
+        XCTAssertEqual(double(limits["maxForceN"]), 0)
+        XCTAssertEqual(double(limits["maxSpeedMps"]), 0.5)
+        var grip = inside
+        grip.forceN = 15
+        grip.speedMps = 0
+        XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
+                                                           command: grip).reasons,
+                       ["over_limits", "hand_off_limits: force_exceeded: 15N > 0N"])
+        // A command that does not say its force, or whose force is not a number: refused.
+        var unsaid = inside
+        unsaid.forceN = nil
+        XCTAssertFalse(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
+                                                           command: unsaid).ok)
+        var notANumberForce = inside
+        notANumberForce.forceN = Double.nan
+        XCTAssertFalse(try VouchRobotics.checkMotorCommand(order: signed, robotDid: robot.did, trust: trust,
+                                                           command: notANumberForce).ok)
+        // The limits taken out of the order, or raised: the order no longer holds.
+        let intent = at(parse(signed), "credentialSubject", "intent")
+        let removed = Json.object((intent.members ?? []).filter { $0.name != "handOffLimits" })
+        for changed in [removed, intent.with("handOffLimits", parse(#"{"maxForceN": 20}"#))] {
+            let widened = with(parse(signed), ["credentialSubject", "intent"], changed).text
+            XCTAssertEqual(try VouchRobotics.checkMotorCommand(order: widened, robotDid: robot.did, trust: trust,
+                                                               command: grip).reasons, ["order_not_verified"])
+        }
         // A did:key robot with another key given: refused.
         var otherKey = inside
         otherKey.robotKey = try XCTUnwrap(Data(base64Encoded: try vectorParty("stranger").pub))
@@ -572,7 +789,7 @@ final class RobotToolsTests: XCTestCase {
                        "handed over")
         let signed = try XCTUnwrap(order)
         var command = MotorCommand(point: [0.5, 0.5, 0.5])
-        command.forceN = 5
+        command.forceN = 0
         command.speedMps = 0.2
         command.nearHumans = false
         command.robotKey = try XCTUnwrap(Data(base64Encoded: robot.pub))

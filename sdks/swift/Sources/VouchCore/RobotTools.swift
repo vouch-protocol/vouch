@@ -794,6 +794,10 @@ public struct RobotGrantOptions {
     public var limits: String?
     /// The call rate, JSON, for example {"limit": 30, "window": "PT1M"}; nil leaves it out.
     public var rate: String?
+    /// The tools that need a person's approval, for example ["grip"]. Every
+    /// guard under the grant asks a person before they run, and a step handed
+    /// to the robot's controller may then do only what the other tools may do.
+    public var needsApproval: [String] = []
     /// The resource (robot/<robot DID> when not given).
     public var resource: String?
     /// The work area's grant id (a fresh urn:uuid when not given).
@@ -880,6 +884,7 @@ extension VouchRobotics {
             guard let read = try? JsonReader.read(value) else { throw RequestRefused(description: "the \(name) must be JSON") }
             request.append(Member(name, read))
         }
+        if !options.needsApproval.isEmpty { request.append(Member("needsApproval", texts(options.needsApproval))) }
         if let resource = options.resource { request.append(Member("resource", .string(resource))) }
         if let grantId = options.grantId { request.append(Member("grantId", .string(grantId))) }
         return try signedRobotRules(request, who: "operator", did: operatorDid, seed: operatorSeed).text
@@ -890,7 +895,12 @@ extension VouchRobotics {
     /// order signed by `robotDid` under a grant from someone in `trust` and
     /// holding now, no revocation (`statusLists` fetches a list by URL; nil
     /// fetches none), the point inside the signed work area and the force,
-    /// speed, people-near flag and zone inside the signed limits.
+    /// speed, people-near flag and zone inside the signed limits. When the
+    /// order carries handOffLimits (another tool needs a person's approval),
+    /// the command must fit them too, and those reasons start with
+    /// "hand_off_limits: ". A hand-off order with no such limits, under a grant
+    /// that names tools needing approval, is refused as order_not_verified,
+    /// unless its own tool is on that list.
     public static func checkMotorCommand(order: String, robotDid: String, trust: [String: String],
                                          command: MotorCommand,
                                          statusLists: ((String) throws -> String?)? = nil) throws -> MotorCheck {

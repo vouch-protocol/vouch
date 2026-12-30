@@ -1098,6 +1098,10 @@ struct RobotGrantOptions {
   Json limits;
   // The call rate, for example {"limit": 30, "window": "PT1M"}; null leaves it out.
   Json rate;
+  // The tools that need a person's approval, for example ["grip"]. Every
+  // guard under the grant asks a person before they run, and a step handed
+  // to the robot's controller may then do only what the other tools may do.
+  std::vector<std::string> needs_approval;
   // The resource (empty is robot/<robot DID>).
   std::string resource;
   // The work area's grant id (empty is a fresh urn:uuid).
@@ -1123,6 +1127,9 @@ inline Json issue_robot_grant(const std::string& operator_did, const std::string
   request.set("nowMs", Json::integer(robot_detail::unix_ms(std::chrono::system_clock::now())));
   if (!options.limits.is_null()) request.set("limits", options.limits);
   if (!options.rate.is_null()) request.set("rate", options.rate);
+  if (!options.needs_approval.empty()) {
+    request.set("needsApproval", robot_detail::text_list(options.needs_approval));
+  }
   if (!options.resource.empty()) request.set("resource", Json::text(options.resource));
   if (!options.grant_id.empty()) request.set("grantId", Json::text(options.grant_id));
   return robot_detail::signing_rules(request, "operator", operator_did, operator_seed_b64);
@@ -1165,8 +1172,12 @@ struct MotorCheck {
 // robot_did under a grant from someone in trust and holding now, no
 // revocation (status_lists fetches a list by URL; when not given it fetches
 // none), the point inside the signed work area and the force, speed,
-// people-near flag and zone inside the signed limits. Throws VouchError when
-// the core cannot read the request.
+// people-near flag and zone inside the signed limits. When the order carries
+// handOffLimits (another tool needs a person's approval), the command must
+// fit them too, and those reasons start with "hand_off_limits: ". A hand-off
+// order with no such limits, under a grant that names tools needing approval,
+// is refused as order_not_verified, unless its own tool is on that list.
+// Throws VouchError when the core cannot read the request.
 inline MotorCheck check_motor_command(const Json& order, const std::string& robot_did, const Json& trust,
                                       const MotorCommand& command,
                                       const std::function<Json(const std::string& url)>& status_lists = nullptr) {

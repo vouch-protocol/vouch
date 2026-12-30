@@ -104,16 +104,59 @@ class RobotToolsTest {
     }
 
     private static List<RobotTool> vectorTools(Map<String, Object> v, RanLog ran) {
+        return toolsKeeping(list(v.get("tools")), ran, null);
+    }
+
+    /**
+     * The tools, each answering "<name> ran". Every call's signed order (a
+     * hand-off tool has one, the others none) goes into {@code orders}.
+     */
+    private static List<RobotTool> toolsKeeping(List<Object> specs, RanLog ran, List<Map<String, Object>> orders) {
         List<RobotTool> tools = new ArrayList<>();
-        for (Object s : list(v.get("tools"))) {
+        for (Object s : specs) {
             Map<String, Object> spec = map(s);
             String name = (String) spec.get("name");
             tools.add(new RobotTool(spec, call -> {
                 ran.add(name);
+                if (orders != null) {
+                    synchronized (orders) {
+                        orders.add(call.order());
+                    }
+                }
                 return name + " ran";
             }));
         }
         return tools;
+    }
+
+    /** Numbers compared as numbers: Python writes 0 and 0.0 differently. */
+    private static boolean same(Object a, Object b) {
+        if (a instanceof Number x && b instanceof Number y) {
+            return x.doubleValue() == y.doubleValue();
+        }
+        if (a instanceof Map<?, ?> x && b instanceof Map<?, ?> y) {
+            if (x.size() != y.size()) {
+                return false;
+            }
+            for (Map.Entry<?, ?> e : x.entrySet()) {
+                if (!y.containsKey(e.getKey()) || !same(e.getValue(), y.get(e.getKey()))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof List<?> x && b instanceof List<?> y) {
+            if (x.size() != y.size()) {
+                return false;
+            }
+            for (int i = 0; i < x.size(); i++) {
+                if (!same(x.get(i), y.get(i))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return java.util.Objects.equals(a, b);
     }
 
     private static double[] numbers(Object v) {
@@ -130,6 +173,18 @@ class RobotToolsTest {
         return note.substring(0, start) + "<time>" + note.substring(start + 20);
     }
 
+    /**
+     * A motor command as the vector writes it: point, forceN, speedMps and
+     * nearHumans (each but point may be left out).
+     */
+    private static MotorCommand vectorMotorCommand(Object m) {
+        Map<String, Object> c = map(m);
+        return new MotorCommand().point(numbers(c.get("point")))
+                .forceN(c.get("forceN") instanceof Number f ? f.doubleValue() : null)
+                .speedMps(c.get("speedMps") instanceof Number sp ? sp.doubleValue() : null)
+                .nearHumans(c.get("nearHumans") instanceof Boolean nb ? nb : null);
+    }
+
     /** Every step's answer, from the Java guard. */
     private static List<Object> playCase(Map<String, Object> v, Map<String, Object> c) {
         Party operator = vectorParty(v, "operator");
@@ -137,6 +192,7 @@ class RobotToolsTest {
         Party person = vectorParty(v, "person");
         Party stranger = vectorParty(v, "stranger");
         RanLog ran = new RanLog();
+        List<Map<String, Object>> orders = new ArrayList<>();
         Map<String, Object> trust = obj(operator.did(), operator.pub());
         AtomicReference<String> mode = new AtomicReference<>("");
         AtomicReference<Object> kept = new AtomicReference<>();
@@ -209,7 +265,7 @@ class RobotToolsTest {
         });
         String grantName = c.get("grant") instanceof String g ? g : "main";
         Map<String, Object> grant = map(map(v.get("grants")).get(grantName));
-        guard.set(new RobotTools(vectorTools(v, ran), robot.did(), robot.seed(), grant, trust, opts));
+        guard.set(new RobotTools(toolsKeeping(list(v.get("tools")), ran, orders), robot.did(), robot.seed(), grant, trust, opts));
 
         List<Object> out = new ArrayList<>();
         for (Object s : list(c.get("steps"))) {
@@ -227,8 +283,31 @@ class RobotToolsTest {
                 response.put("output", output);
             }
             Map<String, Object> metadata = entry.get("metadata") instanceof Map<?, ?> m ? map(m) : Map.of();
-            out.add(obj("decision", entry.get("decision"), "reasons", metadata.get("reasons"),
-                    "response", response, "hardwareCalled", ran.count() > before));
+            boolean called = ran.count() > before;
+            Map<String, Object> answer = obj("decision", entry.get("decision"), "reasons", metadata.get("reasons"),
+                    "response", response, "hardwareCalled", called);
+            if (step.get("motor") instanceof List<?> commands) {
+                // The robot's controller checks each motor command against the order.
+                Map<String, Object> order = null;
+                synchronized (orders) {
+                    if (called && !orders.isEmpty()) {
+                        order = orders.get(orders.size() - 1);
+                    }
+                }
+                List<Object> checked = new ArrayList<>();
+                for (Object m : commands) {
+                    MotorCheck got = RobotTools.checkMotorCommand(order, robot.did(), trust, vectorMotorCommand(m));
+                    checked.add(obj("ok", got.ok(), "reasons", got.reasons()));
+                }
+                Object limits = null;
+                if (order != null && order.get("credentialSubject") instanceof Map<?, ?> cs
+                        && cs.get("intent") instanceof Map<?, ?> intent) {
+                    limits = intent.get("handOffLimits");
+                }
+                answer.put("handOffLimits", limits);
+                answer.put("motor", checked);
+            }
+            out.add(answer);
         }
         return out;
     }
@@ -242,7 +321,7 @@ class RobotToolsTest {
     void playsEverySharedCase() throws Exception {
         Map<String, Object> v = vector();
         List<Object> cases = list(v.get("cases"));
-        assertEquals(52, cases.size());
+        assertEquals(53, cases.size());
         List<String> differ = new ArrayList<>();
         for (Object cv : cases) {
             Map<String, Object> c = map(cv);
@@ -251,12 +330,157 @@ class RobotToolsTest {
             for (Object s : list(c.get("steps"))) {
                 want.add(map(s).get("expect"));
             }
-            if (!got.equals(sameJson(want))) {
+            if (!same(got, sameJson(want))) {
                 differ.add(c.get("name") + "\n  want " + GuardNative.write(RobotTools.plain(want))
                         + "\n  got  " + GuardNative.write(got));
             }
         }
         assertTrue(differ.isEmpty(), differ.size() + " cases differ:\n" + String.join("\n", differ));
+    }
+
+    /** The vector's tool (or setup tool) with this name. */
+    private static Map<String, Object> vectorTool(Map<String, Object> v, String name) {
+        List<Object> every = new ArrayList<>(list(v.get("tools")));
+        every.addAll(list(v.get("setupTools")));
+        return map(every.stream().filter(t -> name.equals(map(t).get("name"))).findFirst().orElseThrow());
+    }
+
+    /**
+     * A guard on {@code grant} with the tools in {@code specs}, a place, an
+     * approver and an approve function that answers nothing.
+     */
+    private static RobotTools setupGuard(Map<String, Object> v, Map<String, Object> grant, List<Object> specs,
+            List<Map<String, Object>> orders) throws Exception {
+        Party robot = vectorParty(v, "robot");
+        Party person = vectorParty(v, "person");
+        return new RobotTools(toolsKeeping(specs, new RanLog(), orders), robot.did(), robot.seed(), grant, operatorTrust(),
+                new RobotToolsOptions()
+                        .where(() -> new double[] {0.5, 0.5, 0.5})
+                        .approvers(obj(person.did(), person.pub()))
+                        .approve(r -> null));
+    }
+
+    /** The tool names a refusal asks to mark as needing approval. */
+    private static List<Object> markNamed(String words) {
+        int start = words.indexOf("so mark ");
+        int end = words.indexOf(" needsApproval: true");
+        assertTrue(start >= 0 && end > start, words);
+        return new ArrayList<>(List.of(words.substring(start + "so mark ".length(), end).split(", ")));
+    }
+
+    /**
+     * The limits the guard's hand-off tools that need no approval sign into
+     * their orders: what the order of the first hand-off call that runs
+     * carries (null when none runs or it carries none). A hand-off that needs
+     * approval is refused here, since nobody approves.
+     */
+    private static Object handOffLimits(RobotTools guard, List<Object> specs, List<Map<String, Object>> orders) {
+        for (Object s : specs) {
+            Map<String, Object> spec = map(s);
+            if (!(spec.get("robotTool") instanceof Map<?, ?> rt && rt.get("instruction") instanceof String)) {
+                continue;
+            }
+            guard.call((String) spec.get("name"), obj("instruction", "wave"));
+            Map<String, Object> order = orders.isEmpty() ? null : orders.get(orders.size() - 1);
+            if (order != null) {
+                return map(map(order.get("credentialSubject")).get("intent")).get("handOffLimits");
+            }
+        }
+        return null;
+    }
+
+    @Test
+    void guardBuildsOrRefusesEverySharedSetup() throws Exception {
+        Map<String, Object> v = vector();
+        List<Object> setups = list(v.get("setups"));
+        assertEquals(17, setups.size());
+        for (Object sv : setups) {
+            Map<String, Object> setup = map(sv);
+            List<Object> specs = new ArrayList<>();
+            for (Object n : list(setup.get("tools"))) {
+                specs.add(vectorTool(v, (String) n));
+            }
+            String grantName = setup.get("grant") instanceof String g ? g : "main";
+            Map<String, Object> grant = map(map(v.get("grants")).get(grantName));
+            List<Map<String, Object>> orders = new ArrayList<>();
+            Map<String, Object> got;
+            try (RobotTools guard = setupGuard(v, grant, specs, orders)) {
+                got = obj("refused", false, "mark", List.of(), "handOffLimits", handOffLimits(guard, specs, orders));
+            } catch (Vouch.VouchException e) {
+                got = obj("refused", true, "mark", markNamed(e.getMessage()), "handOffLimits", null);
+            }
+            assertTrue(same(got, setup.get("expect")), setup.get("name") + ": want " + setup.get("expect") + ", got " + got);
+        }
+    }
+
+    @Test
+    void controllerChecksEverySharedOrder() throws Exception {
+        Map<String, Object> v = vector();
+        Party robot = vectorParty(v, "robot");
+        List<Object> orders = list(v.get("orders"));
+        assertEquals(9, orders.size());
+        for (Object ov : orders) {
+            Map<String, Object> played = map(ov);
+            List<Object> got = new ArrayList<>();
+            for (Object c : list(played.get("commands"))) {
+                MotorCheck m = RobotTools.checkMotorCommand(map(played.get("order")), robot.did(), operatorTrust(),
+                        vectorMotorCommand(c));
+                got.add(obj("ok", m.ok(), "reasons", m.reasons()));
+            }
+            assertTrue(same(sameJson(got), played.get("expect")),
+                    played.get("name") + ": want " + played.get("expect") + ", got " + got);
+        }
+    }
+
+    @Test
+    void grantNamingAGripGatesItAndNarrowsTheHandOff() throws Exception {
+        Map<String, Object> v = vector();
+        Party operator = vectorParty(v, "operator");
+        Party robot = vectorParty(v, "robot");
+        Party person = vectorParty(v, "person");
+        java.util.function.Function<List<String>, RobotGrantOptions> gating = gated -> new RobotGrantOptions()
+                .robot(robot.did())
+                .tools(List.of("move_arm", "grip", "open_gripper", "run_instruction"))
+                .area(obj("type", "box", "minM", List.of(0L, 0L, 0L), "maxM", List.of(1L, 1L, 1L)))
+                .limits(obj("maxForceN", 20L, "maxSpeedMps", 0.5))
+                .needsApproval(gated)
+                .valid(Duration.ofHours(1));
+        Map<String, Object> grant = RobotTools.issueRobotGrant(operator.did(), operator.seed(), gating.apply(List.of("grip")));
+        // A guard without the grip cannot tell what the grant's grip does.
+        List<Object> bare = List.of(vectorTool(v, "move_arm"), vectorTool(v, "open_gripper"), vectorTool(v, "run_instruction"));
+        Vouch.VouchException refused = assertThrows(Vouch.VouchException.class,
+                () -> new RobotTools(toolsKeeping(bare, new RanLog(), null), robot.did(), robot.seed(), grant, operatorTrust(),
+                        new RobotToolsOptions().where(() -> MIDDLE)).close());
+        assertTrue(refused.getMessage().contains("so mark run_instruction needsApproval: true"), refused.getMessage());
+        // A grip whose own definition asks no person: the grant gates it.
+        Map<String, Object> freeGrip = new LinkedHashMap<>(vectorTool(v, "grip"));
+        Map<String, Object> freeSpec = new LinkedHashMap<>(map(freeGrip.get("robotTool")));
+        freeSpec.remove("needsApproval");
+        freeGrip.put("robotTool", freeSpec);
+        List<Object> specs = List.of(vectorTool(v, "move_arm"), freeGrip, vectorTool(v, "open_gripper"),
+                vectorTool(v, "run_instruction"));
+        RanLog ran = new RanLog();
+        List<Map<String, Object>> orders = new ArrayList<>();
+        try (RobotTools guard = new RobotTools(toolsKeeping(specs, ran, orders), robot.did(), robot.seed(), grant,
+                operatorTrust(), new RobotToolsOptions()
+                        .where(() -> MIDDLE)
+                        .approvers(obj(person.did(), person.pub()))
+                        .approve(r -> null))) {
+            Map<String, Object> g = guard.call("grip", obj("force_n", 15L));
+            assertTrue(g.get("error") instanceof String, "want the grip to wait for a person, got " + g);
+            assertEquals(0, ran.count());
+            Map<String, Object> r = guard.call("run_instruction", obj("instruction", "wave"));
+            assertEquals("run_instruction ran", r.get("output"), r.toString());
+        }
+        assertEquals(1, orders.size());
+        Map<String, Object> order = orders.get(0);
+        Object limits = map(map(order.get("credentialSubject")).get("intent")).get("handOffLimits");
+        assertTrue(same(obj("maxForceN", 0L, "maxSpeedMps", 0.5), limits), String.valueOf(limits));
+        MotorCheck grip = RobotTools.checkMotorCommand(order, robot.did(), operatorTrust(), inside().forceN(15.0).speedMps(0.0));
+        assertFalse(grip.ok());
+        assertEquals(List.of("over_limits", "hand_off_limits: force_exceeded: 15N > 0N"), grip.reasons());
+        assertThrows(Vouch.VouchException.class,
+                () -> RobotTools.issueRobotGrant(operator.did(), operator.seed(), gating.apply(List.of("open_door"))));
     }
 
     /** A guard on the given grant, with a grip that needs a person. */
@@ -396,8 +620,13 @@ class RobotToolsTest {
 
     private static final double[] MIDDLE = {0.5, 0.5, 0.5};
 
+    /**
+     * A command inside the work area. grip needs a person and the tools that
+     * run without one use no force, so a command handed to the controller uses
+     * none either.
+     */
     private static MotorCommand inside() {
-        return new MotorCommand().point(MIDDLE).forceN(5.0).speedMps(0.2).nearHumans(false);
+        return new MotorCommand().point(MIDDLE).forceN(0.0).speedMps(0.2).nearHumans(false);
     }
 
     @Test
@@ -425,6 +654,29 @@ class RobotToolsTest {
         MotorCheck ok = RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside());
         assertTrue(ok.ok(), ok.reasons().toString());
         assertEquals("pick up the cup", ok.instruction());
+        // grip needs a person, and the tools that run without one use no force,
+        // so a step handed to the controller may use no force either.
+        Map<String, Object> limits = map(map(map(order.get().get("credentialSubject")).get("intent")).get("handOffLimits"));
+        assertEquals(0.0, ((Number) limits.get("maxForceN")).doubleValue());
+        assertEquals(0.5, ((Number) limits.get("maxSpeedMps")).doubleValue());
+        MotorCommand grip = inside().forceN(15.0).speedMps(0.0);
+        assertEquals(List.of("over_limits", "hand_off_limits: force_exceeded: 15N > 0N"),
+                RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), grip).reasons());
+        // A command that does not say its force, or whose force is not a number: refused.
+        assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().forceN(null)).ok());
+        assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().forceN(Double.NaN)).ok());
+        // The limits taken out of the order, or raised: the order no longer holds.
+        for (Object changed : new Object[] {null, obj("maxForceN", 20L)}) {
+            Map<String, Object> widened = map(RobotTools.plain(order.get()));
+            Map<String, Object> intent = map(map(widened.get("credentialSubject")).get("intent"));
+            if (changed == null) {
+                intent.remove("handOffLimits");
+            } else {
+                intent.put("handOffLimits", changed);
+            }
+            assertEquals(List.of("order_not_verified"),
+                    RobotTools.checkMotorCommand(widened, robot.did(), operatorTrust(), grip).reasons());
+        }
         // A did:key robot with another key given: refused.
         assertEquals(List.of("order_not_verified"), RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(),
                 inside().robotKey(vectorParty(v, "stranger").publicKey())).reasons());

@@ -101,24 +101,27 @@ func (r *ranLog) count() int {
 	return len(r.names)
 }
 
-// vectorParameterOrder reads each vector tool's parameter names in the
-// order the file lists them, which a Go map does not keep.
+// vectorParameterOrder reads each vector tool's parameter names (the tools
+// and the setup tools) in the order the file lists them, which a Go map does
+// not keep.
 func vectorParameterOrder() map[string][]string {
 	data, err := os.ReadFile(filepath.Join("..", "..", "test-vectors", "gemini-robotics", "vector.json"))
 	if err != nil {
 		panic(err)
 	}
+	type tool struct {
+		Name       string          `json:"name"`
+		Parameters json.RawMessage `json:"parameters"`
+	}
 	var file struct {
-		Tools []struct {
-			Name       string          `json:"name"`
-			Parameters json.RawMessage `json:"parameters"`
-		} `json:"tools"`
+		Tools      []tool `json:"tools"`
+		SetupTools []tool `json:"setupTools"`
 	}
 	if err := json.Unmarshal(data, &file); err != nil {
 		panic(err)
 	}
 	out := map[string][]string{}
-	for _, tool := range file.Tools {
+	for _, tool := range append(file.Tools, file.SetupTools...) {
 		dec := json.NewDecoder(bytes.NewReader(tool.Parameters))
 		if _, err := dec.Token(); err != nil { // the opening brace
 			panic(err)
@@ -140,19 +143,94 @@ func vectorParameterOrder() map[string][]string {
 }
 
 func vectorTools(v map[string]any, ran *ranLog) []RobotTool {
+	return toolsKeeping(v["tools"].([]any), ran, &orderLog{})
+}
+
+// orderLog keeps every call's signed order (a hand-off tool has one; any
+// other call keeps nil).
+type orderLog struct {
+	mu     sync.Mutex
+	orders []map[string]any
+}
+
+func (o *orderLog) last() map[string]any {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if len(o.orders) == 0 {
+		return nil
+	}
+	return o.orders[len(o.orders)-1]
+}
+
+// toolsKeeping is the tools in specs, each answering "<name> ran" and keeping
+// its call's signed order in orders.
+func toolsKeeping(specs []any, ran *ranLog, orders *orderLog) []RobotTool {
 	var out []RobotTool
 	order := vectorParameterOrder()
-	for _, s := range v["tools"].([]any) {
+	for _, s := range specs {
 		spec := s.(map[string]any)
 		name := spec["name"].(string)
-		out = append(out, RobotTool{Spec: spec, ParameterOrder: order[name], Run: func(RobotCall) (any, error) {
+		out = append(out, RobotTool{Spec: spec, ParameterOrder: order[name], Run: func(call RobotCall) (any, error) {
 			ran.mu.Lock()
 			ran.names = append(ran.names, name)
 			ran.mu.Unlock()
+			orders.mu.Lock()
+			orders.orders = append(orders.orders, call.Order)
+			orders.mu.Unlock()
 			return name + " ran", nil
 		}})
 	}
 	return out
+}
+
+// numbersAsFloats is v with every number read as a float, so 0 and 0.0
+// (Python writes both) compare as the same number.
+func numbersAsFloats(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		f, err := x.Float64()
+		if err != nil {
+			return x
+		}
+		return f
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = numbersAsFloats(e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = numbersAsFloats(e)
+		}
+		return out
+	}
+	return v
+}
+
+// vectorMotorCommand is a motor command as the vector writes it: point,
+// forceN, speedMps and nearHumans (each but point may be left out).
+func vectorMotorCommand(t *testing.T, c map[string]any) MotorCommand {
+	t.Helper()
+	command := MotorCommand{Point: vectorNumbers(t, c["point"])}
+	number := func(key string) *float64 {
+		n, ok := c[key].(json.Number)
+		if !ok {
+			return nil
+		}
+		f, err := n.Float64()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return &f
+	}
+	command.ForceN = number("forceN")
+	command.SpeedMps = number("speedMps")
+	if b, ok := c["nearHumans"].(bool); ok {
+		command.NearHumans = &b
+	}
+	return command
 }
 
 func vectorNumbers(t *testing.T, v any) []float64 {
@@ -181,6 +259,7 @@ func playCase(t *testing.T, v map[string]any, c map[string]any) []any {
 	person := vectorParty(t, v, "person")
 	stranger := vectorParty(t, v, "stranger")
 	ran := &ranLog{}
+	orders := &orderLog{}
 	trust := map[string]any{operator.did: operator.public}
 	var mode string
 	var kept any
@@ -273,7 +352,7 @@ func playCase(t *testing.T, v map[string]any, c map[string]any) []any {
 	}
 	grant := v["grants"].(map[string]any)[grantName].(map[string]any)
 	var err error
-	guard, err = GuardRobotTools(vectorTools(v, ran), robot.did, robot.key, grant, trust, opts)
+	guard, err = GuardRobotTools(toolsKeeping(v["tools"].([]any), ran, orders), robot.did, robot.key, grant, trust, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -293,12 +372,39 @@ func playCase(t *testing.T, v map[string]any, c map[string]any) []any {
 			output["repeat"] = timeFree(output["repeat"].(string))
 		}
 		metadata, _ := entry["metadata"].(map[string]any)
-		out = append(out, map[string]any{
+		called := ran.count() > before
+		answer := map[string]any{
 			"decision":       entry["decision"],
 			"reasons":        metadata["reasons"],
 			"response":       response,
-			"hardwareCalled": ran.count() > before,
-		})
+			"hardwareCalled": called,
+		}
+		if commands, ok := step["motor"].([]any); ok {
+			// The robot's controller checks each motor command against the
+			// order. When the call did not run there is no order.
+			var order map[string]any
+			if called {
+				order = orders.last()
+			}
+			checked := []any{}
+			for _, cv := range commands {
+				m, err := CheckMotorCommand(order, robot.did, trust, vectorMotorCommand(t, cv.(map[string]any)), nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				reasons := append([]string{}, m.Reasons...)
+				checked = append(checked, map[string]any{"ok": m.Ok, "reasons": reasons})
+			}
+			var limits any
+			if subject, ok := order["credentialSubject"].(map[string]any); ok {
+				if intent, ok := subject["intent"].(map[string]any); ok {
+					limits = intent["handOffLimits"]
+				}
+			}
+			answer["handOffLimits"] = limits
+			answer["motor"] = checked
+		}
+		out = append(out, answer)
 	}
 	return out
 }
@@ -307,18 +413,18 @@ func TestRobotToolsPlayEverySharedCase(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	v := robotToolsVector(t)
 	cases := v["cases"].([]any)
-	if len(cases) != 52 {
-		t.Fatalf("want 52 cases, got %d", len(cases))
+	if len(cases) != 53 {
+		t.Fatalf("want 53 cases, got %d", len(cases))
 	}
 	var differ []string
 	for _, cv := range cases {
 		c := cv.(map[string]any)
-		got := sameJSON(t, playCase(t, v, c))
+		got := numbersAsFloats(sameJSON(t, playCase(t, v, c)))
 		var want []any
 		for _, s := range c["steps"].([]any) {
 			want = append(want, s.(map[string]any)["expect"])
 		}
-		if !reflect.DeepEqual(got, sameJSON(t, want)) {
+		if !reflect.DeepEqual(got, numbersAsFloats(sameJSON(t, want))) {
 			g, _ := json.Marshal(got)
 			w, _ := json.Marshal(want)
 			differ = append(differ, fmt.Sprintf("%s\n  want %s\n  got  %s", c["name"], w, g))
@@ -326,6 +432,185 @@ func TestRobotToolsPlayEverySharedCase(t *testing.T) {
 	}
 	if len(differ) > 0 {
 		t.Fatalf("%d cases differ:\n%s", len(differ), strings.Join(differ, "\n"))
+	}
+}
+
+// setupGuard builds a guard on grant with the tools in specs, a person to
+// approve and an approver that answers nothing.
+func setupGuard(t *testing.T, v map[string]any, grant map[string]any, specs []any) (*RobotTools, error) {
+	t.Helper()
+	robot := vectorParty(t, v, "robot")
+	person := vectorParty(t, v, "person")
+	return GuardRobotTools(toolsKeeping(specs, &ranLog{}, &orderLog{}), robot.did, robot.key, grant, operatorTrust(t), RobotToolsOptions{
+		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+		Approvers: map[string]any{person.did: person.public},
+		Approve:   func(RobotApprovalRequest) (any, error) { return nil, nil },
+	})
+}
+
+// markedNames is the tool names a refused setup asks to mark as needing
+// approval, from the words between "so mark " and " needsApproval: true".
+func markedNames(t *testing.T, err error) []any {
+	t.Helper()
+	text := err.Error()
+	start := strings.Index(text, "so mark ")
+	end := strings.Index(text, " needsApproval: true")
+	if start < 0 || end < start {
+		t.Fatalf("the refusal names no tools to mark: %s", text)
+	}
+	var names []any
+	for _, n := range strings.Split(text[start+len("so mark "):end], ", ") {
+		names = append(names, n)
+	}
+	return names
+}
+
+// handOffLimits is the limits the guard's hand-off tools that need no
+// approval sign into their orders (setup gives each the same), or nil.
+func handOffLimits(guard *RobotTools) any {
+	for _, s := range guard.specs {
+		spec, _ := s.(map[string]any)
+		robotTool, _ := spec["robotTool"].(map[string]any)
+		if limits, ok := robotTool["handOffLimits"]; ok {
+			return limits
+		}
+	}
+	return nil
+}
+
+func TestRobotToolsGuardBuildsOrRefusesEverySharedSetup(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	setups := v["setups"].([]any)
+	if len(setups) != 17 {
+		t.Fatalf("want 17 setups, got %d", len(setups))
+	}
+	for _, sv := range setups {
+		setup := sv.(map[string]any)
+		var specs []any
+		for _, n := range setup["tools"].([]any) {
+			specs = append(specs, vectorTool(t, v, n.(string)))
+		}
+		grantName, _ := setup["grant"].(string)
+		if grantName == "" {
+			grantName = "main"
+		}
+		grant := v["grants"].(map[string]any)[grantName].(map[string]any)
+		guard, err := setupGuard(t, v, grant, specs)
+		var got map[string]any
+		if err != nil {
+			got = map[string]any{"refused": true, "mark": markedNames(t, err), "handOffLimits": nil}
+		} else {
+			got = map[string]any{"refused": false, "mark": []any{}, "handOffLimits": handOffLimits(guard)}
+			guard.Close()
+		}
+		if !reflect.DeepEqual(numbersAsFloats(sameJSON(t, got)), numbersAsFloats(sameJSON(t, setup["expect"]))) {
+			t.Errorf("%s: want %v, got %v", setup["name"], setup["expect"], got)
+		}
+	}
+}
+
+func TestRobotToolsControllerChecksEverySharedOrder(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	robot := vectorParty(t, v, "robot")
+	orders := v["orders"].([]any)
+	if len(orders) != 9 {
+		t.Fatalf("want 9 orders, got %d", len(orders))
+	}
+	for _, ov := range orders {
+		played := ov.(map[string]any)
+		got := []any{}
+		for _, cv := range played["commands"].([]any) {
+			order := played["order"].(map[string]any)
+			m, err := CheckMotorCommand(order, robot.did, operatorTrust(t), vectorMotorCommand(t, cv.(map[string]any)), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got = append(got, map[string]any{"ok": m.Ok, "reasons": append([]string{}, m.Reasons...)})
+		}
+		if !reflect.DeepEqual(sameJSON(t, got), sameJSON(t, played["expect"])) {
+			t.Errorf("%s: want %v, got %v", played["name"], played["expect"], got)
+		}
+	}
+}
+
+// vectorTool is the vector's tool (or setup tool) with this name.
+func vectorTool(t *testing.T, v map[string]any, name string) map[string]any {
+	t.Helper()
+	for _, tv := range append(append([]any{}, v["tools"].([]any)...), v["setupTools"].([]any)...) {
+		if spec := tv.(map[string]any); spec["name"] == name {
+			return spec
+		}
+	}
+	t.Fatalf("no tool named %s", name)
+	return nil
+}
+
+func TestRobotToolsGrantNamingAGripGatesItAndNarrowsTheHandOff(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	v := robotToolsVector(t)
+	operator := vectorParty(t, v, "operator")
+	robot := vectorParty(t, v, "robot")
+	person := vectorParty(t, v, "person")
+	options := func(gated ...string) RobotGrantOptions {
+		return RobotGrantOptions{
+			Robot:         robot.did,
+			Tools:         []string{"move_arm", "grip", "open_gripper", "run_instruction"},
+			Area:          map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+			Limits:        map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+			NeedsApproval: gated,
+			Valid:         time.Hour,
+		}
+	}
+	grant, err := IssueRobotGrant(operator.did, operator.key, options("grip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A guard without the grip cannot tell what the grant's grip does.
+	specs := []any{vectorTool(t, v, "move_arm"), vectorTool(t, v, "open_gripper"), vectorTool(t, v, "run_instruction")}
+	_, err = GuardRobotTools(toolsKeeping(specs, &ranLog{}, &orderLog{}), robot.did, robot.key, grant, operatorTrust(t), RobotToolsOptions{
+		Where: func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+	})
+	if err == nil || !strings.Contains(err.Error(), "so mark run_instruction needsApproval: true") {
+		t.Fatalf("want the guard without a grip refused, got %v", err)
+	}
+	// A grip whose own definition asks no person: the grant gates it.
+	grip := vectorTool(t, v, "grip")
+	delete(grip["robotTool"].(map[string]any), "needsApproval")
+	specs = []any{vectorTool(t, v, "move_arm"), grip, vectorTool(t, v, "open_gripper"), vectorTool(t, v, "run_instruction")}
+	ran, orders := &ranLog{}, &orderLog{}
+	guard, err := GuardRobotTools(toolsKeeping(specs, ran, orders), robot.did, robot.key, grant, operatorTrust(t), RobotToolsOptions{
+		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+		Approvers: map[string]any{person.did: person.public},
+		Approve:   func(RobotApprovalRequest) (any, error) { return nil, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer guard.Close()
+	if r := guard.Call("grip", map[string]any{"force_n": 15}, ""); r["error"] == nil || ran.count() != 0 {
+		t.Fatalf("want the grip to wait for a person, got %v (ran %d)", r, ran.count())
+	}
+	if r := guard.Call("run_instruction", map[string]any{"instruction": "wave"}, ""); r["output"] != "run_instruction ran" {
+		t.Fatalf("want run_instruction ran, got %v", r)
+	}
+	order := orders.last()
+	intent := order["credentialSubject"].(map[string]any)["intent"].(map[string]any)
+	want := map[string]any{"maxForceN": 0.0, "maxSpeedMps": 0.5}
+	if got := numbersAsFloats(sameJSON(t, intent["handOffLimits"])); !reflect.DeepEqual(got, want) {
+		t.Fatalf("want limits %v, got %v", want, got)
+	}
+	f := func(x float64) *float64 { return &x }
+	no := false
+	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(15), SpeedMps: f(0), NearHumans: &no}
+	checked, err := CheckMotorCommand(order, robot.did, operatorTrust(t), command, nil)
+	wantReasons := []string{"over_limits", "hand_off_limits: force_exceeded: 15N > 0N"}
+	if err != nil || checked.Ok || !reflect.DeepEqual(checked.Reasons, wantReasons) {
+		t.Fatalf("15 N grip: %+v %v", checked, err)
+	}
+	if _, err := IssueRobotGrant(operator.did, operator.key, options("open_door")); err == nil {
+		t.Fatal("a grant named a tool it does not grant as needing approval")
 	}
 }
 
@@ -527,10 +812,46 @@ func TestRobotToolsHandOffOrderIsCheckedByTheRobotController(t *testing.T) {
 	}
 	f := func(x float64) *float64 { return &x }
 	no := false
-	inside := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(5), SpeedMps: f(0.2), NearHumans: &no}
+	inside := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(0), SpeedMps: f(0.2), NearHumans: &no}
 	ok, err := CheckMotorCommand(order, robot.did, operatorTrust(t), inside, nil)
 	if err != nil || !ok.Ok || ok.Instruction != "pick up the cup" {
 		t.Fatalf("want ok, got %+v %v", ok, err)
+	}
+	// grip needs a person, and the tools that run without one use no force,
+	// so a step handed to the controller may use no force either.
+	intent := order["credentialSubject"].(map[string]any)["intent"].(map[string]any)
+	wantLimits := map[string]any{"maxForceN": 0.0, "maxSpeedMps": 0.5}
+	if got := numbersAsFloats(sameJSON(t, intent["handOffLimits"])); !reflect.DeepEqual(got, wantLimits) {
+		t.Fatalf("want hand-off limits %v, got %v", wantLimits, got)
+	}
+	grip := inside
+	grip.ForceN, grip.SpeedMps = f(15), f(0)
+	wantGrip := []string{"over_limits", "hand_off_limits: force_exceeded: 15N > 0N"}
+	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), grip, nil); !reflect.DeepEqual(got.Reasons, wantGrip) {
+		t.Fatalf("15 N grip: %+v", got)
+	}
+	unsaid := inside
+	unsaid.ForceN = nil
+	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), unsaid, nil); got.Ok {
+		t.Fatalf("a command that does not say its force ran: %+v", got)
+	}
+	nanForce := inside
+	nanForce.ForceN = f(math.NaN())
+	if got, _ := CheckMotorCommand(order, robot.did, operatorTrust(t), nanForce, nil); got.Ok {
+		t.Fatalf("a force that is not a number ran: %+v", got)
+	}
+	// Removing or raising the signed hand-off limits breaks the order's signature.
+	for name, value := range map[string]any{"removed": nil, "raised": map[string]any{"maxForceN": 20}} {
+		changed := sameJSON(t, order).(map[string]any)
+		changedIntent := changed["credentialSubject"].(map[string]any)["intent"].(map[string]any)
+		if value == nil {
+			delete(changedIntent, "handOffLimits")
+		} else {
+			changedIntent["handOffLimits"] = value
+		}
+		if got, _ := CheckMotorCommand(changed, robot.did, operatorTrust(t), grip, nil); !reflect.DeepEqual(got.Reasons, []string{"order_not_verified"}) {
+			t.Fatalf("hand-off limits %s: %+v", name, got)
+		}
 	}
 	// A did:key robot with another key given: refused.
 	otherKey := inside
@@ -791,7 +1112,7 @@ func TestRobotToolsDidWebRobotHandsOffAndItsControllerChecksWithItsKey(t *testin
 	}
 	f := func(x float64) *float64 { return &x }
 	no := false
-	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(5), SpeedMps: f(0.2), NearHumans: &no,
+	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(0), SpeedMps: f(0.2), NearHumans: &no,
 		RobotKey: robot.key.Public().(ed25519.PublicKey)}
 	if got, err := CheckMotorCommand(order, robot.did, trust, command, nil); err != nil || !got.Ok {
 		t.Fatalf("want ok, got %+v %v", got, err)

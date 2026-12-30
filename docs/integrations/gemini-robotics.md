@@ -52,7 +52,7 @@ Set thinking with `thinking_level` (MINIMAL, LOW, MEDIUM or HIGH). MEDIUM is a g
 pip install "vouch-protocol[gemini-robotics]"
 ```
 
-The operator issues the robot's grant once. It holds two signed credentials for the robot's DID: the tools it may call (with the call rate, when given), and its work area with its limits.
+The operator issues the robot's grant once. It holds two signed credentials for the robot's DID: the tools it may call (with the call rate and the tools that need a person, when given), and its work area with its limits.
 
 ```python
 from vouch.integrations.gemini_robotics import guard_robot_tools, issue_robot_grant, robot_tool
@@ -64,6 +64,7 @@ grant = issue_robot_grant(
     area={"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 0.6]},
     limits={"maxForceN": 20, "maxSpeedMps": 0.5},
     rate={"limit": 30, "window": "PT1M"},   # at most 30 calls a minute
+    needs_approval=["grip"],               # a person approves each grip
     valid_seconds=8 * 3600,
 )
 ```
@@ -193,6 +194,30 @@ if check.ok:
     motors.send(command)
 ```
 
+A hand-off step can only do what the tools that run without a person may do. When another tool needs a person's approval, the order also carries `handOffLimits`: the most force and speed those tools may use (a fixed amount, or the work area's limit for a tool that reads it from its arguments). `check_motor_command` holds each motor command to them as well as to the work area. So with `grip(force_n)` waiting for a person and `move_arm` and `release` using no force, a grip asked for through `run_instruction` is refused on the robot. When these limits cannot tell a tool that needs approval apart from what a hand-off step may do, setup stops and asks you to mark the hand-off tool `needs_approval=True`, so a person approves each step.
+
+Each motor command must say the force and speed these limits name. A command that leaves out a value the limits name is refused, for example with `hand_off_limits: field_missing: force_n`, even when the work area itself sets no force limit.
+
+The operator can also name the tools that need a person in the grant itself. We recommend listing your risky tools there:
+
+```python
+grant = issue_robot_grant(
+    operator,
+    robot=robot_did,
+    tools=["move_arm", "grip", "release", "run_instruction"],
+    area={"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 0.6]},
+    limits={"maxForceN": 20, "maxSpeedMps": 0.5},
+    needs_approval=["grip"],               # every guard asks a person before a grip
+    valid_seconds=8 * 3600,
+)
+```
+
+So the list of tools that need a person is signed by the operator, and every guard under the grant follows it:
+
+- A guard asks a person before `grip` runs, even when its own `@robot_tool` does not say `needs_approval=True`.
+- A guard narrows the orders of its hand-off tools. A guard with no `grip` tool of its own cannot tell what a grip does, so setup asks you to mark its hand-off tools `needs_approval=True` (adding `grip` to the guard also works).
+- The controller refuses a hand-off order under this grant that carries no `handOffLimits`, as `order_not_verified`. If the hand-off tool is on the list itself, a person approves each of its steps instead, and its order is not narrowed. A hand-off tool that needs a person must be on the list: setup refuses it otherwise and says to add it.
+
 The order holds for five minutes. A changed order, one for another robot, one past its time, or one under an untrusted grant is refused, and so is a command outside the area or past the limits. The controller reads the same stops and status lists as the guard. A stop halts the motor commands of an order that was signed before it, and so does a revoked grant or work area. Stops that cannot be read count as a stop, and a revocable grant with no status list, or one that cannot be read, is refused. `integrations/ros2/examples/gemini_er2_bridge.py` puts this check in front of a ROS 2 motor command topic.
 
 ### Emergency stops, revocation and heartbeat
@@ -299,7 +324,9 @@ session.sendToolResponse({ functionResponses: await robotTools.respond(message.t
 robotTools.supersede(); // whenever the app sends new text or speech, and after a reconnect
 ```
 
-Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` (and its `robotKey`) for hand-off tools. A resolver returns `{point, forceN, speedMps}`, the same keys as in Python.
+Every feature above is in TypeScript too, under the same names in camelCase: `resolve`, `repeatWindowSeconds`, `stops` and `stopAuthorities`, `statusLists`, `heartbeat`, `peers` with `readPeerMessage` and `robotPeerMessage`, and `currentRobotOrder` with `checkMotorCommand` (and its `robotKey`) for hand-off tools. The grant's approval list is `needsApproval` in `issueRobotGrant`, for example `needsApproval: ['grip']`. A resolver returns `{point, forceN, speedMps}`, the same keys as in Python.
+
+In the other languages, the grant's approval list is `needs_approval` in Rust and C++, `NeedsApproval` in Go and .NET, and `needsApproval` in Java and Swift.
 
 The refusal words and reason codes are the same in every language. The shared vectors in `test-vectors/gemini-robotics/` hold them, and the SDKs play them.
 
@@ -717,7 +744,7 @@ print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_
 | `superseded` | New text or speech, a reconnect or a cancel message replaced the call before it ran. |
 | `not_recorded` | The decision could not be written to the trail, so the call did not run. |
 
-On the robot side, `check_motor_command` gives `stopped`, `order_not_verified`, `robot_key_needed`, `revoked`, `status_unknown`, `area_not_verified`, `outside_area` or `over_limits`.
+On the robot side, `check_motor_command` gives `stopped`, `order_not_verified`, `robot_key_needed`, `revoked`, `status_unknown`, `area_not_verified`, `outside_area` or `over_limits`. When the order carries `handOffLimits`, the reasons after `over_limits` that come from them start with `hand_off_limits:`, for example `hand_off_limits: force_exceeded: 15N > 0N`. A hand-off order under a grant with a `needs_approval` list that carries no `handOffLimits` is `order_not_verified`.
 
 ## Loading the record into BigQuery
 

@@ -45,6 +45,12 @@ own controller (a vision-language-action model node). That takes two layers:
     ``vouch/motor_command`` only when it fits. A command that does not fit is
     dropped and logged.
 
+Because ``grip`` needs a person's approval, the signed order also limits a
+hand-off step to what ``navigate`` may do: no force, and at most
+``navigate``'s speed. So a grip asked for through ``run_instruction`` is
+refused. Each motor command must carry ``force_n`` and ``speed_mps``. A
+command that leaves one out is dropped.
+
 Emergency stops come in on ``vouch/emergency_stop`` and signed status lists on
 ``vouch/status_list`` (each as JSON text). A stop from a stop authority halts
 every call and every motor command, including those of an order that was
@@ -63,8 +69,9 @@ stop and safety controller in place.
     python3 gemini_er2_bridge.py --config bridge.json < calls.jsonl
 
 ``bridge.json`` holds ``robotDid`` and ``robotPrivateKey`` (the robot's DID
-and private JWK), ``grant`` (from
-``issue_robot_grant``), ``trust`` and ``approvers`` (``{did: public key}``).
+and private JWK), ``grant`` (from ``issue_robot_grant``, best with
+``needs_approval=["grip"]`` so the grant itself says a grip needs a person),
+``trust`` and ``approvers`` (``{did: public key}``).
 It may also hold ``stopAuthorities`` and ``peers`` (``{did: public key}``),
 ``fleet`` (names a stop may use for this robot), ``trail`` and
 ``peerReplayStore`` (file paths).

@@ -14,6 +14,10 @@ robot's own controller in plain words (run_instruction). Vouch Protocol checks
 that call on the model side and signs it together with the robot's limits.
 The controller then checks every motor command it makes against that signed
 order before the motors move, so a bad motion is stopped on the robot too.
+Because the grip needs a person, the signed order only lets a hand-off step do
+what the tools that run without a person may do (here: no force). So a grip
+the person said no to is refused by the controller when ER 2 asks for it
+through run_instruction instead.
 
 Vouch Protocol is the permission and record layer. It is not collision
 avoidance and not a safety-rated controller.
@@ -153,8 +157,9 @@ class Controller:
 
     On a real robot this is the vision-language-action model or the ROS 2 node
     in front of the motors: it turns a plain-language step into motor
-    commands. Here it is a stand-in that sweeps across the table and then,
-    on purpose, lifts too high. Every motor command is checked against the
+    commands. Here it is a stand-in: asked to grip, it grips with 15 N;
+    asked for anything else, it sweeps across the table and then, on
+    purpose, lifts too high. Every motor command is checked against the
     signed order before the motors move.
     """
 
@@ -164,27 +169,40 @@ class Controller:
         self.trust = trust
 
     def run(self, instruction: str, order: Optional[Dict[str, Any]]) -> str:
-        x, y, _ = self.arm.gripper()
-        commands = [(x, y, 0.3), (min(x + 0.2, 0.95), y, 0.3), (x, y, 0.9)]
-        moved = 0
-        for cx, cy, cz in commands:
+        x, y, z = self.arm.gripper()
+        if "grip" in instruction.lower():
+            # (what, point, force in N, speed in m/s): close the gripper here.
+            commands = [("grip", (x, y, z), 15.0, 0.0)]
+        else:
+            commands = [
+                ("move", (x, y, 0.3), 0.0, 0.3),
+                ("move", (min(x + 0.2, 0.95), y, 0.3), 0.0, 0.3),
+                ("move", (x, y, 0.9), 0.0, 0.3),
+            ]
+        ran = 0
+        for what, (cx, cy, cz), force, speed in commands:
             check = check_motor_command(
                 order,  # type: ignore[arg-type]
                 robot=self.robot_did,
                 trust=self.trust,
                 point=[cx, cy, cz],
-                force_n=0,
-                speed_mps=0.3,
+                force_n=force,
+                speed_mps=speed,
                 near_humans=False,
             )
             where = f"({cx:.2f}, {cy:.2f}, {cz:.2f})"
             if not check.ok:
-                print(f"    the controller REFUSED a motor command to {where}: {check.reasons}")
+                print(
+                    f"    the controller REFUSED a {what} motor command at {where}: {check.reasons}"
+                )
                 continue
-            self.arm.move(cx, cy, cz, 0.3)
-            moved += 1
-            print(f"    the controller checked and ran a motor command to {where}")
-        return f"{moved} of {len(commands)} motor commands for {instruction!r} ran"
+            if what == "grip":
+                self.arm.grip(force)
+            else:
+                self.arm.move(cx, cy, cz, speed)
+            ran += 1
+            print(f"    the controller checked and ran a {what} motor command at {where}")
+        return f"{ran} of {len(commands)} motor commands for {instruction!r} ran"
 
 
 def make_tools(arm: Arm, controller: Controller) -> List[Any]:
@@ -214,7 +232,8 @@ def make_tools(arm: Arm, controller: Controller) -> List[Any]:
 
 
 # The stand-in planner: what a model might ask for, including one move
-# outside the work area and a grip that needs a person's approval.
+# outside the work area, a grip that needs a person's approval and a grip
+# handed to the robot's controller.
 STAND_IN_PLAN = [
     ("move_arm", {"x": 0.3, "y": 0.2, "z": 0.3, "speed_mps": 0.4}),
     ("move_arm", {"x": 0.3, "y": 0.2, "z": 0.07, "speed_mps": 0.2}),
@@ -226,6 +245,8 @@ STAND_IN_PLAN = [
     ("release", {}),
     ("move_arm", {"x": 0.7, "y": 0.6, "z": 0.3, "speed_mps": 0.4}),
     ("run_instruction", {"instruction": "sweep the table, then lift clear"}),
+    # A grip handed to the controller needs no person, so its order allows no force.
+    ("run_instruction", {"instruction": "grip the red block with 15 N force"}),
 ]
 
 
@@ -308,6 +329,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         tools=["move_arm", "grip", "release", "run_instruction"],
         area=WORK_AREA,
         limits=LIMITS,
+        needs_approval=["grip"],  # the operator signs that a grip needs a person
         valid_seconds=8 * 3600,
     )
 
