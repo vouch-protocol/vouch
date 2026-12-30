@@ -70,8 +70,11 @@ function liveAfter(core: Core, digest: unknown, after: number): boolean {
       validFrom: iso(now),
     }),
   );
-  // Throws unless the signature checks out.
-  core.roboticsVerifyHeartbeat(heartbeat, robot.public_b64, robot.did_key, iso(now));
+  // The core returns "null" when the signature or the signer does not check out.
+  const checked = core.roboticsVerifyHeartbeat(heartbeat, robot.public_b64, robot.did_key, iso(now));
+  if (!checked || checked === 'null') {
+    throw new Error('The heartbeat signature did not check out.');
+  }
   return JSON.parse(
     core.roboticsCall(
       'is_live_params',
@@ -121,7 +124,7 @@ const STEPS: Array<{
   },
   {
     title: '4. Two missed heartbeats',
-    setup: `The robot signs one heartbeat, due every ${INTERVAL} seconds, then goes quiet. It keeps the default number of misses allowed.`,
+    setup: `The robot signs one heartbeat, due every ${INTERVAL} seconds, then goes quiet.`,
     button: 'Let time pass',
     isNew: true,
     run: (core) => {
