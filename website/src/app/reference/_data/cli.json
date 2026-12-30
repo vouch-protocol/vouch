@@ -2941,8 +2941,8 @@
     {
       "path": "job",
       "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
-      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its card file>.",
-      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
+      "description": "Give an agent a job card: the limits you write in a file (--limits), or a draft from your prompt's words for you to check. It is shown, signed with your key on Yes, and the agent runs under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. vouch job watch <card file> shows the job's family live, from the vitals service that counts it, with a link to the live page. To stop a job: vouch revoke <its card file>.",
+      "usage": "vouch job [-h] [--limits FILE] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--vitals URL] [--once] [--card FILE] [--vitals-did DID] [--unlocked-owner-key] [prompt ...]",
       "group": false,
       "source": "python",
       "options": [
@@ -2954,6 +2954,18 @@
           "required": false,
           "repeatable": false,
           "takesValue": true
+        },
+        {
+          "name": "--limits FILE",
+          "flags": [
+            "--limits"
+          ],
+          "positional": false,
+          "help": "Your own limits for the job, as job card YAML (free, limited, ask_first). Without it, the prompt gives a draft card for you to check",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it for most jobs: write the job's limits yourself, as job card YAML (free, limited, ask_first), and the card is made from them alone. It lasts one hour unless you add ends_in. Without it, the prompt and --tools give a draft card for you to check: word rules, no model, and it does not understand the prompt."
         },
         {
           "name": "--tools FILE",

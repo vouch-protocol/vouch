@@ -6,7 +6,7 @@ import DemoNav from '../DemoNav';
 export const metadata: Metadata = {
   title: 'Approve the job once: one job card for a family of agents',
   description:
-    'Your prompt becomes a job card, and you say yes once. Your agent makes helpers, and the whole family shares one limit of 20 different customers. Other work carries on, and a deploy waits for your yes to that one call. Every key, signature, count and answer comes from the Vouch Protocol core running in your browser.',
+    'You check one job card, drafted from your prompt, and say yes once. Your agent makes helpers, and the whole family shares one limit of 20 different customers. Other work carries on, and a deploy waits for your yes to that one call. Every key, signature, count and answer comes from the Vouch Protocol core running in your browser.',
 };
 
 export default function JobCardPage() {

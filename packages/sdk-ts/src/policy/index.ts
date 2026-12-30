@@ -235,7 +235,12 @@ export function authorityRule(tier: TierPolicy): AuthorityRule {
 /** The settings of tier `name` (an unknown name is the strictest). */
 export function tierOf(policy: Policy, name: string | undefined): TierPolicy {
   const key = name && (TIERS as readonly string[]).includes(name) ? name : 'critical';
-  return policy.freshness.tiers.get(key) ?? defaultTier(key);
+  const found = policy.freshness.tiers.get(key);
+  if (found) return found;
+  // A tier the policy does not hold (one built in code) gets its defaults, and asks for a live
+  // pass when the policy names a vitals service, as a loaded policy's tiers do.
+  const fallback = defaultTier(key);
+  return policy.heartbeat.vitals.length > 0 ? { ...fallback, requireSession: true } : fallback;
 }
 
 /** Whether delegates (unlisted issuers with a chain from a root) are accepted. */
@@ -928,6 +933,10 @@ export function policyFromObject(
     defaultTierName = 'routine';
   }
   const tiersIn = r.obj(f.tiers, '/freshness/tiers', [...TIERS]);
+  // A policy that names a vitals service asks for a live pass on every tier,
+  // unless the tier writes "requireSession": false.
+  const named = (doc.heartbeat as { vitals?: unknown } | null | undefined)?.vitals;
+  const live = Array.isArray(named) && named.length > 0;
   const tiers = new Map<string, TierPolicy>();
   for (const name of TIERS) {
     const tp = `/freshness/tiers/${name}`;
@@ -950,7 +959,7 @@ export function policyFromObject(
     tiers.set(name, {
       name,
       statusMaxAge: r.seconds(tv, 'statusMaxAge', tp, base.statusMaxAge, 'statusMaxAge'),
-      requireSession: r.bool(tv, 'requireSession', tp, false),
+      requireSession: r.bool(tv, 'requireSession', tp, live),
       trustThreshold: threshold,
       authority,
       intentSealMaxAge: seal,

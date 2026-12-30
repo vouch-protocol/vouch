@@ -72,6 +72,7 @@ import {
   REASON_RESOURCE_OUTSIDE_SCOPE,
   REASON_UNKNOWN_DID,
   STRICT_FORM,
+  TIERS,
   urlText,
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
@@ -974,6 +975,7 @@ export class Guard {
   constructor(given?: Policy | string | Record<string, unknown>, options: GuardOptions = {}) {
     const policy = resolvePolicy(given);
     checkPolicy(policy, options.authoritySource);
+    sayNoLivePass(policy);
     this.epochs = guardEpochs(policy, options);
     this.vitalsServices = vitalsKeys(policy);
     this.policy = policy;
@@ -2390,6 +2392,20 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
       throw new PolicyError(`freshness tier "${name}" requires a session but heartbeat.vitals is empty`);
     }
   }
+}
+
+/**
+ * Name the tiers that take calls with no live pass although the policy names
+ * a vitals service.
+ */
+function sayNoLivePass(policy: Policy): void {
+  if (policy.heartbeat.vitals.length === 0) return;
+  const open = TIERS.filter((name) => !tierOf(policy, name).requireSession);
+  if (open.length === 0) return;
+  console.warn(
+    'Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass, ' +
+      `because the policy says "requireSession": false: ${open.join(', ')}`,
+  );
 }
 
 /**

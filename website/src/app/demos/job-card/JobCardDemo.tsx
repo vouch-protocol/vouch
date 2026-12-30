@@ -427,15 +427,15 @@ function JobCard() {
       <CoreStatus {...state} />
 
       <ol className={styles.steps}>
-        <Step n={1} title="Your prompt becomes a job card" command={<Prompt note="you, in your terminal">{cmd}</Prompt>} done={said === 'yes'}>
+        <Step n={1} title="Your prompt becomes a draft card" command={<Prompt note="you, in your terminal">{cmd}</Prompt>} done={said === 'yes'}>
           <button className={styles.button} onClick={suggest} disabled={!ready}>
             {suggested ? 'Start again with new keys' : 'Make the card'}
           </button>
           {suggested && (
             <>
               <p className={styles.said}>
-                The core read your prompt and the four tools, and suggested this card. No AI model was used: the same
-                prompt gives the same card every time.
+                The core read your prompt and the four tools, and drafted this card for you to check. No AI model was
+                used: the same prompt gives the same draft every time. You can also write the limits yourself.
               </p>
               <pre className={styles.screen}>{suggested.screen}</pre>
               <div className={styles.card}>

@@ -737,6 +737,9 @@ impl Guard {
         }))
         .map_err(|e| PolicyError::new(e.to_string()))?;
         no_errors(&answer)?;
+        if let Some(text) = answer["say"]["text"].as_str() {
+            say_to(text);
+        }
         match answer.get("errors") {
             Some(_) => Ok(guard),
             None => Err(PolicyError::new("the policy cannot be used")),

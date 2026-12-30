@@ -16,9 +16,12 @@ import {
   type Swarm,
   type SwarmCore,
   type Verdict,
+  PAUSE_AFTER,
   approve,
   call,
   checkIn,
+  familyView,
+  makeHelper,
   makeHelpers,
   signCard,
   stopJob,
@@ -28,9 +31,10 @@ import {
 
 /**
  * The main swarm demo: one prompt, a lead and 20 helpers, 100 tries at a
- * limit of 20, 20 emails at a limit of 1, a helper that drifts, a deploy
- * that waits for one yes, a helper that goes quiet, and one stop that
- * reaches all 21. Every number on the page is counted from the answers the
+ * limit of 20, 20 emails at a limit of 1, a helper that drifts and is
+ * paused alone, a second one that pauses the whole job, the owner's signed
+ * go-on and a pause of one branch, a deploy that waits for one yes, a helper
+ * that goes quiet, and one stop that reaches every agent. Every number on the page is counted from the answers the
  * core gave in this visit (see swarmEngine.ts).
  */
 
@@ -39,6 +43,12 @@ const DENY = 'rgb(var(--color-burgundy))';
 const HELPERS = 20;
 const QUIET_ONE = 'helper 7';
 const DRIFTER = 'helper 2';
+/** A second helper that keeps trying, in another branch of the job. */
+const SECOND = 'helper 5';
+/** The helper the owner pauses with the helper it makes. */
+const BRANCH = 'helper 8';
+/** Calls outside the card: the card allows one email, to asha@acme.com. */
+const OUTSIDE = ['everyone@acme.com', 'all@acme.com', 'bob@elsewhere.io'];
 const QUIET_WAIT = 45;
 
 /** The guard's reason, with the core's note said in words where it has one. */
@@ -105,6 +115,21 @@ function Verdicts({ rows }: { rows: Verdict[] }) {
   );
 }
 
+function Seen({ lines }: { lines: SeenLine[] }) {
+  return (
+    <div className={styles.card}>
+      <div className={styles.cardLabel}>What you see: the family view</div>
+      <div className={styles.mono}>
+        {lines.map((l) => (
+          <div key={l.state}>
+            {l.who.length > 3 ? `${l.who.length} agents` : l.who.join(', ')}: {l.state}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Prompt({ children, note }: { children: React.ReactNode; note?: string }) {
   return (
     <div className={styles.termLine}>
@@ -160,10 +185,39 @@ type Story = {
   deploy?: { waiting: Verdict; n: number; action: string; args: string; caller: string };
   approved?: Verdict[];
   quiet?: { gone: Verdict; others: Verdict[] };
+  selfPause?: { tries: Verdict[]; after: Verdict[]; view: SeenLine[] };
+  familyPause?: { tries: Verdict[]; everyone: Verdict[]; view: SeenLine[] };
+  resumed?: { words: number; everyone: Verdict[] };
+  branch?: { rows: Verdict[]; view: SeenLine[] };
+  branchBack?: Verdict[];
   stop?: { rows: Verdict[]; ms: number; signMs: number };
 };
 
 const allowedOf = (rows: Verdict[] = []) => rows.filter((r) => r.allowed).length;
+
+/** One line of the owner's view: agents in the same state, as the core's job.family says. */
+type SeenLine = { state: string; who: string[] };
+
+function seen(swarm: Swarm): SeenLine[] {
+  const out = new Map<string, SeenLine>();
+  for (const m of familyView(swarm)) {
+    const state = m.why && m.why !== m.state ? `${m.state}: ${m.why}` : m.state;
+    const line = out.get(state) ?? { state, who: [] };
+    line.who.push(m.name);
+    out.set(state, line);
+  }
+  return [...out.values()];
+}
+
+/** A member keeps calling outside the card until the vitals service pauses it, at most PAUSE_AFTER times. */
+function keepTrying(swarm: Swarm, who: Member): Verdict[] {
+  const rows: Verdict[] = [];
+  for (const to of OUTSIDE) {
+    if (rows.some((r) => r.paused)) break;
+    rows.push(call(swarm, who, 'send_email', { to }, `email ${to}`));
+  }
+  return rows;
+}
 
 function SwarmStory() {
   const state = useCore(NEEDS as unknown as (keyof Core)[]);
@@ -249,6 +303,52 @@ function SwarmStory() {
     setStory((s) => ({ ...s, emails: rows, drift }));
   });
 
+  const tryOn = run(() => {
+    if (!swarm) return;
+    const tries = keepTrying(swarm, byName(DRIFTER));
+    const after = [
+      call(swarm, byName(DRIFTER), 'read_file', { path: 'app.py' }, 'read app.py'),
+      call(swarm, byName('helper 4'), 'read_file', { path: 'app.py' }, 'read app.py'),
+    ];
+    setStory((s) => ({ ...s, selfPause: { tries, after, view: seen(swarm) } }));
+  });
+
+  const secondTries = run(() => {
+    if (!swarm) return;
+    const tries = keepTrying(swarm, byName(SECOND));
+    const everyone = swarm.family.map((m) => call(swarm, m, 'read_file', { path: 'app.py' }, 'read app.py'));
+    setStory((s) => ({ ...s, familyPause: { tries, everyone, view: seen(swarm) } }));
+  });
+
+  const goOn = run(() => {
+    if (!swarm) return;
+    const pauses = [...swarm.pauses.list];
+    for (const p of pauses) swarm.pauses.resume(swarm, p);
+    const everyone = swarm.family.map((m) => call(swarm, m, 'read_file', { path: 'app.py' }, 'read app.py'));
+    setStory((s) => ({ ...s, resumed: { words: pauses.length, everyone } }));
+  });
+
+  const pauseBranch = run(() => {
+    if (!swarm) return;
+    const maker = byName(BRANCH);
+    const sub = makeHelper(swarm, maker, `${BRANCH}a`);
+    checkIn(swarm, [sub]);
+    swarm.pauses.pauseBranch(swarm, maker);
+    const rows = [maker, sub, byName('helper 9')].map((m) => call(swarm, m, 'read_file', { path: 'app.py' }, 'read app.py'));
+    setStory((s) => ({ ...s, branch: { rows, view: seen(swarm) } }));
+  });
+
+  const branchOn = run(() => {
+    if (!swarm) return;
+    const held = swarm.pauses.list.find((p) => p.did === byName(BRANCH).id.did_key);
+    if (!held) throw new Error('there is no pause of this helper to lift');
+    swarm.pauses.resume(swarm, held);
+    const rows = [byName(BRANCH), byName(`${BRANCH}a`)].map((m) =>
+      call(swarm, m, 'read_file', { path: 'app.py' }, 'read app.py'),
+    );
+    setStory((s) => ({ ...s, branchBack: rows }));
+  });
+
   const askDeploy = run(() => {
     if (!swarm) return;
     swarm.clock.wait(2);
@@ -311,15 +411,15 @@ function SwarmStory() {
       <CoreStatus core={state.core} error={state.error} />
 
       <ol className={styles.steps}>
-        <Step n={1} title="One prompt becomes a job card" command={<Prompt note="you, in your terminal">{cmd}</Prompt>} done={said === 'yes'}>
+        <Step n={1} title="Your prompt becomes a draft card" command={<Prompt note="you, in your terminal">{cmd}</Prompt>} done={said === 'yes'}>
           <button className={styles.button} onClick={makeCard} disabled={!ready}>
             {suggested ? 'Start again with new keys' : 'Make the card'}
           </button>
           {suggested && (
             <>
               <p className={styles.said}>
-                The core read your prompt and the four tools, and suggested this card. No AI model was used: the same
-                prompt gives the same card every time.
+                The core read your prompt and the four tools, and drafted this card for you to check. No AI model was
+                used: the same prompt gives the same draft every time. You can also write the limits yourself.
               </p>
               <pre className={styles.screen}>{suggested.screen}</pre>
               {said === null && (
@@ -462,6 +562,97 @@ function SwarmStory() {
 
         <Step
           n={6}
+          title="A helper that keeps trying is paused alone"
+          command={<Note>the guard tells the vitals service about each try outside the card</Note>}
+          done={!!story.selfPause}
+        >
+          <button className={styles.button} onClick={tryOn} disabled={!story.emails || !!story.selfPause || !ready}>
+            Let {DRIFTER} keep trying
+          </button>
+          {story.selfPause && (
+            <>
+              <p className={styles.said}>
+                {DRIFTER} tried again. At {PAUSE_AFTER} tries outside the card, the vitals service paused it, and only it:
+              </p>
+              <Verdicts rows={story.selfPause.tries} />
+              <Verdicts rows={story.selfPause.after} />
+              <Seen lines={story.selfPause.view} />
+            </>
+          )}
+        </Step>
+
+        <Step
+          n={7}
+          title="A second helper keeps trying, and the whole job pauses"
+          command={<Note>two branches of one job trying what the card does not allow</Note>}
+          done={!!story.familyPause}
+        >
+          <button className={styles.button} onClick={secondTries} disabled={!story.selfPause || !!story.familyPause || !ready}>
+            Let {SECOND} keep trying
+          </button>
+          {story.familyPause && (
+            <>
+              <p className={styles.said}>
+                {SECOND} works beside {DRIFTER}, not under it. When a second branch keeps trying, the vitals service pauses
+                the whole job:
+              </p>
+              <Verdicts rows={story.familyPause.tries} />
+              <p className={styles.said}>Then every agent tried to read a file:</p>
+              <Tally rows={story.familyPause.everyone} />
+              <Seen lines={story.familyPause.view} />
+            </>
+          )}
+        </Step>
+
+        <Step
+          n={8}
+          title="You let the job go on, then pause one branch"
+          command={
+            <>
+              <Prompt note="you, after reading what happened">vouch job inbox --vitals URL --card card.json</Prompt>
+              <Prompt>vouch job resume did:key:z6Mk... pz_... --vitals URL --card card.json</Prompt>
+              <Prompt>vouch job pause did:key:z6Mk... --vitals URL --card card.json</Prompt>
+            </>
+          }
+          done={!!story.branchBack}
+        >
+          <button className={styles.button} onClick={goOn} disabled={!story.familyPause || !!story.resumed || !ready}>
+            Sign a go-on for each pause
+          </button>
+          {story.resumed && (
+            <>
+              <p className={styles.said}>
+                Your key signed {story.resumed.words} go-on words, one for each pause, and the vitals service checked each
+                one was yours. Every agent tried to read a file:
+              </p>
+              <Tally rows={story.resumed.everyone} />
+              {!story.branch && (
+                <button className={styles.button} onClick={pauseBranch} disabled={!ready}>
+                  Pause {BRANCH} and the helper it makes
+                </button>
+              )}
+            </>
+          )}
+          {story.branch && (
+            <>
+              <p className={styles.said}>
+                {BRANCH} made a helper of its own. Then your key signed a pause of {BRANCH}. It reaches the helper below
+                it, and nobody else:
+              </p>
+              <Verdicts rows={story.branch.rows} />
+              <Seen lines={story.branch.view} />
+              {!story.branchBack && (
+                <button className={styles.button} onClick={branchOn} disabled={!ready}>
+                  Let {BRANCH} go on
+                </button>
+              )}
+            </>
+          )}
+          {story.branchBack && <Verdicts rows={story.branchBack} />}
+        </Step>
+
+        <Step
+          n={9}
           title="A deploy waits for one yes"
           command={
             <>
@@ -471,7 +662,7 @@ function SwarmStory() {
           }
           done={!!story.approved}
         >
-          <button className={styles.button} onClick={askDeploy} disabled={!story.emails || !!story.deploy || !ready}>
+          <button className={styles.button} onClick={askDeploy} disabled={!story.branchBack || !!story.deploy || !ready}>
             Let helper 3 deploy
           </button>
           {story.deploy && (
@@ -504,7 +695,7 @@ function SwarmStory() {
         </Step>
 
         <Step
-          n={7}
+          n={10}
           title="One helper goes quiet"
           command={<Note>{QUIET_WAIT} seconds later on this page&apos;s clock. Everyone except {QUIET_ONE} checks in</Note>}
           done={!!story.quiet}
@@ -526,8 +717,8 @@ function SwarmStory() {
         </Step>
 
         <Step
-          n={8}
-          title="One stop reaches all 21"
+          n={11}
+          title="One stop reaches every agent"
           command={<Prompt note="you">vouch revoke card.json</Prompt>}
           done={!!story.stop}
         >
@@ -574,6 +765,13 @@ function SwarmStory() {
             <div>
               <strong>A helper that drifted:</strong> {story.drift?.allowed ? 'allowed' : 'refused'}.
             </div>
+            {story.selfPause && story.familyPause && story.branch && (
+              <div>
+                <strong>Pauses:</strong> {DRIFTER} alone after {PAUSE_AFTER} tries, the whole job when{' '}
+                {SECOND} kept trying too, and {BRANCH} with its helper when you said so. Each one lifted only by your signed
+                word.
+              </div>
+            )}
             <div>
               <strong>A deploy:</strong> it waited, then ran {allowedOf(story.approved)} time on your one yes.
             </div>
@@ -627,7 +825,7 @@ export default function SwarmDemo() {
           <span className="num">&sect; I</span>
           <h2>One prompt, 20 helpers, one limit</h2>
         </div>
-        <p className="eyebrow mb-6">Eight steps, one button each · vouch job</p>
+        <p className="eyebrow mb-6">Eleven steps · vouch job</p>
         <SwarmStory />
       </div>
     </section>

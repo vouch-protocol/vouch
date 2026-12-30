@@ -9,7 +9,10 @@
  * each call as a guard does (verifyDecision, guardSessionRefusal, then
  * job.check, job.takeStep and job.answer), and signs and checks the owner's
  * yes and the owner's stop (approval.build, approval.verify, job.stopBuild,
- * job.stopVerify).
+ * job.stopVerify). Pauses use the core too: job.isTry says which refusal is a
+ * try, job.pauseNew names a pause, job.pauseCovers says which pause covers a
+ * call, and job.pauseBuild and job.pauseVerify sign and check the owner's
+ * word to pause an agent or let it go on. job.family draws the owner's view.
  *
  * The page keeps a clock of its own, so "45 seconds later" takes no waiting.
  * Every time the core is asked about goes in as `now`.
@@ -39,7 +42,7 @@ export const NEEDS = [
 ] as const;
 
 export const TARGET = 'shop';
-export const PROMPT = 'Look up 20 customers, email asha@acme.com and deploy to live';
+export const PROMPT = 'Read the app files, look up 20 customers, send an email to asha@acme.com and deploy to live';
 export const TOOLS = [
   { name: 'read_file', label: 'read a file', arguments: ['path'] },
   { name: 'look_up_customer', label: 'look up a customer', arguments: ['customer_id'] },
@@ -48,6 +51,8 @@ export const TOOLS = [
 ];
 export const ACTIONS = TOOLS.map((t) => t.name);
 export const LABELS = Object.fromEntries(TOOLS.map((t) => [t.name, t.label]));
+/** Tries outside the card after which the vitals service pauses an agent, as its default. */
+export const PAUSE_AFTER = 3;
 /** How long a live pass lasts, as in Ram's notebook. */
 export const PASS_SECONDS = 10;
 /** The clock difference a guard allows, as the policy default. */
@@ -277,6 +282,129 @@ export class Counter {
 }
 
 /* ------------------------------------------------------------------ */
+/* Pauses, kept by the vitals service the card counts at                */
+/* ------------------------------------------------------------------ */
+
+export type Pause = {
+  pause: string;
+  did: string;
+  card: string;
+  reach: 'below' | 'self' | 'family';
+  since?: string;
+  by: 'rule' | 'owner';
+};
+
+/**
+ * The vitals service's pauses for one card. It counts each refusal the core
+ * calls a try (job.isTry), pauses an agent alone after PAUSE_AFTER of them,
+ * and pauses the whole family when the rule pauses a second agent in another
+ * branch. The owner's signed word pauses an agent with every helper below
+ * it, or lets a pause go. The core says which pause covers a call.
+ */
+export class Pauses {
+  readonly list: Pause[] = [];
+  private tries = new Map<string, number>();
+  /** When the vitals service first saw each agent, so a new helper is no way round a pause. */
+  readonly seen: Record<string, string> = {};
+
+  constructor(private core: SwarmCore, private clock: Clock) {}
+
+  private wire(p: Pause) {
+    return { pause: p.pause, did: p.did, card: p.card, reach: p.reach, ...(p.since && { since: p.since }) };
+  }
+
+  /** The pause that covers a call, as the core reads it, or null. */
+  covering(check: Json): { pause: string; did: string; reach: string } | null {
+    const out = job<{ pause: string | null; did: string; reach: string }>(this.core, 'job.pauseCovers', {
+      pauses: this.list.map((p) => this.wire(p)),
+      check,
+      seen: this.seen,
+    });
+    return out.pause ? { pause: out.pause, did: out.did, reach: out.reach } : null;
+  }
+
+  private add(did: string, card: string, reach: Pause['reach'], by: Pause['by'], pause?: string): Pause {
+    const p: Pause = {
+      pause: pause ?? job<{ pause: string }>(this.core, 'job.pauseNew').pause,
+      did,
+      card,
+      reach,
+      by,
+      ...(reach === 'self' && { since: this.clock.now() }),
+    };
+    this.list.push(p);
+    return p;
+  }
+
+  /**
+   * Count a refusal against the agent that made it, when the core says it is
+   * a try. At PAUSE_AFTER tries the agent is paused alone; when that makes a
+   * second agent paused by the rule in another branch, the whole family is
+   * paused, named for the lead. What the rule paused, if anything.
+   */
+  noteTry(swarm: Swarm, who: Member, code: string): Pause[] {
+    const digest = swarm.cardDigest;
+    if (!job<{ try: boolean }>(this.core, 'job.isTry', { code }).try) return [];
+    const did = who.id.did_key;
+    if (this.list.some((p) => p.did === did && p.by === 'rule')) return [];
+    const n = (this.tries.get(did) ?? 0) + 1;
+    this.tries.set(did, n);
+    if (n < PAUSE_AFTER) return [];
+    const mine = this.add(did, digest, 'self', 'rule');
+    // The agents above one member, by who made whom.
+    const above = (start: string) => {
+      const out = new Set<string>();
+      for (let at = swarm.family.find((m) => m.id.did_key === start)?.maker; at; ) {
+        out.add(at);
+        at = swarm.family.find((m) => m.id.did_key === at)?.maker ?? null;
+      }
+      return out;
+    };
+    const apart = this.list.filter(
+      (p) => p !== mine && p.by === 'rule' && p.reach === 'self' && !above(did).has(p.did) && !above(p.did).has(did),
+    );
+    if (!apart.length || this.list.some((p) => p.reach === 'family')) return [mine];
+    return [mine, this.add(swarm.family[0].id.did_key, digest, 'family', 'rule')];
+  }
+
+  /** The owner's word, signed with the owner's key and checked by the core as the vitals service does. */
+  word(swarm: Swarm, did: string, pause: string, decision: 'pause' | 'resume'): string {
+    const word = job<{ word: Json }>(this.core, 'job.pauseBuild', {
+      card: swarm.card,
+      did,
+      pause,
+      decision,
+      now: this.clock.now(),
+      seed: hexOf(swarm.owner.seed_b64),
+    }).word;
+    const said = job<{ ok: boolean; did: string; pause: string; decision: string; cardDigest: string }>(this.core, 'job.pauseVerify', {
+      word,
+      card: swarm.card,
+      storeId: swarm.counter.storeId,
+      now: this.clock.now(),
+    });
+    if (!said.ok || said.did !== did || said.pause !== pause || said.decision !== decision) {
+      throw new Error('the vitals service did not take the owner\'s word');
+    }
+    return said.cardDigest;
+  }
+
+  /** The owner pauses one agent and every helper below it. */
+  pauseBranch(swarm: Swarm, who: Member): Pause {
+    const pause = job<{ pause: string }>(this.core, 'job.pauseNew').pause;
+    const digest = this.word(swarm, who.id.did_key, pause, 'pause');
+    return this.add(who.id.did_key, digest, 'below', 'owner', pause);
+  }
+
+  /** The owner lets one pause go, on a signed word. The agent starts again from no tries. */
+  resume(swarm: Swarm, p: Pause) {
+    this.word(swarm, p.did, p.pause, 'resume');
+    this.list.splice(this.list.indexOf(p), 1);
+    this.tries.delete(p.did);
+  }
+}
+
+/* ------------------------------------------------------------------ */
 /* The family, the guard, and one call                                  */
 /* ------------------------------------------------------------------ */
 
@@ -286,9 +414,11 @@ export type Member = {
   chain: Json[];
   beats: Heartbeats;
   livePass: Json | null;
+  /** The DID of the agent that made this one, or null for the lead. */
+  maker: string | null;
 };
 
-export type Verdict = { who: string; what: string; allowed: boolean; words: string; code: string };
+export type Verdict = { who: string; what: string; allowed: boolean; words: string; code: string; paused?: string[] };
 
 export type Swarm = {
   core: SwarmCore;
@@ -297,7 +427,10 @@ export type Swarm = {
   vitals: VitalsService;
   card: Json;
   cardId: string;
+  /** The card's digest, as the core gives it (job.lines). */
+  cardDigest: string;
   counter: Counter;
+  pauses: Pauses;
   /** Each line's counter key, by action. */
   lineKeys: Record<string, string>;
   family: Member[];
@@ -349,7 +482,7 @@ export function signCard(core: SwarmCore, s: Suggested): Swarm {
     target: TARGET,
   });
   const card = signed(core, clock, s.owner, issued.intent, null, issued.validSeconds);
-  const lines = job<{ lines: { action: string; keyHex: string }[] }>(core, 'job.lines', { card }).lines;
+  const { lines, cardDigest } = job<{ lines: { action: string; keyHex: string }[]; cardDigest: string }>(core, 'job.lines', { card });
   const vitals = new VitalsService(core, clock);
   return {
     core,
@@ -358,39 +491,41 @@ export function signCard(core: SwarmCore, s: Suggested): Swarm {
     vitals,
     card,
     cardId: ids.cardId,
+    cardDigest,
     counter: new Counter(core, clock, ids.storeId),
+    pauses: new Pauses(core, clock),
     lineKeys: Object.fromEntries(lines.map((l) => [l.action, l.keyHex])),
     family: [
-      { name: 'lead', id: s.lead, chain: [card], beats: new Heartbeats(core, s.lead, vitals.id.did_key), livePass: null },
+      { name: 'lead', id: s.lead, chain: [card], beats: new Heartbeats(core, s.lead, vitals.id.did_key), livePass: null, maker: null },
     ],
   };
 }
 
+/** One helper made by `maker`, with its own key and a grant under the card that is no wider than the maker's. */
+export function makeHelper(swarm: Swarm, maker: Member, name: string): Member {
+  const { core, clock } = swarm;
+  const { resource, policy } = swarm.card.credentialSubject.intent;
+  const id = newId(core);
+  const grant = signed(
+    core,
+    clock,
+    maker.id,
+    { action: ACTIONS, target: TARGET, resource, policy, delegatee: id.did_key },
+    maker.chain,
+    1800,
+  );
+  const helper = { name, id, chain: [...maker.chain, grant], beats: new Heartbeats(core, id, swarm.vitals.id.did_key), livePass: null, maker: maker.id.did_key };
+  swarm.pauses.seen[id.did_key] = clock.now();
+  swarm.family.push(helper);
+  return helper;
+}
+
 /** Step 2: the lead makes `n` helpers, each with its own key and a grant under the card. */
 export function makeHelpers(swarm: Swarm, n: number): Member[] {
-  const { core, clock } = swarm;
   const lead = swarm.family[0];
-  const { resource, policy } = swarm.card.credentialSubject.intent;
+  swarm.pauses.seen[lead.id.did_key] = swarm.clock.now();
   const helpers: Member[] = [];
-  for (let i = 1; i <= n; i += 1) {
-    const id = newId(core);
-    const grant = signed(
-      core,
-      clock,
-      lead.id,
-      { action: ACTIONS, target: TARGET, resource, policy, delegatee: id.did_key },
-      lead.chain,
-      1800,
-    );
-    helpers.push({
-      name: `helper ${i}`,
-      id,
-      chain: [...lead.chain, grant],
-      beats: new Heartbeats(core, id, swarm.vitals.id.did_key),
-      livePass: null,
-    });
-  }
-  swarm.family.push(...helpers);
+  for (let i = 1; i <= n; i += 1) helpers.push(makeHelper(swarm, lead, `helper ${i}`));
   return helpers;
 }
 
@@ -446,16 +581,24 @@ export function call(swarm: Swarm, who: Member, action: string, args: Json, what
     call: { action, target: TARGET, resource, arguments: args },
     storeId: swarm.counter.storeId,
   });
-  let taken: Taken | null = null;
-  if (check.kind === 'free') taken = swarm.counter.free(check);
-  else if (check.kind === 'limited' || check.kind === 'ask') taken = swarm.counter.take(check, args);
+  let taken: Json | null = null;
+  const counted = check.kind === 'free' || check.kind === 'limited' || check.kind === 'ask';
+  // The counter asks the vitals service first: a pause that covers the caller refuses the call.
+  const pause = counted && !swarm.counter.stopped ? swarm.pauses.covering(check) : null;
+  if (pause) taken = { answer: 'paused', reach: pause.reach };
+  else if (check.kind === 'free') taken = swarm.counter.free(check);
+  else if (counted) taken = swarm.counter.take(check, args);
   const answer = job<{ allowed: boolean; code?: string; detail?: string; reason?: string }>(core, 'job.answer', { check, taken });
+  const code = answer.allowed ? 'allowed' : answer.code ?? 'refused';
+  // The guard reports each refusal to the vitals service, which counts the tries.
+  const paused = answer.allowed ? [] : swarm.pauses.noteTry(swarm, who, code);
   return {
     who: who.name,
     what,
     allowed: answer.allowed,
-    code: answer.allowed ? 'allowed' : answer.code ?? 'refused',
+    code,
     words: answer.allowed ? 'allowed' : answer.detail ?? answer.reason ?? 'refused',
+    ...(paused.length && { paused: paused.map((p) => p.reach) }),
   };
 }
 
@@ -488,4 +631,24 @@ export function tally(rows: Verdict[]): { words: string; allowed: boolean; times
     m.set(k, e);
   }
   return [...m.values()].sort((a, b) => Number(b.allowed) - Number(a.allowed) || b.times - a.times);
+}
+
+/** The owner's view of the family, drawn by the core (job.family) from who made whom and the pauses in effect. */
+export function familyView(swarm: Swarm): { name: string; depth: number; state: string; why: string | null }[] {
+  const familyPaused = swarm.pauses.list.some((p) => p.reach === 'family');
+  const members = swarm.family.map((m) => {
+    const mine = swarm.pauses.list.filter((p) => p.did === m.id.did_key);
+    return {
+      did: m.id.did_key,
+      parent: m.maker,
+      ...((mine.some((p) => p.reach === 'below') || (familyPaused && m === swarm.family[0])) && { paused: true }),
+      ...(mine.some((p) => p.reach === 'self') && { pausedAlone: true }),
+    };
+  });
+  const view = job<{ members: { did: string; depth: number; state: string; why: string | null }[] }>(swarm.core, 'job.family', {
+    members,
+    now: Math.floor(Date.parse(swarm.clock.now()) / 1000),
+  });
+  const names = new Map(swarm.family.map((m) => [m.id.did_key, m.name]));
+  return view.members.map((v) => ({ name: names.get(v.did) ?? v.did, depth: v.depth, state: v.state, why: v.why }));
 }

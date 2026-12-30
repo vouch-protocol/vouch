@@ -58,6 +58,8 @@ export interface JobCardLine {
 export interface JobTool {
   name: string;
   label?: string;
+  /** Read for its words only, to tell what data the tool reaches (pay, health, personal, secrets). Never shown. */
+  description?: string;
   group?: 'free' | 'limited' | 'ask';
   arguments?: string[];
   hints?: { readOnly?: boolean; destructive?: boolean };
@@ -69,12 +71,20 @@ export interface JobContact {
   values: Record<string, unknown>;
 }
 
-/** What the suggester reads: the owner's prompt, the agent's tools and the owner's own contacts. */
+/**
+ * What the suggester reads: the owner's prompt, the agent's tools and the owner's own contacts.
+ * The owner's rules are the ceiling, and the prompt only narrows them: each tool's `group`, and
+ * `policy` (the guard's policy, JSON text or an object) when given, read for `agentDid`'s block
+ * and the `*` block at `target`.
+ */
 export interface JobSuggestRequest {
   prompt: string;
   tools: JobTool[];
   contacts?: JobContact[];
   workspace?: string;
+  policy?: string | Record<string, unknown>;
+  agentDid?: string;
+  target?: string;
 }
 
 /** The core's job step for one call (see `job.check`). */
@@ -112,11 +122,16 @@ export function newJobIds(): { cardId: string; storeId: string } {
 }
 
 /**
- * The suggested card for a prompt and a tool list, with one plain line of
- * why for each placement. No model and no randomness: the same input gives
- * the same bytes, in any tool order.
+ * A draft card for the owner to check, from a prompt and a tool list, with one
+ * plain line of why for each placement. The main way is for the owner to write
+ * the limits (`jobCardFromText`). The draft comes from word rules, with no model,
+ * and it does not understand the prompt: a tool the prompt does not clearly name
+ * asks first, private and secret data is never free unless the owner's rules say
+ * so, broad tools such as `run_sql` ask first, and a prompt too vague to go on puts
+ * every tool in ask-first and gives one short `question`. The same input gives the
+ * same bytes, in any tool order.
  */
-export function suggestJobCard(request: JobSuggestRequest): { body: JobCardBody; why: string[] } {
+export function suggestJobCard(request: JobSuggestRequest): { body: JobCardBody; why: string[]; question?: string } {
   return jobRule('job.suggest', { ...request });
 }
 

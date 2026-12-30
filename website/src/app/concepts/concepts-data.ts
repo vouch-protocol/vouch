@@ -884,7 +884,7 @@ copy 3 reads, after copy 3 is stopped: refused: revoked_here:agent
     question: 'My agent makes helpers. How do I keep them all inside the job?',
     line: 'Approve one job card. Your agent and every helper it makes share its limits.',
     intro:
-      'Approve the job once. Your agent and every helper it makes stay inside it. One prompt becomes a job card you can read in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. A helper gets the same card or less, never more.',
+      'Approve the job once. Your agent and every helper it makes stay inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. A helper gets the same card or less, never more.',
     picture: 'swarm',
     screen: {
       text: `JOB CARD    ends in 1 hour

@@ -305,7 +305,7 @@ func TestASessionThatEndsDuringTheCheckIsRefused(t *testing.T) {
 	}
 	g := lateGuard(t, c, GuardPolicy{
 		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
-		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
+		Tiers: map[string]GuardTier{"sensitive": {RequireSession: ptrTrue()}},
 	}, WithGuardPeerCheck(latePeer{c}))
 	call := lateCall()
 	call.LivePass, call.PeerSpiffeID = livePass, "spiffe://example.org/a"
@@ -337,7 +337,7 @@ func TestASessionThatEndsWhileTheStoreAnswersIsRefused(t *testing.T) {
 	}
 	g := lateGuard(t, c, GuardPolicy{
 		Issuers: []string{agent.DID()}, TrustedVitals: []string{vitals.DID()}, Rules: allowRules("sensitive"),
-		Tiers: map[string]GuardTier{"sensitive": {RequireSession: true}},
+		Tiers: map[string]GuardTier{"sensitive": {RequireSession: ptrTrue()}},
 	}, WithGuardReplayStore(lateStore{c, NewMemoryReplayStore(10)}))
 	call := lateCall()
 	call.LivePass = livePass

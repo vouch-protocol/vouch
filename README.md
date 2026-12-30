@@ -38,7 +38,7 @@
 
 ## Swarms of agents: approve the job once
 
-Every helper stays inside it. One prompt becomes a job card you can read in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits.
+Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what your agent is free to do, what it may do only so many times, and what it must ask you about first. Your agent and every helper it makes share one set of limits.
 
 - One limit for the whole swarm, however many agents it creates.
 - Hit a limit, and only that kind of action stops. The rest carries on.
@@ -706,12 +706,12 @@ live_pass = sign_live_pass(result.live_pass, vitals_signer)
 print(result.ok, round(compute_trust_at(live_pass, now), 2))
 ```
 
-In production the agent sends `beat.to_dict()` to a vitals service over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest live pass), and the vitals service is `vouch vitals --policy vouch-policy.json` (`pip install "vouch-protocol[vitals]"`). It reads what it accepts from `heartbeat.vitalsService` in the policy. For a local trial, set `"heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}` and run `vouch vitals --policy vouch-policy.json --dev --did did:web:localhost`. A guard that wants a live session for a consequence tier names its vitals services and the tier in the same file:
+In production the agent sends `beat.to_dict()` to a vitals service over HTTPS (`HeartbeatScheduler` calls your send function at every interval, resends a lost heartbeat and keeps the latest live pass), and the vitals service is `vouch vitals --policy vouch-policy.json` (`pip install "vouch-protocol[vitals]"`). It reads what it accepts from `heartbeat.vitalsService` in the policy. For a local trial, set `"heartbeat": {"vitalsService": {"acceptAnyDidKey": true}}` and run `vouch vitals --policy vouch-policy.json --dev --did did:web:localhost`. A guard names the vitals services it trusts in the same file. Once it names one, every consequence tier asks for a live pass. A tier that should take calls with no live pass says so, and the guard says at start-up which tiers those are:
 
 ```json
 {
   "heartbeat": { "vitals": ["did:web:vitals.example.com"] },
-  "freshness": { "tiers": { "sensitive": { "requireSession": true, "trustThreshold": 0.8 } } }
+  "freshness": { "tiers": { "routine": { "requireSession": false }, "sensitive": { "trustThreshold": 0.8 } } }
 }
 ```
 

@@ -854,7 +854,7 @@
         },
         "requireSession": {
           "type": "boolean",
-          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service.",
+          "description": "A call in this tier must come with a valid LivePass, which shows the caller has a live session with a trusted vitals service. When heartbeat.vitals names a service, every tier requires this unless it writes false.",
           "examples": [
             true
           ]

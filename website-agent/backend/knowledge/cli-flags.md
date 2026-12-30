@@ -268,6 +268,7 @@ Every flag of the `vouch` command-line tool, with a short note on when you would
 
 ## vouch job
 
+- `--limits FILE`: Use it for most jobs: write the job's limits yourself, as job card YAML (free, limited, ask_first), and the card is made from them alone. It lasts one hour unless you add ends_in. Without it, the prompt and --tools give a draft card for you to check: word rules, no model, and it does not understand the prompt.
 - `--tools FILE`: Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label.
 - `--contacts FILE`: Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{"name": "Asha", "values": {"email": "asha@acme.com"}}].
 - `--workspace DIR`: Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there.

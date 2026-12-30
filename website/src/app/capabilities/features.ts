@@ -140,7 +140,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'xxii.',
     title: 'Job Cards for Swarms of Agents',
-    body: 'One prompt becomes a job card the owner reads and signs once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes work under that card and share one set of limits. Hit a limit, and only that kind of action stops. New in 5.0.0: vouch job, and AgentIdentity.job_card (Python) and jobCard (TypeScript) for owners who run a service.',
+    body: 'The owner writes one job card, or checks a draft made from the prompt, and signs it once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes work under that card and share one set of limits. Hit a limit, and only that kind of action stops. New in 5.0.0: vouch job, and AgentIdentity.job_card (Python) and jobCard (TypeScript) for owners who run a service.',
     spec: '§9.2.1 Job cards',
     href: '/concepts/swarms/',
   },

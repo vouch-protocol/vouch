@@ -238,6 +238,22 @@ def documents() -> List[Any]:
             {"version": 1, "heartbeat": {"vitalsService": {}}},
         ),
         ("a section that is null has its defaults", {"version": 1, "credential": None}),
+        (
+            "a vitals service is named, so every tier asks for a live pass",
+            {"version": 1, "heartbeat": {"vitals": ["did:web:one.example"]}},
+        ),
+        (
+            "a vitals service is named, and one tier says it needs no live pass",
+            {
+                "version": 1,
+                "heartbeat": {"vitals": ["did:web:one.example"]},
+                "freshness": {"tiers": {"routine": {"requireSession": False}}},
+            },
+        ),
+        (
+            "an empty heartbeat.vitals asks for no live pass",
+            {"version": 1, "heartbeat": {"vitals": []}},
+        ),
     ]
 
 

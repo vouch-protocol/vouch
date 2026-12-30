@@ -41,7 +41,7 @@ No. It checks each guarded action against the limits you set, and it records sig
 
 ## Swarms of agents
 
-Approve the job once. Every helper stays inside it. One prompt becomes a job card the owner reads and signs once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes share one set of limits. Hit a limit, and only that kind of action stops. The rest carries on. Start one with `vouch job "<prompt>" --tools tools.json -- python agent.py`. Full reference: Swarms of Agents and Job Cards.
+Approve the job once. Every helper stays inside it. The owner writes one job card, or checks a draft made from the prompt, and signs it once: what the agent is free to do, what it may do only so many times, and what it must ask about first. The agent and every helper it makes share one set of limits. Hit a limit, and only that kind of action stops. The rest carries on. Start one with `vouch job "<prompt>" --tools tools.json -- python agent.py`. Full reference: Swarms of Agents and Job Cards.
 
 ## Cryptographic profile
 

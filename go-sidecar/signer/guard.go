@@ -124,7 +124,11 @@ type GuardKey struct {
 
 // GuardTier is one freshness tier.
 type GuardTier struct {
-	RequireSession bool
+	// RequireSession says whether a call on this tier must carry a live
+	// pass. nil means: yes when the policy names a vitals service
+	// (TrustedVitals), as in every SDK. Point it at false for a tier that
+	// takes calls with no live pass.
+	RequireSession *bool
 	TrustThreshold float64
 	// StatusMaxAge is the oldest status list (by its validFrom) the tier
 	// accepts, in seconds; nil means the tier's default (routine 30 days,
@@ -651,7 +655,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		}
 	}
 	for name, tier := range p.Tiers {
-		if tier.RequireSession && len(p.TrustedVitals) == 0 {
+		if tier.RequireSession != nil && *tier.RequireSession && len(p.TrustedVitals) == 0 {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
 	}
@@ -688,6 +692,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		}
 		g.reporter = reporter
 	}
+	g.sayNoLivePass()
 	if isNilStore(g.store) {
 		if p.ReplayStore != "" && p.ReplayStore != "memory" {
 			// Never echo the value: a Redis URL can carry a password.
@@ -702,6 +707,44 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 		return nil, err
 	}
 	return g, nil
+}
+
+// requiresSession says whether a call on the tier must carry a live pass:
+// what the tier says, else yes when the policy names a vitals service.
+func (t GuardTier) requiresSession(p GuardPolicy) bool {
+	if t.RequireSession == nil {
+		return len(p.TrustedVitals) > 0
+	}
+	return *t.RequireSession
+}
+
+// sayNoLivePass names, once at start-up and through the guard's log, the
+// tiers that take calls with no live pass although the policy names a vitals
+// service.
+func (g *Guard) sayNoLivePass() {
+	p := g.policy
+	if len(p.TrustedVitals) == 0 || (g.logSet && g.logf == nil) {
+		return
+	}
+	var open []string
+	for _, name := range []string{"routine", "sensitive", "critical"} {
+		if settings, _ := p.tierSettings(name); !settings.requiresSession(p) {
+			open = append(open, name)
+		}
+	}
+	if len(open) == 0 {
+		return
+	}
+	line := "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live pass: " +
+		strings.Join(open, ", ")
+	if g.logf != nil {
+		func() {
+			defer func() { _ = recover() }()
+			g.logf(line, GuardDecision{})
+		}()
+		return
+	}
+	log.Print(line)
 }
 
 // Check decides one call. It never panics and logs exactly one line.
@@ -1829,7 +1872,7 @@ func (g *Guard) sessionRefusal(tier string, call GuardCall, issuer string, verif
 		issuerKey = text
 	}
 	request := map[string]any{
-		"requireSession":   settings.RequireSession,
+		"requireSession":   settings.requiresSession(p),
 		"trustThreshold":   settings.TrustThreshold,
 		"livePass":         call.LivePass,
 		"issuer":           issuer,

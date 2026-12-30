@@ -2366,6 +2366,60 @@ The [delegation chain demo](/demos/delegation/) shows this step by step in your 
 `,
       },
       {
+        id: 'job-card-limits',
+        title: 'Write a job card',
+        summary:
+          'Write the limits for a whole job yourself, or check a draft made from your prompt.',
+        body: `
+
+This guide helps you give an agent one job card for a whole job. Use it when one prompt starts a lot of work, and you want to say up front what the agent and its helpers may do.
+
+## Vouch Protocol checks actions, not thoughts
+
+A job card lists what the agent may do: free, only so many times, or only after asking you. Every guarded action is checked against it before it runs, and an action past it is refused. Vouch Protocol cannot see why the agent does something. A mistake your limits allow still gets through, such as reading April's sales when you meant March. So write the card as narrow as the job.
+
+## Write the limits yourself (the main way)
+
+Put them in a small YAML file:
+
+\`\`\`yaml
+job: Find out why sales dropped in March
+free:
+  - read_sales
+limited:
+  - send_email: { max: 1, to: asha@acme.com }
+ask_first:
+  - deploy
+\`\`\`
+
+Then run the agent under it:
+
+\`\`\`bash
+vouch job --limits card.yaml -- python agent.py
+\`\`\`
+
+The card lasts one hour unless you add a line such as \`ends_in: 2h\`. You see the card in plain words, and it is signed with your key only when you say Yes. In code, pass the same text: \`owner.job_card("Find out why sales dropped in March", to=agent.did, target="acme", limits=text)\`.
+
+## Or check a draft made from your prompt (optional)
+
+Give a prompt and your agent's tools, and you get a draft card to check:
+
+\`\`\`bash
+vouch job "Find out why sales dropped in March" --tools tools.json -- python agent.py
+\`\`\`
+
+The draft comes from word rules, with no model, and it does not understand your prompt. It starts from your own rules and only narrows them:
+
+- **A tool the prompt does not clearly name asks you first.** It is never free. For the prompt above, only \`read_sales\` is free.
+- **Pay, health, personal and secret data is never free** unless your rules say so. A tool counts as one by its name and its description, so \`read_salaries\` is pay data.
+- **Broad tools always ask first.** For \`run_sql\` or a shell, the draft names a narrower tool, or says to give it a read-only login.
+- **Your rules are the ceiling.** Each tool's \`group\` is the loosest the draft may go. Pass your guard's policy too (\`policy=\`), and a tool it doesn't allow is left off, a critical tier asks first, and a sensitive tier is at most limited.
+- **A vague prompt gets a question.** For "Make our app better", every tool asks first, and you see one short question: what exactly should the agent do?
+
+Press **Change** to edit the draft before you sign. Read every line first. A draft is a draft.
+`,
+      },
+      {
         id: 'replica-identities',
         title: 'Copies of an agent',
         summary:
@@ -2635,7 +2689,7 @@ Vouch Protocol checks each call that reaches a guard against the limits you set.
         body: `
 This guide helps you give an agent one job and keep it, and every helper it makes, inside that job. Use it when an agent works on its own for a while and may start helpers.
 
-Approve the job once. Every helper stays inside it. One prompt becomes a job card you can read in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. Job cards are new in release 5.0.0.
+Approve the job once. Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. Job cards are new in release 5.0.0.
 
 The [job card demo](/demos/job-card/) runs the whole story in your browser. For the ideas, see [Swarms of agents](/concepts/swarms/).
 
@@ -2664,7 +2718,7 @@ Then start the job. Everything after \`--\` is the command that runs your agent:
 vouch job "Look up 20 customers and email Asha when done" --tools tools.json --contacts contacts.json --target acme-dev -- python agent.py
 \`\`\`
 
-\`vouch job\` turns your prompt and the tools into a card. No AI model is used, so the same prompt gives the same card every time. It shows you the card, and waits:
+\`vouch job\` drafts a card from your prompt and the tools, for you to check. No AI model is used, so the same prompt gives the same draft every time. To write the limits yourself instead, see [Write a job card](/help/#job-card-limits). It shows you the card, and waits:
 
 \`\`\`text
 JOB CARD    ends in 1 hour
@@ -6841,7 +6895,7 @@ A lapse is caught only while the vitals service still keeps the session. A sessi
 
 **Gating calls on a live pass.** A guard reads the live pass from the call (\`Call(live_pass=...)\`). It checks it against the vitals services your policy trusts: \`heartbeat.vitals\`, with \`heartbeat.quorum\` for how many must agree.
 
-- A freshness tier with \`requireSession\` set refuses a call with no live pass: \`no live session\`.
+- A freshness tier with \`requireSession\` set refuses a call with no live pass: \`no live session\`. Naming a vitals service in \`heartbeat.vitals\` turns this on for every tier, unless a tier says \`"requireSession": false\`.
 - A live pass whose trust has faded below the tier's \`trustThreshold\` is refused: \`trust below threshold\`.
 
 The next sections show it in code.
@@ -7572,7 +7626,7 @@ A few more details:
 - The threshold follows the tier unless the policy changes it: 0.5 for \`routine\`, 0.75 for \`sensitive\`, 0.9 for \`critical\`.
 - Without an attached state, the live pass's counter counts only when the live pass records a checked state (all four authority fields). An \`authorityEpoch\` alone is the agent's own claim, and counts as no counter.
 
-To require a live session on a tier, set it in the policy: \`"freshness": {"tiers": {"sensitive": {"requireSession": true}}}\`. A call that carries no live pass is then refused with \`no live session\`.
+Once your policy names a vitals service in \`heartbeat.vitals\`, every tier requires a live session, and a call that carries no live pass is refused with \`no live session\`. A tier that should take calls without one says \`"requireSession": false\`, and the guard names those tiers at start-up.
 
 To use the gate on its own, without the identity and trust checks, call it directly:
 

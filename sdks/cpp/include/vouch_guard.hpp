@@ -1899,9 +1899,10 @@ class Guard {
     request.set("can", can());
     const Json bound = workspace();
     if (!bound.is_null()) request.set("workspace", bound);
-    std::vector<std::string> errors =
-        guard_detail::error_lines(guard_detail::ask_core(vouch_guard_rules, "start", std::move(request)));
+    const Json started = guard_detail::ask_core(vouch_guard_rules, "start", std::move(request));
+    std::vector<std::string> errors = guard_detail::error_lines(started);
     if (!errors.empty()) throw PolicyError(std::move(errors));
+    if (const Json* said = started.find("say")) say(*said);
     start_recording();
   } catch (const JsonError& e) {
     throw PolicyError(e.what());

@@ -368,17 +368,21 @@ fn start_json(request: &Value) -> Result<Value> {
         Some(v) => kinds(v)?,
     };
     let revoked = text_or_null(members, "revokedList")?;
+    let mut unasked = None;
     let errors = match policy::load(needed_text(members, "policy")?, "policy") {
         Err(errors) if errors.is_empty() => vec!["the policy did not load".to_string()],
         Err(errors) => errors,
-        Ok(policy) => policy_problem(&policy, &can)
-            .or_else(|| {
-                RevokedList::from_text(revoked?)
-                    .err()
-                    .map(|e| format!("the revoked list cannot be used: {e}"))
-            })
-            .into_iter()
-            .collect(),
+        Ok(policy) => {
+            unasked = no_live_pass_line(&policy);
+            policy_problem(&policy, &can)
+                .or_else(|| {
+                    RevokedList::from_text(revoked?)
+                        .err()
+                        .map(|e| format!("the revoked list cannot be used: {e}"))
+                })
+                .into_iter()
+                .collect()
+        }
     };
     let mut errors = errors;
     if let Some(workspace) = members.get("workspace").filter(|v| !v.is_null()) {
@@ -387,7 +391,32 @@ fn start_json(request: &Value) -> Result<Value> {
             Err(problem) => errors.push(problem.to_string()),
         }
     }
-    Ok(json!({ "errors": errors }))
+    match unasked {
+        Some(text) if errors.is_empty() => {
+            Ok(json!({ "errors": errors, "say": { "level": "warning", "text": text } }))
+        }
+        _ => Ok(json!({ "errors": errors })),
+    }
+}
+
+/// The line a starting guard says when the policy names a vitals service and
+/// some tiers still take calls with no live pass, or None.
+fn no_live_pass_line(p: &Policy) -> Option<String> {
+    if p.heartbeat.trusted_vitals.is_empty() {
+        return None;
+    }
+    let open: Vec<&str> = tiers(p)
+        .into_iter()
+        .filter(|(_, t)| !t.require_session)
+        .map(|(name, _)| name)
+        .collect();
+    (!open.is_empty()).then(|| {
+        format!(
+            "Vouch Protocol: heartbeat.vitals is set, but these tiers take calls with no live \
+             pass, because the policy says \"requireSession\": false: {}",
+            open.join(", ")
+        )
+    })
 }
 
 /// Why no guard can be made from this policy as it is written, or None.
@@ -3069,5 +3098,71 @@ mod tests {
         ] {
             assert!(!facts_readable(&facts), "{facts}");
         }
+    }
+
+    /// The answer of "start" for a policy with these tiers and vitals services.
+    fn started(vitals: &[&str], tiers: Value) -> (Value, Policy) {
+        let text = json!({
+            "version": 1,
+            "trust": {"issuers": ["did:web:agent.example"]},
+            "target": "bank",
+            "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "accounts/7"}]}],
+            "heartbeat": {"vitals": vitals},
+            "freshness": {"tiers": tiers},
+        })
+        .to_string();
+        let answer =
+            start_json(&json!({"fn": "start", "policy": text, "revokedList": null, "can": []}))
+                .unwrap();
+        (answer, policy::load(&text, "policy").unwrap())
+    }
+
+    const VITALS: &str = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+
+    #[test]
+    fn a_vitals_service_asks_for_a_live_pass_on_every_tier() {
+        for written in [
+            json!({}),
+            json!({"routine": {}, "critical": {"trustThreshold": 0.1}}),
+        ] {
+            let (answer, p) = started(&[VITALS], written);
+            assert_eq!(answer, json!({"errors": []}));
+            assert!(tiers(&p).iter().all(|(_, t)| t.require_session));
+        }
+    }
+
+    #[test]
+    fn a_tier_written_false_needs_none_and_the_start_says_so() {
+        let off = json!({"requireSession": false});
+        let (answer, p) = started(&[VITALS], json!({"routine": off, "sensitive": off}));
+        let needs: Vec<bool> = tiers(&p).iter().map(|(_, t)| t.require_session).collect();
+        assert_eq!(needs, [false, false, true]);
+        assert_eq!(answer["errors"], json!([]));
+        assert_eq!(answer["say"]["level"], "warning");
+        let line = answer["say"]["text"].as_str().unwrap();
+        assert!(line.ends_with("\"requireSession\": false: routine, sensitive"));
+        assert!(!line.contains('\n'));
+    }
+
+    #[test]
+    fn no_vitals_service_changes_nothing() {
+        let (answer, p) = started(&[], json!({}));
+        assert_eq!(answer, json!({"errors": []}));
+        assert!(tiers(&p).iter().all(|(_, t)| !t.require_session));
+        let text = json!({
+            "version": 1,
+            "trust": {"issuers": ["did:web:agent.example"]},
+            "target": "bank",
+            "rules": [{"did": "*", "allow": [{"action": "pay", "resource": "accounts/7"}]}],
+            "freshness": {"tiers": {"routine": {"requireSession": true}}},
+        })
+        .to_string();
+        let refused =
+            start_json(&json!({"fn": "start", "policy": text, "revokedList": null})).unwrap();
+        assert_eq!(
+            refused["errors"],
+            json!(["freshness tier \"routine\" requires a session but heartbeat.vitals is empty"])
+        );
+        assert!(refused.get("say").is_none());
     }
 }

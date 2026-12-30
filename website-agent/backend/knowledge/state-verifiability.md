@@ -318,7 +318,10 @@ The same credential passes a guard once. A second check of it is refused with
 for `routine`, 0.75 for `sensitive`, 0.9 for `critical`. The default tier is
 `routine`.
 
-To require a live session on a tier, set
+A guard whose policy names a vitals service (`heartbeat.vitals`) requires a
+live session on every tier. A tier that should take calls with no live pass
+says `"requireSession": false`, and the guard names those tiers at start-up.
+With no vitals service named, set it per tier:
 `"freshness": {"tiers": {"sensitive": {"requireSession": true}}}`. Then:
 
 - a call that carries no live pass is refused with `no live session`
@@ -820,7 +823,9 @@ caller's credential verifies under. `verify_live_pass` takes it as
 (`Call(live_pass=...)`). It checks it against the vitals services your policy
 trusts (`heartbeat.vitals`, with `heartbeat.quorum` for how many must
 agree). A tier with `requireSession` set refuses a call that carries no live pass:
-`no live session`, note `live_pass_missing`.
+`no live session`, note `live_pass_missing`. Naming a vitals service in
+`heartbeat.vitals` turns this on for every tier, unless a tier says
+`"requireSession": false`.
 
 ### Authority state in a live pass
 

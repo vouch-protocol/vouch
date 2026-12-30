@@ -547,6 +547,18 @@
       ]
     },
     {
+      "id": "cl-vitals-every-tier-asks",
+      "source": "CHANGELOG.md",
+      "text": "**Naming a vitals service now asks for a live pass.** If your policy lists a service under `heartbeat.vitals`, every freshness tier (routine, sensitive and critical) refuses a call that comes with no live pass.",
+      "tests": [
+        "tests/test_vitals_session_default.py::test_nothing_written_means_no_call_without_a_live_pass",
+        "tests/test_vitals_session_default.py::test_a_policy_built_in_code_with_no_tiers_still_asks_for_a_live_pass",
+        "packages/sdk-ts/tests/vitals-session-default.test.ts::a policy built in code with no tiers still asks for a live pass",
+        "go-sidecar/signer::TestGuardVitalsServiceAsksForALivePass",
+        "go-sidecar/signer::TestATierLeftOutAsksForALivePassWhenVitalsAreNamed"
+      ]
+    },
+    {
       "id": "cl-go-one-validator-voucher-reason",
       "source": "CHANGELOG.md",
       "text": "**One vitals service's live pass gives the same refusal in Go as in Python.** `VerifyLivePass` with one vitals service and one live pass now says `live_pass_signature_invalid` where it said `live_pass_quorum_not_met:0<1`, and it is still refused.",
@@ -6066,6 +6078,17 @@
       ]
     },
     {
+      "id": "cl-job-draft-private-never-free",
+      "source": "CHANGELOG.md",
+      "text": "Pay, health, personal and secret data is never free unless your rules say so, and tools such as `run_sql` or a shell always ask first.",
+      "tests": [
+        "core/vouch-core/src/job_suggest_tests.rs::private_and_secret_data_is_free_only_when_the_owner_says_so",
+        "core/vouch-core/src/job_suggest_tests.rs::a_broad_tool_asks_first_even_when_the_prompt_names_it",
+        "tests/test_job_card_narrow.py::test_hidden_words_in_a_tool_label_cannot_free_it",
+        "tests/test_job_card_narrow.py::test_a_description_marks_health_data"
+      ]
+    },
+    {
       "id": "cl-119-protected-mcp-servers-read-the-credential-from-t",
       "source": "CHANGELOG.md",
       "text": "Protected MCP servers read the credential from the request's `_meta` under `com.vouch-protocol/credential`, so the model never sees it.",
@@ -9471,6 +9494,14 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-verify-refuses-session-tiers",
+      "source": "CHANGELOG.md",
+      "text": "`vouch verify --policy` cannot check a live pass, so it now refuses calls in the tiers that ask for one.",
+      "tests": [
+        "tests/test_verify_applies_rules.py::test_a_vitals_service_makes_an_unwritten_tier_one_only_a_guard_can_check"
       ]
     },
     {
