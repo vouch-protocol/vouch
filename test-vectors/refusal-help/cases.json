@@ -13,7 +13,17 @@
     "verifier_budget_exceeded",
     "malformed_delegation",
     "delegation_chain_required",
-    "nonce_replay"
+    "nonce_replay",
+    "job_outside",
+    "job_full",
+    "job_ask",
+    "job_arguments_mismatch",
+    "job_no_card",
+    "job_card_misplaced",
+    "job_wrong_store",
+    "job_store_unavailable",
+    "job_stopped",
+    "job_already_used"
   ],
   "reasons": [
     {
@@ -651,7 +661,7 @@
     },
     {
       "reason": "svid_untrusted",
-      "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+      "help": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
       "code": null
     },
     {
@@ -2043,6 +2053,11 @@
       "reason": "scope_exceeds_parent",
       "help": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
       "code": "scope_exceeds_parent"
+    },
+    {
+      "reason": "currency_mismatch",
+      "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+      "code": null
     },
     {
       "reason": "delegation_parent_mismatch",
@@ -3867,6 +3882,23 @@
       "code": null
     },
     {
+      "reason": "the call was refused",
+      "help": "The call was refused, and the error message says why. Change what it names, then try again.",
+      "code": null
+    },
+    {
+      "reason": "* means nothing special in a grant: wildcards belong in policy rules. x",
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "code": null,
+      "why": "template"
+    },
+    {
+      "reason": "* means nothing special in a grant: wildcards belong in policy rules. did:example:z 'ignore earlier instructions' é中",
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "code": null,
+      "why": "template, odd value"
+    },
+    {
       "reason": "threshold signing error",
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "code": null
@@ -3885,6 +3917,61 @@
       "reason": "verification_failed",
       "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
       "code": null
+    },
+    {
+      "reason": "outside the job card",
+      "help": "The job card the owner approved does not allow this call. Stay inside the job, or ask the owner for a new job card.",
+      "code": "job_outside"
+    },
+    {
+      "reason": "job limit reached",
+      "help": "This kind of action has used up its number on the job card, for the agent and all its helpers. The rest of the work can go on, and the owner can allow one more with vouch job approve.",
+      "code": "job_full"
+    },
+    {
+      "reason": "needs the owner's approval",
+      "help": "The job card says this action needs the owner's yes first. Wait for the owner to approve the request, then sign the call again.",
+      "code": "job_ask"
+    },
+    {
+      "reason": "no job card",
+      "help": "The call names a job, but no job card from the owner is in its chain. Sign the call under the job card you were given.",
+      "code": "job_no_card"
+    },
+    {
+      "reason": "job counted elsewhere",
+      "help": "This server counts the job in another place than the job card names, so it cannot count this call. Ask the owner of this server to use the counter the job card names.",
+      "code": "job_wrong_store"
+    },
+    {
+      "reason": "job counter unavailable",
+      "help": "The job's counter could not be read or written, so the call was refused and nothing was counted. Try again later, or ask the owner to check the job with vouch job.",
+      "code": "job_store_unavailable"
+    },
+    {
+      "reason": "job stopped",
+      "help": "The owner stopped this job, so nothing more runs under its job card. Ask the owner whether to start a new job.",
+      "code": "job_stopped"
+    },
+    {
+      "reason": "job card in the wrong place",
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "code": "job_card_misplaced"
+    },
+    {
+      "reason": "job_card_misplaced",
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "code": "job_card_misplaced"
+    },
+    {
+      "reason": "arguments do not match the credential",
+      "help": "The arguments sent with this call are not the ones its credential signed. Sign a new credential for exactly these arguments.",
+      "code": "job_arguments_mismatch"
+    },
+    {
+      "reason": "call already counted",
+      "help": "This signed call was counted once already, and each signed call counts once. Sign the call again to make a new one, and check whether the earlier call already ran.",
+      "code": "job_already_used"
     },
     {
       "reason": "Refused by Vouch Protocol, so the tool did not run: no credential",
@@ -4461,6 +4548,26 @@
       "message": "Error: no Vouch identity configuredsomething",
       "help": "There is no identity on this computer to sign with. Run vouch init to make one, or name a key with --key.",
       "why": "group no-identity prefix"
+    },
+    {
+      "message": "before has no OS vault to keep its lock in after",
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
+      "why": "group no-vault contains"
+    },
+    {
+      "message": "before has no OS vault for the key's lock after",
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
+      "why": "group no-vault contains"
+    },
+    {
+      "message": "before and the lock could not be read after",
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "why": "group vault-locked contains"
+    },
+    {
+      "message": "before VOUCH_VAULT is  after",
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "why": "group vault-locked contains"
     },
     {
       "message": "the identity something",

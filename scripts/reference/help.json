@@ -13,7 +13,17 @@
     "verifier_budget_exceeded": "The chain passes a limit on its size, its number of steps or its total time.",
     "malformed_delegation": "The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for.",
     "delegation_chain_required": "The server needs a chain of grants, and the call came without one.",
-    "nonce_replay": "The credential was already accepted once, and each credential works only once."
+    "nonce_replay": "The credential was already accepted once, and each credential works only once.",
+    "job_outside": "The call is not on the job card the owner approved.",
+    "job_full": "A limited line of the job card has used up its number, for the whole family of agents.",
+    "job_ask": "The job card says this action needs the owner's yes first.",
+    "job_arguments_mismatch": "The call's arguments are not the ones its credential signed.",
+    "job_no_card": "The call names a job, and no job card is in its chain.",
+    "job_card_misplaced": "A job card sits somewhere other than the first grant of the chain.",
+    "job_wrong_store": "The server counts the job in another place than the one the card names.",
+    "job_store_unavailable": "The job's counter could not be read or written.",
+    "job_stopped": "The owner stopped the job.",
+    "job_already_used": "This signed call was counted once already."
   },
   "reasons": {
     "justification_intent_mismatch": {
@@ -298,7 +308,7 @@
       "area": "guard"
     },
     "svid_untrusted": {
-      "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+      "help": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
       "area": "guard"
     },
     "svid_unavailable": {
@@ -1214,6 +1224,10 @@
       "help": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
       "area": "delegation",
       "code": "scope_exceeds_parent"
+    },
+    "currency_mismatch": {
+      "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+      "area": "delegation"
     },
     "delegation_parent_mismatch": {
       "help": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
@@ -2147,6 +2161,14 @@
       "help": "The input is not in the form this call expects, and the text after the colon says what is wrong. Fix that part of the input, then call again.",
       "area": "core-error"
     },
+    "the call was refused": {
+      "help": "The call was refused, and the error message says why. Change what it names, then try again.",
+      "area": "core-error"
+    },
+    "* means nothing special in a grant: wildcards belong in policy rules. <what to grant>": {
+      "help": "Leave the star out, because a grant for a resource already covers everything under it. A pattern belongs in a policy rule.",
+      "area": "core-error"
+    },
     "threshold signing error": {
       "help": "A shared-key signing step failed. Check that every share comes from the same key, and that enough shares were given.",
       "area": "core-error"
@@ -2164,6 +2186,61 @@
     "verification_failed": {
       "help": "The credential did not pass verification. Ask the signer for a fresh credential, and check that it reached you unchanged.",
       "area": "cli"
+    },
+    "outside the job card": {
+      "help": "The job card the owner approved does not allow this call. Stay inside the job, or ask the owner for a new job card.",
+      "area": "guard",
+      "code": "job_outside"
+    },
+    "job limit reached": {
+      "help": "This kind of action has used up its number on the job card, for the agent and all its helpers. The rest of the work can go on, and the owner can allow one more with vouch job approve.",
+      "area": "guard",
+      "code": "job_full"
+    },
+    "needs the owner's approval": {
+      "help": "The job card says this action needs the owner's yes first. Wait for the owner to approve the request, then sign the call again.",
+      "area": "guard",
+      "code": "job_ask"
+    },
+    "no job card": {
+      "help": "The call names a job, but no job card from the owner is in its chain. Sign the call under the job card you were given.",
+      "area": "guard",
+      "code": "job_no_card"
+    },
+    "job counted elsewhere": {
+      "help": "This server counts the job in another place than the job card names, so it cannot count this call. Ask the owner of this server to use the counter the job card names.",
+      "area": "guard",
+      "code": "job_wrong_store"
+    },
+    "job counter unavailable": {
+      "help": "The job's counter could not be read or written, so the call was refused and nothing was counted. Try again later, or ask the owner to check the job with vouch job.",
+      "area": "guard",
+      "code": "job_store_unavailable"
+    },
+    "job stopped": {
+      "help": "The owner stopped this job, so nothing more runs under its job card. Ask the owner whether to start a new job.",
+      "area": "guard",
+      "code": "job_stopped"
+    },
+    "job card in the wrong place": {
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "area": "guard",
+      "code": "job_card_misplaced"
+    },
+    "job_card_misplaced": {
+      "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+      "area": "delegation",
+      "code": "job_card_misplaced"
+    },
+    "arguments do not match the credential": {
+      "help": "The arguments sent with this call are not the ones its credential signed. Sign a new credential for exactly these arguments.",
+      "area": "guard",
+      "code": "job_arguments_mismatch"
+    },
+    "call already counted": {
+      "help": "This signed call was counted once already, and each signed call counts once. Sign the call again to make a new one, and check whether the earlier call already ran.",
+      "area": "guard",
+      "code": "job_already_used"
     }
   },
   "verifierCases": {
@@ -2222,6 +2299,20 @@
         "no signing key found",
         "no signing key for ",
         "Error: no Vouch identity configured"
+      ]
+    },
+    "no-vault": {
+      "help": "This computer has no OS vault to keep a new identity's lock in, and no passphrase was given, so nothing was saved. Run the command the error shows, which adds --no-passphrase, to save it with no lock at all, or set VOUCH_KEY_PASSPHRASE to a passphrase and run it again.",
+      "contains": [
+        "has no OS vault to keep its lock in",
+        "has no OS vault for the key's lock"
+      ]
+    },
+    "vault-locked": {
+      "help": "The OS vault that keeps this identity's lock did not give it back, so unlock the vault (log in to the desktop so its keyring opens) and try again. A file copied from another computer or user does not open here, so run `vouch init` to make an identity here.",
+      "contains": [
+        "and the lock could not be read",
+        "VOUCH_VAULT is "
       ]
     },
     "identity-locked": {
@@ -2488,7 +2579,7 @@
       "why": "Left for a later wave, as asked.",
       "count": {
         "core reason codes": 31,
-        "ROS 2 gate reasons in refusals.json": 13,
+        "ROS 2 gate reasons in refusals.json": 14,
         "robotics CoreError construction sites": 337,
         "vouch_robotics_* C functions returning {ok, reason}": "about 90"
       },
@@ -2536,6 +2627,7 @@
         "grant_widens_scope",
         "grant_revoked",
         "grant_status_invalid",
+        "grant_status_unreachable",
         "outside_grant",
         "request_predates_gate_start",
         "field_missing"

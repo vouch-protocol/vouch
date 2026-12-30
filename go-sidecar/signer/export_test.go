@@ -38,3 +38,10 @@ func GenerateTestKEMKeyPair() (*mlkem.DecapsulationKey768, string, error) {
 
 // ShownResource is shownResource, for the shared vector's test.
 var ShownResource = shownResource
+
+// CheckWithLastCheck is Check with the last check a governor gives the guard
+// (InputLevels, TaskGrantGuard): it sees the would-be yes and may refuse.
+func CheckWithLastCheck(g *Guard, credential any, call GuardCall, last func(GuardDecision) *GuardDecision) GuardDecision {
+	call.then = last
+	return g.Check(credential, call)
+}

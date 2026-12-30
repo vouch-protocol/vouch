@@ -928,6 +928,7 @@ class RequestVerifier:
         max_grant_valid_seconds: int = DEFAULT_MAX_GRANT_SECONDS,
         robot_scope: Optional[Dict[str, Any]] = None,
         status_source: Optional[StatusListSource] = None,
+        fail_closed_on_unreachable_status: bool = False,
         replay_store_path: str = '',
         post_quantum_keys: Optional[Dict[str, Any]] = None,
     ) -> None:
@@ -982,6 +983,7 @@ class RequestVerifier:
             self.not_before = started.replace(microsecond=0)
         self.robot_scope = dict(robot_scope) if robot_scope else None
         self.status_source = status_source if status_source is not None else StatusListSource()
+        self.fail_closed_on_unreachable_status = bool(fail_closed_on_unreachable_status)
         self._now = now
 
     def _moment(self) -> datetime:
@@ -1254,6 +1256,7 @@ class RequestVerifier:
                 lists,  # type: ignore[arg-type]
                 self._key_for,
                 clock_skew_seconds=self.clock_skew_seconds,
+                fail_closed_on_unreachable=self.fail_closed_on_unreachable_status,
             )
             outcomes.append(status)
             if refusal:

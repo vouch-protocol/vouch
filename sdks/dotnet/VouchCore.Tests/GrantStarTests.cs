@@ -30,8 +30,7 @@ public class GrantStarTests
             if (expect["error"] is JsonNode error)
             {
                 var thrown = Assert.Throws<VouchException>(() => agent.Delegate(to, "read", "files", resource));
-                // The C ABI puts the core's error kind, "json error: ", in front.
-                Assert.EndsWith(error.GetValue<string>(), thrown.Message, StringComparison.Ordinal);
+                Assert.Equal(error.GetValue<string>(), thrown.Message);
                 refused++;
             }
             else

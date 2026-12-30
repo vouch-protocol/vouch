@@ -80,6 +80,23 @@ public final class Decision {
         return new Decision(d, null);
     }
 
+    /** A refusal that a rule beside the guard's worded, with the issuer and passport the guard verified. */
+    static Decision refused(String reason, String detail, String note, String action, Decision verified) {
+        String issuer = verified == null ? null : verified.issuer;
+        Map<String, Object> d = new LinkedHashMap<>();
+        d.put("allowed", false);
+        d.put("reason", reason);
+        d.put("detail", detail);
+        d.put("help", Vouch.helpFor(reason, detail));
+        d.put("code", Vouch.codeFor(reason, detail));
+        d.put("note", note == null ? null : printable(note));
+        d.put("issuer", issuer);
+        d.put("passport", verified == null ? null : verified.passport());
+        d.put("log", "DENY   " + printable(issuer) + "  " + printable(action) + "  -  " + reason
+                + (detail == null ? "" : " (" + detail + ")") + (note == null ? "" : " [" + printable(note) + "]"));
+        return new Decision(d, null);
+    }
+
     /** The note of that refusal, the same in every language. */
     static final String AUDIT_NOTE = "audit_not_written";
 
@@ -97,8 +114,8 @@ public final class Decision {
         d.put("reason", reason);
         d.put("help", help);
         d.put("note", AUDIT_NOTE);
-        d.put("issuer", was.issuer);
-        d.put("tier", was.tier);
+        d.put("issuer", was == null ? null : was.issuer);
+        d.put("tier", was == null ? null : was.tier);
         d.put("log", "DENY   -  -  -  " + reason + " [" + AUDIT_NOTE + "]");
         return new Decision(d, null);
     }

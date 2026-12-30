@@ -62,13 +62,17 @@ class VouchError : public std::runtime_error {
     // The core reads text up to a zero byte. A message holding one gets no
     // help, as in every other language, so a cut-off prefix is never looked up.
     if (msg.find('\0') != std::string::npos) return;
-    if (const char* found = vouch_help_for(detail::cstr(msg), nullptr)) {
+    // A message with no row of its own still gets a next step.
+    const char* found = vouch_help_for(detail::cstr(msg), nullptr);
+    if (found == nullptr) found = vouch_help_for("the call was refused", nullptr);
+    if (found != nullptr) {
       help_ = found;
       has_help_ = true;
     }
     if (const char* found = vouch_code_for(detail::cstr(msg), nullptr)) code_ = found;
   }
-  // What to do next, in one or two plain sentences. Empty when there is none.
+  // What to do next, in one or two plain sentences: a general line when the
+  // message has no help of its own. Empty only when it holds a zero byte.
   const std::string& help() const noexcept { return help_; }
   bool has_help() const noexcept { return has_help_; }
   // One fixed word when a chain of grants was refused or a credential was
@@ -745,6 +749,11 @@ struct ReplicaIdentity;
 // Defined in vouch_call.hpp: calling tools on a guarded MCP server.
 struct McpSession;
 struct CallOptions;
+// Defined in vouch_job.hpp: one owner-signed job card for a whole job.
+struct JobCardOptions;
+namespace job {
+class JobStore;
+}  // namespace job
 namespace detail {
 struct CallAccess;
 }  // namespace detail
@@ -817,8 +826,10 @@ class AgentIdentity {
   }
 
   // Save this identity in the keystore (~/.vouch/keys) or in key_dir, locked
-  // with passphrase when it is not empty. With no passphrase the private key is
-  // written in the clear. Returns where.
+  // with passphrase when it is not empty. With no passphrase a random lock is
+  // made and kept in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds
+  // or the Secret Service on Linux), else VOUCH_KEY_PASSPHRASE locks it; with
+  // neither, nothing is saved and the error says what to do. Returns where.
   std::string save(const std::string& passphrase = "", const std::string& key_dir = "") const {
     if (backend_) {
       throw IdentityError("the key of " + did_ + " is held elsewhere, so there is nothing here to save");
@@ -847,6 +858,31 @@ class AgentIdentity {
   std::string call(McpSession& session, const std::string& tool, const std::string& arguments = "{}") const;
   std::string call(McpSession& session, const std::string& tool, const std::string& arguments,
                    const CallOptions& options) const;
+
+  // Sign a job card for the agent options.to, with this identity as the owner:
+  // one grant for a whole job, which the agent and every helper it makes work
+  // under, with one set of limits counted in options.store. The prompt and the
+  // tools become the card with no model; options.approve sees its screen, and
+  // only true signs. The card is signed by this identity alone, never under
+  // VOUCH_GRANT. Returns the card's JSON. Without options.store, the card is
+  // counted in a new folder store under job::jobs_folder(), where `vouch job`
+  // finds it; a folder store keeps the card beside its counts. Include
+  // vouch_job.hpp to use it.
+  std::string job_card(const std::string& prompt, const JobCardOptions& options) const;
+
+  // The owner's yes to one request a job counter filed (one of read()'s
+  // "requests", as JSON), signed by this identity, the card's owner: a
+  // VouchApproval for that one call, for the agent that asked. Hand it to the
+  // counter's approve(). A yes to a request a device filed on its own lasts
+  // until the card ends; any other lasts `seconds` (0: 300, at most 900).
+  // Include vouch_job.hpp to use it.
+  std::string sign_job_approval(const std::string& card_json, const std::string& request_json,
+                                int64_t seconds = 0) const;
+
+  // The owner's signed stop of a card: a file every device that counts the
+  // card on its own honours (a counter's stop() with it and the card), for
+  // the card's whole window. Include vouch_job.hpp to use it.
+  std::string sign_job_stop(const std::string& card_json) const;
 
   // Give another agent (`to`, its DID) a permission: this action, at this
   // service, on this and what is under it. Returns the grant, or under
@@ -999,6 +1035,9 @@ class AgentIdentity {
   }
 
  private:
+  // Signs the card; makes the folder store into `store` when it is empty.
+  std::string sign_job_card(const std::string& prompt, const JobCardOptions& options,
+                            std::shared_ptr<job::JobStore>& store) const;
   // Signs with no grant: also how load checks that the keys belong together.
   std::string sign_plain(const std::string& action, const std::string& target,
                          const std::string& resource, int64_t valid_seconds) const {
@@ -1114,6 +1153,7 @@ class AgentIdentity {
 
  private:
   friend struct detail::CallAccess;
+  friend class RecordSigner;  // signs what a limit makes (vouch_limits.hpp)
 
   AgentIdentity(std::string did, std::string seed_b64, std::string public_b64, int64_t default_expiry)
       : did_(std::move(did)),

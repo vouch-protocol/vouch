@@ -93,7 +93,7 @@ def test_ensure_slhdsa128_key_adds_one_key_once(tmp_path):
 def _saved(tmp_path):
     km = KeyManager(key_dir=str(tmp_path))
     identity = _identity()
-    km.save_identity(identity)
+    km.save_identity(identity, plain=True)
     path = km._get_filename(identity.did)
     return km, identity, path
 

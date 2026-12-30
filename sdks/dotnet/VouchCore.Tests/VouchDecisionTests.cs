@@ -102,9 +102,9 @@ public class VouchDecisionTests
         }));
         var request = "{\"issuer\":\"" + agent + "\",\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"files\"},"
             + "\"now\":\"" + Now() + "\",\"validSeconds\":60,\"ed25519Seed\":\"" + agentSeed + "\",\"parentCredential\":" + grant + "}";
-        // The core's refusal starts with its error kind, and still has the code of the words after it.
+        // The core's refusal is its words alone, and has its code.
         var refused = Assert.Throws<VouchException>(() => Vouch.IssueCredential(request));
-        Assert.StartsWith("json error: Delegation refused:", refused.Message);
+        Assert.StartsWith("Delegation refused:", refused.Message);
         Assert.Equal("subject_issuer_mismatch", refused.Code);
     }
 

@@ -1258,7 +1258,7 @@ def test_a_live_pass_that_ends_while_it_is_asked_for_is_not_served(kind: str):
     answer = client.post("/heartbeat", json=request)
     assert answer.status_code == 200, answer.text
     path = f"/live-passes/{agent}/{request['session_id']}"
-    end = seconds_to_the_end(clock, answer.json()["live_pass"]["validUntil"]) - SKEW
+    end = seconds_to_the_end(clock, answer.json()["livePass"]["validUntil"]) - SKEW
 
     clock.at(end - 2)
     revoked.to = end - 1

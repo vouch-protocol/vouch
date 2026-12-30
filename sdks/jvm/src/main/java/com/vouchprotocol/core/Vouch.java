@@ -92,11 +92,15 @@ public final class Vouch {
 
         public VouchException(String message) {
             super(message);
-            this.help = helpFor(message, null);
+            // A message with no row of its own still gets a next step. One holding a
+            // zero character gets none, as in every other language.
+            String own = helpFor(message, null);
+            this.help = own != null || (message != null && message.indexOf('\0') >= 0)
+                    ? own : helpFor("the call was refused", null);
             this.code = codeFor(message, null);
         }
 
-        /** What to do next, in one or two plain sentences, or null when there is none. Fixed text from the core's table. */
+        /** What to do next, in one or two plain sentences. A message with no help of its own gets a general line. Fixed text from the core's table. */
         public String help() { return help; }
 
         public String getHelp() { return help; }

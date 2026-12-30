@@ -1,0 +1,3 @@
+[{"name": "crm_lookup", "label": "look up customers", "arguments": ["customer_id"]},
+ {"name": "send_email", "arguments": ["to", "body"]},
+ {"name": "deploy", "arguments": ["env"]}]

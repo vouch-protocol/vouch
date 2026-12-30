@@ -24,8 +24,7 @@ class GrantStarTest {
             if (expect.containsKey("error")) {
                 RuntimeException thrown = assertThrows(RuntimeException.class,
                         () -> agent.delegate(to, "read", "files", resource), resource);
-                // The C ABI puts the core's error kind, "json error: ", in front.
-                assertTrue(thrown.getMessage().endsWith((String) expect.get("error")), thrown.getMessage());
+                assertEquals(expect.get("error"), thrown.getMessage());
                 refused++;
             } else {
                 assertEquals(Boolean.TRUE, expect.get("granted"), resource);

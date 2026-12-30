@@ -33,6 +33,10 @@ import './tests/safe-keygen.cjs';
   for (const name of ['VOUCH_DIR', 'VOUCH_KEY', 'VOUCH_DID', 'VOUCH_KEY_PASSPHRASE', 'VOUCH_POLICY', 'VOUCH_GRANT']) {
     delete process.env[name];
   }
+  // No test reaches a real OS vault: a test that wants one gives the store
+  // a stand-in (tests/os-vault.test.ts).
+  process.env.VOUCH_VAULT = 'none';
+  delete process.env.VOUCH_SIDECAR_BIN;
 }
 
 // When VOUCH_TEST_NOTES names a folder (scripts/watch_tests.sh sets it), each

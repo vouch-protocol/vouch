@@ -7,6 +7,10 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    # Raise a lower bound only when the new release no longer fits it. A
+    # higher floor would drop Python 3.9, which we still support; people on
+    # newer Python already get the newer release from the open range.
+    versioning-strategy: increase-if-necessary
     labels:
       - "dependencies"
       - "python"

@@ -23,7 +23,7 @@ import {
   VC_TYPE,
   VOUCH_CREDENTIAL_TYPE,
 } from '../src';
-import type { Intent, VouchCredential } from '../src';
+import type { Intent } from '../src';
 import * as sdk from '../src';
 import { COMPOSITE_CRYPTOSUITE, REFUSAL_REASON, buildCompositeProof } from './composite-helper';
 
@@ -184,7 +184,7 @@ describe('verifyDualProof on Signer-issued credentials', () => {
     const cred = await signer.signPostQuantum({ intent: intent() });
 
     const ed25519Pub = publicKeyObject(publicKeyJwk);
-    const wrongMld = await other.signer.publicKeyMLDSA44();
+    const wrongMld = other.signer.publicKeyMLDSA44();
 
     const ok = verifyDualProof(
       cred as unknown as Record<string, unknown>,

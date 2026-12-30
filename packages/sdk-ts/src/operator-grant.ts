@@ -32,6 +32,7 @@ import {
   isMlDsaCryptosuite,
   verifyProofSet,
 } from './data-integrity-hybrid';
+import { core, toJsonText } from './core';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantDigest } from './grant-chain';
 import { DID_ENV, KEY_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
@@ -436,7 +437,8 @@ export async function checkCredential(made: unknown, how: CredentialCheck): Prom
   if (starts === null || ends === null) throw new NoCredentialError(NO_CREDENTIAL);
   if (starts > ends || ends < nowNs || starts > nowNs + SKEW_NS) throw new NoCredentialError(NOT_NOW);
   const bound = ours.credentialSubject.intent;
-  const meant = how.intent;
+  // The signer adds the grants' currency to an amount that names none.
+  const meant = inGrantCurrency(how.parent, how.intent);
   if (!isObject(bound) || !isObject(meant) || !sameValue(bound, meant)) throw new NoCredentialError(OTHER_CALL);
   if (how.parent !== undefined && how.parent !== null && !signedUnder(ours, meant, how.parent)) {
     throw new NoCredentialError(OTHER_CALL);
@@ -444,6 +446,23 @@ export async function checkCredential(made: unknown, how: CredentialCheck): Prom
   if (!signedBy(ours, keys)) throw new NoCredentialError(NOT_SIGNED);
   take(ours.id, starts, ends, how.since, realNs, made, ours, how.handOn === true);
   return ours as unknown as VouchCredential;
+}
+
+/**
+ * `intent` as a signer signs it under `parent` (a grant or a grant chain),
+ * from the Rust core: an `amount`, or a sub-grant's `policy`, with no
+ * `currency` gets the currency the grants' policy names. The intent as it is
+ * when there is no parent or nothing to add. Grants the core cannot read add
+ * nothing: the intent is then compared as it is, so a credential that differs
+ * is refused.
+ */
+function inGrantCurrency<T>(parent: unknown, intent: T): T {
+  if (parent === undefined || parent === null || !isObject(intent)) return intent;
+  try {
+    return JSON.parse(core().intentInGrantCurrency(toJsonText({ parentCredential: parent, intent }))) as T;
+  } catch {
+    return intent;
+  }
 }
 
 /** The intent `opts` describes: its `intent`, with the named fields on top, as a signer merges them. */
@@ -589,7 +608,6 @@ function hideGrantSetting(text: string): string {
 function tellOnce(text: string): void {
   if (told.has(text) || told.size >= TOLD_MAX) return;
   told.add(text);
-  // eslint-disable-next-line no-console
   console.warn(hideGrantSetting(text));
 }
 

@@ -175,7 +175,7 @@ func TestIssuanceVector(t *testing.T) {
 				if c.Expect.Error == nil {
 					t.Fatalf("refused: %v", err)
 				}
-				if got := strings.TrimPrefix(err.Error(), "json error: "); got != *c.Expect.Error {
+				if got := err.Error(); got != *c.Expect.Error {
 					t.Fatalf("refused %q, want %q", got, *c.Expect.Error)
 				}
 				return
@@ -249,7 +249,7 @@ func TestTrustEntropyVector(t *testing.T) {
 			if th, ok := c.Input["threshold"]; ok {
 				threshold = th
 			}
-			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["live_pass"], "threshold": threshold, "now": at})
+			answer, err := EvaluateTrust(map[string]any{"livePass": c.Input["livePass"], "threshold": threshold, "now": at})
 			if err != nil {
 				t.Fatal(err)
 			}

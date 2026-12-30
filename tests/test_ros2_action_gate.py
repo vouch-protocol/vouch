@@ -661,14 +661,18 @@ class TestOperatorGrants(unittest.TestCase):
                 "grant_too_long",
                 "grant_expired",
                 "grant_revoked",
+                "grant_live_before_revoke",
+                "grant_revoked_mid_session",
                 "grant_unlisted_operator",
             ],
         )
         for case in cases:
+            if case.before_send is not None:
+                case.before_send()
             decision = core.evaluate(case.payload)
             result = judge(case, decision.allowed, decision.reasons)
             self.assertTrue(result.passed, f"{case.name}: {result.detail} {decision.reasons}")
-        self.assertEqual(core.counts(), {"allowed": 2, "denied": 11})
+        self.assertEqual(core.counts(), {"allowed": 3, "denied": 12})
         self.assertEqual(core.verify_chain(), (True, None))
 
     def test_valid_grant_lets_an_unlisted_planner_drive(self):
@@ -835,6 +839,28 @@ class TestOperatorGrants(unittest.TestCase):
         decision = core.evaluate(request_under(delegate, info["did"], grant))
         self.assertEqual(decision.reasons, [grant_rules.GRANT_REVOKED])
 
+    def test_mid_session_grant_revocation_blocks_next_message_without_restart(self):
+        from vouch_ros2.selftest import write_status_list
+
+        core, info, operator, delegate, status_dir = granted_gate()
+        entry, url, index = write_status_list(operator, status_dir, revoked=False)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+
+        first = core.evaluate(request_under(delegate, info["did"], grant, actionId="live-msg-1"))
+        self.assertTrue(first.allowed, first.reasons)
+        first_log = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(first_log["grantStatus"], [grant_rules.STATUS_CHECKED])
+
+        # Revoke the grant in place while the same gate stays running.
+        write_status_list(operator, status_dir, revoked=True, url=url, index=index)
+
+        second = core.evaluate(request_under(delegate, info["did"], grant, actionId="live-msg-2"))
+        self.assertFalse(second.allowed)
+        self.assertEqual(second.reasons, [grant_rules.GRANT_REVOKED])
+        second_log = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(second_log["grantStatus"], [grant_rules.STATUS_CHECKED])
+        self.assertEqual(core.verify_chain(), (True, None))
+
     def test_unreachable_status_list_falls_back_on_the_grant_lifetime(self):
         from vouch.status.list import build_status_list_entry
 
@@ -847,6 +873,89 @@ class TestOperatorGrants(unittest.TestCase):
         self.assertTrue(decision.allowed, decision.reasons)
         opened = open_entry(core.entries()[-1], core.blackbox.key)
         self.assertEqual(opened["grantStatus"], [grant_rules.STATUS_UNREACHABLE])
+
+    def test_fail_closed_refuses_unreachable_status_list_and_recovers_when_synced(self):
+        from vouch_ros2.selftest import write_status_list
+        from vouch.status.list import build_status_list_entry
+
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        url = "https://status.example.invalid/fail-closed-list"
+        entry = build_status_list_entry(status_list_credential=url, status_list_index=0)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+
+        refused = core.evaluate(request_under(delegate, info["did"], grant, actionId="fc-offline"))
+        self.assertFalse(refused.allowed)
+        self.assertEqual(refused.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        opened = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(opened["grantStatus"], [grant_rules.STATUS_UNREACHABLE])
+
+        # Once a valid synced copy lands in status_list_dir, the next call succeeds.
+        write_status_list(operator, status_dir, revoked=False, url=url, index=0)
+        allowed = core.evaluate(request_under(delegate, info["did"], grant, actionId="fc-synced"))
+        self.assertTrue(allowed.allowed, allowed.reasons)
+        opened_ok = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(opened_ok["grantStatus"], [grant_rules.STATUS_CHECKED])
+
+        # A grant with no credentialStatus is still allowed under fail-closed mode.
+        unlisted_grant = grant_for(operator, delegate, info["did"])
+        unlisted = core.evaluate(
+            request_under(delegate, info["did"], unlisted_grant, actionId="fc-unlisted")
+        )
+        self.assertTrue(unlisted.allowed, unlisted.reasons)
+
+    def test_fail_closed_keeps_invalid_status_list_reason_distinct(self):
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        impostor, _, _ = new_planner()
+        entry = write_revoked_status_list(impostor, status_dir)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+        decision = core.evaluate(request_under(delegate, info["did"], grant))
+        self.assertEqual(decision.reasons, [grant_rules.GRANT_STATUS_INVALID])
+
+    def test_fail_closed_refuses_two_hop_chain_when_second_status_list_unreachable(self):
+        from vouch_ros2.selftest import write_status_list
+        from vouch.delegation.grants import grant_chain
+        from vouch.status.list import build_status_list_entry
+
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        sub_operator, _, _ = new_planner()
+        entry1, _, _ = write_status_list(operator, status_dir, revoked=False)
+        outer = sign_operator_grant(
+            operator,
+            planner_did=sub_operator.get_did(),
+            robot_did=info["did"],
+            physical_scope={"maxSpeedMps": 1.0, "allowedZones": ["cell-3"]},
+            valid_seconds=3600,
+            credential_status=entry1,
+        )
+        entry2 = build_status_list_entry(
+            status_list_credential="https://status.example.invalid/hop-2-missing",
+            status_list_index=0,
+        )
+        inner = sub_operator.sign(
+            intent={
+                "action": "actuate",
+                "target": info["did"],
+                "resource": "ros2:actuator/action",
+                "delegatee": delegate.get_did(),
+                "physicalScope": {"maxSpeedMps": 0.8, "allowedZones": ["cell-3"]},
+            },
+            valid_seconds=1800,
+            parent_credential=outer,
+            credential_status=entry2,
+        )
+        decision = core.evaluate(request_under(delegate, info["did"], grant_chain(outer, inner)))
+        self.assertFalse(decision.allowed)
+        self.assertEqual(decision.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        opened = open_entry(core.entries()[-1], core.blackbox.key)
+        self.assertEqual(
+            opened["grantStatus"], [grant_rules.STATUS_CHECKED, grant_rules.STATUS_UNREACHABLE]
+        )
 
     def test_status_list_signed_by_someone_else_is_refused(self):
         core, info, operator, delegate, status_dir = granted_gate()
@@ -875,6 +984,51 @@ class TestOperatorGrants(unittest.TestCase):
         with self.assertRaises(grant_rules.StatusListUnreachable):
             source.get("https://status.example.com/1")
         self.assertEqual(len(calls), 2)
+
+    def test_fail_closed_network_backoff_recovers_immediately_when_synced_file_arrives(self):
+        from vouch_ros2.selftest import write_status_list
+        from vouch.status.list import build_status_list_entry
+
+        calls = []
+
+        def failing_fetcher(url, timeout):
+            calls.append(url)
+            raise OSError("offline")
+
+        moment = [100.0]
+        core, info, operator, delegate, status_dir = granted_gate(
+            **{"request.fail_closed_on_unreachable_status": True}
+        )
+        core.request_verifier.status_source = grant_rules.StatusListSource(
+            status_dir,
+            network=True,
+            retry_after_seconds=60,
+            fetcher=failing_fetcher,
+            clock=lambda: moment[0],
+        )
+        url = "https://status.example.invalid/backoff-recovery"
+        entry = build_status_list_entry(status_list_credential=url, status_list_index=0)
+        grant = grant_for(operator, delegate, info["did"], credential_status=entry)
+
+        # First call tries the network, fails, and refuses under fail-closed mode.
+        r1 = core.evaluate(request_under(delegate, info["did"], grant, actionId="bk-1"))
+        self.assertFalse(r1.allowed)
+        self.assertEqual(r1.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        self.assertEqual(len(calls), 1)
+
+        # Second call within the 60s backoff window does not hit the network again.
+        r2 = core.evaluate(request_under(delegate, info["did"], grant, actionId="bk-2"))
+        self.assertFalse(r2.allowed)
+        self.assertEqual(r2.reasons, [grant_rules.GRANT_STATUS_UNREACHABLE])
+        self.assertEqual(len(calls), 1)
+
+        # As soon as a synced file lands in status_dir (even 1s later, still inside backoff),
+        # disk is checked before the network backoff map and the next call succeeds.
+        moment[0] += 1.0
+        write_status_list(operator, status_dir, revoked=False, url=url, index=0)
+        r3 = core.evaluate(request_under(delegate, info["did"], grant, actionId="bk-3"))
+        self.assertTrue(r3.allowed, r3.reasons)
+        self.assertEqual(len(calls), 1)
 
     def test_operator_list_is_validated_and_alone_is_enough_to_start(self):
         for bad in ('["did:key:z6Mk"]', '{"not-a-did": ""}', "{oops"):

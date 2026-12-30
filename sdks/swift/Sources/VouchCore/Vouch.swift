@@ -462,12 +462,15 @@ public enum Vouch {
 }
 
 extension VouchError {
-    /// What to do next, in one or two plain sentences, or nil when there is none.
-    /// Fixed text from the core's table. The error and its message are unchanged.
+    /// What to do next, in one or two plain sentences: a general line when the
+    /// message has no help of its own. Fixed text from the core's table. The
+    /// error and its message are unchanged.
     public var help: String? {
         switch self {
         case .Core(let message):
+            // A message holding a zero character gets none, as in every other language.
             return Vouch.help(forReason: message)
+                ?? (message.contains("\0") ? nil : Vouch.help(forReason: "the call was refused"))
         }
     }
 

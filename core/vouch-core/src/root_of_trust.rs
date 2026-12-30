@@ -1870,6 +1870,7 @@ mod tests {
         let good = agent_attributes();
         let status = json!({"type": "BitstringStatusListEntry"});
         // (seed, subject, attributes, lifetime, valid_from, status)
+        #[allow(clippy::type_complexity)]
         let cases: [(&[u8], &str, Value, i64, &str, Option<Value>); 8] = [
             (&ISSUER_SEED, "", good.clone(), 60, VALID_FROM, None),
             (&ISSUER_SEED, &agent_did, json!({}), 60, VALID_FROM, None),

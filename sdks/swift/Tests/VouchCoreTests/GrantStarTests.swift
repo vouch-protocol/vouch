@@ -28,8 +28,7 @@ final class GrantStarTests: XCTestCase {
                     guard case VouchError.Core(let message) = thrown else {
                         return XCTFail("\(resource): \(thrown)")
                     }
-                    // The binding puts the core's error kind, "json error: ", in front.
-                    XCTAssertTrue(message.hasSuffix(error), "\(resource): \(message)")
+                    XCTAssertEqual(message, error, resource)
                 }
                 refused += 1
             } else {

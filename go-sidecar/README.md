@@ -79,7 +79,7 @@ A `"*"` rule is for the callers `trust` accepts. The sidecar signs by it only wh
 | Flag | Setting | Meaning |
 |---|---|---|
 | `--policy` | `VOUCH_POLICY` | The policy file (else `./vouch-policy.json`) |
-| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins |
+| `--key` | `VOUCH_KEY` | Where the key is: a Multikey key file, `kms:aws:<key>`, `kms:gcp:<key version>`, the key itself, or `ephemeral[:<domain>]`. `--key` wins |
 | `--did` | `VOUCH_DID` | The identity to sign as, when the keystore holds more than one |
 | | `VOUCH_GRANT` | A file that holds a grant or a grant chain. Every credential is signed under it |
 | `--host` | `VOUCH_SIDECAR_HOST` | Address to listen on (default `127.0.0.1`) |
@@ -151,11 +151,11 @@ The module carries more than the sidecar:
 - `signer.LoadAgentIdentity(signer.Config{UseSaved: true})` opens the identity `vouch init` saved. `signer.AgentIdentityFromBackend` signs with a key held in a key service.
 - The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
-- `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it.
+- `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it. `WithGuardAuthority` (new in the next release) gives it your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
 - Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
 - `help`: what to do next after a refusal, and its fixed code. `help.CodeFor(reason, detail)` gives the code when there is one, and `help.RefusalCodes()` lists them all. `VerifyOutcome`, `FleetResult` and `GuardDecision` have a `Code` too. The one on `GuardDecision` can say more than the reason does, so keep it for your own log. Send a caller `help.CodeFor(d.Reason, d.Detail)`.
 - `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
-- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked against the bundle of its own trust domain (never from a header), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
+- `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked by the Vouch Protocol core against the bundle of its own trust domain (never from a header; ECDSA P-256 or P-384, RSA of 2048 to 16384 bits or ML-DSA certificates, anything else refused by name), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. A binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
 
 ### Stop an agent from code (new in 4.5.0)
 
@@ -195,6 +195,23 @@ p.Guard(signer.WithAudit(signer.Audit{File: "logs/audit.jsonl", Required: true})
 - When the default place cannot be written, as in a read-only container, the guard keeps serving and the log says how to fix it. A file you named that cannot be written stops the guard from starting. With `Required`, a call whose entry cannot be written is refused with `audit not written`.
 - Several processes, in any language, can share one trail: every writer takes the same lock.
 - The signing sidecar signs for its agent and makes no guard decisions, so it writes no trail of its own.
+
+### Heartbeats and a vitals service
+
+An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal is a `*signer.HeartbeatRefused` that says why in plain words, the same words as every other Vouch Protocol SDK.
+
+```go
+v, err := signer.NewVitals(vitalsIdentity)
+hb, err := agent.Heartbeat(v.DID())
+livePass, err := v.Check(hb)
+
+// Or keep a fresh pass on a timer:
+err = agent.StartHeartbeats(v, time.Minute, nil)
+pass := agent.LivePass()
+agent.StopHeartbeats()
+```
+
+A vitals service never gives a pass to a heartbeat from its own DID or key, so an agent cannot vouch for itself. `signer.NewHeartbeatSession` is the step-by-step form, and `signer.CanaryChain` the chain of secrets that links one heartbeat to the next.
 
 ## Audit trail, history and actions that wait
 
@@ -953,6 +970,74 @@ ok, session := robotics.VerifyAccept(accept, robotics.PinnedDID(peer.DID()),
 fmt.Println(ok, session != nil && session.IsCurrent(time.Now()))
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```go
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"fmt"
+	"time"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/robotics"
+)
+
+func main() {
+	// Fresh keys, for trying it out.
+	operatorPub, operatorKey, _ := ed25519.GenerateKey(nil)
+	_, robotKey, _ := ed25519.GenerateKey(nil)
+	operatorDID, robotDID := "did:web:operator.example", "did:web:robot.example"
+
+	// The operator signs what this robot may do, once.
+	grant, err := robotics.IssueRobotGrant(operatorDID, operatorKey, robotics.RobotGrantOptions{
+		Robot:  robotDID,
+		Tools:  []string{"move_arm"},
+		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:  time.Hour,
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	moveArm := robotics.RobotTool{
+		Spec: map[string]any{
+			"name":       "move_arm",
+			"parameters": map[string]any{"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+			"robotTool":  map[string]any{"force": 0},
+		},
+		Run: func(call robotics.RobotCall) (any, error) { return "moved", nil },
+	}
+
+	nobodyNear := false
+	tools, err := robotics.GuardRobotTools([]robotics.RobotTool{moveArm}, robotDID, robotKey, grant,
+		map[string]any{operatorDID: base64.RawURLEncoding.EncodeToString(operatorPub)},
+		robotics.RobotToolsOptions{
+			NearHumans: func() (*bool, error) { return &nobodyNear, nil },
+			// The record sink: each decision line, before the tool runs.
+			OnRecord: func(line string) error { fmt.Println(line); return nil },
+		})
+	if err != nil {
+		panic(err)
+	}
+	defer tools.Close()
+
+	fmt.Println(tools.Call("move_arm", map[string]any{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}, ""))
+	// map[output:moved]
+}
+```
+
+- The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
+- `Declarations()` gives the Gemini function declarations to hand to the model. A Go map has no order, so set `ParameterOrder` on a `RobotTool` to keep its required arguments in the order the tool takes them (name order otherwise).
+- `Close()` wipes the guard's copy of the robot's seed. Calls after that fail.
+- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ### Media and transport
 
 (new in the next release: the `media` and `transport` packages)
@@ -1025,6 +1110,24 @@ agent := must(signer.NewAgentIdentity(""))
 must(agent.Sign(signer.SignOptions{Action: "read", Target: "files", Resource: "a"}))
 ```
 
+### Job cards
+
+One signed card for a whole job. It says what your agent, and every helper it makes, may do freely, only so many times, or only after asking you. The guard counts every call in one place, so the whole family shares one set of limits.
+
+```go
+store := must(signer.NewMemoryJobStore("")) // or signer.OpenFileJobStore(id, "", true), shared on this computer
+card := must(owner.JobCard("Look up 20 customers and email asha@acme.com", signer.JobCardOptions{
+	To: agent.DID(), Tools: []signer.JobTool{{Name: "crm_lookup", Arguments: []string{"customer_id"}}},
+	Target: "acme-dev", Store: store,
+	Approve: func(screen string, _ map[string]any) bool { fmt.Println(screen); return true },
+}))
+guard := must(p.Guard(signer.WithGuardJobStore(store))) // p: your loaded policy
+```
+
+The agent signs each call under the card, for the resource `signer.JobCallResource(cardID, arguments)`. `agent.Call` on an MCP session does this for you when you pass the card as the parent grant. A call that needs your yes waits as a request: sign it with `owner.SignJobApproval(card, request, 0)` and hand it to `store.Approve`. `owner.SignJobStop(card)` signs a stop of that card, for `store.Stop`. With no `Store`, `JobCard` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
+
+When the owner's key has an ML-DSA-44 part, as `NewAgentIdentity` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+
 ### More examples
 
 [`go-sidecar/examples`](examples) holds runnable programs: credential verification, a robotics evidence pack and a robotics accountability loop.
@@ -1038,3 +1141,15 @@ go test ./...
 ```
 
 The Python and TypeScript tests that start the real sidecar build it first and set `VOUCH_SIDECAR_BIN`.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `signer.NewBudgetVerifier`, `signer.NewFileLimitStore`, `signer.NewPaceKeeper`, `signer.NewReputationEngine`, `signer.CompileTask`, `signer.NewTaskGrantGuard`, `signer.NewIssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`signer.NewFileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
+
+Also new in the next release: a signed list of an operator's devices. Start with `signer.EnrollCensusDevice` and `signer.BuildCensus`.
+
+Also new in the next release: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `signer.ProvePosition`, `signer.CheckPipelineStep`, `signer.CheckAdvancement`, `signer.RegisterConcern`, `signer.DecideStepAdmission`, `signer.CheckRedlineOrdering`, `signer.CollectDisclosureRound`, `signer.AuthorizeOversightStep`, `signer.AdmitWorkload`, `signer.AttestRestraint`.

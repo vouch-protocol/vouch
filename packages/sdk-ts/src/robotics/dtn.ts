@@ -774,11 +774,6 @@ export function conditionalRevocationActive(
 }
 
 // PAD-120: dynamic revocation accumulator (sparse Merkle tree) --------------
-function sha256(...parts: Buffer[]): Buffer {
-  const h = crypto.createHash('sha256');
-  for (const p of parts) h.update(p);
-  return h.digest();
-}
 function mb64(b: Buffer): string {
   return 'u' + b.toString('base64url');
 }

@@ -128,9 +128,10 @@ pub fn verify_chain_time_bound(
 // in `test-vectors/delegation-chain/vector.json` are the contract.
 
 /// Map a signed Vouch credential onto the six-dimension link shape that
-/// `attenuation::non_expansion` compares: action / target / resource from
-/// `credentialSubject.intent`, time from `validFrom` / `validUntil`, rate and
-/// policy from `intent.rate` / `intent.policy`, subject from `intent.delegatee`.
+/// `attenuation::non_expansion` compares: action / target / resource, and the
+/// amount and its currency, from `credentialSubject.intent`, time from
+/// `validFrom` / `validUntil`, rate and policy from `intent.rate` /
+/// `intent.policy`, subject from `intent.delegatee`.
 pub fn capability_view(credential: &Value, include_time: bool) -> Value {
     crate::nesting::deep_guard!(Value::Null; credential);
     let intent = credential
@@ -151,7 +152,7 @@ pub fn capability_view(credential: &Value, include_time: bool) -> Value {
         intent.get("delegatee").cloned().unwrap_or(Value::Null),
     );
     let mut dims = Map::new();
-    for k in ["action", "target", "resource", "amount"] {
+    for k in ["action", "target", "resource", "amount", "currency"] {
         if let Some(v) = intent.get(k) {
             dims.insert(k.into(), v.clone());
         }
@@ -235,16 +236,27 @@ fn grant_issuer_keys(
     // grant must carry: otherwise it could be stripped, and the grant would
     // stand on its Ed25519 proof alone. An unusable answer (an empty key)
     // keeps the requirement and checks nothing, so the grant is refused.
+    let pinned_mldsa = opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer));
+    // A job card names its owner's ML-DSA-44 key. With no key given for the
+    // owner, that key checks the card's ML-DSA-44 proof, and the proof is
+    // required, so it cannot be stripped. A key the caller gives (a pin) or
+    // the owner's DID document publishes comes first: a card made with
+    // another key is then refused. A key the card names for itself is only
+    // as strong as the Ed25519 proof over it, so with `require_pq` it counts
+    // for nothing: only a pinned or published key does.
+    let card_mldsa =
+        crate::job::root_card_mldsa44(grant).filter(|_| !pinned_mldsa && !opts.require_pq);
     let given_requires = hybrid::Required {
         post_quantum: false,
-        mldsa44: opts.mldsa_keys.is_some_and(|m| m.contains_key(issuer)),
+        mldsa44: pinned_mldsa || card_mldsa.is_some(),
         slhdsa128: opts.slhdsa_keys.is_some_and(|m| m.contains_key(issuer)),
     };
     let given_mldsa = opts
         .mldsa_keys
         .and_then(|m| m.get(issuer))
         .filter(|k| !k.is_empty())
-        .cloned();
+        .cloned()
+        .or(card_mldsa);
     let given_slhdsa = opts
         .slhdsa_keys
         .and_then(|m| m.get(issuer))
@@ -297,9 +309,14 @@ fn grant_issuer_keys(
             },
         );
         let published = keys.required();
+        let pinned = opts
+            .mldsa_keys
+            .and_then(|m| m.get(issuer))
+            .filter(|k| !k.is_empty());
         return Some(GrantIssuerKeys {
             ed25519,
-            mldsa44: given_mldsa.or(keys.mldsa44),
+            // A pin, then the key the document publishes, then the card's.
+            mldsa44: pinned.cloned().or(keys.mldsa44).or(given_mldsa),
             slhdsa128: given_slhdsa.or(keys.slhdsa128),
             requires: hybrid::Required {
                 post_quantum: false,
@@ -333,9 +350,14 @@ fn grant_issuer_keys(
         mldsa44: published.mldsa44 || given_requires.mldsa44,
         slhdsa128: published.slhdsa128 || given_requires.slhdsa128,
     };
+    let pinned = opts
+        .mldsa_keys
+        .and_then(|m| m.get(issuer))
+        .filter(|k| !k.is_empty());
     Some(GrantIssuerKeys {
         ed25519: keys.ed25519?,
-        mldsa44: given_mldsa.or(keys.mldsa44),
+        // A pin, then the key the document publishes, then the card's.
+        mldsa44: pinned.cloned().or(keys.mldsa44).or(given_mldsa),
         slhdsa128: given_slhdsa.or(keys.slhdsa128),
         requires,
     })
@@ -962,11 +984,11 @@ pub fn verify_delegation_chain_noting(
         // The verifier's requireSuites setting holds for every grant too:
         // the grants are where the authority comes from.
         let carried = hybrid::proof_suites(grant);
-        if !opts.require_suites.is_empty() {
-            if opts.require_suites.iter().any(|s| !carried.contains(s)) {
-                *cause = Some(hybrid::CAUSE_PROOF_MISSING);
-                return Some("delegation_signature_invalid".into());
-            }
+        if !opts.require_suites.is_empty()
+            && opts.require_suites.iter().any(|s| !carried.contains(s))
+        {
+            *cause = Some(hybrid::CAUSE_PROOF_MISSING);
+            return Some("delegation_signature_invalid".into());
         }
         let Some(keys) = grant_issuer_keys(link_issuer, grant, grant_keys, opts) else {
             *cause = Some(hybrid::CAUSE_KEY_NOT_KNOWN);
@@ -1057,6 +1079,11 @@ pub fn verify_delegation_chain_noting(
 
     let mut views: Vec<Value> = grants.iter().map(|g| capability_view(g, true)).collect();
     views.push(capability_view(credential, true));
+    // A job card sits on the first grant only (a child may add a policy key
+    // its parent lacks, so this is its own rule).
+    if attenuation::job_misplaced(&views) {
+        return Some(crate::grant_chain::REASON_JOB_CARD_MISPLACED.into());
+    }
     if let Err(dim) = attenuation::first_broader_step(&views) {
         return Some(format!("scope_exceeds_parent:{}", dim.as_str()));
     }
@@ -1311,7 +1338,7 @@ mod tests {
             ..Default::default()
         };
         let chain_of =
-            |grant: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &grant));
+            |grant: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, grant));
         assert_eq!(
             verify_delegation_chain_with(&chain_of(&dual), NOW, 30, &pq),
             None
@@ -1447,7 +1474,7 @@ mod tests {
             mldsa_keys: Some(&keys),
             ..Default::default()
         };
-        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         assert_eq!(
             verify_delegation_chain_with(&link(&dual), NOW, 30, &known),
             None
@@ -1501,7 +1528,7 @@ mod tests {
         let roots = vec![root.did.clone()];
         let ml_keys = BTreeMap::from([(root.did.clone(), ml.public_key().to_vec())]);
         let slh_keys = BTreeMap::from([(root.did.clone(), slh.public_key().to_vec())]);
-        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, &g));
+        let link = |g: &Value| leaf_credential(&leaf, bound_link(&root.did, &leaf.did, g));
         let all = ChainOptions {
             trusted_roots: Some(&roots),
             mldsa_keys: Some(&ml_keys),

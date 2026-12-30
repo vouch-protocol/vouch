@@ -96,7 +96,8 @@ def test_running_init_again_keeps_the_did_key(temp_keystore, capsys):
     out = capsys.readouterr().out
     again, _ = _only_identity(temp_keystore)
     assert again["id"] == first["id"]
-    assert again["private_key"] == first["private_key"]
+    assert again.get("cipher") == first.get("cipher")
+    assert again.get("private_key") == first.get("private_key")
     assert f"An identity for {first['id']} already exists. Its key is kept." in out
 
 
@@ -160,7 +161,9 @@ def test_init_env_without_domain_creates_saves_and_prints_a_did_key(temp_keystor
     # The identity is saved, and the printed key is the saved key.
     data, path = _only_identity(temp_keystore)
     assert data["id"] == did
-    assert f"# New identity {did}, saved to {path} without a passphrase" in captured.err
+    assert f"# New identity {did}, saved to {path}, its lock kept in the Secret Service" in (
+        captured.err
+    )
     assert KeyManager().load_identity(did).private_key_jwk == private
 
 
@@ -657,61 +660,41 @@ def test_sidecar_signs_as_the_saved_did_key(temp_keystore, tmp_path, capsys):
 # ---------------------------------------------------------------------------
 
 
-class _BrokenKeyring:
-    """A KeyringKeyStore whose OS keyring has no usable service."""
-
-    name = "os-keyring"
-
-    def save(self, identity):
-        raise RuntimeError("No recommended backend was available")
-
-
 @pytest.fixture
-def broken_keyring(monkeypatch):
-    from vouch.keys import store as keystore
-
-    monkeypatch.setattr(keystore, "KeyringKeyStore", _BrokenKeyring)
-    return _BrokenKeyring
+def no_vault(monkeypatch):
+    """A computer with no OS vault."""
+    monkeypatch.setenv("VOUCH_VAULT", "none")
 
 
-def test_agent_with_a_password_saves_a_file_when_the_keyring_cannot(temp_keystore, broken_keyring):
+def test_agent_with_a_password_saves_a_locked_file(temp_keystore, no_vault):
     agent = vouch.AgentIdentity(password="correct horse")
-    assert DID_KEY.match(agent.did)
     km = KeyManager()
-    assert [entry["did"] for entry in km.list_identities()] == [agent.did]
     assert km.is_locked(agent.did)
     assert km.load_identity(agent.did, "correct horse").did == agent.did
 
 
-def test_agent_with_vouch_key_passphrase_saves_a_file_when_the_keyring_cannot(
-    temp_keystore, broken_keyring, monkeypatch
+def test_agent_with_vouch_key_passphrase_saves_a_file_when_there_is_no_vault(
+    temp_keystore, no_vault, monkeypatch
 ):
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
     agent = vouch.AgentIdentity()
     assert KeyManager().is_locked(agent.did)
 
 
-def test_agent_without_a_password_keeps_the_identity_in_memory(
-    temp_keystore, broken_keyring, caplog
+def test_agent_with_no_vault_and_no_password_keeps_the_identity_in_memory(
+    temp_keystore, no_vault, caplog
 ):
     with caplog.at_level(logging.WARNING, logger="vouch.agent"):
         agent = vouch.AgentIdentity()
     assert KeyManager().list_identities() == []
     assert "in memory only" in caplog.text and agent.did in caplog.text
+    assert "no OS vault" in caplog.text
 
 
-def test_agent_keeps_an_explicit_keyring_choice(temp_keystore, broken_keyring, monkeypatch):
-    monkeypatch.setenv("VOUCH_KEY", "keyring:did:web:agent.example.org")
-    vouch.AgentIdentity(password="correct horse")
-    assert KeyManager().list_identities() == []
-
-
-def test_agent_saved_to_a_file_is_found_by_whoami(
-    temp_keystore, broken_keyring, capsys, monkeypatch
-):
-    monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
+def test_agent_saved_with_the_vault_is_found_by_whoami(temp_keystore, capsys):
     agent = vouch.AgentIdentity()
     assert os.path.basename(KeyManager()._get_filename(agent.did)).startswith("did-key-")
+    assert not KeyManager().is_locked(agent.did)
     rc, out, _ = _whoami(capsys)
     assert rc == 0 and out == agent.did + "\n"
 
@@ -748,7 +731,9 @@ def test_init_prints_a_protect_snippet_that_runs(temp_keystore, capsys, tmp_path
     keystore_home = tmp_path / "home"
     (keystore_home / ".vouch").mkdir(parents=True)
     (keystore_home / ".vouch" / "keys").symlink_to(temp_keystore)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(keystore_home), USERPROFILE=str(keystore_home))
     env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     result = subprocess.run(
@@ -771,7 +756,9 @@ def test_printed_snippet_with_several_identities_names_the_problem(temp_keystore
     keystore_home = tmp_path / "home"
     (keystore_home / ".vouch").mkdir(parents=True)
     (keystore_home / ".vouch" / "keys").symlink_to(temp_keystore)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(keystore_home), USERPROFILE=str(keystore_home))
     env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     result = subprocess.run(
@@ -794,6 +781,7 @@ def test_printed_snippet_after_a_locked_init_names_the_one_step(
     import subprocess
     import sys
 
+    monkeypatch.setenv("VOUCH_VAULT", "none")
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse")
     assert _init() == 0
     monkeypatch.delenv("VOUCH_KEY_PASSPHRASE")
@@ -806,7 +794,9 @@ def test_printed_snippet_after_a_locked_init_names_the_one_step(
     keystore_home = tmp_path / "home"
     (keystore_home / ".vouch").mkdir(parents=True)
     (keystore_home / ".vouch" / "keys").symlink_to(temp_keystore)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(keystore_home), USERPROFILE=str(keystore_home))
     env["PYTHONPATH"] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -844,3 +834,23 @@ def test_init_with_several_identities_names_this_one_in_its_commands(temp_keysto
     assert f"vouch delegate --did {did} --to <DID>" in out
     assert f"set VOUCH_DID={did} first" in out
     assert "no wiring needed" not in out
+
+
+def test_init_with_no_vault_names_the_exact_command_to_run(
+    temp_keystore, no_vault, monkeypatch, capsys
+):
+    monkeypatch.delenv("VOUCH_DIR", raising=False)
+    assert _init(argv_given=["init", "--yes"]) == 1
+    err = capsys.readouterr().err
+    assert "`vouch init --yes --no-passphrase`" in err
+    assert "VOUCH_KEY_PASSPHRASE" in err
+    assert list(temp_keystore.glob("*.json")) == []
+
+
+def test_init_with_no_vault_keeps_vouch_dir_in_the_command(
+    temp_keystore, no_vault, monkeypatch, capsys, tmp_path
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("VOUCH_DIR", "alice")
+    assert _init(argv_given=["init", "--yes"]) == 1
+    assert "`VOUCH_DIR=alice vouch init --yes --no-passphrase`" in capsys.readouterr().err

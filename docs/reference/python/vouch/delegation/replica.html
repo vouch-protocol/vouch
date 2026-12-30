@@ -119,7 +119,7 @@ copy is caught the same way as any other key copy, by its sessions.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">issue_replica_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">replica</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+        <span class="name">issue_replica_identity</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">parent</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">replica</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="n">Any</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -127,23 +127,31 @@ copy is caught the same way as any other key copy, by its sessions.</p>
     
             <div class="docstring"><p>Make a replica identity of <code>parent</code> and the grant it acts under.</p>
 
+<p>Under a grant the parent holds (<code>parent_credential=</code>, or the one
+<code>VOUCH_GRANT</code> names), the replica grant is signed under it, so a
+replica of an agent with a job card works under that card: its calls
+count against the same lines as the parent's.</p>
+
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>parent:</strong>  the parent agent: a Signer, or an Agent (it signs as its
 Signer does).</li>
 <li><strong>action, target, resource:</strong>  what the replica may do (no more than the
-parent may).</li>
+parent may). Under a grant, each one left out is the grant's own.</li>
 <li><strong>replica:</strong>  the replica's Signer; a fresh did:key identity when None.</li>
 <li><strong>valid_seconds:</strong>  how long the grant lasts.</li>
 <li><strong>credential_status:</strong>  a status list entry, so the parent can revoke the
 grant later.</li>
+<li><strong>parent_credential:</strong>  the grant or grant chain the parent holds.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>(replica Signer, signed replica grant).</p>
+  <p>(replica Signer, replica grant). Under a grant, the grant is the whole
+  chain, root first, ready to pass as the replica's
+  <code>parent_credential=</code>; else it is the one signed grant.</p>
 </blockquote>
 </div>
 

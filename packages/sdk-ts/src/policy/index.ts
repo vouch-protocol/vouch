@@ -109,6 +109,14 @@ export interface Policy {
     clockSkew: number;
     requirePostQuantum: boolean;
     /**
+     * `requirePostQuantumJobCards`: a call under a job card is refused
+     * unless the card's owner has an ML-DSA-44 key pinned in `trust.keys`
+     * and the card names that key. The card, its yeses and its stop then
+     * carry both signatures under the pinned key. The agent's own call is
+     * left as it is.
+     */
+    requirePostQuantumJobCards: boolean;
+    /**
      * The cryptosuites a credential's proofs must include (requireSuites),
      * in the order written. Empty: no such rule.
      */
@@ -883,12 +891,13 @@ export function policyFromObject(
   };
 
   // credential
-  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
+  const c = r.obj(doc.credential, '/credential', ['maxLifetime', 'maxPresentationLifetime', 'clockSkew', 'requirePostQuantum', 'requirePostQuantumJobCards', 'requireSuites', 'maxBytes', 'maxGrantLifetime']);
   const credential = {
     maxLifetime: r.seconds(c, 'maxLifetime', '/credential', DEFAULT_MAX_LIFETIME, 'maxLifetime'),
     maxPresentationLifetime: r.seconds(c, 'maxPresentationLifetime', '/credential', DEFAULT_MAX_PRESENTATION_LIFETIME, 'maxPresentationLifetime'),
     clockSkew: r.seconds(c, 'clockSkew', '/credential', 30, 'clockSkew'),
     requirePostQuantum: r.bool(c, 'requirePostQuantum', '/credential', false),
+    requirePostQuantumJobCards: r.bool(c, 'requirePostQuantumJobCards', '/credential', false),
     requireSuites: r.suites(c, 'requireSuites', '/credential'),
     maxBytes: r.int(c, 'maxBytes', '/credential', DEFAULT_MAX_BYTES, 1024, 4194304),
     maxGrantLifetime: own(c, 'maxGrantLifetime') ? r.seconds(c, 'maxGrantLifetime', '/credential', 0, 'maxGrantLifetime') : undefined,
@@ -1190,7 +1199,7 @@ type YamlParse = (text: string) => unknown;
 
 function defaultYamlParse(): YamlParse | undefined {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const yaml = require('yaml');
     return (text: string) => {
       const doc = yaml.parseDocument(text, { schema: 'core', merge: false, uniqueKeys: true, prettyErrors: false });

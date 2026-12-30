@@ -32,7 +32,9 @@ final class VouchRoboticsTests: XCTestCase {
         "credentialSubject":{"id":"did:web:r","physicalScope":{"maxForceN":80.0,"maxSpeedMps":1.5,\
         "maxSpeedNearHumansMps":0.25,"allowedZones":["cell-3"]}}},\
         {"type":["VerifiableCredential","RobotSafetyRecordCredential"],\
-        "credentialSubject":{"id":"did:web:r","totalEvents":2,"logHead":"uHEAD"}}]
+        "credentialSubject":{"id":"did:web:r","totalEvents":2,"logHead":"uHEAD"}},\
+        {"type":["VerifiableCredential","KillSwitchCredential"],\
+        "credentialSubject":{"id":"did:web:r","command":"emergency_stop"}}]
         """
 
     func testCheckActionAllowsWithinScope() throws {
@@ -61,7 +63,7 @@ final class VouchRoboticsTests: XCTestCase {
             profileId: "eu-ai-act-high-risk"
         )
         XCTAssertTrue(report.contains("\"conforms\":true"))
-        XCTAssertTrue(report.contains("\"totalCount\":4"))
+        XCTAssertTrue(report.contains("\"totalCount\":5"))
     }
 
     // MARK: Curated robotics interop vector (Phases 5.16-5.20)

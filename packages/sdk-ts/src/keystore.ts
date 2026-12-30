@@ -8,8 +8,15 @@
  *   - `MemoryKeyStore`        in-process only (explicitly ephemeral)
  *   - `EncryptedFileKeyStore` the identity files in ~/.vouch/keys, in the same
  *                             layout `vouch init` (Python `KeyManager`) writes,
- *                             with the private keys sealed under a passphrase
- *                             (scrypt + ChaCha20-Poly1305)
+ *                             with the private keys sealed with ChaCha20-Poly1305
+ *                             under a random lock the OS vault keeps, or under
+ *                             a passphrase (scrypt)
+ *
+ * The OS vault is the macOS Keychain, Windows DPAPI, or systemd-creds or the
+ * Secret Service on Linux. The TypeScript core runs as WASM and cannot reach
+ * it, so this store asks the `vouch-sidecar` binary (`vouch-sidecar vault`),
+ * the one `vouch-sidecar-ts` runs. It is found where that command looks, and
+ * never downloaded here.
  *
  * Because the layout is shared, the TypeScript store opens identities made by
  * `vouch init`, and `vouch init`, `vouch sidecar` and the Go sidecar open the
@@ -25,6 +32,7 @@
  * private key sealed; it is only returned to a caller on an explicit `load`.
  */
 
+import { spawnSync } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -34,6 +42,7 @@ import { inFolder, realPath } from './paths';
 import { shellQuote, vouchDir } from './readfile';
 import { slhdsa128PublicKey } from './data-integrity-hybrid';
 import { mldsa44KeysMatch } from './mldsa44-check';
+import { findSidecarBinary } from './sidecar/launcher';
 import { b58decode, decode as decodeMultikey, encodeMLDSA44Public, multicodecVarint } from './multikey';
 import {
   allTextWellFormed,
@@ -238,10 +247,192 @@ const MAX_SCRYPT_MEMORY = BigInt(256 * 1024 * 1024); // bytes: scrypt needs 128 
 const MAX_SCRYPT_WORK = BigInt(1 << 24); // N * r * p
 
 /** Whether a file is locked. "encrypted" must be absent, true or false. */
-function isLockedData(data: Record<string, unknown>): boolean {
+function isSealedData(data: Record<string, unknown>): boolean {
   const encrypted = has(data, 'encrypted') ? data.encrypted : false;
   if (typeof encrypted !== 'boolean') throw damaged("its 'encrypted' member is not true or false");
   return encrypted;
+}
+
+/** Whether the file is locked with a passphrase (a vault-locked file needs none). */
+function isLockedData(data: Record<string, unknown>): boolean {
+  return isSealedData(data) && !isVaultLocked(data);
+}
+
+/** The `kdf` algorithm of an identity file whose lock the OS vault keeps. */
+export const VAULT_KDF = 'os-vault';
+
+/** Whether the file's lock is kept in the OS vault. */
+function isVaultLocked(data: Record<string, unknown>): boolean {
+  const kdf = get(data, 'kdf');
+  return data.encrypted === true && isJsonObject(kdf) && get(kdf, 'algo') === VAULT_KDF;
+}
+
+/** A lock the OS vault keeps for one identity. */
+export interface VaultLock {
+  /** The 32-byte key the identity file is sealed with. */
+  key: Buffer;
+  /** What the file's `kdf` says to find the lock again. */
+  params: Record<string, unknown>;
+  /** The vault, in plain words, such as "the macOS Keychain". */
+  words: string;
+}
+
+/**
+ * The OS vault did not give a lock back, or did not take one it was asked for by name.
+ *
+ * @example
+ * ```ts
+ * import { openKeystore, VaultError } from '@vouch-protocol-official/sdk';
+ *
+ * try {
+ *   await openKeystore()?.load('did:web:agent.example');
+ * } catch (e) {
+ *   // For example a desktop keyring that is still locked: unlock it and try again.
+ *   if (e instanceof VaultError) console.log(e.message);
+ * }
+ * ```
+ */
+export class VaultError extends IdentityError {}
+
+/**
+ * This computer has no OS vault for a new lock; the message says how to go on.
+ *
+ * @example
+ * ```ts
+ * import { EncryptedFileKeyStore, NoVaultError } from '@vouch-protocol-official/sdk';
+ *
+ * const store = new EncryptedFileKeyStore({ vault: null }); // a computer with no vault
+ * try {
+ *   await store.save({ did: 'did:web:agent.example', privateKeyJwk: '{}', publicKeyJwk: '{}' });
+ * } catch (e) {
+ *   // Pass a password to lock it with, or plain: true for no lock at all.
+ *   console.log(e instanceof NoVaultError); // true
+ * }
+ * ```
+ */
+export class NoVaultError extends VaultError {}
+
+/** The OS vault, as the store uses it. */
+export interface Vault {
+  /** A new lock for `did`, kept in the vault. Throws NoVaultError when there is none. */
+  put(did: string): VaultLock;
+  /** The lock kept for `did`, found by its file's `kdf` params. */
+  get(did: string, params: unknown): Buffer;
+  /** Take a lock that is no longer used out of the vault. */
+  forget(params: unknown): void;
+}
+
+// One vault tool may wait for an unlock prompt; the core stops it after 60 s.
+const VAULT_TIMEOUT_MS = 150_000;
+
+/**
+ * The OS vault reached through `vouch-sidecar vault` at `binary`: one JSON
+ * request on stdin, the Rust core's answer on stdout.
+ *
+ * @example
+ * ```ts
+ * import { sidecarVault } from '@vouch-protocol-official/sdk';
+ *
+ * const vault = sidecarVault('/usr/local/bin/vouch-sidecar');
+ * try {
+ *   const lock = vault.put('did:web:agent.example');
+ *   console.log(lock.words); // the macOS Keychain
+ *   vault.forget(lock.params); // no file uses this lock
+ * } catch (e) {
+ *   // No sidecar there, or no vault on this computer: the message says which.
+ *   console.log((e as Error).message);
+ * }
+ * ```
+ */
+export function sidecarVault(binary: string): Vault {
+  const ask = (request: Record<string, unknown>): Record<string, unknown> => {
+    const run = spawnSync(binary, ['vault'], {
+      input: JSON.stringify(request),
+      timeout: VAULT_TIMEOUT_MS,
+      maxBuffer: 1024 * 1024,
+      windowsHide: true,
+    });
+    if (run.error) throw new VaultError(`the OS vault could not be asked through ${binary}: ${run.error.message}`);
+    if (run.status !== 0) {
+      const said = (run.stderr ?? Buffer.alloc(0)).toString('utf8').trim().slice(0, 2000);
+      throw new VaultError(said || `${binary} vault stopped with status ${run.status}`);
+    }
+    let answer: unknown;
+    try {
+      answer = JSON.parse(run.stdout.toString('utf8'));
+    } catch {
+      throw new VaultError(`${binary} vault gave an answer that is not JSON; is it an older vouch-sidecar?`);
+    } finally {
+      run.stdout.fill(0);
+    }
+    if (!isJsonObject(answer)) throw new VaultError(`${binary} vault gave an answer that is not a JSON object`);
+    if (typeof answer.refusal === 'string') throw new VaultError(answer.refusal);
+    return answer;
+  };
+  const keyOf = (text: unknown): Buffer => {
+    const key = typeof text === 'string' ? Buffer.from(text, 'base64') : Buffer.alloc(0);
+    if (key.length !== 32) throw new VaultError('the OS vault gave back a lock that is not 32 bytes');
+    return key;
+  };
+  return {
+    put(did: string): VaultLock {
+      const answer = ask({ fn: 'vaultPut', did });
+      const lock = answer.lock;
+      if (!isJsonObject(lock)) {
+        throw new NoVaultError(typeof answer.why === 'string' ? answer.why : 'this computer has no OS vault');
+      }
+      if (!isJsonObject(lock.params) || typeof lock.words !== 'string') {
+        throw new VaultError('the OS vault gave an answer this release cannot read');
+      }
+      return { key: keyOf(lock.keyB64), params: lock.params, words: lock.words };
+    },
+    get(did: string, params: unknown): Buffer {
+      return keyOf(ask({ fn: 'vaultGet', did, params }).keyB64);
+    },
+    forget(params: unknown): void {
+      try {
+        ask({ fn: 'vaultForget', params });
+      } catch {
+        // The lock is no longer used either way.
+      }
+    },
+  };
+}
+
+/** The vault a file's `kdf` names, in plain words. */
+function vaultWords(kdf: unknown): string {
+  const params = isJsonObject(kdf) ? get(kdf, 'params') : undefined;
+  const name = isJsonObject(params) ? get(params, 'vault') : undefined;
+  const words: Record<string, string> = {
+    keychain: 'the macOS Keychain',
+    dpapi: 'Windows (DPAPI)',
+    'systemd-creds': 'the TPM (systemd-creds)',
+    'secret-service': 'the Secret Service (your desktop keyring)',
+  };
+  return typeof name === 'string' && Object.prototype.hasOwnProperty.call(words, name) ? words[name] : 'the OS vault';
+}
+
+/** Why a vault-locked file cannot be opened without the sidecar binary. */
+const NO_SIDECAR =
+  "the TypeScript SDK reaches the OS vault through the vouch-sidecar binary, and none was found. Install it (the first `npx vouch-sidecar-ts` run downloads it), or set VOUCH_SIDECAR_BIN to its path";
+
+/**
+ * The OS vault through the vouch-sidecar binary, or null when there is no binary. Never downloads.
+ *
+ * @example
+ * ```ts
+ * import { findVault } from '@vouch-protocol-official/sdk';
+ *
+ * if (findVault() === null) console.log('install vouch-sidecar to keep identities in the OS vault');
+ * ```
+ */
+export function findVault(env: NodeJS.ProcessEnv = process.env): Vault | null {
+  try {
+    return sidecarVault(findSidecarBinary(env));
+  } catch (error) {
+    if (error instanceof VaultError) throw error;
+    return null;
+  }
 }
 
 /** Standard, padded base64 written the one canonical way, else damage. */
@@ -780,13 +971,37 @@ export class EncryptedFileKeyStore implements KeyStore {
   readonly name = 'encrypted-file';
   private readonly keyDir: string;
   private readonly password?: string;
+  /** The OS vault for files sealed under a lock it keeps; undefined: find it when needed. */
+  private vaultChoice?: Vault | null;
+  /** Save with no lock at all (plaintext). */
+  private readonly plain: boolean;
   /** Where this store looked before release 5.4, if that is another folder. */
   private readonly formerDir?: string;
 
-  constructor(opts?: { keyDir?: string; password?: string }) {
+  /**
+   * @param opts.password lock new files with this passphrase.
+   * @param opts.vault the OS vault to keep a new file's lock in, and to open
+   *   vault-locked files with; null for none. By default the vouch-sidecar
+   *   binary is found when it is first needed.
+   * @param opts.plain save new files with no lock at all, readable by anyone
+   *   who can read the file.
+   */
+  constructor(opts?: { keyDir?: string; password?: string; vault?: Vault | null; plain?: boolean }) {
     this.keyDir = opts?.keyDir ?? inFolder(vouchDir(), 'keys');
     if (opts?.keyDir === undefined) this.formerDir = inFolder(vouchDir({}), 'keys');
     this.password = opts?.password;
+    this.vaultChoice = opts?.vault;
+    this.plain = opts?.plain ?? false;
+  }
+
+  private vault(): Vault | null {
+    if (this.vaultChoice === undefined) this.vaultChoice = findVault();
+    return this.vaultChoice;
+  }
+
+  /** The passphrase a passphrase-locked file opens with: the one given, else VOUCH_KEY_PASSPHRASE. */
+  private openPassphrase(): string | undefined {
+    return this.password || process.env.VOUCH_KEY_PASSPHRASE || undefined;
   }
 
   /** The folder the identity files live in. */
@@ -854,8 +1069,9 @@ export class EncryptedFileKeyStore implements KeyStore {
     return file;
   }
 
-  private location(locked: boolean): string {
-    return `${this.keyDir} (${locked ? 'encrypted' : 'plaintext'})`;
+  private location(locked: boolean | string): string {
+    const how = typeof locked === 'string' ? `locked by ${locked}` : locked ? 'encrypted' : 'plaintext';
+    return `${this.keyDir} (${how})`;
   }
 
   /**
@@ -886,23 +1102,52 @@ export class EncryptedFileKeyStore implements KeyStore {
     const held = this.locate(identity.did);
     if (pathExists(held)) return this.alreadySaved(identity, held);
 
-    const data = this.fileContents(identity, rows, others);
-    if (!this.password) {
-      // eslint-disable-next-line no-console
-      console.warn(
-        `vouch: saving identity ${identity.did} WITHOUT a password; the private ` +
-        'key is stored in plaintext. Pass a password to encrypt it.'
-      );
+    // The lock, in the order every SDK uses: the passphrase given; none at
+    // all when asked for; a random lock the OS vault keeps;
+    // VOUCH_KEY_PASSPHRASE; else nothing is saved. A vault that VOUCH_VAULT
+    // names and that refuses is an error, never passed over.
+    let lock: VaultLock | undefined;
+    let passphrase = this.password || undefined;
+    if (!passphrase && !this.plain) {
+      try {
+        const vault = this.vault();
+        if (vault === null) {
+          throw new NoVaultError(
+            `the identity ${identity.did} was not saved: ${NO_SIDECAR}. Or pass a password to lock it with`
+          );
+        }
+        lock = vault.put(identity.did);
+      } catch (error) {
+        const fromEnv = process.env.VOUCH_KEY_PASSPHRASE;
+        if (!(error instanceof NoVaultError) || !fromEnv) throw error;
+        passphrase = fromEnv;
+      }
     }
-    sweepTemporaryFiles(file);
-    createExclusively(file, pyJsonDumps(data, { indent: 2 }), identity.did);
-    return this.location(Boolean(this.password));
+    try {
+      const data = this.fileContents(identity, rows, others, lock, passphrase);
+      if (lock === undefined && !passphrase) {
+        console.warn(
+          `vouch: saving identity ${identity.did} WITHOUT a lock; the private ` +
+          'key is stored in plaintext. Leave plain unset to keep its lock in the OS vault.'
+        );
+      }
+      sweepTemporaryFiles(file);
+      createExclusively(file, pyJsonDumps(data, { indent: 2 }), identity.did);
+    } catch (error) {
+      if (lock !== undefined) this.vault()?.forget(lock.params);
+      throw error;
+    } finally {
+      lock?.key.fill(0);
+    }
+    return this.location(lock !== undefined ? lock.words : Boolean(passphrase));
   }
 
   private fileContents(
     identity: StoredIdentity,
     rows: StoredKey[],
-    others: Record<string, unknown>[]
+    others: Record<string, unknown>[],
+    lock?: VaultLock,
+    passphrase: string | undefined = this.password
   ): Record<string, unknown> {
     const data: Record<string, unknown> = {
       v: rows.length > 0 || others.length > 0 ? 2 : 1,
@@ -911,20 +1156,26 @@ export class EncryptedFileKeyStore implements KeyStore {
       public_key: identity.publicKeyJwk,
       encrypted: false,
     };
-    if (this.password) {
-      const salt = crypto.randomBytes(16);
-      const key = crypto.scryptSync(this.password, salt, 32, {
-        N: SCRYPT_N,
-        r: SCRYPT_R,
-        p: SCRYPT_P,
-      });
+    if (passphrase || lock !== undefined) {
+      let key: Buffer;
+      if (lock !== undefined) {
+        key = lock.key;
+        data.kdf = { algo: VAULT_KDF, params: lock.params };
+      } else {
+        const salt = crypto.randomBytes(16);
+        key = crypto.scryptSync(passphrase as string, salt, 32, {
+          N: SCRYPT_N,
+          r: SCRYPT_R,
+          p: SCRYPT_P,
+        });
+        data.kdf = {
+          algo: 'scrypt',
+          params: { n: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, salt: salt.toString('base64') },
+        };
+      }
       const nonce = crypto.randomBytes(12);
       const ciphertext = seal(key, nonce, Buffer.from(identity.privateKeyJwk, 'utf8'));
       data.encrypted = true;
-      data.kdf = {
-        algo: 'scrypt',
-        params: { n: SCRYPT_N, r: SCRYPT_R, p: SCRYPT_P, salt: salt.toString('base64') },
-      };
       data.cipher = {
         algo: 'chacha20-poly1305',
         nonce: nonce.toString('base64'),
@@ -990,9 +1241,9 @@ export class EncryptedFileKeyStore implements KeyStore {
           )
       );
       if (missing.length === 0) {
-        let locked = false;
+        let locked: boolean | string = false;
         try {
-          locked = isLockedData(existing);
+          locked = isVaultLocked(existing) ? vaultWords(get(existing, 'kdf')) : isLockedData(existing);
         } catch {
           locked = false;
         }
@@ -1033,8 +1284,41 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (typeof publicKey !== 'string' || !publicKey) throw damaged('it has no public key');
     let key: Buffer | null = null;
     let privateKey: unknown;
-    if (isLockedData(data)) {
-      if (!this.password) throw new IdentityLockedError('Password required to decrypt identity');
+    if (isVaultLocked(data)) {
+      // A file whose lock the OS vault keeps: a passphrase given is not used.
+      const sealed = get(data, 'cipher');
+      if (
+        !isJsonObject(sealed) ||
+        typeof get(sealed, 'nonce') !== 'string' ||
+        typeof get(sealed, 'ciphertext') !== 'string'
+      ) {
+        throw damaged('its locked key is missing');
+      }
+      const nonce = canonicalB64(sealed.nonce, 'its locked key is malformed');
+      const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
+      if (typeof data.id !== 'string') throw damaged("its 'id' is not a DID");
+      const vault = this.vault();
+      if (vault === null) throw new VaultError(`the identity ${did} cannot be opened: ${NO_SIDECAR}`);
+      let lockKey: Buffer;
+      try {
+        lockKey = vault.get(data.id, get(get(data, 'kdf') as Record<string, unknown>, 'params'));
+      } catch (error) {
+        if (error instanceof VaultError && error.message.includes('malformed')) {
+          throw damaged('its OS vault settings are malformed');
+        }
+        throw error;
+      }
+      key = lockKey;
+      try {
+        privateKey = UTF8.decode(open(key, nonce, ciphertext));
+      } catch {
+        throw damaged(
+          'the lock the OS vault keeps does not open it, so it was changed, or its lock was replaced'
+        );
+      }
+    } else if (isLockedData(data)) {
+      const passphrase = this.openPassphrase();
+      if (!passphrase) throw new IdentityLockedError('Password required to decrypt identity');
       // Check the cheap parts first, so a crafted file cannot make the reader
       // run scrypt before it can say no.
       const kdf = get(data, 'kdf');
@@ -1050,7 +1334,7 @@ export class EncryptedFileKeyStore implements KeyStore {
       const nonce = canonicalB64(sealed.nonce, 'its locked key is malformed');
       const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
       try {
-        key = deriveKey(this.password, settings);
+        key = deriveKey(passphrase, settings);
         privateKey = UTF8.decode(open(key, nonce, ciphertext));
       } catch {
         throw new WrongPasswordError('Decryption failed. Invalid password or corrupted file.');
@@ -1062,7 +1346,13 @@ export class EncryptedFileKeyStore implements KeyStore {
     }
 
     checkEd25519Halves(privateKey, publicKey);
-    const { loaded, unknown } = readRows(data, key);
+    const { loaded, unknown } = (() => {
+      try {
+        return readRows(data, key);
+      } finally {
+        if (isVaultLocked(data)) key?.fill(0);
+      }
+    })();
     if (!has(data, 'id')) throw damaged("it has no 'id' field");
     if (typeof data.id !== 'string') throw damaged("its 'id' is not a DID");
     const identity: StoredIdentity = {
@@ -1081,7 +1371,8 @@ export class EncryptedFileKeyStore implements KeyStore {
     if (typeof publicKey !== 'string' || !publicKey) throw damaged('it has no public key');
     let privateKeyJwk: unknown;
     if (isLockedData(data)) {
-      if (!this.password) throw new IdentityLockedError('Password required to decrypt identity');
+      const passphrase = this.openPassphrase();
+      if (!passphrase) throw new IdentityLockedError('Password required to decrypt identity');
       const settings = scryptSettings(get(data, 'kdf'));
       const sealed = get(data, 'cipher');
       if (!isJsonObject(sealed) || !['nonce', 'ciphertext', 'tag'].every((m) => typeof get(sealed, m) === 'string')) {
@@ -1091,7 +1382,7 @@ export class EncryptedFileKeyStore implements KeyStore {
       const ciphertext = canonicalB64(sealed.ciphertext, 'its locked key is malformed');
       const tag = canonicalB64(sealed.tag, 'its locked key is malformed');
       try {
-        const key = deriveKey(this.password, settings);
+        const key = deriveKey(passphrase, settings);
         privateKeyJwk = UTF8.decode(open(key, nonce, Buffer.concat([ciphertext, tag])));
       } catch {
         throw new WrongPasswordError('Decryption failed. Invalid password or corrupted file.');
@@ -1315,6 +1606,10 @@ export class EncryptedFileKeyStore implements KeyStore {
       }
     }
     fs.rmSync(file);
+    // The lock the OS vault kept for it opens nothing any more.
+    if (data !== undefined && isVaultLocked(data)) {
+      this.vault()?.forget(get(get(data, 'kdf') as Record<string, unknown>, 'params'));
+    }
   }
 }
 
@@ -1469,17 +1764,21 @@ function writeNewFile(file: string, bytes: Buffer, did: string): void {
  *
  * Order:
  *   1. `VOUCH_KEY=ephemeral` (or `ephemeral:<domain>`): memory only.
- *   2. The encrypted file store, if a password is available (argument or
- *      `VOUCH_KEY_PASSPHRASE`).
- *   3. `null` (no secure persistence available; the caller should keep the
- *      identity in memory and tell the user).
+ *   2. The file store locked with a password given as the argument.
+ *   3. The file store, when the vouch-sidecar binary is installed or
+ *      `VOUCH_KEY_PASSPHRASE` is set. A new identity's lock goes to the OS
+ *      vault, else `VOUCH_KEY_PASSPHRASE` locks it: the order every SDK
+ *      saves in. A file saved before with a passphrase opens with
+ *      `VOUCH_KEY_PASSPHRASE`. Nothing is asked of the vault until a save
+ *      or a load needs it.
+ *   4. `null` (no secure persistence available; the caller keeps the
+ *      identity in memory and tells the user).
  */
 export function openKeystore(password?: string): KeyStore | null {
   const key = (process.env.VOUCH_KEY ?? '').trim();
-  const pw = password ?? process.env.VOUCH_KEY_PASSPHRASE;
-
   if (key === 'ephemeral' || key.startsWith('ephemeral:')) return new MemoryKeyStore();
-
-  if (pw) return new EncryptedFileKeyStore({ password: pw });
+  if (password) return new EncryptedFileKeyStore({ password });
+  const vault = findVault();
+  if (vault !== null || process.env.VOUCH_KEY_PASSPHRASE) return new EncryptedFileKeyStore({ vault });
   return null;
 }

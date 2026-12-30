@@ -86,8 +86,74 @@ def _next_cursor(metadata: Dict[str, Any]) -> Optional[str]:
 # ---------------------------------------------------------------------------
 
 
+_LABEL_RE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+# Suffixes many owners share: a namespace that is only one of these names no
+# single owner, so it stands for no domain. A name under one (io.github.alice)
+# still does.
+SHARED_SUFFIXES = frozenset(
+    {
+        "github.io",
+        "gitlab.io",
+        "vercel.app",
+        "netlify.app",
+        "fly.dev",
+        "onrender.com",
+        "render.app",
+        "herokuapp.com",
+        "pages.dev",
+        "workers.dev",
+        "web.app",
+        "firebaseapp.com",
+        "azurewebsites.net",
+        "cloudfront.net",
+        "appspot.com",
+        "co.uk",
+        "org.uk",
+        "ac.uk",
+        "com.au",
+        "co.jp",
+        "co.in",
+        "com.br",
+        "co.nz",
+        "co.za",
+    }
+)
+
+
+def own_domain(name: str) -> Optional[str]:
+    """The domain an MCP registry name stands for. Names are reverse-DNS, so
+    `com.example/weather` stands for example.com and `io.github.alice/tool`
+    for alice.github.io. None when the name has no such namespace: one that
+    is not plain ASCII, whose last label (the top-level domain) is all
+    digits, as in an IP address, or that is only a shared suffix such as
+    io.github or uk.co."""
+    namespace = name.split("/", 1)[0]
+    if not namespace.isascii():
+        return None
+    labels = namespace.lower().split(".")
+    if len(labels) < 2 or not all(_LABEL_RE.fullmatch(label) for label in labels):
+        return None
+    if labels[0].isdigit():
+        return None
+    domain = ".".join(reversed(labels))
+    return None if domain in SHARED_SUFFIXES else domain
+
+
+def own_hosts(name: str, hosts: List[str]) -> List[str]:
+    """The hosts that belong to the agent: its own domain and its subdomains.
+    Any other host an agent lists is someone else's, so its signals never
+    count for this agent."""
+    own = own_domain(name)
+    if own is None:
+        return []
+    return sorted({h for h in hosts if h == own or h.endswith("." + own)})
+
+
 def fetch_servers(max_servers: Optional[int]) -> List[AgentRecord]:
-    """Page through the whole MCP registry and pull out each agent's domains."""
+    """Page through the whole MCP registry and pull out each agent's own
+    domains (see `own_hosts`)."""
     records: List[AgentRecord] = []
     cursor: Optional[str] = None
     while True:
@@ -112,12 +178,13 @@ def fetch_servers(max_servers: Optional[int]) -> List[AgentRecord]:
                 host = urlparse(remote.get("url", "")).hostname
                 if host:
                     domains.append(host)
+            name = server.get("name", "") or ""
             records.append(
                 AgentRecord(
-                    name=server.get("name", ""),
+                    name=name,
                     title=server.get("title", "") or "",
                     description=(server.get("description", "") or "")[:160],
-                    domains=sorted(set(domains)),
+                    domains=own_hosts(name if isinstance(name, str) else "", domains),
                 )
             )
 
@@ -134,55 +201,37 @@ def fetch_servers(max_servers: Optional[int]) -> List[AgentRecord]:
 # ---------------------------------------------------------------------------
 
 
-def _resolve_declared_did(did: str, sig: Dict[str, Any]) -> None:
-    """Pick up a DID an agent declares in its card but does not serve at the bare
-    domain: a path-based did:web (resolves at domain/path/did.json) or a did:key.
-    The bare did:web:<domain> check never finds these, so they were undercounted.
+def _resolve_declared_did(
+    did: str, sig: Dict[str, Any], domain: str, cards: List[Any], now: datetime
+) -> str:
+    """Count a DID an agent declares in its card but does not serve at the
+    bare domain, when it is tied to the domain: a path-based did:web on the
+    domain's own host (resolves at domain/path/did.json), or a did:key that
+    signed a vouchCredential on the domain's card (see
+    `declared_did_signals`). The did:web is fetched and read the way
+    `vouch grade` and the web grader read one at the bare domain. Returns ""
+    when the DID counts, else the reason it does not.
     """
-    from vouch.did.web import resolve_did_web_sync
-    from vouch.crypto.multikey import algorithm_of
+    from vouch.profiles.reputation.grade import declared_did_signals, fetch_did_document
 
-    did = did.split("#", 1)[0]
     try:
-        if did.startswith("did:key:"):
-            mb = did.split("did:key:", 1)[1]
-            try:
-                alg = algorithm_of(mb)
-            except Exception:
-                alg = "key"
-            sig["has_did"] = True
-            sig["has_verification_method"] = True
-            sig["did"] = did
-            sig["method"] = f"did:key, {alg}"
-            return
-
-        doc = resolve_did_web_sync(did, timeout=5)
-        sig["has_did"] = True
-        sig["did"] = did
-        jwk = None
-        multibase = None
-        try:
-            jwk = doc.get_public_key_jwk()
-        except Exception:
-            jwk = None
-        try:
-            multibase = doc.get_public_key_multibase()
-        except Exception:
-            multibase = None
-        if jwk:
-            sig["has_verification_method"] = True
-            sig["method"] = f"did:web (path), {jwk.get('crv') or jwk.get('kty') or 'key'} (JWK)"
-            return
-        if multibase:
-            sig["has_verification_method"] = True
-            try:
-                alg = algorithm_of(multibase)
-            except Exception:
-                alg = "key"
-            sig["method"] = f"did:web (path), {alg} (Multikey)"
-            return
-    except Exception:
-        return
+        found, why = declared_did_signals(
+            domain, did, cards, lambda d: fetch_did_document(d, timeout=5), now
+        )
+    except Exception as exc:  # noqa: BLE001 - one DID must never stop the domain
+        print(f"warning: {domain}: {type(exc).__name__}: {exc}"[:300], file=sys.stderr)
+        return "a DID the agent card names could not be checked"
+    if found is None:
+        return why
+    reasons = sig.setdefault("reasons", {})
+    sig["has_did"] = True
+    sig["did"] = found["did"]
+    reasons["has_did"] = found["reasons"]["has_did"]
+    reasons["has_verification_method"] = found["reasons"]["has_verification_method"]
+    if found["has_verification_method"]:
+        sig["has_verification_method"] = True
+        sig["method"] = found["method"]
+    return ""
 
 
 def resolve_domain(domain: str) -> Dict[str, Any]:
@@ -213,7 +262,10 @@ def _resolve_domain(domain: str) -> Dict[str, Any]:
     sig, cards = inspect_domain(domain, timeout=5)
 
     # Look in the agent cards for a DID the agent declares but does not serve
-    # at the bare domain: at most MAX_DIDS_PER_CARD from each card.
+    # at the bare domain: at most MAX_DIDS_PER_CARD from each card. Only a DID
+    # tied to the domain counts; the first refusal is added to the reason.
+    refused = ""
+    now = datetime.now(timezone.utc)
     if not sig["has_verification_method"]:
         for card in cards:
             if not isinstance(card, dict):
@@ -231,11 +283,15 @@ def _resolve_domain(domain: str) -> Dict[str, Any]:
                     "an agent card names"
                 )
             for did in named[:MAX_DIDS_PER_CARD]:
-                _resolve_declared_did(did, sig)
+                why = _resolve_declared_did(did, sig, domain, cards, now)
+                refused = refused or why
                 if sig["has_verification_method"]:
                     break
             if sig["has_verification_method"]:
                 break
+        if refused and not sig["has_verification_method"]:
+            flag = "has_verification_method" if sig["has_did"] else "has_did"
+            sig["reasons"][flag] = f"{sig['reasons'][flag]}; {refused}"
 
     return sig
 
@@ -272,15 +328,27 @@ def run(max_servers: Optional[int] = None, workers: int = 20) -> List[Dict[str, 
     results: List[Dict[str, Any]] = []
     for record in records:
         signals = empty_signals()
-        for domain in record.domains:
+        for index, domain in enumerate(record.domains):
             sig = domain_signals.get(domain, {})
+            reasons = sig.get("reasons") or {}
+            if index == 0:
+                # Start from the first domain's reasons, so an agent with no
+                # identity still says why.
+                for flag in ("has_did", "has_verification_method"):
+                    if flag in reasons:
+                        signals["reasons"][flag] = reasons[flag]
             if sig.get("has_did") and not signals["has_did"]:
                 signals["has_did"] = True
                 signals["did"] = sig.get("did") or f"did:web:{domain}"
                 signals["method"] = sig.get("method")
-            if sig.get("has_verification_method"):
+                signals["reasons"]["has_did"] = reasons.get("has_did", "")
+            if sig.get("has_verification_method") and not signals["has_verification_method"]:
                 signals["has_verification_method"] = True
-            reasons = sig.get("reasons") or {}
+                if not signals["method"]:
+                    signals["method"] = sig.get("method")
+                signals["reasons"]["has_verification_method"] = reasons.get(
+                    "has_verification_method", ""
+                )
             for flag in ("pq_ready", "has_revocation"):
                 if sig.get(flag) and not signals[flag]:
                     signals[flag] = True

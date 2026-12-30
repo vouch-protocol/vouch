@@ -93,7 +93,7 @@ fn set_err(err_out: *mut *mut c_char, msg: String) {
     if !err_out.is_null() {
         // A NUL inside the text would cut it short in C, so it is replaced;
         // the error pointer is never left NULL for a failed call.
-        let text = msg.replace('\0', "\u{fffd}");
+        let text = crate::error_words(msg).replace('\0', "\u{fffd}");
         let out = CString::new(text)
             .or_else(|_| CString::new("error"))
             .map(|c| c.into_raw())
@@ -6107,9 +6107,9 @@ pub extern "C" fn vouch_status_list_rules(
 /// "ed25519SignatureProblem" | "ed25519Verify" | "mldsa44KeysMatch" |
 /// "mldsa44PublicFromSecret" | "pairedMethods" | "keyFrom" | "documentKey" |
 /// "documentPublishes", ...} to that rule's JSON answer (bytes in standard
-/// base64). A refusal is NULL with *err_out set: "crypto error: ..." for a key
-/// or signature the strict Ed25519 rules refuse, "json error: ..." otherwise,
-/// each with the reference's text. A request may carry an ML-DSA-44 secret
+/// base64). A refusal is NULL with *err_out set to the reference's words; a key
+/// or signature the strict Ed25519 rules refuse starts "Ed25519 public key "
+/// or "Ed25519 signature ". A request may carry an ML-DSA-44 secret
 /// key: the core wipes its copy.
 #[no_mangle]
 pub extern "C" fn vouch_proof_rules(
@@ -6372,9 +6372,15 @@ pub extern "C" fn vouch_identity_rules(
 
 /// The saved identity on this machine (vouch_core::identity_store), one JSON
 /// request with the rule's name in "fn": "load" ({"did"?}), "save" ({"keys",
-/// "passphrase"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
+/// "passphrase"?, "plain"?, "keyDir"?}), "grant" ({"did"}) and "sidecarToken". Each takes "env", a map
 /// of the variables it reads (VOUCH_KEY, VOUCH_DID, VOUCH_DIR,
-/// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, HOME), or reads this process's.
+/// VOUCH_KEY_PASSPHRASE, VOUCH_GRANT, VOUCH_VAULT, PATH, HOME), or reads this process's.
+///
+/// A save with no passphrase (and no "plain": true) makes a random lock and
+/// keeps it in the OS vault (macOS Keychain, Windows DPAPI, systemd-creds or
+/// the Secret Service), else locks it with VOUCH_KEY_PASSPHRASE, else refuses.
+/// "vaultPut" ({"did"}), "vaultGet" ({"did", "params"}) and "vaultForget"
+/// ({"params"}) reach that vault for a host that seals the file itself.
 ///
 /// This one reads and writes files. It answers {"keys": K}, {"location":
 /// text}, {"parentCredential": x} or {"refusal": text}. The request and the
@@ -6397,7 +6403,9 @@ pub extern "C" fn vouch_identity_store(
 ///
 /// - "limits.reasons": every fixed reason, asked for when an object is made;
 /// - budgets: "budget.build", "budget.mandate", "budget.payeeKey",
-/// "budget.spend", "budget.check", "budget.record";
+/// "budget.spend", "budget.check", "budget.record", "budget.reset";
+/// - the call rate of a grant: "rate.take";
+/// - the file store of the limits: "limits.fileRead", "limits.fileSwap";
 /// - the governor of a task: "governor.request", "governor.levels",
 /// "governor.compile", "governor.prepareCall", "governor.task",
 /// "governor.epoch", "governor.record", "governor.verifyRecord";
@@ -6410,7 +6418,8 @@ pub extern "C" fn vouch_identity_store(
 ///
 /// A rule that keeps a total answers {"next": "read" | "swap" | "done",
 /// ...}: the host's store reads and swaps, and the rule does the sums. It
-/// reads no store, clock or network. The library wipes its copy of the
+/// reads no store, clock or network (the "limits.file*" rules read and write
+/// the one file the caller names). The library wipes its copy of the
 /// request, which may hold a secret. NULL (with *err_out set) on a request
 /// it cannot read. A caller treats that as a no.
 #[no_mangle]
@@ -6419,6 +6428,21 @@ pub extern "C" fn vouch_limits_rules(
     err_out: *mut *mut c_char,
 ) -> *mut c_char {
     secret_json_entry(request_json, err_out, vouch_core::limits::rules_json_text)
+}
+
+/// The job card rules (vouch_core::job::rules_json), one JSON request with
+/// the rule's name in "fn": "job.validate", "job.issue", "job.callResource",
+/// "job.check", "job.takeStep", "job.answer", the counter on disk
+/// ("job.storeOpen", "job.storeTake", "job.storeFree", "job.storeStop",
+/// "job.storeRead", "job.storeApprove") and the owner's approval
+/// ("approval.build", "approval.verify"). Returns the answer as JSON text;
+/// free it with vouch_string_free.
+#[no_mangle]
+pub extern "C" fn vouch_job_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(request_json, err_out, vouch_core::job::rules_json_text)
 }
 
 /// The media rules (vouch_core::media_rules::rules_json), one JSON request
@@ -6487,6 +6511,35 @@ pub extern "C" fn vouch_tool_rules(
         request_json,
         err_out,
         vouch_core::tool_rules::rules_json_text,
+    )
+}
+
+/// The guard for a robot's tools (vouch_core::robot_tools::rules_json), one
+/// JSON request with the rule's name in "fn":
+///
+/// - "start" (once, when a guard is made) and "check" (every standing check
+///   on one function call: stops, heartbeat, the signed grant, revocation,
+///   the work area and the physical limits);
+/// - a person's approval: "approvalRequest" and "approval";
+/// - the last check before the robot moves: "sameAsLast", "gate", "repeat",
+///   "allowed" and "refusal";
+/// - the record: "record" and "signedRecord";
+/// - "motorCheck" (a motor command against a signed order), "peerMessage"
+///   and "readPeer" (signed messages between robots).
+///
+/// The host keeps the guard's state and reads its own sensors; every
+/// decision and refusal sentence comes from here. The library wipes its copy
+/// of the request, which holds the robot's seed. NULL (with *err_out set) on
+/// a request it cannot read. A caller treats that as a refusal.
+#[no_mangle]
+pub extern "C" fn vouch_robot_tools_rules(
+    request_json: *const c_char,
+    err_out: *mut *mut c_char,
+) -> *mut c_char {
+    secret_json_entry(
+        request_json,
+        err_out,
+        vouch_core::robot_tools::rules_json_text,
     )
 }
 

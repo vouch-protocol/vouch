@@ -1757,6 +1757,13 @@ public func issueCredential(requestJson: String)throws  -> String {
     )
 })
 }
+public func jobRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_job_rules(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
 public func limitsRules(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_limits_rules(
@@ -1927,6 +1934,13 @@ public func replayKey(issuer: String, proofValue: String)throws  -> String {
 public func revokedListFile(requestJson: String)throws  -> String {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_revoked_list_file(
+        FfiConverterString.lower(requestJson),$0
+    )
+})
+}
+public func robotToolsRules(requestJson: String)throws  -> String {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
+    uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
@@ -3995,6 +4009,9 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 25626) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_vouch_core_uniffi_checksum_func_job_rules() != 26100) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_vouch_core_uniffi_checksum_func_limits_rules() != 30646) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4062,6 +4079,9 @@ private var initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_revoked_list_file() != 5806) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules() != 622) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 35023) {

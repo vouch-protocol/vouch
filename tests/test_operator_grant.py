@@ -477,7 +477,7 @@ def test_a_did_web_written_two_ways_is_one_agent(process):
     _refused(_run_signed, "write", signer=signer)
 
 
-# -- Agent, sign_intent and delegate --------------------------------------------------
+# -- AgentIdentity, sign_intent and delegate --------------------------------------------------
 
 
 def test_agent_and_sign_intent_sign_under_it(process):
@@ -722,10 +722,22 @@ def test_a_strange_issuer_is_not_repeated(process, caplog, capsys):
     with caplog.at_level(logging.WARNING):
         process.me.sign(**given)
     note = "of the grant from a DID with unusual characters (not shown) was not checked here"
-    assert note in caplog.text and "RED" not in caplog.text
+    shown = [process.me.did, str(process.path)]
+    assert note in caplog.text and not _echoes_grant(caplog.text, shown)
     assert cli.main(["sign", "--json", json.dumps(given)]) == 0
     said = capsys.readouterr()
-    assert note in said.err and "RED" not in said.err
+    assert note in said.err and not _echoes_grant(said.err, shown)
+
+
+def _echoes_grant(text, shown):
+    """True when ``text`` repeats the strange name a grant gave.
+
+    The signers' own DIDs and the grant's path are shown, and a random did:key
+    or folder name can hold the letters RED, so those are taken out first.
+    """
+    for value in shown:
+        text = text.replace(value, "")
+    return "RED" in text or "\x1b" in text
 
 
 @pytest.mark.parametrize("name", ["did:web:evil\n\x1b[31mRED", None])
@@ -737,17 +749,19 @@ def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process, cap
     one["credentialSubject"]["intent"]["delegatee"] = name
     process.path.write_text(json.dumps(grant))
     unnamed = "is for a DID with unusual characters"
+    other = AgentIdentity(persist=False)
+    shown = [process.me.did, other.did, str(process.path)]
     with pytest.raises(_operator_grant.OperatorGrantError, match=unnamed) as said:
         _operator_grant.grant_at_start(str(process.path), process.me.did)
-    assert "RED" not in str(said.value)
+    assert not _echoes_grant(str(said.value), shown)
     given = {"action": "read", "target": "files", "resource": "reports/q3"}
     with pytest.raises(_operator_grant.OperatorGrantError, match=unnamed) as said:
         process.me.sign(**given)
-    assert "RED" not in str(said.value)
+    assert not _echoes_grant(str(said.value), shown)
     # Another signer of the process does not use it, and the log says so.
     with caplog.at_level(logging.WARNING):
-        AgentIdentity(persist=False).sign(**given)
-    assert unnamed in caplog.text and "RED" not in caplog.text
+        other.sign(**given)
+    assert unnamed in caplog.text and not _echoes_grant(caplog.text, shown)
 
 
 def test_the_signer_server_says_at_the_start_that_the_grant_is_unusable(process, server, caplog):

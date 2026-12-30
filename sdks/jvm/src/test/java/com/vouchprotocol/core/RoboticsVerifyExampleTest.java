@@ -48,7 +48,7 @@ class RoboticsVerifyExampleTest {
             "eu-machinery-2023-1230",
             "ul-3300");
 
-    /** The profiles the vector's four-credential set fully satisfies. */
+    /** The profiles the vector's five-credential set fully satisfies. */
     private static final java.util.Set<String> CONFORMING_PROFILE_IDS =
             java.util.Set.of("eu-ai-act-high-risk", "eu-machinery-2023-1230");
 
@@ -113,7 +113,7 @@ class RoboticsVerifyExampleTest {
             if (CONFORMING_PROFILE_IDS.contains(pid)) {
                 assertTrue(conforms, pid + " should conform: " + report);
             } else {
-                // The vector's four-credential set carries no heartbeat motion
+                // The vector's five-credential set carries no heartbeat motion
                 // digest and no perception provenance, and its identity
                 // credential names a hardware root without carrying the root's
                 // attestation, so these profiles report the open clause.

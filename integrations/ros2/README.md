@@ -112,8 +112,9 @@ ros2 run vouch_ros2 vouch_gate_selftest run --planner /tmp/planner.json \
     --status-dir /tmp/status-lists
 ```
 
-The second command sends thirteen requests, prints one line per request and a
-JSON summary, and exits 0 when every request came out as expected.
+The second command sends fifteen requests (including a live mid-session grant
+revocation on one running publisher), prints one line per request and a JSON
+summary, and exits 0 when every request came out as expected.
 
 ## Signing requests from your planner
 
@@ -242,10 +243,14 @@ The rules the gate adds on top of the chain check:
 - **Revoked grants are refused when the robot can see the list.** A grant that
   carries a `credentialStatus` is checked against its status list. The gate
   looks in `request.status_list_dir` first (synced copies, one file per list,
-  named by the SHA-256 of the list's URL), then fetches over HTTPS when
-  `request.fetch_status_lists` is true. A robot that cannot reach the list
-  goes on, and the grant's short lifetime is what limits how long a revoked
-  planner can keep driving it. The black box records which it was.
+  named by the SHA-256 of its URL), then fetches over HTTPS when
+  `request.fetch_status_lists` is true. Because synced files are read on each
+  request, revoking a grant in `request.status_list_dir` denies the next
+  message on an existing live publisher without restarting either node. By
+  default, a robot that cannot reach the list goes on and relies on the
+  grant's short lifetime; set `request.fail_closed_on_unreachable_status` to
+  `true` to refuse with `grant_status_unreachable` instead. The black box
+  records which outcome occurred.
 
 Each grant failure has one fixed reason on the denial topic:
 
@@ -261,6 +266,7 @@ Each grant failure has one fixed reason on the denial topic:
 | `grant_widens_scope` | A grant asks for more than the robot or an earlier grant allows. |
 | `grant_revoked` | The grant's status list says it is revoked or suspended. |
 | `grant_status_invalid` | The status list was found but is not signed by the grant's issuer or cannot be read. |
+| `grant_status_unreachable` | The grant's status list could not be reached while `request.fail_closed_on_unreachable_status` is true. |
 | `outside_grant` | The action fits the robot but not a grant; the next reasons say which limit. |
 
 ## What comes out
@@ -395,6 +401,7 @@ on a message it could not understand.
 | `request.max_grant_valid_seconds` | `86400` | Longest validity window a grant may have. |
 | `request.status_list_dir` | `""` | Synced copies of status lists, read before the network. |
 | `request.fetch_status_lists` | `true` | Fetch a status list over HTTPS when no copy is on disk. |
+| `request.fail_closed_on_unreachable_status` | `false` | Refuse a revocable grant with `grant_status_unreachable` when its status list cannot be reached. |
 | `request.max_unauthenticated_denials_per_second` | `50.0` | Denials of requests no trusted signer signed, recorded one by one per second (bursts of twice that); past it they are counted in one `denials_suppressed` entry. |
 | `request.replay_store_path` | `""` | File that remembers accepted requests across restarts (see above for the default). |
 | `identity.did` | `""` | The robot's DID. |
@@ -456,6 +463,58 @@ Without launch:
 ```bash
 ros2 run vouch_ros2 vouch_action_gate --ros-args --params-file my_gate.yaml
 ```
+
+## From Gemini Robotics-ER 2 to a ROS 2 action
+
+[`examples/gemini_er2_bridge.py`](examples/gemini_er2_bridge.py) is a small
+bridge for a robot whose planner is Gemini Robotics-ER 2 (new in the next
+release). Each function call the model asks for is checked by Vouch Protocol
+first: the tool must be in the robot's signed grant, the point inside its
+signed work area, and the force and speed inside its signed limits. A `grip`
+also waits for a person's signed approval. Only an allowed call is sent on, as
+a `nav2_msgs/action/NavigateToPose` or `control_msgs/action/GripperCommand`
+goal. A refused call sends no goal, and its plain-words refusal goes back to
+the model. See [the integration guide](../../docs/integrations/gemini-robotics.md).
+
+When ER 2 hands a step to the robot's own controller in plain words
+(`run_instruction`), the check happens on both sides. The bridge checks the
+call and publishes the instruction with a signed order on `vouch/instruction`.
+The controller then asks to move by publishing each motor command on
+`vouch/motor_command_request`. The bridge checks it against the order with
+`check_motor_command` (inside the work area, within the force and speed
+limits) and passes it on to `vouch/motor_command` only when it fits. Send
+`{"supersede": true}` on stdin when the app gives ER 2 new text or speech, or
+reconnects: a call still waiting for approval is then dropped.
+
+Emergency stops arrive on `vouch/emergency_stop` and signed status lists on
+`vouch/status_list`. A stop from one of the `stopAuthorities` in the config
+halts every call and every motor command, including the commands of an order
+that was signed before the stop. A revoked grant halts them too, and so does a
+revocable grant whose status list has not arrived yet.
+
+A signed message from another robot comes in as a `{"peerMessage": ...}` line
+on stdin. Its text is printed only when it is from a robot in `peers`, is
+addressed to this robot, is fresh and was not read before. The messages already
+read are kept in a file (`peerReplayStore` in the config, a `FileReplayStore`),
+so a message sent again after the bridge restarts is still dropped.
+
+Vouch Protocol is the permission and record layer. It is not collision
+avoidance and not a safety-rated controller, so keep the robot's own
+emergency stop and safety controller in place.
+
+## Generic ROS 2 examples
+
+Two smaller model-agnostic examples live alongside the bridge in `examples/`:
+
+- [`examples/cmd_vel_twist_gate.py`](examples/cmd_vel_twist_gate.py): gates
+  `geometry_msgs/msg/Twist` velocity commands on `/cmd_vel` against a signed
+  grant's work area, `maxSpeedMps`, `maxSpeedNearHumansMps`, angular rate cap,
+  emergency stops, and status list revocation, writing every decision to a
+  hash-chained trail.
+- [`examples/signed_peer_topic.py`](examples/signed_peer_topic.py): signs and
+  verifies ROS 2 topic messages (`std_msgs/msg/String`) by publisher
+  cryptographic key rather than ROS node name, with persistent replay
+  protection via `FileReplayStore`.
 
 ## Checking a black box afterwards
 

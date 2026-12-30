@@ -52,13 +52,15 @@ public class VouchRoboticsTests
             "\"credentialSubject\":{\"id\":\"did:web:r\",\"physicalScope\":{\"maxForceN\":80.0," +
             "\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"]}}}," +
             "{\"type\":[\"VerifiableCredential\",\"RobotSafetyRecordCredential\"]," +
-            "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}}" +
+            "\"credentialSubject\":{\"id\":\"did:web:r\",\"totalEvents\":2,\"logHead\":\"uHEAD\"}}," +
+            "{\"type\":[\"VerifiableCredential\",\"KillSwitchCredential\"]," +
+            "\"credentialSubject\":{\"id\":\"did:web:r\",\"command\":\"emergency_stop\"}}" +
             "]";
 
         using var report = JsonDocument.Parse(
             VouchRobotics.CheckConformance(credentials, "eu-ai-act-high-risk"));
         Assert.True(report.RootElement.GetProperty("conforms").GetBoolean());
-        Assert.Equal(4, report.RootElement.GetProperty("totalCount").GetInt32());
+        Assert.Equal(5, report.RootElement.GetProperty("totalCount").GetInt32());
     }
 }
 

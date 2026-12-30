@@ -423,6 +423,10 @@
     "meaning": "A link's binding to its grant does not match the grant: the grant was changed or swapped.",
     "fix": "Rebuild the chain from the grants as issued."
   },
+  "job_card_misplaced": {
+    "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",
+    "fix": "Delegate under the job card the owner signed, exactly as it was given, and leave the card part out of each grant below it."
+  },
   "delegation_no_delegatee": {
     "meaning": "A grant in the chain names no delegatee, so it hands authority to no one.",
     "fix": "Issue grants with a delegatee (vouch delegate --to)."
@@ -442,6 +446,10 @@
   "scope_exceeds_parent:<value>": {
     "meaning": "A step in the chain asks for more than the grant above it gives. The part after the colon says which: the action, the resource, the target, the time window or another limit.",
     "fix": "Narrow that step to fit inside the grant above it."
+  },
+  "currency_mismatch": {
+    "meaning": "The money limit is in one currency, and this amount names another currency or none.",
+    "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR."
   },
   "delegation_parent_mismatch": {
     "meaning": "A grant in a grant chain does not name the grant above it (its parent grant digest is wrong or missing).",
@@ -724,8 +732,8 @@
     "fix": "Check the clocks of this machine and of the SPIRE server, then fetch the SVID again."
   },
   "svid_untrusted": {
-    "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it.",
-    "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it."
+    "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it. Or a certificate on the way uses a key or signature that is not accepted, and the detail names it (for example an Ed25519 key or a SHA-1 signature).",
+    "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it. When the detail names a key or signature, issue the certificates again with ECDSA P-256 or P-384 (SHA-256 or SHA-384), RSA of 2048 to 16384 bits (SHA-256, SHA-384 or SHA-512), or ML-DSA-44, ML-DSA-65 or ML-DSA-87."
   },
   "svid_unavailable": {
     "meaning": "The Workload API gave no SVID: the socket is not reachable, or it has nothing for this workload.",
@@ -830,6 +838,10 @@
   "grant_status_invalid": {
     "meaning": "The grant's status list was found, but it is not signed by the grant's issuer or cannot be read.",
     "fix": "Sync the status list the operator signed into request.status_list_dir, or let the gate fetch it."
+  },
+  "grant_status_unreachable": {
+    "meaning": "The grant's status list could not be reached and request.fail_closed_on_unreachable_status is true.",
+    "fix": "Sync the operator's status list into request.status_list_dir, restore network access to the status list URL, or set request.fail_closed_on_unreachable_status to false to rely on short grant lifetimes while offline."
   },
   "outside_grant": {
     "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",

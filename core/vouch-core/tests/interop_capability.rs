@@ -422,7 +422,7 @@ fn a_child_cannot_widen_or_drop_what_it_was_given() {
     let child = Link::new(2, &did(3)).under(&root_text).build();
     let alone = Host::default()
         .verify(verify_request(
-            &[child.clone()],
+            std::slice::from_ref(&child),
             json!({"amount": 50}),
             &did(1),
         ))

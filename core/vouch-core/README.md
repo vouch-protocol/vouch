@@ -122,13 +122,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(shop.did(), "did:web:shop.example.com");
 
     // Save it in your Vouch Protocol folder, locked with a password, and open
-    // it again. VOUCH_KEY_PASSPHRASE unlocks it.
+    // it again. VOUCH_KEY_PASSPHRASE unlocks it. The folder is ~/.vouch, or
+    // the one VOUCH_DIR names: this example keeps to a folder of its own.
+    let folder = std::env::temp_dir().join(format!("vouch-example-{}", std::process::id()));
+    std::env::set_var("VOUCH_DIR", &folder);
     shop.save(Some("a long passphrase"), None)?;
     std::env::set_var("VOUCH_KEY_PASSPHRASE", "a long passphrase");
     let again = AgentIdentity::load_saved(Some(shop.did()))?;
 
     // With None, load_saved uses what VOUCH_KEY names: a key, a file or a DID.
     assert_eq!(again.did(), shop.did());
+    std::fs::remove_dir_all(&folder)?;
     Ok(())
 }
 ```
@@ -819,3 +823,66 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The `robotics` module also holds limits, the black box, handshakes and offline
 checks. `sdk` also signs inference provenance, attribution and tool listings.
+
+## Gemini Robotics tool calls
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```rust
+use std::sync::Arc;
+
+use serde_json::json;
+use vouch_core::sdk::{
+    issue_robot_grant, AgentIdentity, BoxError, RobotGrantOptions, RobotTool, RobotTools,
+    RobotToolsOptions,
+};
+
+fn main() -> Result<(), BoxError> {
+    let operator = AgentIdentity::create()?;
+    let robot = AgentIdentity::create()?;
+
+    // The operator signs what this robot may do, once.
+    let grant = issue_robot_grant(
+        &operator,
+        &RobotGrantOptions {
+            robot: robot.did().into(),
+            tools: vec!["move_arm".into()],
+            area: json!({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}),
+            limits: Some(json!({"maxForceN": 20, "maxSpeedMps": 0.5})),
+            valid_seconds: 3600,
+            ..Default::default()
+        },
+    )?;
+
+    let move_arm = RobotTool::new(
+        json!({"name": "move_arm",
+               "parameters": {"x": "number", "y": "number", "z": "number", "speed_mps": "number"},
+               "robotTool": {"force": 0}}),
+        |_call| Ok(json!("moved")),
+    );
+
+    let mut options = RobotToolsOptions::default();
+    options.near_humans = Some(Arc::new(|| Ok(Some(false))));
+    // The record sink: each decision line, before the tool runs.
+    options.on_record = Some(Arc::new(|line: &str| {
+        println!("{line}");
+        Ok(())
+    }));
+
+    // A did:key holds its public key after "did:key:".
+    let key = operator.did().trim_start_matches("did:key:");
+    let tools = RobotTools::new(vec![move_arm], &robot, grant, json!({operator.did(): key}), options)?;
+
+    let response = tools.call("move_arm", &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}), None);
+    println!("{response}"); // {"output":"moved"}
+    Ok(())
+}
+```
+
+- The record sink is `on_record`. It gets each decision line before the tool runs. If it fails, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- The guard's copy of the robot's seed is wiped when the guard is dropped.
+- A work area with shift windows needs `utc_offset_minutes`, your local time's offset from UTC in minutes.
+- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand { robot_key, .. }`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).

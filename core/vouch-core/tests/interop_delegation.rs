@@ -82,7 +82,7 @@ fn core_matches_delegation_vectors() {
                 verdict["code"], expect["code"],
                 "case {name}: code mismatch (got {verdict})"
             );
-            for field in ["dimension", "limit", "linkIndex"] {
+            for field in ["dimension", "limit", "linkIndex", "reason"] {
                 if !expect[field].is_null() {
                     assert_eq!(
                         verdict[field], expect[field],

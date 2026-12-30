@@ -13,6 +13,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Iterable, List, Mapping, Optional, Set, Tuple, Union
 
@@ -61,7 +62,43 @@ def did_key_mismatch(did: str, public_key: Union[bytes, str]) -> Optional[str]:
 #: The refusal for a locked identity file given as the key.
 LOCKED_KEY_FILE = (
     "private_key is a locked identity file. Open it with its passphrase: "
-    "Signer.from_keypair(vouch.keys.load_identity_file(path, passphrase))"
+    "from vouch.keys import load_identity_file, then "
+    "Signer.from_keypair(load_identity_file(path, passphrase))"
+)
+
+#: The most a key file read from a path may hold.
+_KEY_FILE_LIMIT = 1024 * 1024
+
+
+def _read_key_path(path: "os.PathLike[str]") -> str:
+    """The text of the key file at ``path`` (``~`` expanded), read under the
+    owner-only rule: a file other users can read or change is refused, as
+    everywhere else a key file is read.
+
+    Raises:
+      ValueError: the file breaks the owner-only rule, is too large, or is
+        not UTF-8 text.
+      OSError: it cannot be opened or read.
+    """
+    from vouch.keys.keyfile import KeyFileError, read_private_file, said_of
+
+    where = os.path.expanduser(os.fspath(path))
+    try:
+        raw = read_private_file(where, _KEY_FILE_LIMIT)
+    except KeyFileError as e:
+        raise ValueError(f"private_key: {said_of('the key file', where, str(e))}") from None
+    if len(raw) > _KEY_FILE_LIMIT:
+        raise ValueError(f"private_key: the key file {where} is too large to be a key file")
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        raise ValueError(f"private_key: the key file {where} is not text") from None
+
+
+#: The refusal for an identity file whose lock the OS vault keeps, given as the key.
+VAULT_KEY_FILE = (
+    "private_key is an identity file whose lock the OS vault keeps. Open it from its "
+    "path: Signer.from_keypair(vouch.keys.load_identity_file(path))"
 )
 
 
@@ -91,7 +128,9 @@ def _read_key_file(text: Any) -> Optional[Tuple[str, Any]]:
         if not isinstance(data, dict) or "kty" in data:
             return None
         if data.get("encrypted") is True:
-            raise ValueError(LOCKED_KEY_FILE)
+            from vouch.keys import vault
+
+            raise ValueError(VAULT_KEY_FILE if vault.is_vault_locked(data) else LOCKED_KEY_FILE)
         if "verificationMethod" not in data and "private_key" not in data:
             return None
     elif not stripped.startswith("z"):
@@ -144,7 +183,7 @@ class Signer:
 
     def __init__(
         self,
-        private_key: str,
+        private_key: Union[str, "os.PathLike[str]"],
         did: Optional[str] = None,
         default_expiry_seconds: int = 300,
         mldsa44_keypair: Optional[Tuple[bytes, bytes]] = None,
@@ -158,7 +197,9 @@ class Signer:
           private_key: The Ed25519 private key, as a JWK JSON string, the
             text of a key file (what `vouch init` and `vouch keys convert`
             write) or a private Multikey (z...). A key file's post-quantum
-            keys are used too.
+            keys are used too. A path (``pathlib.Path``) reads that file,
+            and refuses it when other users can read or change it
+            (``chmod 600`` fixes that).
           did: The Decentralized Identifier (DID) of the signing agent. It can
             be left out for a key file, which names its own.
           default_expiry_seconds: Token validity period (default: 5 minutes).
@@ -173,10 +214,14 @@ class Signer:
 
         Raises:
           ValueError: If private_key or did is missing or invalid, a key file
-            names a different DID or is locked or damaged, the DID is a
+            names a different DID, is locked or damaged, or (given as a path)
+            other users can read or change it, the DID is a
             did:key of a different key, or the ML-DSA-44 key is the wrong
             size.
+          OSError: private_key is a path that cannot be read.
         """
+        if isinstance(private_key, os.PathLike):
+            private_key = _read_key_path(private_key)
         if not private_key:
             raise ValueError("Vouch Signer requires 'private_key' (JWK JSON string)")
         key_file = _read_key_file(private_key)

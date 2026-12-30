@@ -91,22 +91,39 @@ a2a = []
 # Python 3.10 keeps the 1.x line. Each framework's own pin decides which line
 # is installed.
 mcp = ["mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
-# FastAPI 0.16x reads OpenTelemetry 1.46's logs API wrongly and answers 500,
-# so the OpenTelemetry API stays below 1.46 until FastAPI fixes it.
+# FastAPI 0.142 to 0.165.1 read OpenTelemetry 1.46's logs API wrongly and
+# answer 500. FastAPI 0.165.2 fixed it, but it needs Python 3.11. So on
+# Python 3.11 and later FastAPI starts at 0.165.2 and OpenTelemetry may be
+# 1.46. On Python 3.10 the newest FastAPI still has the bug, so OpenTelemetry
+# stays below 1.46 there. Python 3.9 gets a FastAPI without OpenTelemetry.
 # FastAPI 0.115.3 (Starlette 0.40) is the first where the ASGI path is the
 # whole path under a mount and a mount hands its sub-app the rest of the
 # path it matched, and uvicorn 0.26 the first that puts --root-path in front
 # of the path. The route guard checks that path.
-fastapi = ["fastapi>=0.115.3", "starlette>=0.40.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
+fastapi = [
+    "fastapi>=0.115.3",
+    "fastapi>=0.165.2; python_version >= '3.11'",
+    "starlette>=0.40.0",
+    "opentelemetry-api<1.46; python_version == '3.10'",
+    "opentelemetry-api<1.47; python_version >= '3.11'",
+]
 hasura = ["flask>=2.0.0"]
 
 # Servers (vouch.servers.*)
 sidecar = []
 mcp-signer = ["mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
-vitals = ["fastapi>=0.115.3", "uvicorn>=0.26.0", "opentelemetry-api<1.46; python_version >= '3.10'"]
+vitals = [
+    "fastapi>=0.115.3",
+    "fastapi>=0.165.2; python_version >= '3.11'",
+    "uvicorn>=0.26.0",
+    "opentelemetry-api<1.46; python_version == '3.10'",
+    "opentelemetry-api<1.47; python_version >= '3.11'",
+]
 media-server = [
     "fastapi>=0.115.3",
-    "opentelemetry-api<1.46; python_version >= '3.10'",
+    "fastapi>=0.165.2; python_version >= '3.11'",
+    "opentelemetry-api<1.46; python_version == '3.10'",
+    "opentelemetry-api<1.47; python_version >= '3.11'",
     "uvicorn>=0.26.0",
     "pydantic>=2.0.0",
     "vouch-protocol[media]",
@@ -119,15 +136,18 @@ yaml = ["pyyaml>=6.0"]
 redis = ["redis>=5.0.0"]
 metrics = ["prometheus-client>=0.17.0"]
 # OpenTelemetry spans for sign, verify, delegate, guard and heartbeat
-# (vouch.telemetry). Exact releases; they need Python 3.10.
+# (vouch.telemetry). Exact releases; they need Python 3.10. Python 3.10 keeps
+# 1.45.2 so it fits next to the FastAPI extras (see above).
 tracing = [
-    "opentelemetry-api==1.45.2; python_version >= '3.10'",
-    "opentelemetry-sdk==1.45.2; python_version >= '3.10'",
+    "opentelemetry-api==1.45.2; python_version == '3.10'",
+    "opentelemetry-sdk==1.45.2; python_version == '3.10'",
+    "opentelemetry-api==1.46.2; python_version >= '3.11'",
+    "opentelemetry-sdk==1.46.2; python_version >= '3.11'",
     "opentelemetry-instrumentation-httpx>=0.40b0",
 ]
 # SPIFFE workload identity bridge (vouch.identity.spiffe): reading SVIDs from
 # the SPIFFE Workload API and checking JWT-SVIDs. py-spiffe needs Python 3.10.
-spiffe = ["spiffe==0.4.0; python_version >= '3.10'"]
+spiffe = ["spiffe==0.4.2; python_version >= '3.10'"]
 # Cloud KMS: Ed25519 keys in AWS KMS or Google Cloud KMS. (Azure Key Vault
 # has no Ed25519 keys, so it has no extra.)
 aws = ["boto3>=1.40.0"]
@@ -144,6 +164,9 @@ crewai = ["crewai>=1.0"]
 autogen = ["pyautogen>=0.2.0"]
 adk = []
 vertex = ["google-cloud-aiplatform>=1.0.0"]
+# Gemini Robotics-ER 2 tool calls (vouch.integrations.gemini_robotics), over
+# Google's Gen AI SDK.
+gemini-robotics = ["google-genai>=1.51.0; python_version >= '3.10'"]
 openai = ["openai>=1.0.0"]
 goose = ["pyyaml>=6.0", "mcp>=1.24.0,!=2.0.*,!=2.1.*,!=2.2.*,!=2.3.*,!=2.4.0,<3"]
 mlflow = []
@@ -154,7 +177,8 @@ streamlit = ["streamlit>=1.0.0"]
 # older Python the extra installs nothing and the integration is not usable.
 agent-framework = [
     "agent-framework-core>=1.26.0; python_version >= '3.11'",
-    "opentelemetry-api<1.46; python_version >= '3.10'",
+    "opentelemetry-api<1.46; python_version == '3.10'",
+    "opentelemetry-api<1.47; python_version >= '3.11'",
 ]
 pydantic-ai = ["pydantic-ai-slim>=2.71.0; python_version >= '3.11'"]
 strands = ["strands-agents>=1.65.0; python_version >= '3.10'"]
@@ -198,7 +222,7 @@ dev = [
 
 # Every extra above except openvla and dev
 all = [
-    "vouch-protocol[robotics,pacing,budgets,reasoning,governor,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,validator,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
+    "vouch-protocol[robotics,pacing,budgets,reasoning,governor,reputation,reputation-kafka,media,transport,a2a,mcp,fastapi,hasura,sidecar,mcp-signer,vitals,media-server,yaml,redis,metrics,tracing,spiffe,aws,gcp,langchain,langgraph,crewai,autogen,adk,vertex,gemini-robotics,openai,goose,mlflow,safetensors,n8n,streamlit,agent-framework,pydantic-ai,strands,llama-index,claude-agent-sdk]"
 ]
 
 [project.urls]

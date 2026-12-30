@@ -1,7 +1,7 @@
 # State Verifiability Reference
 
-State Verifiability answers one question: is this agent still behaving correctly
-right now, after we let it in?
+State Verifiability answers one question: is this agent still running and allowed
+to act right now, after we let it in?
 
 A signed credential proves who the agent is at the door. This layer keeps
 checking after that. The agent sends a regular signed check-in, called a
@@ -14,6 +14,8 @@ agent has to keep checking in.
 Think of a visitor badge that must be stamped again at the front desk every
 minute. The desk is the vitals service, and the stamp is the live pass. The
 guard at each door only looks at the badge.
+
+A missed heartbeat cuts an agent off only where the guard requires a live pass.
 
 ## The short way (release 4.5.0 or later)
 
@@ -79,7 +81,11 @@ itself. A guard (`vouch.Guard`) applies all of this from the policy file: see
 "Freshness is part of the policy" below.
 
 The heartbeat runtime (sending heartbeats and running a vitals service) is in
-Python. TypeScript and Go check what it produces, such as live passes.
+Python, TypeScript, Go and Rust: `agent.heartbeat`, `agent.start_heartbeats`,
+`Vitals(identity).check`, `HeartbeatSession` and `CanaryChain`, named in each
+language's style (see `language-sdks.md`). All four run the same rules from the
+Rust core and give the same refusals, and all four check what it produces,
+such as live passes.
 `vouch.status.authority` is the exception: it ships in the Rust core and in
 Python, TypeScript and Go.
 
@@ -163,6 +169,9 @@ consequence tier. For those, a live pass whose `authorityEpoch` is lower than th
 highest epoch the verifier has verified for that authority is rejected. That
 holds even when its time-decay trust still passes. Epochs are whole numbers from
 0 to 2^53 - 1.
+
+This applies to sensitive and critical actions, where the guard requires a live pass
+and has the new counter from the authority.
 
 `status` is one of `active`, `suspended`, `incident`, `exposure_breached` or
 `revoked`. `active` is the only value under which a state-freshness action may go
@@ -428,7 +437,7 @@ A vitals service keeps one chain head per agent: the session it opened last.
   (`predecessor_mismatch`). The exception is when it carries the earlier openings
   (`lineage`, up to 4) that link the head to it.
 - A session that names nothing is refused in enforce mode (`lineage_required`).
-- Both answers carry the head (`lineage_head`: its session and its signed
+- Both answers carry the head (`lineageHead`: its session and its signed
   opening). The scheduler sends the earlier openings along, on every resend too,
   so a vitals service that missed some sessions catches up.
 
@@ -682,7 +691,7 @@ clock, and a quorum member refuses a heartbeat dated more than 2 seconds ahead o
 its own.
 
 **Over HTTP.** The agent posts `request.to_dict()` to `POST /heartbeat`. The
-answer is `{"ok": true, "live_pass": {...}, "reasons": []}`.
+answer is `{"ok": true, "livePass": {...}, "reasons": []}`.
 
 A heartbeat the vitals service refuses gets a 4xx answer with the reasons in the same
 shape:
@@ -713,7 +722,7 @@ async def submit(request):
     async with httpx.AsyncClient(timeout=5.0) as client:
         resp = await client.post(URL + "/heartbeat", json=request.to_dict())
         resp.raise_for_status()
-        return resp.json()           # {"ok": true, "live_pass": {...}, "reasons": []}
+        return resp.json()           # {"ok": true, "livePass": {...}, "reasons": []}
 
 async def main():
     scheduler = HeartbeatScheduler(session=session, interval_seconds=60, submit_callback=submit)
@@ -887,7 +896,8 @@ These are the command-line flags:
 | `--policy <FILE>` | `VOUCH_POLICY`, else `./vouch-policy.json` | The policy file. `vouch policy check` tells you if it is right |
 | `--did` | the only saved identity | Picks the vitals service's own identity from the keystore, as the sidecar does |
 | `--key <file>` | the keystore | Uses a key file instead (the one Multikey format, see "Pointing a service at a key" in Managing DIDs and Keys) |
-| `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. It is saved locked when `VOUCH_KEY_PASSPHRASE` is set |
+| `--create-identity` | off | Makes a did:key identity, only when the keystore holds no identity file at all. Its lock is kept in the OS vault, or `VOUCH_KEY_PASSPHRASE` locks it when that is set |
+| `--no-passphrase` | off | With `--create-identity`, keeps the new key with no lock at all, for a container with no OS vault. The heartbeat image sets it for you. `VOUCH_KEY_PASSPHRASE` still locks it when set |
 | `--dev` | off | Uses a throwaway key. Needs `--did`, as in `--dev --did did:web:localhost` |
 | `--host` | 127.0.0.1 | Address to listen on. Also `VOUCH_VITALS_HOST`. On this machine only, the vitals service answers requests whose Host names this machine |
 | `--port` | 8088 | HTTP listen port. Also `VOUCH_VITALS_PORT` |
@@ -1038,6 +1048,8 @@ mkdir -p vitals && docker run -p 8088:8088 --user "$(id -u):$(id -g)" \
   ghcr.io/vouch-protocol/heartbeat:latest \
   --host 0.0.0.0 --create-identity --policy /policy/vouch-policy.json
 ```
+
+A container has no OS vault, so the image keeps that key with no lock (it passes `--no-passphrase` for you), readable only by the user it runs as. Keep `/data` on a volume only that user can read. To lock the key, pass a passphrase from your secret store as `VOUCH_KEY_PASSPHRASE`, the same one on every start. To bring your own key, mount its file and pass `--key <file>` in place of `--create-identity`.
 
 **Kubernetes.** The `vouch-heartbeat.yaml` that `vouch onboard` writes is a
 Kubernetes Service and StatefulSet. It runs one vitals service per pod, each with its
@@ -1330,7 +1342,8 @@ reference values. Tune them to your own risk.
 ## What's NOT here
 
 The Python implementation is the reference. The heartbeat runtime runs in
-Python, and the data formats it produces work in every language.
+Python, TypeScript, Go and Rust, and the data formats it produces work in every
+language.
 
 There are no ready-made persistence backends (Redis, Postgres, Kafka, S3) for
 `HeartbeatStoreInterface`. Implement the interface over the store you use.
@@ -1371,7 +1384,8 @@ Set `max_missed_intervals` (`heartbeat.vitalsService.maxMissed`).
 
 - When an agent goes quiet for more intervals than that, its session lapses. The
   vitals service issues no new LivePass until the session is reset.
-- The existing live pass expires on its own at `validUntil`.
+- The existing live pass expires on its own at `validUntil`. This applies where
+  the guard requires a live pass.
 - A heartbeat that arrives with the wrong canary reveal breaks the chain. The
   vitals service refuses it, and every later heartbeat of that session, until the
   session is reset.

@@ -234,7 +234,6 @@ describe('grant issuers are looked up from the trusted root down', () => {
       proof: { ...junkProof, verificationMethod: `${middle}#k` },
     };
     const link1 = { issuer: middle, subject: agent.did, intent, ...window, parentCredential: grant1 };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const cred = await sign(agent, { intent, delegationChain: [link0, link1], validSeconds: 300 } as any);
     const asked: string[] = [];
     const fetched: string[] = [];
@@ -261,7 +260,6 @@ describe('grant issuers are looked up from the trusted root down', () => {
 
   test('the full verifier asks for nothing below a forged grant', async () => {
     const { cred, options, asked, fetched } = await forgedFirstGrant();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const r = await Verifier.verify(cred as any, undefined, 30, options as any);
     expect(r.valid).toBe(false);
     expect(r.reason).toBe('delegation_signature_invalid');
@@ -271,7 +269,6 @@ describe('grant issuers are looked up from the trusted root down', () => {
 
   test('verifyDelegationChain asks for nothing below a forged grant', async () => {
     const { cred, options, asked, fetched } = await forgedFirstGrant();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(await verifyDelegationChain(cred as any, options as any)).toBe('delegation_signature_invalid');
     expect(asked.filter((d) => d.includes('middle.example'))).toEqual([]);
     expect(fetched).toEqual([]);

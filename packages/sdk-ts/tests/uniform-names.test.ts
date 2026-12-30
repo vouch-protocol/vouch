@@ -38,7 +38,6 @@ import {
 } from '../src';
 import type {
   AiSdkSignOptions,
-  BuildAgentIdentityCredentialOptions,
   SidecarClientConfig,
   SidecarSignOptions,
   TrustedRoot,

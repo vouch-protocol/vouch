@@ -29,6 +29,15 @@
       ]
     },
     {
+      "id": "cl-624-motion-and-safety-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**A badly formed motion digest or safety summary is refused in plain words,** without `json error: ` in front.",
+      "tests": [
+        "core/vouch-core/src/robotics_json.rs::a_digest_or_summary_refusal_is_its_words_alone",
+        "go-sidecar/robotics::TestRefusalsArePlainWords"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-with-no-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "**A budget says who issued it.** A budget with no issuer is refused with `budget_issuer_missing`.",
@@ -147,6 +156,16 @@
       ]
     },
     {
+      "id": "cl-refusals-same-in-every-binding",
+      "source": "CHANGELOG.md",
+      "text": "**A refusal now reads the same in Python, TypeScript and the native SDKs.** The core takes `json error: ` off before any language sees the text.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/claims/test_claims_heartbeat.py::test_text_with_a_key_named_twice_is_refused",
+        "tests/claims/test_claims_heartbeat.py::test_options_of_the_wrong_type_are_errors_never_defaults"
+      ]
+    },
+    {
       "id": "cl-help-1-a-refusal-now-says-what-to-do-next-before-a-refu",
       "source": "CHANGELOG.md",
       "text": "**A refusal now says what to do next.** Before, a refused caller got a reason such as `no credential` and had to work out the rest.",
@@ -206,6 +225,21 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-review-rating-must-be-a-number",
+      "source": "CHANGELOG.md",
+      "text": "**A review rating has to be a number.** A rating of `true` or `false`, or any other value that is not a number, is refused.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_review_rating_that_is_not_a_number_is_refused",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
       ]
     },
     {
@@ -309,6 +343,32 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-signed-again",
+      "source": "CHANGELOG.md",
+      "text": "**An excluded receipt stays excluded when it is signed again.** A copy under a new id or date, from the same issuer about the same interaction, is never counted.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_an_excluded_receipt_signed_again_stays_excluded",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does",
+        "go-sidecar/signer::TestSharedReputationVectors",
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -465,6 +525,20 @@
       ]
     },
     {
+      "id": "cl-sealed-amount-one-form",
+      "source": "CHANGELOG.md",
+      "text": "**Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused.",
+      "tests": [
+        "tests/test_pacing_hardening.py::test_a_sealed_number_reads_only_in_its_shortest_form",
+        "core/vouch-core/src/group_commit.rs::decode_reads_only_the_shortest_form",
+        "core/vouch-core/src/group_commit.rs::the_shared_vectors"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-delib-a-second-announcement-taking-less-care-is-refused",
       "source": "CHANGELOG.md",
       "text": "**Python: keep the announcements you saw.** Pass them as `other_intents`, and the exact same action announced again with a safer-looking class, a shorter wait or fewer people who may object is refused (`intent_weakened`).",
@@ -512,6 +586,16 @@
       ]
     },
     {
+      "id": "cl-624-refusals-are-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "**Refusals in the .NET, Java, Swift and C++ SDKs no longer start with `json error: `.** You now see only the words, such as \"* means nothing special in a grant: wildcards belong in policy rules\".",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -534,6 +618,14 @@
       ],
       "languages": [
         "rust"
+      ]
+    },
+    {
+      "id": "cl-624-the-star-refusal-has-help",
+      "source": "CHANGELOG.md",
+      "text": "**The help guide explains the `*` refusal** and what to grant instead.",
+      "tests": [
+        "tests/test_refusal_help.py::test_every_reason_case_gets_its_help"
       ]
     },
     {
@@ -865,6 +957,27 @@
       ]
     },
     {
+      "id": "cl-er2-a-call-outside-the-grant-never-reaches-the-robot",
+      "source": "CHANGELOG.md",
+      "text": "A call outside the grant is refused before the hardware runs, and the model gets the reason in plain words, so it can plan another step.",
+      "tests": [
+        "tests/test_gemini_robotics.py::test_a_point_just_outside_the_area_is_refused",
+        "tests/test_gemini_robotics.py::test_a_tool_the_robot_has_but_the_grant_leaves_out_is_refused",
+        "tests/test_gemini_robotics.py::test_an_ended_grant_is_refused",
+        "tests/test_gemini_robotics.py::test_force_past_the_limit_is_refused_before_anyone_is_asked",
+        "tests/test_gemini_robotics.py::test_a_replayed_approval_is_refused",
+        "tests/test_gemini_robotics.py::test_an_approval_for_a_different_call_is_refused",
+        "tests/test_gemini_robotics.py::test_a_live_tool_call_gets_one_response_per_call",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::refuses outside the area, records each decision and signs the record",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::checks concurrent calls one by one and never moves on a refusal"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-a-call-that-is-checked-without-one-is-refused",
       "source": "CHANGELOG.md",
       "text": "A call that is checked without one is refused with `the policy has no target, the name callers sign for`.",
@@ -877,6 +990,35 @@
       ],
       "languages": [
         "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-50-a-left-out-ruled-argument-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A call that leaves out an argument a line of the card rules on is refused, so a tool's own default never slips past a line.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_argument_left_out_never_drops_a_call_to_a_looser_line",
+        "core/vouch-core/src/job_tests.rs::argument_names_alike_but_for_letter_case_are_refused",
+        "tests/test_job_vectors.py::test_the_wire_values_are_the_ones_in_the_vector"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "cl-er2-a-call-that-waited-is-checked-again",
+      "source": "CHANGELOG.md",
+      "text": "A call that waited for a person is checked again right before the robot moves, so a stop that came in the meantime still refuses it.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_that_comes_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_grant_revoked_while_a_person_decides_refuses_the_call",
+        "tests/test_gemini_robotics_live.py::test_a_person_who_comes_near_while_waiting_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a call that waited for a person is checked again: a stop that came meanwhile refuses it"
+      ],
+      "languages": [
         "python",
         "typescript"
       ]
@@ -1027,6 +1169,17 @@
       ],
       "languages": [
         "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "cl-robot-condition-needs-max-or-min-name",
+      "source": "CHANGELOG.md",
+      "text": "A condition named any other way, such as `minutesAloft`, is now refused as badly formed instead of being read as a lower bound.",
+      "tests": [
+        "core/vouch-core/src/robotics_domain.rs::a_condition_bound_reads_its_direction_from_the_whole_word"
+      ],
+      "languages": [
         "rust"
       ]
     },
@@ -1334,6 +1487,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-limit-file-private-folder",
+      "source": "CHANGELOG.md",
+      "text": "A file in a folder other people can change, such as /tmp, is refused, because someone could delete it and reset the totals.",
+      "tests": [
+        "tests/test_limit_store.py::test_a_folder_others_can_add_files_to_is_refused",
+        "core/vouch-core/src/limit_file.rs::a_folder_other_users_may_change_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a limit file in a folder other users may change, or one that is no file"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -1690,6 +1858,17 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-grade-private-key-never-counts",
+      "source": "CHANGELOG.md",
+      "text": "A key that is really a private key never counts.",
+      "tests": [
+        "tests/test_grade_evidence.py::test_a_verification_method_holding_a_private_key_never_counts"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -2146,6 +2325,26 @@
       ]
     },
     {
+      "id": "cl-limit-file-kept-to",
+      "source": "CHANGELOG.md",
+      "text": "A program keeps to the file it used: a file that went away, or a folder put in its folder's place, is refused.",
+      "tests": [
+        "core/vouch-core/src/limit_file.rs::a_file_or_folder_swapped_between_calls_is_refused",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a file that went away, and a folder higher up that others may change",
+        "go-sidecar/signer::TestBudgetRefusesALimitFileThatWentAway",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::aLimitFileThatWentAwayRefuses",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::ALimitFileThatWentAwayRefuses",
+        "packages/sdk-ts/tests/limits-budget.test.ts::refuses a link or another folder put in place of the one it used"
+      ],
+      "languages": [
+        "rust",
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
+      ]
+    },
+    {
       "id": "cl-20-a-proof-that-carries-an-context-is-accep",
       "source": "CHANGELOG.md",
       "text": "A proof that carries an `@context` is accepted only when the document's `@context` starts with every value of the proof's, in the same order; any other proof `@context` is refused.",
@@ -2189,6 +2388,28 @@
       ]
     },
     {
+      "id": "cl-census-refuses-bad-records",
+      "source": "CHANGELOG.md",
+      "text": "A record that was changed, signed by another key, or given twice is refused.",
+      "tests": [
+        "tests/test_pacing.py::TestCensusAndRestraint::test_duplicate_enrollment_is_refused",
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/src/sdk/pacing.rs::the_shared_census_vectors",
+        "go-sidecar/signer::TestCensusVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitCensusTests.cs::TheSharedCensusCasesHold",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitCensusTest.java::theSharedCensusCasesHold",
+        "sdks/swift/Tests/VouchCoreTests/LimitCensusTests.swift::testSharedCensusCases"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-161-a-refusal-always-carries-a-fixed-reason",
       "source": "CHANGELOG.md",
       "text": "A refusal always carries a fixed reason.",
@@ -2200,6 +2421,28 @@
         "python",
         "rust",
         "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "cl-l7-heartbeat-refusals-match-python",
+      "source": "CHANGELOG.md",
+      "text": "A refusal says why in the same words as Python, for example when an agent sends a heartbeat to itself, misses too many beats, or sends one twice.",
+      "tests": [
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::never lets an agent be its own vitals service",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::lapses a session that missed too many heartbeats",
+        "packages/sdk-ts/tests/heartbeat-vitals.test.ts::refuses the same heartbeat twice",
+        "core/vouch-core/tests/sdk_heartbeat.rs::an_agent_is_never_its_own_vitals_service",
+        "core/vouch-core/tests/sdk_heartbeat.rs::a_session_that_missed_too_many_heartbeats_lapses",
+        "core/vouch-core/tests/sdk_heartbeat.rs::the_same_heartbeat_twice_is_refused",
+        "go-sidecar/signer::TestHeartbeatNeverToItself",
+        "go-sidecar/signer::TestHeartbeatSessionLapses",
+        "go-sidecar/signer::TestHeartbeatReplayIsRefused",
+        "core/vouch-core/tests/interop_heartbeat_vitals.rs::every_scripted_case_answers_as_the_reference"
+      ],
+      "languages": [
+        "typescript",
+        "rust",
         "go"
       ]
     },
@@ -2908,6 +3151,19 @@
       ]
     },
     {
+      "id": "cl-named-vault-never-passed-over",
+      "source": "CHANGELOG.md",
+      "text": "A vault you name that says no stops the save; it is never passed over.",
+      "tests": [
+        "core/vouch-core/tests/os_vault.rs::a_vault_that_is_asked_for_by_name_and_refuses_is_not_passed_over",
+        "tests/test_os_vault.py::test_a_vault_named_that_refuses_is_not_passed_over"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-verifier-also-refuses-two-different-names-in-one",
       "source": "CHANGELOG.md",
       "text": "A verifier also refuses two different names in one chain that have the same Ed25519 key.",
@@ -3174,6 +3430,23 @@
       ]
     },
     {
+      "id": "cl-ml-dsa-certificate-marked-for-encryption",
+      "source": "CHANGELOG.md",
+      "text": "An ML-DSA certificate marked for encryption is refused too, and so is a P-256 or P-384 key written in its short (compressed) form, or an RSA key with an unusual public exponent.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says",
+        "go-sidecar/spiffe::TestCertificatesAsTheVectorSays",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the workload certificate vectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-delib-a-risky-or-waited-action-with-no-witness-is-refused",
       "source": "CHANGELOG.md",
       "text": "An action that is risky, or that sets a wait, with none of these is refused with `window_not_witnessed`.",
@@ -3370,6 +3643,25 @@
       ]
     },
     {
+      "id": "cl-a-refusal-names-the-limit-that-failed-first",
+      "source": "CHANGELOG.md",
+      "text": "And a call that breaks another limit first, such as an action the grant does not allow, is now refused for that limit, so the refusal names what really went wrong.",
+      "tests": [
+        "tests/test_amount_in_grant_currency.py::test_an_action_outside_the_grant_is_refused_for_that_not_its_currency",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::an action outside the grant is refused for that, not for its currency",
+        "tests/test_delegation_attenuation.py::test_python_matches_delegation_vector",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "cl-limits-a-budget-not-from-its-issuer-is-refused",
       "source": "CHANGELOG.md",
       "text": "Any other budget is refused with `budget_issuer_mismatch`.",
@@ -3453,6 +3745,17 @@
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::an_embedded_grant_and_its_link_carry_every_required_field",
         "tests/test_spec_rules.py::test_a_delegation_link_without_a_required_field_is_refused"
+      ]
+    },
+    {
+      "id": "cl-50-old-approvals-refused",
+      "source": "CHANGELOG.md",
+      "text": "Approvals signed before this release are refused.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_old_approval_type_or_an_extra_subject_member_is_no_yes"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -3726,6 +4029,27 @@
       ]
     },
     {
+      "id": "cl-50-every-guard-counts-job-calls",
+      "source": "CHANGELOG.md",
+      "text": "Every guard, in all eight languages, counts calls under a card, and a call that anything else refuses uses no slot.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_refusal_after_the_other_checks_leaves_the_owners_yes_unused",
+        "packages/sdk-ts/tests/job-guard.test.ts::marks a signed call used before it counts, so a replay takes no slot",
+        "packages/sdk-ts/tests/job-guard.test.ts::lets two different customers through, the same one again, and stops the third",
+        "go-sidecar/signer::TestJobGuardLastCheckRefusalUsesNoSlotAndNoRequest",
+        "go-sidecar/signer::TestJobGuardCountsDifferentCustomersAndStopsTheThird",
+        "sdks/dotnet/VouchCore.Tests/JobGuardTests.cs::ACallTheRuleBesideTheGuardRefusesUsesNoSlot",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobGuardTest.java::aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "dotnet",
+        "java"
+      ]
+    },
+    {
       "id": "cl-611-go-pinned-did-scope-says-what-to-pass",
       "source": "CHANGELOG.md",
       "text": "Every language refuses this.",
@@ -3928,6 +4252,21 @@
       ]
     },
     {
+      "id": "cl-50-shares-split-never-past-limit",
+      "source": "CHANGELOG.md",
+      "text": "For example, 20 customer lookups split 7, 7 and 6: each device counts its part, and the total never goes past 20.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::twenty_split_seven_seven_six_never_lets_more_than_twenty_through",
+        "tests/test_job_vectors.py::test_devices_on_their_own_play_the_edge_vector_on_memory_counters",
+        "packages/sdk-ts/tests/job-vectors.test.ts::plays the edge vector on memory counters: shares, a yes as a file and a signed stop"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-web-address-encoded-slash-example",
       "source": "CHANGELOG.md",
       "text": "For example, `GET https://git.example/projects/group%2Fproject` is refused whatever the rules say.",
@@ -3990,6 +4329,16 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-weak-key-refused-in-plain-words",
+      "source": "CHANGELOG.md",
+      "text": "For example, a weak key is now refused as \"Ed25519 public key is a small-order point\" everywhere.",
+      "tests": [
+        "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
+        "tests/test_ed25519_check.py::test_a_weak_key_is_refused_in_the_core_words_alone",
+        "packages/sdk-ts/tests/strict-crypto.test.ts::a weak key never verifies, even when the equation holds for it"
       ]
     },
     {
@@ -4069,6 +4418,17 @@
         "tests/test_history.py::test_with_the_mldsa44_key_history_checks_the_whole_proof_set",
         "tests/test_history.py::test_with_another_mldsa44_key_the_proof_set_fails",
         "tests/test_history.py::test_the_command_takes_an_mldsa44_key"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-634-signer-key-file-path-owner-only",
+      "source": "CHANGELOG.md",
+      "text": "Given the path, it refuses a file that other users can read or change, and says to run `chmod 600`.",
+      "tests": [
+        "tests/test_signer_key_file.py::test_a_key_file_path_others_can_reach_is_refused"
       ],
       "languages": [
         "python"
@@ -4556,6 +4916,22 @@
       ]
     },
     {
+      "id": "cl-er2-a-late-approval-never-moves-the-robot",
+      "source": "CHANGELOG.md",
+      "text": "In a Live session, call `robot_tools.supersede()` when you send new text or speech: a call still waiting is dropped, and a late approval never moves the robot.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_new_speech_while_a_grip_waits_means_it_never_runs",
+        "tests/test_gemini_robotics_live.py::test_a_reconnect_drops_the_waiting_call_but_not_the_next_one",
+        "tests/test_gemini_robotics_live.py::test_a_cancel_message_drops_only_the_calls_it_names",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::new speech while a grip waits means it never runs, even when the approval comes",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a reconnect drops the waiting call at once but not the next one"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-126-in-a-decision-request-trustedroots-trustedkeys-p",
       "source": "CHANGELOG.md",
       "text": "In a decision request, `trustedRoots`, `trustedKeys`, `publicKey`, `mldsa44Keys` and `slhdsa128Keys` written as null are errors, and so is a null `historyId` for a robotics segment.",
@@ -4645,6 +5021,18 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "cl-er2-a-broken-trail-is-not-exported",
+      "source": "CHANGELOG.md",
+      "text": "It checks the trail's hash chain first: a broken trail is refused, and nothing is written.",
+      "tests": [
+        "tests/test_audit_export_bigquery.py::test_a_broken_chain_is_refused_and_nothing_is_written",
+        "tests/test_audit_export_bigquery.py::test_the_command_refuses_a_missing_or_broken_trail"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -5145,6 +5533,19 @@
       ]
     },
     {
+      "id": "cl-windows-key-file-others-can-read-refused",
+      "source": "CHANGELOG.md",
+      "text": "On Windows, a key file that other users can read or change is refused, as `chmod 600` refuses it elsewhere, and the message gives the `icacls` command that makes it private.",
+      "tests": [
+        "core/vouch-core/src/identity_store.rs::a_windows_key_file_others_can_read_is_refused",
+        "core/vouch-core/src/identity_store.rs::on_windows_a_key_file_others_can_read_is_refused_until_it_is_fixed",
+        "core/vouch-core/src/windows_acl.rs::only_the_user_the_system_and_administrators_may_read_or_change_it"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-177-a-refused-log-line-shows-a-digest-of-tool-and-resource",
       "source": "CHANGELOG.md",
       "text": "On a log line, a refused call shows a short digest of the tool name and the resource, such as `sha256:c9f8123bd2726fc2` for `read_file`.",
@@ -5561,6 +5962,23 @@
       ]
     },
     {
+      "id": "cl-workload-certificate-keys-and-signatures",
+      "source": "CHANGELOG.md",
+      "text": "Refused: everything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, and the refusal names what it found.",
+      "tests": [
+        "tests/test_spiffe_svid_certificates.py::test_the_certificate_is_read_as_the_vector_says",
+        "core/vouch-core/tests/sdk_peer.rs::keys_and_signatures_as_the_vector_says",
+        "go-sidecar/spiffe::TestCertificatesAsTheVectorSays",
+        "packages/sdk-ts/tests/spiffe-bridge.test.ts::the workload certificate vectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-163-removed-settings-fail-loudly",
       "source": "CHANGELOG.md",
       "text": "Removed settings fail loudly.",
@@ -5630,6 +6048,23 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-50-pq-require-refuses-unpinned",
+      "source": "CHANGELOG.md",
+      "text": "Set `credential.requirePostQuantumJobCards` in a guard's policy and it refuses a job card whose owner has no pinned key.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -5827,7 +6262,7 @@
       ]
     },
     {
-      "id": "cl-unrel-a-grant-is-never-a-call-credential",
+      "id": "cl-unrel-a-grant-is-never-the-credential-for-a-call",
       "source": "CHANGELOG.md",
       "text": "So a grant is never the credential for a call.",
       "tests": [
@@ -5839,7 +6274,7 @@
       ]
     },
     {
-      "id": "cl-unrel-a-grant-is-never-the-credential-for-a-call",
+      "id": "cl-unrel-a-grant-is-never-a-call-credential",
       "source": "CHANGELOG.md",
       "text": "So a grant is never the credential for a call.",
       "tests": [
@@ -6036,6 +6471,21 @@
       ],
       "languages": [
         "go",
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-er2-a-stop-halts-motor-commands",
+      "source": "CHANGELOG.md",
+      "text": "That check also refuses every motor command while a trusted emergency stop names the robot or its grant was revoked, so a stop halts an order that was already signed.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_a_stop_halts_the_motor_commands_of_an_order_already_signed",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_halts_the_motor_commands_of_its_orders",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_work_area_halts_motor_commands_too",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::a stop or a revoked grant halts the motor commands of an order already signed"
+      ],
+      "languages": [
         "python",
         "typescript"
       ]
@@ -6571,6 +7021,22 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-er2-standing-checks-refuse-every-call",
+      "source": "CHANGELOG.md",
+      "text": "The check also refuses every call while a trusted emergency stop names the robot, when its grant was revoked, when its heartbeat is stale, and when the grant's call rate is used up.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_an_emergency_stop_for_this_robot_refuses_every_call",
+        "tests/test_gemini_robotics_live.py::test_a_revoked_grant_is_refused_and_a_clear_one_runs",
+        "tests/test_gemini_robotics_live.py::test_a_fresh_heartbeat_lets_calls_run_and_a_stale_or_missing_one_does_not",
+        "tests/test_gemini_robotics_live.py::test_the_signed_call_rate_is_counted",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::an emergency stop from a trusted authority refuses; one from a stranger is ignored"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -7492,6 +7958,79 @@
       ]
     },
     {
+      "id": "cl-limits-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same names and refusal words as Python.",
+      "tests": [
+        "tests/test_limits_vectors.py::test_python_answers_as_the_shared_scenarios_say",
+        "core/vouch-core/src/sdk/budget.rs::the_shared_budget_vectors_hold",
+        "packages/sdk-ts/tests/limits-budget.test.ts::holds the shared vectors",
+        "go-sidecar/signer::TestSharedBudgetVectors",
+        "sdks/dotnet/VouchCore.Tests/LimitBudgetsTests.cs::TheSharedScenarios",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitBudgetsTest.java::theSharedScenarios",
+        "sdks/swift/Tests/VouchCoreTests/LimitBudgetTests.swift::testSharedBudgetVectors"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
+      "id": "cl-pacing-checks-same-words-every-language",
+      "source": "CHANGELOG.md",
+      "text": "They use the same refusal words as Python.",
+      "tests": [
+        "tests/test_pacing_vectors.py::test_the_shared_pacing_vectors_are_current",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_restraint_vectors",
+        "core/vouch-core/tests/sdk_pacing_rules.rs::the_redline_vectors",
+        "packages/sdk-ts/tests/pacing-vectors.test.ts::plays every case",
+        "go-sidecar/signer::TestPacingRuleVectors",
+        "sdks/dotnet/VouchCore.Tests/PacingRulesTests.cs::EveryPacingCaseHoldsThroughThePublicFunctions",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/PacingVectorsTest.java::theWrappersGiveTheSharedAnswers",
+        "sdks/swift/Tests/VouchCoreTests/PacingVectorsTests.swift::testTheWrappersGiveTheSharedAnswers",
+        "sdks/cpp/test/test_pacing_rules.cpp::every pacing case holds through the public functions"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "jvm",
+        "swift",
+        "cpp"
+      ]
+    },
+    {
+      "id": "cl-excluded-receipt-original-never-seen",
+      "source": "CHANGELOG.md",
+      "text": "This holds even where the ledger never saw the first one, because a dispute now names what the receipt says.",
+      "tests": [
+        "tests/test_reputation_ledger.py::test_a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "core/vouch-core/src/sdk/reputation.rs::a_disputed_receipt_signed_again_is_left_out_where_the_original_never_arrived",
+        "packages/sdk-ts/tests/limits-reputation.test.ts::leaves out a disputed receipt signed again, even when the ledger never held it",
+        "go-sidecar/signer::TestDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/dotnet/VouchCore.Tests/LimitReputationTests.cs::ADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/LimitReputationTest.java::aDisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "sdks/swift/Tests/VouchCoreTests/LimitReputationTests.swift::testADisputedReceiptSignedAgainIsLeftOutWhereTheOriginalNeverArrived",
+        "core/vouch-core/tests/interop_reputation.rs::reputation_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-44-this-holds-for-the-guards-in-python-typescript-and",
       "source": "CHANGELOG.md",
       "text": "This holds for the guards in Python, TypeScript and Go.",
@@ -7594,6 +8133,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-er2-image-points-are-never-checked-as-places",
+      "source": "CHANGELOG.md",
+      "text": "Tools that take image points turn them into meters through your `resolve=` function first, and the pixels are never checked.",
+      "tests": [
+        "tests/test_gemini_robotics_live.py::test_image_points_with_no_resolver_are_refused",
+        "tests/test_gemini_robotics_live.py::test_a_resolver_that_gives_no_real_place_is_refused",
+        "tests/test_gemini_robotics_live.py::test_the_place_is_checked_and_never_the_pixels",
+        "packages/sdk-ts/tests/gemini-robotics.test.ts::image points need a resolver, and only its answer is checked"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -7842,6 +8396,25 @@
       ]
     },
     {
+      "id": "cl-signer-adds-the-grant-currency-to-an-amount",
+      "source": "CHANGELOG.md",
+      "text": "When you sign an amount without a currency, for example with `amount=` or `--max-spend`, the signer now adds the grant's currency for you, so the call is no longer refused.",
+      "tests": [
+        "tests/test_amount_in_grant_currency.py::test_an_amount_with_no_currency_is_signed_in_the_grant_currency",
+        "tests/test_amount_in_grant_currency.py::test_a_sub_grant_cap_keeps_the_grant_currency",
+        "tests/test_governor.py::test_a_call_under_a_cap_in_one_currency_is_signed_in_it",
+        "tests/test_mcp_policy_applied.py::test_an_amount_under_a_grant_in_one_currency_is_signed_in_it",
+        "core/vouch-core/src/issuance.rs::a_signer_states_the_currency_of_the_grant_it_signs_under",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::an amount with no currency is signed in the grant currency and verifies",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::a sub-grant cap with no currency keeps the grant currency, and an action under it verifies"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-except-a-call-must-be-in-a-strict-form",
       "source": "CHANGELOG.md",
       "text": "Where an `except` holds, a call must name a plain path such as `reports/q3.txt` or an https address with a host name such as `https://api.example/items`, and anything else is refused there.",
@@ -7946,6 +8519,17 @@
       ]
     },
     {
+      "id": "cl-er2-a-rate-on-an-older-core-refuses",
+      "source": "CHANGELOG.md",
+      "text": "With an older core, every call under such a grant is refused, and the refusal says why.",
+      "tests": [
+        "packages/sdk-ts/tests/gemini-robotics-rate-floor.test.ts::refuses every call with words that say why, and never moves"
+      ],
+      "languages": [
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-157-with-no-key-source-a-did-key-issuer-is-trusted-o",
       "source": "CHANGELOG.md",
       "text": "With no key source, a did:key issuer is trusted only when the caller pins it or lists it.",
@@ -7956,6 +8540,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-50-pq-pin-refuses-other-key",
+      "source": "CHANGELOG.md",
+      "text": "With the pin, a card that names another key is refused.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -8754,6 +9353,30 @@
       ]
     },
     {
+      "id": "spec-job-left-out-ruled-argument",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A call that leaves out an argument that a line's `where` rules on is refused with `job_outside`: it is never matched against a looser line, so a default the tool fills in later never passes a rule.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_argument_left_out_never_drops_a_call_to_a_looser_line",
+        "tests/test_job_vectors.py::test_the_wire_values_are_the_ones_in_the_vector"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "spec-job-look-alike-argument-names",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A call whose argument names differ only in letter case is refused with `job_arguments_mismatch`, because a tool may read either one.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::argument_names_alike_but_for_letter_case_are_refused"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-44-a-call-whose-named-argument-is-missing-or-nu",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A call whose named argument is missing or null, or is a list or an object, is refused.",
@@ -8768,6 +9391,31 @@
       ]
     },
     {
+      "id": "spec-job-793-1",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash or control character anywhere, is refused.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused",
+        "core/vouch-core/src/job_tests.rs::total_lines_add_up_exactly"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-815-pq-bad-card-is-job-no-card",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card is refused with `job_no_card`.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_with_both_proofs_is_checked_with_both",
+        "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-agent-card-another-host",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A card signed by `did:web:agents.example.com` speaks for addresses on `agents.example.com`, and an address on another host is refused unless the relying party's policy lists the signer in `trust.issuers`, `trust.keys` or `trust.roots`, or the card is signed under a grant from one of `trust.roots` whose `target` names that address.",
@@ -8778,6 +9426,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-job-bad-shares-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card that breaks one of these rules is refused.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -8829,6 +9488,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-job-799-5",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A counter that cannot answer refuses the call, and nothing is spent on a guess.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_job_call_with_no_store_anywhere_is_refused"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -8987,6 +9657,19 @@
       ]
     },
     {
+      "id": "spec-job-793-9",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A file tool reads every character of a path as it is, so nothing in a path ends at `?` or `#` as it would in a URL: a call's value for a `within` rule is refused by the same test before it is compared.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::off_card_calls_are_refused_naming_the_part_that_failed",
+        "tests/test_job_guard.py::test_a_path_cannot_leave_its_folder_with_a_url_trick"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-44-a-filled-in-template-stays-under-the-text-it",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A filled-in template stays under the text its author wrote: after a `/`, a value that begins with a slash, a backslash, a drive letter or a URL scheme is refused, and so is a value that would leave an empty part before the next `/`.",
@@ -9080,6 +9763,20 @@
       ]
     },
     {
+      "id": "spec-job-device-counts-its-share",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that counts at a listed store counts only that store's share of each line, and at a store the card does not name, a call to a limited or ask line is refused with `job_wrong_store`.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_device_counts_only_its_share_and_a_stranger_counts_nothing",
+        "tests/test_job_vectors.py::test_devices_on_their_own_play_the_edge_vector_on_file_counters",
+        "core/vouch-core/tests/no_std_path.rs::a_device_plays_the_edge_vector_with_no_os"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "sp-12-guard-without-bindings-refuses-a-named-peer",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A guard that has no bindings refuses a call that comes with a peer's SPIFFE ID, so a server that reads the peer and compares it with nothing does not pass unnoticed.",
@@ -9092,6 +9789,19 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-799-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that has no counter for the card refuses every call under it (`job_store_unavailable`).",
+      "tests": [
+        "tests/test_job_guard.py::test_a_job_call_with_no_store_anywhere_is_refused",
+        "core/vouch-core/src/job_tests.rs::the_core_guard_loop_refuses_a_call_under_a_card_it_cannot_count"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9152,6 +9862,23 @@
       ],
       "languages": [
         "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-815-pq-job-cards-guard-switch",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard's policy asks for this with `credential.requirePostQuantumJobCards`: it refuses a call under a card whose owner has no ML-DSA-44 key pinned in `trust.keys`, or whose card names another key, and it asks nothing more of the agent's own call.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
         "typescript"
       ]
     },
@@ -9463,6 +10190,20 @@
       ]
     },
     {
+      "id": "spec-job-795-2",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer MUST NOT sign a grant below the first that adds a `job` member or carries a different one, and a verifier MUST refuse such a chain with `job_card_misplaced`.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::a_job_added_at_link_three_is_refused_by_the_signer",
+        "core/vouch-core/src/job_tests.rs::a_hand_built_chain_with_a_job_below_the_root_is_refused_by_the_verifier",
+        "tests/test_job_guard.py::test_a_self_made_card_under_an_ordinary_grant_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-727-a-signer-must-not-sign-anything-under-a",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A signer MUST NOT sign anything under a parent chain, or attach a `delegationChain`, that already names one principal twice.",
@@ -9477,6 +10218,22 @@
         "go-sidecar/signer::TestTheSignerRefusesToSignUnderALoopedParentChain",
         "packages/sdk-ts/tests/tightened-checks.test.ts::refuses to sign under a parent chain that already loops",
         "tests/test_tightened_checks.py::test_a_loop_already_in_the_parent_chain_is_refused_at_signing"
+      ]
+    },
+    {
+      "id": "spec-signer-may-add-the-policy-currency",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A signer that signs an amount, or a grant whose policy names no `currency`, under a policy that names one MAY add that currency before signing, and only when the intent (or that policy) has no `currency` member at all; it MUST NOT replace one that is there.",
+      "tests": [
+        "core/vouch-core/src/issuance.rs::a_signer_states_the_currency_of_the_grant_it_signs_under",
+        "tests/test_amount_in_grant_currency.py::test_a_currency_the_caller_states_is_kept_and_refused",
+        "tests/test_amount_in_grant_currency.py::test_a_sub_grant_cap_keeps_the_grant_currency",
+        "packages/sdk-ts/tests/amount-in-grant-currency.test.ts::a currency the caller states (%j) is kept, and refused"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -9540,6 +10297,32 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-stop-file-checked",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A store MUST stop on a stop file only when it checks out and the card is counted at that store.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::the_owners_signed_stop_ends_every_call_on_the_device",
+        "tests/test_job_vectors.py::test_a_stop_file_from_anyone_but_the_owner_stops_nothing",
+        "packages/sdk-ts/tests/job-vectors.test.ts::refuses a stop file that is not the owner's, or is for a card not counted here"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-one-way-per-device",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A store with a share MUST be listed in `alone`, and the hub MUST NOT be listed there or get a share, so each device counts in one way only.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly"
+      ],
+      "languages": [
+        "rust"
       ]
     },
     {
@@ -9670,6 +10453,21 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-809-pq-verifier-checks-both-proofs",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier MUST check both proofs of a card, an approval or a stop that has them, and MUST refuse:",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_with_both_proofs_is_checked_with_both",
+        "core/vouch-core/src/job_pq_tests.rs::the_post_quantum_cases_play_on_the_core",
+        "tests/test_job_post_quantum.py::test_a_card_that_lost_or_changed_its_mldsa44_proof_is_refused",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9866,6 +10664,26 @@
       ]
     },
     {
+      "id": "spec-1553-pq-pin-for-broken-ed25519",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that needs protection against a broken Ed25519 MUST pin the owner's ML-DSA-44 key, and SHOULD refuse a card whose owner has no pinned key: a guard does so with `credential.requirePostQuantumJobCards`, which asks nothing of the agent's own calls.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "tests/test_job_post_quantum.py::test_require_post_quantum_job_cards_asks_the_owners_pin_and_not_the_agents",
+        "packages/sdk-ts/tests/job-guard.test.ts::with requirePostQuantumJobCards, wants the owner pinned and asks nothing more of the agent",
+        "go-sidecar/signer::TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents",
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "spec-785-a-verifier-that-refuses-reports-the-code",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A verifier that refuses a credential for a condition in this table MUST report the code, spelled exactly as above, to its relying party.",
@@ -9901,6 +10719,20 @@
       ],
       "tests": [
         "core/vouch-core/tests/verification_rules.rs::two_names_for_one_key_in_a_chain_are_a_loop"
+      ]
+    },
+    {
+      "id": "spec-815-pq-require-refuses-unpinned",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A verifier that sets `requirePostQuantum` MUST refuse a card, approval or stop whose owner has no pinned or published ML-DSA-44 key, even when both proofs check out under the key the card names.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::require_post_quantum_with_no_pin_refuses_the_card_the_yes_and_the_stop",
+        "core/vouch-core/src/job_pq_tests.rs::a_plain_verify_of_a_card_uses_the_key_it_names",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10389,6 +11221,17 @@
       ]
     },
     {
+      "id": "spec-job-801-10",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Before an approval is signed, the call digest MUST be worked out again from the action, target and arguments the request shows, and a request whose shown values do not give its digest is refused.",
+      "tests": [
+        "core/vouch-core/src/job_store_tests.rs::the_values_shown_to_the_owner_are_the_call_that_runs"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-711-before-any-signature-is-checked-refuses-a-chain",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Before any signature is checked, refuses a chain whose encoded size (the UTF-8 length of its JCS form) exceeds the verifier's budget (the reference verifiers use 1 MiB; Section 9.4 says which of them apply it to fleet chains), requires the relying party's trusted starting points (trusted roots; with none, the chain is refused with \"the chain's starting point is not trusted\", code `untrusted_principal`), and checks that every grant is bound to the grant before it (Section 9.2.1), reporting `delegation_parent_mismatch` or `malformed_delegation`.",
@@ -10528,6 +11371,49 @@
       ]
     },
     {
+      "id": "spec-job-801-11",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Each time a counter would use an approval, it MUST check it again at that time: signed by the card's issuer, for this card, request, call and caller, and valid now.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::take_step_uses_only_an_approval_that_checks_out_now",
+        "core/vouch-core/src/job_tests.rs::a_helper_cannot_use_the_yes_its_lead_was_given",
+        "core/vouch-core/src/job_store_tests.rs::a_file_that_only_looks_like_an_approval_is_no_yes",
+        "core/vouch-core/src/job_store_tests.rs::an_approval_runs_out_and_a_helper_cannot_use_the_leads",
+        "packages/sdk-ts/tests/job-vectors.test.ts::is no yes once it ran out, and is no yes when it is only a stored file"
+      ],
+      "languages": [
+        "rust",
+        "typescript"
+      ]
+    },
+    {
+      "id": "spec-job-1537-8",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Elsewhere it refuses an owner key that is not locked with a passphrase unless the owner says otherwise, and marks such a card.",
+      "tests": [
+        "tests/test_job_cli.py::test_without_the_fence_a_plain_owner_key_needs_the_flag_and_no_signs_nothing",
+        "tests/test_job_cli.py::test_under_the_fence_the_agent_works_and_cannot_reach_your_key"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-809-pq-yes-and-stop-carry-both-proofs",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Every approval and every stop for such a card MUST carry both proofs in that order, the second made with the key the card names.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_yes_for_a_card_with_both_proofs_carries_both",
+        "core/vouch-core/src/job_pq_tests.rs::a_stop_for_a_card_with_both_proofs_carries_both",
+        "tests/test_job_post_quantum.py::test_a_yes_or_stop_without_a_good_mldsa44_proof_counts_for_nothing",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "report-for-a-grant-revoked-by-its-status-the-ve",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "For a grant revoked by its status, the verifier MUST report `delegation_revoked`.",
@@ -10578,6 +11464,20 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-1537-7",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Guards on other computers cannot share it, so a card counted there is refused by them unless the card gives them a share of their own (Section 9.2.1), and a family spread over several servers that draw on one limit as they go needs a counting service that this revision does not define.",
+      "tests": [
+        "tests/test_job_guard.py::test_a_guard_counting_in_another_store_refuses_limited_and_ask_lines",
+        "core/vouch-core/src/job_tests.rs::a_guard_that_counts_elsewhere_refuses_limited_and_ask_lines",
+        "core/vouch-core/src/job_counter_tests.rs::a_device_counts_only_its_share_and_a_stranger_counts_nothing"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10679,6 +11579,20 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "spec-mcp-sign-under-a-job-card-checks-the-card-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Issue | `sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state` | `sign` issues one short-lived credential for one intent (`action`, `target`, `resource`, and `amount` when the action spends), on the signer's own authority or under the grant in `parent`. The default lifetime is `signing.defaultValidity` (5 minutes) and a caller may ask for up to `signing.maxValidity` (default 1 hour). With `post_quantum` set, the credential carries the dual-proof profile of Section 13. `delegate` issues a narrowed grant to a worker agent, and with `parent` it passes authority on and returns the grant chain (Section 9). `create_session` issues a session voucher whose trust decays (Section 11.5). `disclose_ai_origin` signs a statement that this agent produced content with a given hash. `create_authority_state` publishes an AuthorityState (Section 11.11). Under a job card (Section 9.2.1), `sign` takes the call's `arguments` in place of `resource` and signs `job:<card id>/sha256:<hex>` of their JCS form; when the card is at hand, the job check runs first and a call the card does not allow is refused with the job reason, detail and code, before anything is signed.",
+      "tests": [
+        "tests/test_mcp_signer_job.py::test_the_wire_checks_decide_before_anything_is_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_off_the_card_is_never_signed",
+        "tests/test_mcp_signer_job.py::test_a_call_under_the_card_signs_the_job_resource_and_runs_once_counted",
+        "tests/test_mcp_signer_job.py::test_under_a_card_the_arguments_are_needed_and_the_resource_is_not_taken"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -10786,6 +11700,20 @@
       ],
       "languages": [
         "go"
+      ]
+    },
+    {
+      "id": "spec-job-797-3",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It then finds the lines the call matches: an ask line makes it ask; else every limited line it matches is counted; else a free line allows it; else it is refused, naming the part that did not match.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::free_limited_and_ask_lines",
+        "tests/test_job_guard.py::test_limited_lines_count_and_ask_lines_wait_for_the_owner",
+        "tests/test_job_guard.py::test_off_card_calls_are_refused_naming_the_part"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -11230,6 +12158,17 @@
       ]
     },
     {
+      "id": "spec-approval-says-exactly",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The caller then checks that the subject says exactly what it expects, member for member, and refuses anything else.",
+      "tests": [
+        "core/vouch-core/src/job_tests.rs::an_old_approval_type_or_an_extra_subject_member_is_no_yes"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "spec-1236-the-comparison-is-equality-a-grant-behind-the-kn",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The comparison is equality: a grant behind the known epoch has ended, and a grant ahead of it is refused until the guard learns the newer state.",
@@ -11294,6 +12233,17 @@
       "tests": [
         "tests/test_grant_lifetime.py::test_a_tampered_grant_end_fails_its_signature_first",
         "tests/test_grant_lifetime.py::test_a_long_grant_is_refused_and_the_call_is_not_used_up"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "spec-job-797-4",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The guard's own rules stay the ceiling: a card never allows what the guard's policy refuses.",
+      "tests": [
+        "tests/test_job_guard.py::test_the_guards_own_rules_stay_the_ceiling"
       ],
       "languages": [
         "python"
@@ -11402,6 +12352,22 @@
       ]
     },
     {
+      "id": "spec-currency-reason-only-when-it-fails-first",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The reason is given only when the currency is the first check the link fails: a link that also fails an earlier check (its action, target, resource, time, rate or a weaker policy) is refused on that dimension, with no reason.",
+      "tests": [
+        "tests/test_delegation_attenuation.py::test_python_matches_delegation_vector",
+        "core/vouch-core/tests/interop_delegation.rs::core_matches_delegation_vectors",
+        "go-sidecar/attenuation::TestGoMatchesDelegationVectors",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "go"
+      ]
+    },
+    {
       "id": "spec-grant-names-what-it-covers",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "The reference command line refuses to make a grant whose action or resource is `*`.",
@@ -11500,6 +12466,18 @@
       ],
       "languages": [
         "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-job-shares-add-up",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The shares of a line MUST add up to no more than the line's limit, and the card's own store (the hub) counts what is left.",
+      "tests": [
+        "core/vouch-core/src/job_counter_tests.rs::a_card_reads_its_shares_strictly",
+        "core/vouch-core/src/job_counter_tests.rs::twenty_split_seven_seven_six_never_lets_more_than_twenty_through"
+      ],
+      "languages": [
         "rust"
       ]
     },
@@ -11757,6 +12735,18 @@
       ]
     },
     {
+      "id": "spec-job-655-0",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When a chain of grants is the problem, a credential was already used, or a job card refuses the call, it can also give a `code`: one fixed word, spelled the same in every implementation, so a program can match on it.",
+      "tests": [
+        "tests/test_job_guard.py::test_off_card_calls_are_refused_naming_the_part",
+        "tests/test_report_codes_and_action_tree.py::test_the_table_is_the_list_every_language_uses"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-724-when-a-credential-carries-credentialstatus-a-ver",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When a credential carries `credentialStatus`, a verifier MUST check it unless the relying party explicitly turns status checking off.",
@@ -11807,6 +12797,37 @@
       ]
     },
     {
+      "id": "spec-policy-currency-holds-every-amount",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the effective policy names a `currency`, every amount under it is in that currency: a link or action that states `intent.amount` MUST state `intent.currency` as exactly the same text, and a verifier refuses one that leaves it out or names another, with `scope_exceeds_parent` on `policy` and the reason `currency_mismatch`.",
+      "tests": [
+        "core/vouch-core/src/attenuation.rs::money_limits_hold_the_policy_currency",
+        "core/vouch-core/src/issuance.rs::a_spending_cap_says_what_an_action_under_it_must_state",
+        "tests/test_delegation_attenuation.py::test_money_limits_hold_the_policy_currency"
+      ],
+      "languages": [
+        "rust",
+        "python"
+      ]
+    },
+    {
+      "id": "spec-job-audit-before-take",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the guard's policy requires an audit entry for every decision, the guard MUST check that the entry can be written before it takes a count, so a call refused for want of one takes no count and no approval.",
+      "tests": [
+        "packages/sdk-ts/tests/job-guard.test.ts::takes no slot when the audit entry the policy requires cannot be written",
+        "go-sidecar/signer::TestJobGuardTakesNoSlotWhenTheRequiredAuditEntryCannotBeWritten",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobGuardTest.java::aCallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot",
+        "sdks/dotnet/VouchCore.Tests/JobGuardTests.cs::ACallWhoseRequiredAuditEntryCannotBeWrittenTakesNoSlot"
+      ],
+      "languages": [
+        "typescript",
+        "go",
+        "java",
+        "dotnet"
+      ]
+    },
+    {
       "id": "spec-929-when-the-head-is-live-it-is-superseded-the-valid",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "When the head is live, it is superseded: the validator refuses it from then on (`session_superseded`).",
@@ -11815,6 +12836,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-815-pq-pin-is-the-key",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "When the verifier's policy pins the owner's ML-DSA-44 key, the pin is the key: a card made with another key is refused, and so is a card with the ML-DSA-44 proof and the key name both removed, which leaves the Ed25519 proof alone.",
+      "tests": [
+        "core/vouch-core/src/job_pq_tests.rs::a_card_naming_an_attackers_mldsa44_key_is_refused_when_the_owner_is_pinned",
+        "core/vouch-core/src/job_pq_tests.rs::the_guard_checks_both_proofs_and_a_pin_stops_a_downgrade",
+        "tests/test_job_post_quantum.py::test_a_pinned_mldsa44_key_must_be_the_one_the_card_was_signed_with",
+        "tests/test_job_vectors.py::test_the_post_quantum_cases_of_the_edge_vector"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {

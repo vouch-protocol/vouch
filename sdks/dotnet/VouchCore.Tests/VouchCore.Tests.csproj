@@ -123,9 +123,37 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>root-of-trust-vector.json</Link>
     </None>
+    <None Include="../../../test-vectors/gemini-robotics/vector.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>gemini-robotics-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/gemini-robotics/declarations.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>gemini-robotics-declarations.json</Link>
+    </None>
     <None Include="../../../test-vectors/bitstring-status-list/vector.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>status-list-vector.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/wire.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-wire.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/suggest.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-suggest.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/text.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-text.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/counter.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-counter.json</Link>
+    </None>
+    <None Include="../../../test-vectors/job/edge.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-edge.json</Link>
     </None>
   </ItemGroup>
 

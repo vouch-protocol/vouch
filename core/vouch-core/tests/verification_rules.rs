@@ -325,6 +325,7 @@ fn an_embedded_grant_and_its_link_carry_every_required_field() {
     let ok = decide_with(&chained(&grant_body, &|_| {}), roots.clone());
     assert!(ok.valid, "{:?}", ok.reason);
     // The signed grant: envelope, version, subject id, action, resource.
+    #[allow(clippy::type_complexity)]
     let edits: Vec<(&str, Box<dyn Fn(&mut Value)>)> = vec![
         (
             "no Vouch context",
@@ -769,6 +770,43 @@ fn an_action_under_a_spend_cap_states_its_amount() {
     assert_eq!(
         attenuation::non_expansion(&cap, &json!({"intent": {"action": "pay"}})),
         Ok(())
+    );
+}
+
+#[test]
+fn a_signed_action_states_the_currency_of_its_grant() {
+    use vouch_core::delegation::capability_view;
+    let cap = json!({"intent": {"action": "pay"},
+                     "policy": {"maxSpend": 100, "currency": "INR"}});
+    let action = |intent: Value| {
+        capability_view(
+            &json!({"issuer": "did:web:b", "credentialSubject": {"intent": intent}}),
+            false,
+        )
+    };
+    let inr = action(json!({"action": "pay", "amount": 5, "currency": "INR"}));
+    assert_eq!(inr["intent"]["currency"], json!("INR"));
+    assert_eq!(attenuation::non_expansion(&cap, &inr), Ok(()));
+    for other in [
+        json!({"action": "pay", "amount": 5, "currency": "USD"}),
+        json!({"action": "pay", "amount": 5}),
+    ] {
+        let view = action(other);
+        assert_eq!(
+            attenuation::non_expansion(&cap, &view),
+            Err(attenuation::Dimension::Policy)
+        );
+        assert_eq!(
+            attenuation::currency_mismatch(&cap, &view).as_deref(),
+            Some("INR")
+        );
+    }
+    // A middle grant that writes no policy hands the currency on.
+    let middle = action(json!({"action": "pay", "delegatee": "did:web:b"}));
+    let usd = action(json!({"action": "pay", "amount": 5, "currency": "USD"}));
+    assert_eq!(
+        attenuation::first_broader_step(&[cap, middle, usd]),
+        Err(attenuation::Dimension::Policy)
     );
 }
 

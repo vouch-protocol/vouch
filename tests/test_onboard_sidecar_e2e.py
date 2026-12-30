@@ -55,10 +55,18 @@ def vouch_command() -> List[str]:
 
 
 def _env(home: Path) -> Dict[str, str]:
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     # `vouch sidecar` runs the Go binary; keep the path to it when one is set.
     if os.environ.get("VOUCH_SIDECAR_BIN"):
         env["VOUCH_SIDECAR_BIN"] = os.environ["VOUCH_SIDECAR_BIN"]
+    else:
+        # The released sidecar it downloads may predate the OS vault, so the
+        # identity is locked with a passphrase it reads. With a sidecar built
+        # here, the lock goes to the test's stand-in vault.
+        env["VOUCH_VAULT"] = "none"
+        env["VOUCH_KEY_PASSPHRASE"] = "onboard test passphrase"
     env["HOME"] = str(home)
     env["USERPROFILE"] = str(home)
     env["PYTHONPATH"] = os.pathsep.join(

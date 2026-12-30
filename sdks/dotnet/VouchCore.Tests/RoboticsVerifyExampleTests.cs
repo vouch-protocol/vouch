@@ -106,7 +106,7 @@ public class RoboticsVerifyExampleTests
             }
             else
             {
-                // The vector's four-credential set carries no heartbeat motion
+                // The vector's five-credential set carries no heartbeat motion
                 // digest and no perception provenance, and its identity names a
                 // hardware root without the root's attestation, so these
                 // profiles report the open clause.

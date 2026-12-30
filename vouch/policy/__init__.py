@@ -188,6 +188,12 @@ class CredentialPolicy:
     max_presentation_lifetime: float = DEFAULT_MAX_PRESENTATION_LIFETIME
     clock_skew: int = 30
     require_post_quantum: bool = False
+    #: ``requirePostQuantumJobCards``: a call under a job card is refused
+    #: unless the card's owner has an ML-DSA-44 key pinned in ``trust.keys``
+    #: and the card names that key. The card, its yeses and its stop then
+    #: carry both proofs under the pinned key. The agent's own call is left
+    #: as it is.
+    require_post_quantum_job_cards: bool = False
     # The cryptosuites a credential's proofs must include (requireSuites), in
     # the order written. Empty: no such rule.
     require_suites: Tuple[str, ...] = ()
@@ -534,6 +540,11 @@ class Policy:
                     "maxPresentationLifetime": _human(self.credential.max_presentation_lifetime),
                     "clockSkew": _human(self.credential.clock_skew),
                     "requirePostQuantum": self.credential.require_post_quantum,
+                    **(
+                        {"requirePostQuantumJobCards": True}
+                        if self.credential.require_post_quantum_job_cards
+                        else {}
+                    ),
                     **(
                         {"requireSuites": list(self.credential.require_suites)}
                         if self.credential.require_suites
@@ -1116,6 +1127,7 @@ class _Reader:
                 "maxPresentationLifetime",
                 "clockSkew",
                 "requirePostQuantum",
+                "requirePostQuantumJobCards",
                 "requireSuites",
                 "maxBytes",
                 "maxGrantLifetime",
@@ -1132,6 +1144,7 @@ class _Reader:
             ),
             clock_skew=int(self.seconds(s, "clockSkew", p, 30, "clockSkew")),
             require_post_quantum=self.boolean(s, "requirePostQuantum", p, False),
+            require_post_quantum_job_cards=self.boolean(s, "requirePostQuantumJobCards", p, False),
             require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),
             max_grant_lifetime=self.seconds(s, "maxGrantLifetime", p, None, "maxGrantLifetime"),

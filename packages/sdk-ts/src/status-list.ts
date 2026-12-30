@@ -470,6 +470,7 @@ function statusRules<T>(request: Record<string, unknown>): T {
   try {
     return JSON.parse(core().statusListRules(text)) as T;
   } catch (e) {
+    // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
     throw new StatusListError(coreMessage(e).replace(/^json error: /, ''));
   }
 }

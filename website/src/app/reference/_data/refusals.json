@@ -1344,6 +1344,28 @@
           "sources": [
             "core/vouch-core/src/grant_chain.rs"
           ]
+        },
+        {
+          "reason": "job_card_misplaced",
+          "meaning": "A grant after the first in the chain carries a job card, or changes the one the owner signed. A job card may only be the first grant of a chain.",
+          "fix": "Delegate under the job card the owner signed, exactly as it was given, and leave the card part out of each grant below it.",
+          "help": "A job card may only be the first grant of a chain, and this chain carries one further down. Use the job card the owner signed, exactly as it was given.",
+          "code": "job_card_misplaced",
+          "sources": [
+            "core/vouch-core/src/grant_chain.rs"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
+          "reason": "currency_mismatch",
+          "meaning": "The money limit is in one currency, and this amount names another currency or none.",
+          "fix": "State the amount in the currency the grant or budget names, spelled exactly the same, for example INR.",
+          "help": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
+          "code": null,
+          "sources": [
+            "test-vectors"
+          ],
+          "newIn": "4.5.0"
         }
       ]
     },
@@ -2171,9 +2193,9 @@
         },
         {
           "reason": "svid_untrusted",
-          "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it.",
-          "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it.",
-          "help": "The workload identity does not chain to the trust bundle given. Pass the trust bundle of its own trust domain, as the Workload API gives it.",
+          "meaning": "The SVID does not chain to the trust bundle: it was not signed by the bundle's CA, or a certificate on the way may not sign certificates for it. Or a certificate on the way uses a key or signature that is not accepted, and the detail names it (for example an Ed25519 key or a SHA-1 signature).",
+          "fix": "Pass the trust bundle of the SVID's trust domain, as the Workload API gives it. When the detail names a key or signature, issue the certificates again with ECDSA P-256 or P-384 (SHA-256 or SHA-384), RSA of 2048 to 16384 bits (SHA-256, SHA-384 or SHA-512), or ML-DSA-44, ML-DSA-65 or ML-DSA-87.",
+          "help": "The workload identity does not chain to its trust bundle, or a certificate on the way uses a key or signature that is not accepted (the detail names it). Pass the trust bundle of its own trust domain, or issue the certificates again with ECDSA P-256 or P-384, RSA of 2048 to 16384 bits, or ML-DSA.",
           "code": null,
           "sources": [
             "vouch/identity/spiffe.py"
@@ -2377,6 +2399,17 @@
           ]
         },
         {
+          "reason": "grant_status_unreachable",
+          "meaning": "The grant's status list could not be reached and request.fail_closed_on_unreachable_status is true.",
+          "fix": "Sync the operator's status list into request.status_list_dir, restore network access to the status list URL, or set request.fail_closed_on_unreachable_status to false to rely on short grant lifetimes while offline.",
+          "help": null,
+          "code": null,
+          "sources": [
+            "integrations/ros2/vouch_ros2/grants.py"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
           "reason": "outside_grant",
           "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",
           "fix": "Keep the action inside every grant's limits and tasks, or ask the operator for a wider grant.",
@@ -2460,6 +2493,56 @@
     {
       "code": "nonce_replay",
       "meaning": "The credential was already accepted once, and each credential works only once.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_outside",
+      "meaning": "The call is not on the job card the owner approved.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_full",
+      "meaning": "A limited line of the job card has used up its number, for the whole family of agents.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_ask",
+      "meaning": "The job card says this action needs the owner's yes first.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_arguments_mismatch",
+      "meaning": "The call's arguments are not the ones its credential signed.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_no_card",
+      "meaning": "The call names a job, and no job card is in its chain.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_card_misplaced",
+      "meaning": "A job card sits somewhere other than the first grant of the chain.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_wrong_store",
+      "meaning": "The server counts the job in another place than the one the card names.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_store_unavailable",
+      "meaning": "The job's counter could not be read or written.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_stopped",
+      "meaning": "The owner stopped the job.",
+      "newIn": "4.5.0"
+    },
+    {
+      "code": "job_already_used",
+      "meaning": "This signed call was counted once already.",
       "newIn": "4.5.0"
     }
   ],

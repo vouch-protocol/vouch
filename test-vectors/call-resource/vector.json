@@ -1,0 +1,137 @@
+{
+  "description": "What a call must name as its resource: from all its arguments, or from a template filled from them. resource is null when the arguments are refused. Made by generate.py with vouch.guard.call_resource.",
+  "cases": [
+    {
+      "name": "all the arguments, in one order",
+      "arguments": "{\"to\":\"bob\",\"amount\":10}",
+      "template": null,
+      "resource": "{\"amount\":10,\"to\":\"bob\"}"
+    },
+    {
+      "name": "a credential argument is left out",
+      "arguments": "{\"id\":7,\"credential\":\"secret\"}",
+      "template": null,
+      "resource": "{\"id\":7}"
+    },
+    {
+      "name": "no arguments",
+      "arguments": "{}",
+      "template": null,
+      "resource": "{}"
+    },
+    {
+      "name": "nested values",
+      "arguments": "{\"b\":[1.5,true,null],\"a\":{\"z\":\"\\u00e9\"}}",
+      "template": null,
+      "resource": "{\"a\":{\"z\":\"\u00e9\"},\"b\":[1.5,true,null]}"
+    },
+    {
+      "name": "1.0 is written as 1",
+      "arguments": "{\"n\":1.0}",
+      "template": null,
+      "resource": "{\"n\":1}"
+    },
+    {
+      "name": "a large whole number that fits",
+      "arguments": "{\"n\":18446744073709551615}",
+      "template": null,
+      "resource": "{\"n\":18446744073709551615}"
+    },
+    {
+      "name": "a template",
+      "arguments": "{\"id\":7}",
+      "template": "customers/{id}",
+      "resource": "customers/7"
+    },
+    {
+      "name": "two fields",
+      "arguments": "{\"a\":\"x\",\"b\":\"y\"}",
+      "template": "{a}/{b}",
+      "resource": "x/y"
+    },
+    {
+      "name": "a credential is not a template argument",
+      "arguments": "{\"path\":\"q3\",\"credential\":\"c\"}",
+      "template": "reports/{path}",
+      "resource": "reports/q3"
+    },
+    {
+      "name": "a number past 64 bits",
+      "arguments": "{\"n\":18446744073709551616}",
+      "template": null,
+      "resource": null
+    },
+    {
+      "name": "a float past 64 bits",
+      "arguments": "{\"n\":1e20}",
+      "template": null,
+      "resource": null
+    },
+    {
+      "name": "a float past 64 bits, in a list",
+      "arguments": "{\"n\":[{\"m\":-1e20}]}",
+      "template": null,
+      "resource": null
+    },
+    {
+      "name": "a resource outside the template: dots",
+      "arguments": "{\"path\":\"../secrets\"}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "a resource outside the template: absolute",
+      "arguments": "{\"path\":\"/etc/passwd\"}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "a resource outside the template: a web address",
+      "arguments": "{\"path\":\"https://evil.example/x\"}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "a pattern as a name",
+      "arguments": "{\"path\":\"*\"}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "an encoded dot part",
+      "arguments": "{\"path\":\"%2e%2e/x\"}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "the value holds what ends its field",
+      "arguments": "{\"a\":\"x/y\",\"b\":\"z\"}",
+      "template": "{a}/{b}",
+      "resource": null
+    },
+    {
+      "name": "a missing argument",
+      "arguments": "{}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "a list for a field",
+      "arguments": "{\"path\":[\"a\"]}",
+      "template": "reports/{path}",
+      "resource": null
+    },
+    {
+      "name": "an empty part",
+      "arguments": "{\"path\":\"\"}",
+      "template": "reports/{path}/x",
+      "resource": null
+    },
+    {
+      "name": "a template that gives no text",
+      "arguments": "{\"path\":\"\"}",
+      "template": "{path}",
+      "resource": null
+    }
+  ]
+}

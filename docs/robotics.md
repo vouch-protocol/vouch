@@ -322,7 +322,9 @@ clause. An assessing party signs a point-in-time attestation over that report.
 ```python
 from vouch.profiles.robotics import check_conformance, build_conformance_attestation
 
-report = check_conformance([identity, provenance, scope, safety_record], "eu-ai-act-high-risk")
+report = check_conformance(
+    [identity, provenance, scope, safety_record, killswitch], "eu-ai-act-high-risk"
+)
 attestation = build_conformance_attestation(assessor, robot_did=robot, report=report)
 ```
 

@@ -59,19 +59,67 @@ def _required() -> List[str]:
 def vite_node() -> Optional[Path]:
     tool = SDK_TS / "node_modules" / ".bin" / "vite-node"
     if tool.exists() and shutil.which("node"):
+        pkg = (SDK_TS / "node_modules" / "@vouch-protocol-official" / "core-wasm").resolve()
+        for wasm in pkg.glob("*.wasm"):
+            if ROOT in wasm.parents:
+                _check_fresh(
+                    wasm, ("core/vouch-core", "core/wasm"), "cd core/wasm && bash build-npm.sh"
+                )
         return tool
     return None
 
 
+_NEWEST: Dict[tuple, float] = {}
+
+
+def _newest_source(crates) -> float:
+    """When the newest source file of these core crates changed (src/ and
+    the Cargo files; tests and build output do not count)."""
+    if crates not in _NEWEST:
+        newest = 0.0
+        for crate in crates:
+            top = ROOT / crate
+            files = [top / "Cargo.toml", top / "Cargo.lock"]
+            for folder, _, names in os.walk(top / "src"):
+                files += [Path(folder) / n for n in names]
+            for path in files:
+                if path.is_file():
+                    newest = max(newest, path.stat().st_mtime)
+        _NEWEST[crates] = newest
+    return _NEWEST[crates]
+
+
+def _check_fresh(built: Path, dirs, rebuild: str) -> None:
+    """Refuse a core build older than the core's sources. Go does not track
+    the static library its cgo code links, and the Python extension is a
+    copied file, so an old build would run here unnoticed and its answers
+    would differ from CI's."""
+    if built.stat().st_mtime < _newest_source(dirs):
+        raise RuntimeError(
+            f"{built.relative_to(ROOT)} is older than the core's sources; rebuild it: {rebuild}"
+        )
+
+
 def go_tool() -> Optional[str]:
     go = os.environ.get("VOUCH_GO") or shutil.which("go")
-    if go and (GO_SIDECAR / "lib" / "libvouch_core_uniffi.a").exists():
+    lib = GO_SIDECAR / "lib" / "libvouch_core_uniffi.a"
+    if go and lib.exists():
+        _check_fresh(lib, ("core/vouch-core", "core/uniffi"), "bash go-sidecar/build-native.sh")
         return go
     return None
 
 
+def _check_python_core() -> None:
+    from vouch import _core
+
+    built = Path(_core.__file__).resolve()
+    if ROOT in built.parents:
+        _check_fresh(built, ("core/vouch-core", "core/python"), 'pip install -e ".[dev]"')
+
+
 def languages() -> List[str]:
     """The languages that run here, Python and the Rust core always."""
+    _check_python_core()
     langs = ["python", "rust"]
     if vite_node():
         langs.append("ts")
@@ -98,14 +146,7 @@ def _core_call(name: str, request: Any) -> Outcome:
     try:
         return json.loads(_core.call(name, json.dumps(request)))
     except _core.CoreError as e:
-        return {"error": _strip(str(e))}
-
-
-def _strip(text: str) -> str:
-    for prefix in ("json error: ",):
-        if text.startswith(prefix):
-            return text[len(prefix) :]
-    return text
+        return {"error": str(e)}
 
 
 def _decision_rust(request: Dict[str, Any]) -> Outcome:
@@ -306,7 +347,7 @@ def _sign_rust(inp: Dict[str, Any]) -> Outcome:
             "credential": json.loads(_core.issue_credential(json.dumps(request))),
         }
     except _core.CoreError as e:
-        return {"refused": True, "error": _strip(str(e))}
+        return {"refused": True, "error": str(e)}
 
 
 def _composite_py(inp: Dict[str, Any]) -> Outcome:
@@ -407,7 +448,7 @@ def _python_case(op: str, inp: Dict[str, Any]) -> Dict[str, Outcome]:
             _core.check_json_no_duplicates(inp["text"])
             got["rust"] = {"ok": True}
         except _core.CoreError as e:
-            got["rust"] = {"error": _strip(str(e))}
+            got["rust"] = {"error": str(e)}
     elif op == "equivocation_proof":
         from vouch.heartbeat import lineage
 
@@ -462,7 +503,7 @@ def _jcs_rust(text: str) -> Outcome:
     try:
         return {"canonical": _core.canonicalize(text)}
     except _core.CoreError as e:
-        return {"error": _strip(str(e))}
+        return {"error": str(e)}
 
 
 def _jcs_py(text: str) -> Outcome:

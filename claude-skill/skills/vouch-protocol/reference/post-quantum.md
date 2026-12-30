@@ -516,6 +516,39 @@ ML-DSA-44 and SLH-DSA signing use fresh randomness, so two signatures over one
 message differ. That's why the vectors are checked by verifying, never by
 comparing signature bytes.
 
+## Job cards, yeses and stops
+
+An owner whose key has an ML-DSA-44 part signs a job card with two separate
+proofs: the Ed25519 proof first, then the ML-DSA-44 proof. The card names
+the owner's ML-DSA-44 key in `policy.job.mldsa44PublicKey`, under the
+Ed25519 proof. The owner's yes to a waiting call and the owner's stop file
+carry the same two proofs. `vouch job`, `job_card`, `sign_job_approval` and
+`sign_job_stop` (and their names in the other languages) do this by
+themselves. An owner with Ed25519 alone signs everything once, as before.
+
+A guard checks both proofs, the second under the key the card names. A card
+whose ML-DSA-44 proof is missing, made with another key, copied from
+another card, forged, or put first is refused with `job_no_card`. A yes or a
+stop like that counts for nothing.
+
+The card names the key under its own Ed25519 proof, so without a pin that
+key adds nothing beyond Ed25519: someone who could forge Ed25519 could name
+a key of their own. Pin the owner's ML-DSA-44 key in each guard's
+`trust.keys` (`mldsa44`); `vouch job` prints the pin line to copy. The pin
+is then the key: a card that names another key is refused, and so is one
+that lost both its ML-DSA-44 proof and the key name. With
+`credential.requirePostQuantumJobCards` in a guard's policy, a job card
+whose owner has no ML-DSA-44 key pinned in `trust.keys` is refused, so the
+yeses and stops the guard counts are checked under the pinned key. It asks
+nothing of the agent's own calls, which can stay Ed25519. (Do not use
+`credential.requirePostQuantum` for this: it asks every call for both
+proofs, the agent's included.) The JSON rules that check a card, a yes or a
+stop on their own take `requirePostQuantum`: then one whose owner has no
+pinned (or published) key is refused.
+
+Every count, request id, yes and stop names the card by its digest, which
+covers both proofs, so a changed or dropped proof is another card.
+
 ## Migration sequence
 
 The proof set is the middle step in a three-phase move to post-quantum

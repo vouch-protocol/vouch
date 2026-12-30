@@ -1073,7 +1073,9 @@ SIGN = ("policy", "init", "--signer", "--action", "read", "--force")
 
 def _signs_as(command, extra):
     """The DID and the public key a signer started by a printed line has."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update({**extra, **settings_in(command), "PYTHONPATH": SOURCE})
     code = (
         "import json; from vouch.autosign import resolve_signer; s = resolve_signer(); "
@@ -1339,7 +1341,7 @@ def test_the_line_for_the_key_file_can_be_pasted(tmp_path):
     env = {**os.environ, "HOME": str(tmp_path / "home"), "VOUCH_DIR": str(folder)}
     for name in ("VOUCH_KEY", "VOUCH_DID", "VOUCH_KEY_PASSPHRASE"):
         env.pop(name, None)
-    words = [sys.executable, "-m", "vouch.cli", "init", "--yes"]
+    words = [sys.executable, "-m", "vouch.cli", "init", "--yes", "--no-passphrase"]
     said = subprocess.run(words, env=env, capture_output=True, text=True, check=True).stdout
     line = next(line for line in said.splitlines() if "export VOUCH_KEY=" in line)
     line = line[line.index("export") :]

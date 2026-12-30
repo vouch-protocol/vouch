@@ -30,15 +30,15 @@ const BENEFITS: Benefit[] = [
   },
   {
     problem: 'An agent spends money without permission.',
-    title: 'Stop a harmful action before it happens.',
+    title: 'Stop an action you didn\'t allow, before it happens.',
     body: "A call outside the agent's permission is refused before your tool does anything, with a plain reason.",
     seeHow: '/concepts/guards/',
     tryIt: '/demos/envelope/',
   },
   {
     problem: 'An agent goes beyond its limits.',
-    title: "Take back an agent's permission the moment it goes too far.",
-    body: 'Cancel it once, and every service that checks it says no from then on.',
+    title: "Take back an agent's permission when it goes too far.",
+    body: 'Cancel it once, and each service that checks it says no once it has your updated list.',
     seeHow: '/concepts/revocation/',
     tryIt: '/demos/stop-an-agent/',
   },
@@ -52,7 +52,7 @@ const BENEFITS: Benefit[] = [
   {
     problem: 'An agent stops, and something else keeps using its name.',
     title: "Agents stay trusted only while they keep proving they're alive and still allowed.",
-    body: 'The agent checks in every minute. If it goes quiet, its trust runs out on its own. If it is suspended, checks refuse it.',
+    body: 'The agent checks in every minute. If it goes quiet, its trust runs out on its own. If it is suspended, checks refuse it. This applies where your guard requires a live pass.',
     seeHow: '/concepts/heartbeats/',
     tryIt: '/demos/authority-freshness/',
   },

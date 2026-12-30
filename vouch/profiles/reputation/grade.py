@@ -11,6 +11,11 @@ verification method. Post-quantum readiness, a revocation status list, and
 agent-card identity are reported as extra signals but do not change the score,
 exactly as the public Index measures it.
 
+A DID resolves when the document fetched for it names that DID as its `id`,
+as did:web resolution requires. A document published for another identifier
+is not this DID's document, so nothing in it counts for this DID: no points
+for its verification methods and no extra signals.
+
 The extra signals count only evidence that checks out:
 
 - post-quantum: a verification method that decodes to a well-formed ML-DSA-44
@@ -25,9 +30,9 @@ The extra signals count only evidence that checks out:
   DID document; "declared" when the card only names a DID; "no" otherwise.
 
 Every signal carries its reason. Every network fetch goes through
-`vouch.net.ssrf.fetch_json`. The evidence checks are pure functions of the fetched
-documents, so the shared vectors in test-vectors/grade/ run them offline, here
-and in the web grader.
+`vouch.net.ssrf.fetch_json`. The identity and evidence checks are pure functions of
+the fetched documents, so the shared vectors in test-vectors/grade/ run them
+offline, here and in the web grader.
 
 Open and hosting-free: grade from the command line, get an SVG badge to embed.
 """
@@ -69,9 +74,13 @@ STATUS_LIST_MAX_DECODED_BYTES = 16 * 1024 * 1024
 STATUS_LIST_MAX_SERVICES = 3
 
 _DID_RE = re.compile(r"did:[a-z0-9]+:[A-Za-z0-9._:%-]+")
+# A document's own `id` is quoted in a reason only when it is short, printable
+# ASCII with no spaces.
+_SHOWN_ID_RE = re.compile(r"[\x21-\x7e]{1,200}")
 _B64URL_RE = re.compile(r"[A-Za-z0-9_-]*")
 _TIME_RE = re.compile(
-    r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(Z|[+-]\d{2}:\d{2})"
+    r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.([0-9]+))?"
+    r"(Z|[+-][0-9]{2}:[0-9]{2})"
 )
 
 # A fetcher takes a URL and returns the parsed JSON body, or None when the
@@ -90,6 +99,8 @@ def empty_signals() -> Dict[str, Any]:
         "has_card_identity": False,
         "card_identity": "no",
         "reasons": {
+            "has_did": "no DID document",
+            "has_verification_method": "no DID document",
             "pq_ready": "no DID document",
             "has_revocation": "no DID document",
             "card_identity": "no agent card",
@@ -129,12 +140,15 @@ def fix_its(signals: Dict[str, Any]) -> List[str]:
         fixes.append(
             "Publish a did:web. Run `vouch init --domain yourdomain.com`, then serve the "
             "DID document that `vouch did-document` prints at "
-            "https://yourdomain.com/.well-known/did.json."
+            "https://yourdomain.com/.well-known/did.json, with its `id` set to "
+            "did:web:yourdomain.com." + _found(signals, "has_did")
         )
     if not signals.get("has_verification_method"):
         fixes.append(
-            "Add a verificationMethod with your public key to the DID document, so others "
-            "can verify what you sign."
+            "Add a verificationMethod with your public key to the DID document, as a JWK "
+            "or a Multikey of a type the grader reads (Ed25519, ML-DSA-44, "
+            "SLH-DSA-SHA2-128s, P-256, P-384, secp256k1 or RSA), so others can verify what you sign."
+            + (_found(signals, "has_verification_method") if signals.get("has_did") else "")
         )
     if not signals.get("pq_ready"):
         fixes.append(
@@ -227,6 +241,40 @@ def _short(vm_id: str, did: str) -> str:
     return vm_id[len(did) :] if vm_id.startswith(did + "#") else vm_id
 
 
+def _shown(value: Any) -> Optional[str]:
+    """`value` when a reason may quote it: short, printable ASCII with no
+    spaces. Text from a fetched document can hold terminal escape codes or
+    lone surrogates, so anything else is never printed."""
+    return value if isinstance(value, str) and _SHOWN_ID_RE.fullmatch(value) else None
+
+
+def _method_name(vm_id: Optional[str], did: str) -> str:
+    """How a reason names a verification method: its short id, "with no
+    id", or "with an unprintable id"."""
+    if vm_id is None:
+        return "with no id"
+    return _shown(_short(vm_id, did)) or "with an unprintable id"
+
+
+def _all_methods(doc: Dict[str, Any], did: str) -> List[Dict[str, Any]]:
+    """Every verification method object, in the order `_methods` reads them:
+    the verificationMethod list first, then methods embedded in
+    assertionMethod. An embedded method whose id is already listed is the
+    same method, so it is read once."""
+    found: List[Dict[str, Any]] = []
+    seen = set()
+    for vm in _list(doc, "verificationMethod") + _list(doc, "assertionMethod"):
+        if not isinstance(vm, dict):
+            continue
+        vm_id = _absolute(vm.get("id"), did)
+        if vm_id is not None:
+            if vm_id in seen:
+                continue
+            seen.add(vm_id)
+        found.append(vm)
+    return found
+
+
 def _methods(doc: Dict[str, Any], did: str) -> Dict[str, Dict[str, Any]]:
     """Every verification method in the document, by absolute id: the
     verificationMethod list first, then methods embedded in assertionMethod."""
@@ -248,13 +296,387 @@ def _assertion_ids(doc: Dict[str, Any], did: str) -> List[str]:
     return ids
 
 
+class NotJSON:
+    """Stands for a fetched DID document whose body is not strict JSON
+    (RFC 8259): text that is not UTF-8, that does not parse, or that holds
+    NaN, Infinity or -Infinity, which JSON has no words for."""
+
+    def __repr__(self) -> str:
+        return "NOT_JSON"
+
+
+NOT_JSON = NotJSON()
+NOT_JSON_REASON = "DID document is not valid JSON"
+
+
+def parse_json(body: bytes) -> Any:
+    """The JSON value of a fetched body, or NOT_JSON. Strict, as the web
+    grader's JSON.parse and the Rust core read JSON: UTF-8 (one leading byte
+    order mark is dropped), and NaN, Infinity and -Infinity are refused. A
+    body nested more than vouch.net.ssrf.MAX_JSON_DEPTH levels deep is refused
+    before it is parsed."""
+    from vouch.keys import _json_too_deep
+    from vouch.net.ssrf import MAX_JSON_DEPTH
+
+    def refuse(name: str) -> Any:
+        raise ValueError(f"{name} is not JSON")
+
+    if _json_too_deep(body, MAX_JSON_DEPTH):
+        return NOT_JSON
+    try:
+        return json.loads(body.decode("utf-8-sig"), parse_constant=refuse)
+    except (UnicodeDecodeError, ValueError, RecursionError):
+        return NOT_JSON
+
+
+def resolve_document(document: Any, did: str) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The DID document of `did`, or None, each with the reason.
+
+    A fetched document is the DID document of `did` only when its `id` equals
+    `did`, compared as exact strings. Another domain's document, a document
+    with no `id`, and an `id` that differs in case or carries a path all belong
+    to some other identifier. The verificationMethod member, when present, has
+    to be a list of objects.
+    """
+    if document is None:
+        return None, "no DID document"
+    if document is NOT_JSON:
+        return None, NOT_JSON_REASON
+    if not isinstance(document, dict):
+        return None, "DID document is not a JSON object"
+    doc_id = document.get("id")
+    if doc_id is None or doc_id == "":
+        return None, "DID document has no id"
+    if not isinstance(doc_id, str) or doc_id != did:
+        if isinstance(doc_id, str) and _SHOWN_ID_RE.fullmatch(doc_id):
+            return None, f"DID document id is {doc_id}, not {did}"
+        return None, f"DID document id is not {did}"
+    if "verificationMethod" in document:
+        listed = document["verificationMethod"]
+        if not isinstance(listed, list) or not all(isinstance(vm, dict) for vm in listed):
+            return None, "DID document has a malformed verificationMethod"
+    return document, f"DID document id is {did}"
+
+
+# The keys the grader can read: only these earn the verification-method
+# points. One table for `vouch grade` and the Agent Trust Index; the web grader
+# keeps the same table, and the shared vector (test-vectors/grade) carries this
+# one so its test can check the two match.
+RSA_MODULUS_BITS = (2048, 3072, 4096)
+KEY_FORMATS: Dict[str, Any] = {
+    # Multikey: the multibase letter, the public-key multicodec, and the key's
+    # length in bytes after the multicodec. "compressed" is an elliptic-curve
+    # point in compressed form (first byte 2 or 3), and "edwards" an Ed25519
+    # point (RFC 8032); either must be a real point on its curve. An RSA key is
+    # a DER RSAPublicKey whose modulus has one of RSA_MODULUS_BITS bits.
+    "multikey": [
+        {"name": "Ed25519", "base": "z", "codec": 0xED, "length": 32, "edwards": True},
+        {"name": "P-256", "base": "z", "codec": 0x1200, "length": 33, "compressed": True},
+        {"name": "P-384", "base": "z", "codec": 0x1201, "length": 49, "compressed": True},
+        {"name": "secp256k1", "base": "z", "codec": 0xE7, "length": 33, "compressed": True},
+        {"name": "RSA", "base": "z", "codec": 0x1205, "rsa": True},
+        {"name": "ML-DSA-44", "base": "z", "codec": 0x1210, "length": 1312},
+        {"name": "SLH-DSA-SHA2-128s", "base": "u", "codec": 0x1220, "length": 32},
+    ],
+    # The private-key multicodecs, first and last: every code from
+    # ed25519-priv (0x1300) up to 0x13ff names a private key (secp256k1,
+    # x25519, rsa, p256, p384, p521, bls12-381, ml-kem, ml-dsa, slh-dsa and
+    # the rest of that range).
+    "privateCodecRange": [0x1300, 0x13FF],
+    # JWK: kty, and crv or alg where the type needs one, with the length in
+    # bytes of each base64url member. An RSA key's n has one of
+    # RSA_MODULUS_BITS bits and its e is present.
+    "jwk": [
+        {"name": "Ed25519", "kty": "OKP", "crv": "Ed25519", "members": {"x": 32}, "edwards": True},
+        {"name": "P-256", "kty": "EC", "crv": "P-256", "members": {"x": 32, "y": 32}},
+        {"name": "P-384", "kty": "EC", "crv": "P-384", "members": {"x": 48, "y": 48}},
+        {"name": "secp256k1", "kty": "EC", "crv": "secp256k1", "members": {"x": 32, "y": 32}},
+        {"name": "RSA", "kty": "RSA", "rsa": True},
+        {"name": "ML-DSA-44", "kty": "AKP", "alg": "ML-DSA-44", "members": {"pub": 1312}},
+        {
+            "name": "SLH-DSA-SHA2-128s",
+            "kty": "AKP",
+            "alg": "SLH-DSA-SHA2-128s",
+            "members": {"pub": 32},
+        },
+    ],
+    # A JWK with one of these members carries its private key.
+    "jwkPrivateMembers": ["d", "priv"],
+    "rsaModulusBits": list(RSA_MODULUS_BITS),
+}
+
+UNREADABLE_KEY = "the grader can't read this key's format"
+
+
+def _varint(code: int) -> bytes:
+    out = bytearray()
+    while True:
+        byte = code & 0x7F
+        code >>= 7
+        if not code:
+            out.append(byte)
+            return bytes(out)
+        out.append(byte | 0x80)
+
+
+def _read_varint(raw: bytes) -> Optional[int]:
+    """The unsigned varint at the start of `raw` (at most three bytes, as
+    every key multicodec is), or None."""
+    code = 0
+    for index, byte in enumerate(raw[:3]):
+        code |= (byte & 0x7F) << (7 * index)
+        if not byte & 0x80:
+            return code
+    return None
+
+
+def _is_private_codec(raw: bytes) -> bool:
+    first, last = KEY_FORMATS["privateCodecRange"]
+    code = _read_varint(raw)
+    return code is not None and first <= code <= last
+
+
+# Ed25519 (RFC 8032): the field prime and the curve constant d.
+ED25519_P = 2**255 - 19
+ED25519_D = (-121665 * pow(121666, ED25519_P - 2, ED25519_P)) % ED25519_P
+# The y of every point of small order (1, 2, 4 or 8): a key there signs
+# nothing that a verifier which checks the point, like the Rust core, accepts.
+# With both signs of x these are the 8 small-order encodings.
+_ED25519_Y8 = 0x05FC536D880238B13933C6D305ACDFD5F098EFF289F4C345B027B2C28F95E826
+ED25519_SMALL_ORDER_Y = (0, 1, ED25519_P - 1, _ED25519_Y8, ED25519_P - _ED25519_Y8)
+
+
+def _on_edwards_curve(raw: bytes) -> bool:
+    """Whether 32 bytes are an Ed25519 public key that decompresses to a real
+    point (RFC 8032 section 5.1.3): y below the field prime, and
+    x^2 = (y^2 - 1) / (d y^2 + 1) a square, with x = 0 refused when the sign
+    bit is set. A point of small order is refused too. A made-up key earns
+    nothing."""
+    if len(raw) != ED25519_PUBLIC_KEY_LENGTH:
+        return False
+    value = int.from_bytes(raw, "little")
+    sign, y = value >> 255, value & ((1 << 255) - 1)
+    p = ED25519_P
+    if y >= p or y in ED25519_SMALL_ORDER_Y:
+        return False
+    y2 = y * y % p
+    x2 = (y2 - 1) * pow((ED25519_D * y2 + 1) % p, p - 2, p) % p
+    if x2 == 0:
+        return sign == 0
+    return pow(x2, (p - 1) // 2, p) == 1
+
+
+def _bit_length(raw: bytes) -> int:
+    return int.from_bytes(raw, "big").bit_length()
+
+
+def _der_integer(der: bytes, at: int) -> Optional[Tuple[bytes, int]]:
+    """A positive DER INTEGER at `at`, minimally encoded, as (value without
+    its sign byte, offset after it)."""
+    if at >= len(der) or der[at] != 0x02:
+        return None
+    read = _der_length(der, at + 1)
+    if read is None:
+        return None
+    length, at = read
+    value = der[at : at + length]
+    if length == 0 or len(value) != length or value[0] >= 0x80:
+        return None
+    if value[0] == 0:
+        if length == 1 or value[1] < 0x80:
+            return None
+        value = value[1:]
+    return value, at + length
+
+
+def _der_length(der: bytes, at: int) -> Optional[Tuple[int, int]]:
+    """A minimal DER length at `at`, as (length, offset after it)."""
+    if at >= len(der):
+        return None
+    first = der[at]
+    if first < 0x80:
+        return first, at + 1
+    count = first & 0x7F
+    if count not in (1, 2) or at + 1 + count > len(der) or der[at + 1] == 0:
+        return None
+    length = int.from_bytes(der[at + 1 : at + 1 + count], "big")
+    if length < 0x80:
+        return None
+    return length, at + 1 + count
+
+
+def _rsa_modulus_bits(der: bytes) -> Optional[int]:
+    """The modulus size of a DER RSAPublicKey (SEQUENCE of n and e), or None
+    when the bytes are not exactly one."""
+    if not der or der[0] != 0x30:
+        return None
+    read = _der_length(der, 1)
+    if read is None or read[0] + read[1] != len(der):
+        return None
+    modulus = _der_integer(der, read[1])
+    if modulus is None:
+        return None
+    exponent = _der_integer(der, modulus[1])
+    if exponent is None or exponent[1] != len(der):
+        return None
+    return _bit_length(modulus[0])
+
+
+def _on_curve(
+    name: str,
+    point: Optional[bytes] = None,
+    x: Optional[bytes] = None,
+    y: Optional[bytes] = None,
+) -> bool:
+    """Whether an elliptic-curve key is a real point on its curve (P-256,
+    P-384 or secp256k1): a compressed `point`, or the `x` and `y` of a JWK. A
+    made-up point earns nothing."""
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    curve = {"P-256": ec.SECP256R1, "P-384": ec.SECP384R1, "secp256k1": ec.SECP256K1}[name]()
+    try:
+        if point is not None:
+            ec.EllipticCurvePublicKey.from_encoded_point(curve, point)
+        else:
+            ec.EllipticCurvePublicNumbers(
+                int.from_bytes(x or b"", "big"), int.from_bytes(y or b"", "big"), curve
+            ).public_key()
+    except ValueError:
+        return False
+    return True
+
+
+def read_multikey(multibase: str) -> Tuple[Optional[str], str]:
+    """The name of the key a Multikey holds, or None with "private" or
+    "format"."""
+    raw: Optional[bytes] = None
+    if multibase.startswith("z"):
+        raw = _b58_decode(multibase[1:])
+    elif multibase.startswith("u"):
+        raw = _b64url_decode(multibase[1:])
+    if raw is None:
+        return None, "format"
+    if _is_private_codec(raw):
+        return None, "private"
+    for form in KEY_FORMATS["multikey"]:
+        prefix = _varint(form["codec"])
+        if multibase[0] != form["base"] or not raw.startswith(prefix):
+            continue
+        key = raw[len(prefix) :]
+        if form.get("rsa"):
+            ok = _rsa_modulus_bits(key) in RSA_MODULUS_BITS
+        else:
+            ok = len(key) == form["length"]
+            if ok and form.get("compressed"):
+                ok = key[:1] in (b"\x02", b"\x03") and _on_curve(form["name"], point=key)
+            if ok and form.get("edwards"):
+                ok = _on_edwards_curve(key)
+        return (form["name"], "") if ok else (None, "format")
+    return None, "format"
+
+
+def _read_jwk(jwk: Dict[str, Any]) -> Tuple[Optional[str], str]:
+    """The name of the key a JWK holds, or None with "private" or "format"."""
+    if any(member in jwk for member in KEY_FORMATS["jwkPrivateMembers"]):
+        return None, "private"
+    for form in KEY_FORMATS["jwk"]:
+        if jwk.get("kty") != form["kty"]:
+            continue
+        if any(key in form and jwk.get(key) != form[key] for key in ("crv", "alg")):
+            continue
+        if form.get("rsa"):
+            n, e = _b64url_decode(jwk.get("n")), _b64url_decode(jwk.get("e"))
+            ok = bool(n) and bool(e) and n[0] != 0 and e[0] != 0
+            ok = ok and _bit_length(n) in RSA_MODULUS_BITS
+        else:
+            parts = {member: _b64url_decode(jwk.get(member)) or b"" for member in form["members"]}
+            ok = all(len(parts[member]) == length for member, length in form["members"].items())
+            if ok and form["kty"] == "EC":
+                ok = _on_curve(form["name"], x=parts["x"], y=parts["y"])
+            if ok and form.get("edwards"):
+                ok = _on_edwards_curve(parts["x"])
+        return (form["name"], "") if ok else (None, "format")
+    return None, "format"
+
+
+def _read_method(vm: Dict[str, Any]) -> Tuple[Optional[str], str]:
+    """What one verification method holds: (key label, "") for a key the
+    grader reads, (None, "private" or "format") for one it refuses, and
+    (None, "") for a method that carries no key at all."""
+    jwk = vm.get("publicKeyJwk")
+    if isinstance(jwk, dict) and jwk:
+        name, problem = _read_jwk(jwk)
+        return (f"{name} (JWK)" if name else None), problem
+    multibase = vm.get("publicKeyMultibase")
+    if vm.get("type") == "Multikey" and isinstance(multibase, str) and multibase:
+        name, problem = read_multikey(multibase)
+        return (f"{name} (Multikey)" if name else None), problem
+    carries = any(
+        key.startswith("publicKey") and value not in (None, "", {}, []) for key, value in vm.items()
+    )
+    return None, "format" if carries else ""
+
+
+def _key_holder(doc: Dict[str, Any], did: str) -> Tuple[Optional[Tuple[str, str]], str]:
+    """The first verification method, in document order, that holds a key
+    the grader reads (see KEY_FORMATS), as (name, key label), with the reason
+    when there is none: the first method's problem, or that no method holds a
+    key. The methods are read as `_methods` reads them: the verificationMethod
+    list, then methods embedded in assertionMethod. Post-quantum keys count
+    the same as the others. A method that holds a private key never counts."""
+    problem = "no JWK or Multikey verification method"
+    found_problem = False
+    for vm in _all_methods(doc, did):
+        name = _method_name(_absolute(vm.get("id"), did), did)
+        label, why = _read_method(vm)
+        if label:
+            return (name, label), ""
+        if why and not found_problem:
+            found_problem = True
+            if why == "private":
+                problem = f"verification method {name} holds a private key"
+            else:
+                problem = f"{UNREADABLE_KEY} (verification method {name})"
+    return None, problem
+
+
+def identity_signals(did: str, document: Any) -> Dict[str, Any]:
+    """The two scored signals for one DID, from the document fetched for it:
+    whether the DID resolves, and whether its document holds a usable
+    verification method. A document that is not this DID's earns neither."""
+    doc, reason = resolve_document(document, did)
+    signals: Dict[str, Any] = {
+        "has_did": doc is not None,
+        "has_verification_method": False,
+        "did": did if doc is not None else None,
+        "method": None,
+        "reasons": {"has_did": reason, "has_verification_method": reason},
+    }
+    if doc is None:
+        return signals
+    holder, problem = _key_holder(doc, did)
+    if holder is None:
+        signals["reasons"]["has_verification_method"] = problem
+        return signals
+    signals["has_verification_method"] = True
+    signals["method"] = f"did:web, {holder[1]}"
+    signals["reasons"]["has_verification_method"] = f"verification method {holder[0]}"
+    return signals
+
+
 def _b64url_decode(value: Any) -> Optional[bytes]:
+    """Unpadded base64url, in its one canonical spelling: text whose last
+    character carries bits past the end of the data is refused, as the Rust
+    core refuses it, so a key has one spelling."""
     if not isinstance(value, str) or not _B64URL_RE.fullmatch(value):
         return None
     try:
-        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
+        raw = base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
     except (binascii.Error, ValueError):
         return None
+    if base64.urlsafe_b64encode(raw).rstrip(b"=").decode() != value:
+        return None
+    return raw
 
 
 def _b58_decode(value: str) -> Optional[bytes]:
@@ -268,7 +690,8 @@ def _b58_decode(value: str) -> Optional[bytes]:
 
 def _mldsa44_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
     """None when `vm` does not present an ML-DSA-44 key at all, otherwise
-    (well_formed, detail)."""
+    (usable, what is wrong with it). A JWK that carries its private key is
+    never a usable public key."""
     from vouch.crypto.multikey import MLDSA44_PUB_PREFIX
 
     multibase = vm.get("publicKeyMultibase")
@@ -277,15 +700,17 @@ def _mldsa44_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
         if raw is not None and raw[:2] == MLDSA44_PUB_PREFIX:
             size = len(raw) - 2
             return size == MLDSA44_PUBLIC_KEY_LENGTH, (
-                f"{size} bytes, expected {MLDSA44_PUBLIC_KEY_LENGTH}"
+                f"is malformed ({size} bytes, expected {MLDSA44_PUBLIC_KEY_LENGTH})"
             )
     jwk = vm.get("publicKeyJwk")
     if isinstance(jwk, dict) and jwk.get("kty") == "AKP" and jwk.get("alg") == "ML-DSA-44":
+        if any(member in jwk for member in KEY_FORMATS["jwkPrivateMembers"]):
+            return False, "holds a private key"
         raw = _b64url_decode(jwk.get("pub"))
         if raw is None:
-            return False, "unreadable pub value"
+            return False, "is malformed (unreadable pub value)"
         return len(raw) == MLDSA44_PUBLIC_KEY_LENGTH, (
-            f"{len(raw)} bytes, expected {MLDSA44_PUBLIC_KEY_LENGTH}"
+            f"is malformed ({len(raw)} bytes, expected {MLDSA44_PUBLIC_KEY_LENGTH})"
         )
     return None
 
@@ -293,18 +718,19 @@ def _mldsa44_claim(vm: Dict[str, Any]) -> Optional[Tuple[bool, str]]:
 def post_quantum_signal(doc: Any, did: str) -> Tuple[bool, str]:
     """Yes only for a well-formed ML-DSA-44 public key that the DID controls and
     lists in assertionMethod. Text in ids or descriptions never counts."""
-    if not isinstance(doc, dict):
-        return False, "no DID document"
+    doc, missing = resolve_document(doc, did)
+    if doc is None:
+        return False, missing
     assertion = _assertion_ids(doc, did)
     problems: List[str] = []
     for vm_id, vm in _methods(doc, did).items():
         claim = _mldsa44_claim(vm)
         if claim is None:
             continue
-        well_formed, detail = claim
-        short = _short(vm_id, did)
-        if not well_formed:
-            problems.append(f"ML-DSA-44 key {short} is malformed ({detail})")
+        usable, problem = claim
+        short = _method_name(vm_id, did)
+        if not usable:
+            problems.append(f"ML-DSA-44 key {short} {problem}")
         elif vm.get("controller") != did:
             problems.append(f"ML-DSA-44 key {short} is not controlled by {did}")
         elif vm_id not in assertion:
@@ -318,13 +744,14 @@ def post_quantum_signal(doc: Any, did: str) -> Tuple[bool, str]:
 
 def _ed25519_key(doc: Dict[str, Any], did: str, ref: Any) -> Tuple[Optional[bytes], str]:
     """The raw Ed25519 key a proof names, if it is an assertionMethod key of
-    this DID document. Returns (key, short id) or (None, reason)."""
+    this DID document and a real point of large order, checked before any
+    signature is verified. Returns (key, short id) or (None, reason)."""
     from vouch.crypto.multikey import ED25519_PUB_PREFIX
 
     vm_id = _absolute(ref, did)
     if vm_id is None:
         return None, "has a proof that names no verificationMethod"
-    short = _short(vm_id, did)
+    short = _shown(_short(vm_id, did)) or "a key with an unprintable id"
     vm = _methods(doc, did).get(vm_id)
     if vm is None:
         return None, f"is signed by {short}, which is not in the DID document"
@@ -335,16 +762,12 @@ def _ed25519_key(doc: Dict[str, Any], did: str, ref: Any) -> Tuple[Optional[byte
     multibase = vm.get("publicKeyMultibase")
     if isinstance(multibase, str) and multibase.startswith("z"):
         raw = _b58_decode(multibase[1:])
-        if (
-            raw is not None
-            and raw[:2] == ED25519_PUB_PREFIX
-            and len(raw) == 2 + ED25519_PUBLIC_KEY_LENGTH
-        ):
+        if raw is not None and raw[:2] == ED25519_PUB_PREFIX and _on_edwards_curve(raw[2:]):
             return raw[2:], short
     jwk = vm.get("publicKeyJwk")
     if isinstance(jwk, dict) and jwk.get("kty") == "OKP" and jwk.get("crv") == "Ed25519":
         raw = _b64url_decode(jwk.get("x"))
-        if raw is not None and len(raw) == ED25519_PUBLIC_KEY_LENGTH:
+        if raw is not None and _on_edwards_curve(raw):
             return raw, short
     return None, f"is signed by {short}, which is not an Ed25519 key"
 
@@ -415,7 +838,10 @@ def _verify_assertion(
     if isinstance(issuer, dict):
         issuer = issuer.get("id")
     if issuer != did:
-        named = issuer if isinstance(issuer, str) else "an unnamed issuer"
+        if isinstance(issuer, str):
+            named = _shown(issuer) or "an unprintable issuer"
+        else:
+            named = "an unnamed issuer"
         return False, f"is issued by {named}, not {did}"
     outside = _outside_window(cred, now)
     if outside:
@@ -493,8 +919,9 @@ def _status_list_problem(
 def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tuple[bool, str]:
     """Yes only for a `BitstringStatusList` service whose https endpoint returns
     a valid BitstringStatusListCredential issued and signed under this DID."""
-    if not isinstance(doc, dict):
-        return False, "no DID document"
+    doc, missing = resolve_document(doc, did)
+    if doc is None:
+        return False, missing
     services = [s for s in _list(doc, "service") if isinstance(s, dict)]
     if not services:
         return False, "no service in the DID document"
@@ -502,7 +929,9 @@ def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tupl
         s for s in services if any(t in STATUS_LIST_SERVICE_TYPES for t in _types(s.get("type")))
     ]
     if not listed:
-        found = sorted({t for s in services for t in _types(s.get("type"))})
+        found = sorted(
+            {_shown(t) or "an unprintable type" for s in services for t in _types(s.get("type"))}
+        )
         return False, "no BitstringStatusList service (found " + (
             ", ".join(found) or "untyped services"
         ) + ")"
@@ -514,12 +943,13 @@ def revocation_signal(doc: Any, did: str, fetch: Fetcher, now: datetime) -> Tupl
         if not isinstance(endpoint, str) or not endpoint.startswith("https://"):
             reason = "BitstringStatusList service has no https endpoint"
             continue
+        label = f"status list {_shown(endpoint) or 'with an unprintable URL'}"
         lst = fetch(endpoint)
         if lst is None:
-            reason = f"status list {endpoint} could not be fetched"
+            reason = f"{label} could not be fetched"
             continue
         ok, why = _status_list_problem(lst, doc, did, now)
-        reason = f"status list {endpoint} {why}"
+        reason = f"{label} {why}"
         if ok:
             return True, reason
     return False, reason
@@ -532,10 +962,13 @@ def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[
     credential = card.get("vouchCredential")
     problem = "carries no vouchCredential"
     if isinstance(credential, dict):
-        if not isinstance(doc, dict):
+        resolved, missing = resolve_document(doc, did)
+        if doc is None:
             problem = "its vouchCredential cannot be checked without a DID document"
+        elif resolved is None:
+            problem = f"its vouchCredential cannot be checked: {missing}"
         else:
-            ok, why = _verify_assertion(credential, doc, did, now)
+            ok, why = _verify_assertion(credential, resolved, did, now)
             if ok:
                 url, name = card.get("url"), card.get("name")
                 if isinstance(url, str) and url:
@@ -549,11 +982,11 @@ def card_identity_signal(card: Any, doc: Any, did: str, now: datetime) -> Tuple[
                 target = intent.get("target") if isinstance(intent, dict) else None
                 if target == expected:
                     return "verified", f"vouchCredential {why}"
-                why = (
-                    f"is bound to {target}, not {expected}"
-                    if isinstance(target, str)
-                    else "names no target"
-                )
+                if isinstance(target, str):
+                    bound = _shown(target) or "an unprintable target"
+                    why = f"is bound to {bound}, not {_shown(expected) or 'this card'}"
+                else:
+                    why = "names no target"
             problem = f"its vouchCredential {why}"
     try:
         text = json.dumps(card)
@@ -597,22 +1030,173 @@ def evidence_signals(
     }
 
 
+def did_signals(
+    did: str,
+    document: Any,
+    cards: List[Any],
+    fetch: Fetcher,
+    now: datetime,
+) -> Dict[str, Any]:
+    """Every signal for one DID: the scored identity signals and the extra
+    evidence signals, from the document fetched for the DID, its agent cards,
+    and a fetcher for status lists."""
+    signals = empty_signals()
+    for part in (
+        identity_signals(did, document),
+        evidence_signals(did, document, cards, fetch, now),
+    ):
+        signals["reasons"].update(part["reasons"])
+        signals.update({key: value for key, value in part.items() if key != "reasons"})
+    return signals
+
+
+_PLAIN_URL_RE = re.compile(r"[\x21-\x5b\x5d-\x7e]+")
+
+
+def _url_on_host(url: Any, host: str) -> bool:
+    """Whether `url` is an https URL on `host`: printable ASCII with no
+    backslash or space, and a netloc that is exactly `host`, with no user
+    name, password or port."""
+    from urllib.parse import urlsplit
+
+    if not isinstance(url, str) or not _PLAIN_URL_RE.fullmatch(url):
+        return False
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    return parts.scheme == "https" and parts.netloc == host
+
+
+def _did_key_document(did: str) -> Dict[str, Any]:
+    """The DID document a did:key stands for: its one key, by itself, in
+    assertionMethod."""
+    multibase = did[len("did:key:") :]
+    vm_id = f"{did}#{multibase}"
+    return {
+        "id": did,
+        "verificationMethod": [
+            {"id": vm_id, "type": "Multikey", "controller": did, "publicKeyMultibase": multibase}
+        ],
+        "assertionMethod": [vm_id],
+    }
+
+
+def declared_did_signals(
+    domain: str,
+    did: str,
+    cards: List[Any],
+    fetch_document: Fetcher,
+    now: datetime,
+) -> Tuple[Optional[Dict[str, Any]], str]:
+    """The scored identity signals a DID named in one of `domain`'s agent
+    cards earns for that domain, or None with the reason it earns nothing.
+
+    A named DID counts only when it is tied to the domain:
+
+    - a did:web on the domain's own host (a path DID such as
+      did:web:<domain>:agents:one), whose document, fetched with
+      `fetch_document`, names that DID as its id. A did:web on another host
+      is never fetched.
+    - a did:key that signed a vouchCredential on one of the domain's agent
+      cards: issued by the did:key, about the did:key itself (its
+      credentialSubject id), verified against its key, and bound to the
+      card's url, an https URL on the domain.
+
+    A DID the card only mentions, anywhere in its text, earns nothing.
+    """
+    did = did.split("#", 1)[0]
+    shown = _shown(did) or "a DID"
+    declared = f"agent card declares {did}"
+    if did.startswith("did:web:"):
+        host = did.split(":")[2]
+        if host != domain:
+            return None, f"agent card names {shown}, which is not on {domain}"
+        found = identity_signals(did, fetch_document(did))
+        if not found["has_did"]:
+            return None, f"agent card names {shown}, but {found['reasons']['has_did']}"
+        signals: Dict[str, Any] = {
+            "has_did": True,
+            "has_verification_method": found["has_verification_method"],
+            "did": did,
+            "method": None,
+            "reasons": {
+                "has_did": declared,
+                "has_verification_method": found["reasons"]["has_verification_method"],
+            },
+        }
+        if found["has_verification_method"]:
+            signals["method"] = found["method"].replace("did:web,", "did:web (path),", 1)
+            signals["reasons"]["has_verification_method"] = declared
+        return signals, declared
+    if did.startswith("did:key:"):
+        name, _ = read_multikey(did[len("did:key:") :])
+        if name is None:
+            return None, f"agent card names {shown}, whose key the grader can't read"
+        key_doc = _did_key_document(did)
+        for card in cards:
+            if not isinstance(card, dict) or not _url_on_host(card.get("url"), domain):
+                continue
+            credential = card.get("vouchCredential")
+            subject = credential.get("credentialSubject") if isinstance(credential, dict) else None
+            about = subject.get("id") if isinstance(subject, dict) else None
+            if about != did:
+                continue
+            if card_identity_signal(card, key_doc, did, now)[0] == "verified":
+                why = f"{declared}, which signed the card's vouchCredential"
+                return {
+                    "has_did": True,
+                    "has_verification_method": True,
+                    "did": did,
+                    "method": f"did:key, {name}",
+                    "reasons": {"has_did": why, "has_verification_method": why},
+                }, why
+        return None, (
+            f"agent card names {shown}, but no agent card of {domain} carries a "
+            "vouchCredential it signed"
+        )
+    return None, f"agent card names {shown}, which is not a did:web or did:key"
+
+
 # ---------------------------------------------------------------------------
 # Network resolution
 # ---------------------------------------------------------------------------
 
 
-def _fetch(url: str, timeout: float, max_bytes: int, max_redirects: int) -> Optional[Any]:
-    """Fetch JSON through the SSRF guard; None when the document is missing,
-    unsafe to fetch, too large, too slow, or not JSON."""
+def _fetch(
+    url: str, timeout: float, max_bytes: int, max_redirects: int, not_json: Any = None
+) -> Optional[Any]:
+    """Fetch JSON through the SSRF guard. None when the document is missing,
+    unsafe to fetch, too large or too slow; `not_json` when its body is not
+    strict JSON (see `parse_json`)."""
     from vouch.net import ssrf
 
     try:
-        return ssrf.fetch_json(
-            url, timeout=timeout, max_bytes=max_bytes, max_redirects=max_redirects
+        body = ssrf.fetch_bytes(
+            url,
+            timeout=timeout,
+            max_bytes=max_bytes,
+            max_redirects=max_redirects,
+            accept="application/json, application/did+json, application/ld+json",
         )
     except (ssrf.SSRFError, ssrf.FetchError):
         return None
+    value = parse_json(body)
+    return not_json if value is NOT_JSON else value
+
+
+def fetch_did_document(did: str, timeout: float = 5) -> Any:
+    """The document served for a did:web, fetched with no redirects, as in
+    did:web resolution: its JSON value, NOT_JSON when the body is not strict
+    JSON, or None when nothing could be fetched. `vouch grade` and the Agent
+    Trust Index read every did:web through this, as the web grader does."""
+    from vouch.did.web import did_web_to_url
+
+    try:
+        url = did_web_to_url(did)
+    except ValueError:
+        return None
+    return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0, not_json=NOT_JSON)
 
 
 def inspect_domain(
@@ -627,18 +1211,20 @@ def inspect_domain(
     signals and the agent cards found, so the Index can look for DIDs a card
     declares. `fetch` replaces the network for every document (tests).
     """
-    from vouch.did.web import DIDDocument, did_web_to_url
-    from vouch.crypto.multikey import algorithm_of
+    from vouch.did.web import did_web_to_url
 
     from vouch.net import ssrf
 
     now = now or datetime.now(timezone.utc)
+    # Host names are case-insensitive, so the DID is built from the lowercase
+    # host; a percent-escape (a port's %3A) keeps its uppercase form.
+    domain = re.sub(r"%[0-9a-f]{2}", lambda m: m.group(0).upper(), domain.lower())
     did = f"did:web:{domain}"
     if fetch is None:
 
         def doc_fetch(url: str) -> Any:
             # No redirects, as in did:web resolution.
-            return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0)
+            return _fetch(url, timeout, DID_DOCUMENT_MAX_BYTES, 0, not_json=NOT_JSON)
 
         def list_fetch(url: str) -> Any:
             return _fetch(url, timeout, STATUS_LIST_MAX_BYTES, ssrf.DEFAULT_MAX_REDIRECTS)
@@ -649,34 +1235,9 @@ def inspect_domain(
     else:
         doc_fetch = list_fetch = card_fetch = fetch
 
-    sig = empty_signals()
-    doc: Optional[Dict[str, Any]] = None
-    raw = doc_fetch(did_web_to_url(did))
-    if isinstance(raw, dict):
-        try:
-            parsed: Optional[DIDDocument] = DIDDocument.from_json(raw)
-        except (AttributeError, TypeError, ValueError):
-            parsed = None
-        if parsed is not None:
-            doc = raw
-            sig["has_did"] = True
-            sig["did"] = did
-            jwk = parsed.get_public_key_jwk()
-            multibase = parsed.get_public_key_multibase()
-            if isinstance(jwk, dict):
-                sig["has_verification_method"] = True
-                sig["method"] = f"did:web, {jwk.get('crv') or jwk.get('kty') or 'key'} (JWK)"
-            elif isinstance(multibase, str):
-                sig["has_verification_method"] = True
-                try:
-                    alg = algorithm_of(multibase)
-                except ValueError:
-                    alg = "key"
-                sig["method"] = f"did:web, {alg} (Multikey)"
-
+    document = doc_fetch(did_web_to_url(did))
     cards = [card_fetch(f"https://{domain}{path}") for path in CARD_PATHS]
-    sig.update(evidence_signals(did, doc, cards, list_fetch, now))
-    return sig, cards
+    return did_signals(did, document, cards, list_fetch, now), cards
 
 
 def resolve_signals(

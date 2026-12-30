@@ -141,6 +141,17 @@ const OCTET_STRING: u8 = 0x04;
 /// dates, the extensions and the signature algorithm. A certificate that a
 /// careful reader would refuse is refused here too.
 pub(crate) fn certificate(der: &[u8]) -> Option<Certificate> {
+    certificate_with(der, false)
+}
+
+/// Whether `der` is a certificate in strict DER, signed with any well-formed
+/// algorithm and holding a key of any kind, for a caller that has its own list
+/// of accepted ones and names what it refuses.
+pub(crate) fn well_formed(der: &[u8]) -> bool {
+    certificate_with(der, true).is_some()
+}
+
+fn certificate_with(der: &[u8], any_kind: bool) -> Option<Certificate> {
     let outer = only(der, SEQUENCE)?;
     let parts = elements(outer.content)?;
     let [tbs, algorithm, signature] = parts.as_slice() else {
@@ -149,7 +160,12 @@ pub(crate) fn certificate(der: &[u8]) -> Option<Certificate> {
     if tbs.tag != SEQUENCE || algorithm.tag != SEQUENCE || signature.tag != BIT_STRING {
         return None;
     }
-    if !signature_algorithm_ok(algorithm) {
+    let accepted = if any_kind {
+        algorithm_identifier(algorithm).is_some_and(|(oid, _)| oid_ok(oid))
+    } else {
+        signature_algorithm_ok(algorithm)
+    };
+    if !accepted {
         return None;
     }
     bit_string(signature)?;
@@ -202,7 +218,12 @@ pub(crate) fn certificate(der: &[u8]) -> Option<Certificate> {
     }
     Some(Certificate {
         serial: decimal(serial.content),
-        key: public_key(key_info)?,
+        key: match public_key(key_info) {
+            Some(key) => key,
+            // Only `well_formed` gets here, and it gives no key to anyone.
+            None if any_kind && any_key_info(key_info) => PublicKey::Rsa { bits: 0 },
+            None => return None,
+        },
     })
 }
 
@@ -259,7 +280,7 @@ fn signature_algorithm_ok(tlv: &Tlv<'_>) -> bool {
 /// The parameters of an RSASSA-PSS signature, in the one form for SHA-256,
 /// SHA-384 or SHA-512: that hash, MGF1 with the same hash, and a salt as long
 /// as the hash.
-fn pss_params_ok(params: &Tlv<'_>) -> bool {
+pub(crate) fn pss_params_ok(params: &Tlv<'_>) -> bool {
     fn tlv(tag: u8, content: &[u8]) -> Vec<u8> {
         let mut out = vec![tag, content.len() as u8];
         out.extend_from_slice(content);
@@ -354,13 +375,13 @@ fn text_ok(value: &Tlv<'_>) -> bool {
         0x1a => c.iter().all(|b| (0x20..0x7f).contains(b)),
         // UniversalString: UTF-32, big end first
         0x1c => {
-            c.len() % 4 == 0
+            c.len().is_multiple_of(4)
                 && c.chunks(4)
                     .all(|q| char::from_u32(u32::from_be_bytes([q[0], q[1], q[2], q[3]])).is_some())
         }
         // BMPString: UTF-16, big end first
         0x1e => {
-            c.len() % 2 == 0
+            c.len().is_multiple_of(2)
                 && char::decode_utf16(c.chunks(2).map(|p| u16::from_be_bytes([p[0], p[1]])))
                     .all(|r| r.is_ok())
         }
@@ -477,6 +498,15 @@ fn bit_string<'a>(tlv: &Tlv<'a>) -> Option<&'a [u8]> {
     }
 }
 
+/// A SubjectPublicKeyInfo of any kind: an algorithm and a whole number of bytes.
+fn any_key_info(info: &Tlv<'_>) -> bool {
+    info.tag == SEQUENCE
+        && matches!(elements(info.content).as_deref(), Some([algorithm, key])
+            if algorithm.tag == SEQUENCE
+                && algorithm_identifier(algorithm).is_some()
+                && bit_string(key).is_some())
+}
+
 fn public_key(info: &Tlv<'_>) -> Option<PublicKey> {
     if info.tag != SEQUENCE {
         return None;
@@ -568,6 +598,19 @@ pub(crate) fn fingerprint(der: &[u8]) -> String {
 ///
 /// Errors: the reason, in plain words.
 pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>, String> {
+    pem_certificates_with(text, |der| certificate(der).is_some())
+}
+
+/// [`pem_certificates`] for a caller with its own list of accepted algorithms:
+/// each certificate only has to be [`well_formed`].
+pub(crate) fn pem_certificates_any_kind(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>, String> {
+    pem_certificates_with(text, well_formed)
+}
+
+fn pem_certificates_with(
+    text: &[u8],
+    reads: fn(&[u8]) -> bool,
+) -> core::result::Result<Vec<Vec<u8>>, String> {
     use base64::{engine::general_purpose::STANDARD, Engine};
 
     const BEGIN: &[u8] = b"-----BEGIN ";
@@ -613,7 +656,7 @@ pub(crate) fn pem_certificates(text: &[u8]) -> core::result::Result<Vec<Vec<u8>>
         let der = STANDARD
             .decode(&body)
             .map_err(|_| String::from("a PEM block is not base64"))?;
-        if certificate(&der).is_none() {
+        if !reads(&der) {
             return Err("a PEM certificate cannot be read".into());
         }
         out.push(der);

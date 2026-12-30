@@ -388,7 +388,7 @@ fn policy_document(policy: &Path) -> core::result::Result<(Option<String>, Strin
 // ---------------------------------------------------------------------------
 
 /// The folder of the file a link leads to.
-fn folder_of(file: &Path) -> PathBuf {
+pub(crate) fn folder_of(file: &Path) -> PathBuf {
     parent_of(&real_path(file))
 }
 
@@ -399,7 +399,7 @@ fn parent_of(path: &Path) -> PathBuf {
 
 /// `os.path.realpath`: the path with every link followed, also when the end
 /// of it is not there.
-fn real_path(path: &Path) -> PathBuf {
+pub(crate) fn real_path(path: &Path) -> PathBuf {
     if let Ok(real) = path.canonicalize() {
         return real;
     }
@@ -468,7 +468,7 @@ fn lock_place() -> String {
 
 /// The locks on a folder, let go when this is dropped: the operating
 /// system's (`flock`, where there is one) and the lock file.
-struct Locked {
+pub(crate) struct Locked {
     #[allow(dead_code)]
     folder: Option<File>,
     file: Option<(PathBuf, String)>,
@@ -489,7 +489,7 @@ impl Drop for Locked {
 /// folder, as Python's `one_at_a_time` takes it, and then the lock file in
 /// it ([`LOCK_NAME`]), which Python and Node take too. Waits at most
 /// [`LOCK_SECONDS`].
-fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
+pub(crate) fn one_at_a_time(file: &Path) -> core::result::Result<Locked, String> {
     let folder = folder_of(file);
     let until = Instant::now() + Duration::from_secs(LOCK_SECONDS);
     let busy = || {
@@ -617,7 +617,7 @@ fn writable(folder: &Path) -> bool {
 /// is older than [`LOCK_STALE`]. Never one younger than [`LOCK_MIN_AGE`].
 /// It is renamed first; when what was renamed is not what was judged, it is
 /// put back and this waits. Whether the lock may be tried again at once.
-fn clear_if_left_behind(lock: &Path) -> bool {
+pub(crate) fn clear_if_left_behind(lock: &Path) -> bool {
     let info = match fs::symlink_metadata(lock) {
         Ok(info) => info,
         Err(e) if e.kind() == ErrorKind::NotFound => return true, // gone already
@@ -641,7 +641,10 @@ fn clear_if_left_behind(lock: &Path) -> bool {
         return false;
     }
     let hex: String = random.iter().map(|b| format!("{b:02x}")).collect();
-    let aside = lock.with_file_name(format!("{LOCK_NAME}.{hex}.stale"));
+    let name = lock
+        .file_name()
+        .map_or_else(|| LOCK_NAME.into(), |n| n.to_string_lossy().into_owned());
+    let aside = lock.with_file_name(format!("{name}.{hex}.stale"));
     match fs::rename(lock, &aside) {
         Ok(()) => {}
         Err(e) if e.kind() == ErrorKind::NotFound => return true, // moved first

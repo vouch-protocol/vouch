@@ -410,3 +410,37 @@ pub fn sign_tools<'a>(
         })
         .collect()
 }
+
+/// Why [`call_resource`] could not make a resource.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CallResourceError(String);
+
+impl fmt::Display for CallResourceError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CallResourceError {}
+
+/// What a call with these arguments must name as its resource, so the sending
+/// side signs the same text a guard checks.
+///
+/// `arguments_json` is the call's arguments as a JSON object. An argument named
+/// `credential` is left out. Without a `template` the resource is the canonical
+/// text of all of them. With one, such as `reports/{path}`, it is the template
+/// filled from them.
+///
+/// ```
+/// use vouch_core::sdk::call_resource;
+///
+/// assert_eq!(call_resource(r#"{"to":"bob","amount":10}"#, None).unwrap(), r#"{"amount":10,"to":"bob"}"#);
+/// assert_eq!(call_resource(r#"{"path":"q3"}"#, Some("reports/{path}")).unwrap(), "reports/q3");
+/// assert!(call_resource(r#"{"path":"../secrets"}"#, Some("reports/{path}")).is_err());
+/// ```
+pub fn call_resource(
+    arguments_json: &str,
+    template: Option<&str>,
+) -> Result<String, CallResourceError> {
+    crate::call_text::resource_of_call(arguments_json, template).map_err(CallResourceError)
+}

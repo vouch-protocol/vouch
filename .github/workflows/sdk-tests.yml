@@ -38,7 +38,8 @@ concurrency:
 
 jobs:
   # On a pull request, each SDK job runs only when the SDK, the Rust core, the
-  # shared vectors or something its tests read has changed. On main every job runs.
+  # shared vectors or something its tests read has changed. On main every job
+  # runs, except the macOS Swift job, which checks what changed there too.
   changes:
     name: What changed
     runs-on: ubuntu-latest
@@ -54,7 +55,7 @@ jobs:
       wasm: ${{ steps.changed.outputs.wasm }}
       c: ${{ steps.changed.outputs.c }}
       dotnet: ${{ steps.changed.outputs.dotnet }}
-      swift: ${{ steps.changed.outputs.swift }}
+      swift: ${{ steps.changed-macos.outputs.swift }}
       jvm: ${{ steps.changed.outputs.jvm }}
     steps:
       - uses: actions/checkout@v7
@@ -74,8 +75,16 @@ jobs:
             wasm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))' \
             c='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/cpp/)' \
             dotnet='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/dotnet/|sdks/cpp/include/)' \
-            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/workflows/sdk-tests\.yml)' \
             jvm='^(core/|test-vectors/|\.github/(workflows/sdk-tests\.yml|actions/|scripts/))|^(sdks/jvm/)'
+      # The Swift job runs on macOS, and few macOS runners can run at once, so
+      # it checks what changed on pushes to main too, not only on pull requests.
+      - id: changed-macos
+        env:
+          CHANGED_ON_PUSH: "1"
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: |
+          bash .github/scripts/changed.sh \
+            swift='^(core/(vouch-core|uniffi)/|sdks/swift/|test-vectors/|\.github/(workflows/sdk-tests\.yml|scripts/changed\.sh))'
 
   go:
     name: Go SDK
@@ -133,6 +142,25 @@ jobs:
         run: cargo build --manifest-path core/uniffi/Cargo.toml
       - name: Build the WebAssembly facade
         run: cargo build --manifest-path core/wasm/Cargo.toml --target wasm32-unknown-unknown
+
+  rust-windows:
+    name: Rust core on Windows
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: rust-windows
+          path: |
+            core/vouch-core/target
+      # Who may read or change a file is read from Windows itself. These are the
+      # limit file, the saved key file, their access list checks and the
+      # limits kept in the limit file.
+      - name: Test the limit file and the key file on Windows
+        run: cargo test --manifest-path core/vouch-core/Cargo.toml --features sdk --lib -- limit windows_acl identity_store sdk::budget sdk::reputation sdk::pacing
 
   microcontrollers:
     name: Rust core without std (microcontrollers)
@@ -232,6 +260,9 @@ jobs:
           # registry has. The change to package.json stays in this checkout.
           npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
           npm install --legacy-peer-deps
+          # Lint: catches a promise that is never awaited, code that is never
+          # used, and other common mistakes (eslint.config.js has the rules).
+          npm run lint
           # Type-check the AgentIdentity test: the two names are one type, and
           # neither can call the private constructor. Vitest runs tests
           # without checking types, so this is the step that would catch it.
@@ -239,6 +270,47 @@ jobs:
           # The tests take about two minutes. If they are still running after
           # twelve, the log names the test each process is in, and the step fails.
           ../../scripts/watch_tests.sh npm test
+
+  typescript-windows:
+    name: TypeScript job counter on Windows
+    needs: changes
+    if: needs.changes.outputs.typescript == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: ./.github/actions/cargo-cache
+        with:
+          name: ts-windows
+          path: |
+            core/wasm/target
+            ~/.cargo/bin/wasm-pack.exe
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+      - name: Install wasm-pack (pinned, from crates.io with its lockfile)
+        run: cargo install wasm-pack --locked --version 0.13.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: |
+            packages/sdk-ts/package-lock.json
+      - name: Build the WASM core
+        working-directory: core/wasm
+        shell: bash
+        run: bash build-npm.sh
+      # On Windows the job counter folder is made and checked through its
+      # access list, which Windows PowerShell reads and the core judges.
+      - name: Test the job counter folder on Windows
+        working-directory: packages/sdk-ts
+        shell: bash
+        run: |
+          npm pkg set 'dependencies.@vouch-protocol-official/core-wasm=file:../../core/wasm/pkg'
+          npm install --legacy-peer-deps
+          npx vitest run tests/job-file.test.ts
 
   vouch-mcp-ts:
     name: MCP server wrapper (TypeScript)

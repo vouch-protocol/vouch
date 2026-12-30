@@ -43,7 +43,8 @@ def _vouch(home: Path, *args: str, cwd: Path = None) -> subprocess.CompletedProc
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith("VOUCH_") and key not in ("PYTHONPATH", "HOME")
+        if not (key.startswith("VOUCH_") and key != "VOUCH_VAULT")
+        and key not in ("PYTHONPATH", "HOME")
     }
     env.update(
         HOME=str(home),
@@ -377,7 +378,9 @@ def test_init_webvh_beside_another_identity_says_to_name_it(home):
         if line and not line.startswith("    "):
             break
         code.append(line[4:])
-    env = {k: v for k, v in os.environ.items() if not k.startswith("VOUCH_")}
+    env = {
+        k: v for k, v in os.environ.items() if not (k.startswith("VOUCH_") and k != "VOUCH_VAULT")
+    }
     env.update(HOME=str(home), PYTHONPATH=str(ROOT), VOUCH_DID=did)
     ran = subprocess.run(
         [sys.executable, "-c", "\n".join(code)],

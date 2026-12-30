@@ -81,6 +81,70 @@ pub(crate) fn py_str(v: Option<&Value>) -> String {
     }
 }
 
+/// Python's `int()` of a JSON value: a boolean is 0 or 1, a float is cut
+/// toward zero, and text holds ASCII digits with single underscores between.
+pub(crate) fn py_int(value: &Value) -> Result<i128> {
+    let bad = || crate::rule_request::refused("not a whole number");
+    match value {
+        Value::Bool(b) => Ok(i128::from(*b)),
+        Value::Number(n) => n
+            .as_i64()
+            .map(i128::from)
+            .or_else(|| n.as_u64().map(i128::from))
+            // `as` stops at the ends of i128, which no count here reaches.
+            .or_else(|| n.as_f64().map(|f| f as i128))
+            .ok_or_else(bad),
+        Value::String(text) => {
+            let text = text.trim_matches(py_isspace);
+            let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
+            let well_formed = digits.len() <= 4300
+                && digits
+                    .split('_')
+                    .all(|run| !run.is_empty() && run.bytes().all(|b| b.is_ascii_digit()));
+            if !well_formed {
+                return Err(bad());
+            }
+            let size = digits
+                .bytes()
+                .filter(u8::is_ascii_digit)
+                .fold(0i128, |n, d| {
+                    n.saturating_mul(10).saturating_add(i128::from(d - b'0'))
+                });
+            Ok(if text.starts_with('-') { -size } else { size })
+        }
+        _ => Err(bad()),
+    }
+}
+
+/// A whole number as a signed record holds it: 64 bits, signed or not.
+pub(crate) fn whole_number(number: i128) -> Result<Value> {
+    i64::try_from(number)
+        .map(Value::from)
+        .or_else(|_| u64::try_from(number).map(Value::from))
+        .map_err(|_| crate::rule_request::refused("a whole number is outside the 64-bit range"))
+}
+
+/// Python's `float()` of a JSON value: a number, a boolean, or text that
+/// spells one (an underscore only between two digits). `inf` and `nan` read
+/// as they do in Python; a caller that needs a finite number checks.
+pub(crate) fn py_float(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(n) => n.as_f64(),
+        Value::Bool(b) => Some(f64::from(u8::from(*b))),
+        Value::String(text) => {
+            let text = text.trim_matches(py_isspace);
+            let bytes = text.as_bytes();
+            let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
+            let placed = bytes
+                .iter()
+                .enumerate()
+                .all(|(at, byte)| *byte != b'_' || (at > 0 && digit(at - 1) && digit(at + 1)));
+            placed.then(|| text.replace('_', "").parse().ok())?
+        }
+        _ => None,
+    }
+}
+
 /// A member that must be text.
 pub(crate) fn text_member<'a>(obj: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
     obj.get(name)

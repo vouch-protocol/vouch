@@ -80,6 +80,16 @@ that code too, when it stops such a call before it is sent.
 | `malformed_delegation` | The chain, or a grant in it, does not have the right shape. For example, a grant that does not say whom it is for. |
 | `delegation_chain_required` | The server needs a chain of grants, and the call came without one. |
 | `nonce_replay` | The credential was already accepted once, and each credential works only once. |
+| `job_outside` | The call is not on the job card the owner approved. |
+| `job_full` | A limited line of the job card has used up its number, for the whole family of agents. |
+| `job_ask` | The job card says this action needs the owner's yes first. |
+| `job_arguments_mismatch` | The call's arguments are not the ones its credential signed. |
+| `job_no_card` | The call names a job, and no job card is in its chain. |
+| `job_card_misplaced` | A job card sits somewhere other than the first grant of the chain. |
+| `job_wrong_store` | The server counts the job in another place than the one the card names. |
+| `job_store_unavailable` | The job's counter could not be read or written. |
+| `job_stopped` | The owner stopped the job. |
+| `job_already_used` | This signed call was counted once already. |
 
 Where you find the code:
 
@@ -488,15 +498,17 @@ tool's `credential` argument instead.
 names a signing key. It takes:
 
 - a key file path
-- `keyring:<did>`
 - `kms:aws:<key>` or `kms:gcp:<key version>`
 - the key inline
 - `ephemeral` (a throwaway key, never a silent fallback)
 
 With it unset, the keystore folder `$VOUCH_DIR/keys` (default `~/.vouch/keys`,
 written by `vouch init`) is used, and `VOUCH_DID` picks the identity.
-`vouch init --env` prints the two `export` lines. A locked key opens with
-`VOUCH_KEY_PASSPHRASE`.
+`vouch init --env` prints the two `export` lines. A key saved with a passphrase
+opens with `VOUCH_KEY_PASSPHRASE`. A key whose lock is in the OS vault needs
+nothing: if the vault is locked (a locked desktop keyring, say), unlock it and
+try again. A file copied from another computer or user cannot be opened, since
+its lock stayed behind.
 
 **Older settings.** If a service stops at start naming an older setting
 (`VOUCH_PRIVATE_KEY`, `VOUCH_ED25519_SEED`, `VOUCH_KEYSTORE` and similar),
