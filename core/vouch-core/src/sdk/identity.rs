@@ -53,6 +53,10 @@ pub struct AgentIdentity {
     /// Other issuers this one accepts, and their Ed25519 keys.
     trusted: BTreeMap<String, Vec<u8>>,
     store: Arc<dyn ReplayStore>,
+    /// The grant chain this identity works under (root first), when it was
+    /// made by [`AgentIdentity::helper`] or as a replica, or was given its
+    /// job card once.
+    pub(super) held: std::sync::Mutex<Option<Value>>,
 }
 
 /// A function that signs for a key that never enters this program: it gets
@@ -335,6 +339,7 @@ impl AgentIdentity {
             default_expiry_seconds: DEFAULT_VALID_SECONDS,
             trusted: BTreeMap::new(),
             store: default_replay_store(),
+            held: std::sync::Mutex::new(None),
         }
     }
 
@@ -548,7 +553,9 @@ impl AgentIdentity {
         match &self.key {
             Key::Here(key) => {
                 let copy = Ed25519KeyPair::from_seed_slice(&key.seed())?;
-                Ok(Arc::new(move |message: &[u8]| Ok(copy.sign(message).to_vec())))
+                Ok(Arc::new(move |message: &[u8]| {
+                    Ok(copy.sign(message).to_vec())
+                }))
             }
             Key::Elsewhere { sign, .. } => Ok(sign.clone()),
         }
@@ -825,6 +832,20 @@ impl AgentIdentity {
 }
 
 /// Shows the DID, and never the key.
+impl AgentIdentity {
+    /// The chain this identity holds, root first, or None.
+    pub(super) fn held(&self) -> Option<Value> {
+        self.held.lock().map(|h| h.clone()).unwrap_or(None)
+    }
+
+    /// Hold `chain` (root first) from now on.
+    pub(super) fn hold(&self, chain: Value) {
+        if let Ok(mut held) = self.held.lock() {
+            *held = Some(chain);
+        }
+    }
+}
+
 impl std::fmt::Debug for AgentIdentity {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("AgentIdentity")

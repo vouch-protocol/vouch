@@ -483,10 +483,7 @@ pub(crate) fn tool_call_json(request: &Value) -> Result<Value> {
     if let Some(live_pass) = meta.get(LIVE_PASS_META_KEY).filter(|v| !v.is_null()) {
         call.insert("livePass".into(), live_pass.clone());
     }
-    if let Some(proof) = meta
-        .get(SESSION_PROOF_META_KEY)
-        .filter(|v| !v.is_null())
-    {
+    if let Some(proof) = meta.get(SESSION_PROOF_META_KEY).filter(|v| !v.is_null()) {
         call.insert("sessionProof".into(), proof.clone());
     }
     // The call answers a question the tool asked.

@@ -9368,7 +9368,7 @@ that code too, when it stops such a call before it is sent.
 | `job_pass_stale` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
 | `job_session_proof_missing` | The call came without a proof by the session key its job pass names. |
 | `job_session_proof_invalid` | The session proof is not by the pass's session key, is for another call, or is too old. |
-| `job_paused` | The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working. |
+| `job_paused` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
 | `job_frozen` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
 
 **Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: `countedAt: {"vitals": "<DID>"}`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
@@ -9378,6 +9378,14 @@ that code too, when it stops such a call before it is sent.
 **When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once, or a heartbeat chain that breaks. The counter then refuses every job pass that agent holds, old ones too, and every guard refuses its calls as `job_frozen`. Only the job's owner can lift it: `vouch job unfreeze <agent DID> --vitals <URL> --card <card file>`. An agent that stops with `stop_heartbeats()` and starts again keeps getting job passes.
 
 **Pause one helper, and the rest keep working.** `vouch job pause <helper DID> --vitals <URL> --card <card file>` refuses its calls, and those of every helper it made, as `job_paused`. `vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>` lets it go on. `vouch job watch <card file>` shows who is paused. A paused agent heartbeats again every 5 seconds, so when you let it go on, it works again within seconds.
+
+**What a job card does not cover.** Vouch Protocol checks each call that reaches a guard against the limits you set. It does not check these:
+
+- **Bad work inside the limits.** If the card allows an email to Asha, a badly written email to Asha is allowed too.
+- **Any route without a guard.** A tool, a file or a network path with no guard in front of it is not checked at all.
+- **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
+- **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
+- **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
 
 Where you find the code:
 
@@ -14091,7 +14099,24 @@ guard = Guard(rules)
 
 `Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
 
-### Session Live passes (Heartbeat Protocol)
+### Job cards in a few lines
+
+A job card is the one grant an owner signs for a whole job (`vouch job`, or `owner.job_card(...)`). Under it, a lead makes helpers and each one signs calls in one line:
+
+```python
+helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)   # on the tool's server
+```
+
+- `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
+- `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
+- `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.
+- `vouch job` lists what waits for the owner short: one entry per card line, whoever asked, such as "look_up_customer: 80 calls from 20 agents wait for you, because its limit of 20 is reached." Under it comes each agent that asked there, how many times, and its `vouch job approve N`. Lines that ask first come first.
+- A copy of an agent (`issue_replica_identity`) comes back as an `AgentIdentity`. Under a job card it may make helpers too, never another copy. Without a card it hands nothing on.
+- The same names are in every language, in its own style (`helper`, `signCall`, `checkCall` in TypeScript; `Helper`, `SignCall`, `CheckCall` in Go and .NET).
+
+## Session Live passes (Heartbeat Protocol)
 
 A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops. This applies where the guard requires a live pass.
 

@@ -1057,7 +1057,23 @@ guard_options.job_store = store;
 vouch::Guard guard(vouch::Policy::load("vouch-policy.json"), guard_options);
 ```
 
-The agent signs each call under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and the guard gets the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
+Helpers and calls take one line each. The agent makes a helper for exactly the tools it needs, the helper signs a call, and the tool's server checks it:
+
+```cpp
+vouch::HelperOptions under;
+under.parent_credential = card;  // only once, and only when VOUCH_GRANT does not name the card
+vouch::AgentIdentity helper = agent.helper({"crm_lookup"}, under);
+std::string request = helper.sign_call("crm_lookup", R"({"customer_id": "C1"})");
+
+vouch::Decision decision = guard.check_call(request);  // never throws
+// On a yes, run the tool with exactly the request's "arguments".
+```
+
+Give the card once: after `helper` or `sign_call` worked with `parent_credential`, the agent keeps the card, and later calls need none. A helper is made only under a job card. When the server needs a live session, pass the live pass with the call: `vouch::CheckCallOptions with; with.live_pass = pass_json; guard.check_call(request, with);`. For a card counted at a vitals service, that is the job pass, with the session proof in `with.session_proof`.
+
+A helper remembers its whole chain, so its own `sign`, `sign_call` and `helper` need no parent credential, and a helper of a helper counts against the same card. A helper may do only what its maker may. A call that is off the card, or outside the helper's grant, is not signed: the error says which tools it may use. A copy of an agent (`issue_replica`) gives back the copy as a `vouch::AgentIdentity` with its grant, `auto [copy, grant] = agent.issue_replica("read", "crm", "customers");`, and the copy remembers its grant too.
+
+You can also sign each call yourself under the card, for the resource `vouch::job::call_resource(card_id, arguments_json)`, and give the guard the arguments as `Call::arguments`. A call that needs your yes waits as a request: sign it with `owner.sign_job_approval(card, request)` and hand it to `store->approve`. `owner.sign_job_stop(card)` signs a stop of that card, for `store->stop`. With no `options.store`, `job_card` counts in a new folder under `~/.vouch/jobs` and keeps the card there, and a guard with no job store counts in the folder the card names. Without that folder, every call under the card is refused.
 
 A card counted at a vitals service needs two things with each call: that card's job pass (`Call::live_pass`) and a session proof (`Call::session_proof`), made with `vouch::job::session_proof(signed_call, session_seed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `vouch::job::SESSION_PROOF_META_KEY`. `session_key_of`, `session_proof_problem` and `job_pass_context`, all in `vouch::job`, help the service and the caller check them.
 

@@ -113,9 +113,8 @@
       },
       "also": [
         "vouch.delegation.replica.*", "VouchAgent.IssueReplica", "VouchAgent.issueReplica",
-        "VouchAgent.issueReplica(action:target:resource:options:)", "Replica", "Replica.grant",
-        "Replica.identity", "ReplicaOptions", "ReplicaOptions.credentialStatus",
-        "ReplicaOptions.replica", "ReplicaOptions.validSeconds"
+        "VouchAgent.issueReplica(action:target:resource:options:)", "ReplicaOptions",
+        "ReplicaOptions.credentialStatus", "ReplicaOptions.replica", "ReplicaOptions.validSeconds"
       ]
     },
     {
@@ -1695,7 +1694,36 @@
         "HeartbeatVitals.job_session", "HeartbeatVitals.unfreeze_job_passes",
         "Job.passContext(_:)", "Job.sessionKeyOf(_:)", "Job.sessionProof(_:sessionSeed:created:)",
         "Job.sessionProofProblem(_:call:sessionKey:now:)", "AgentIdentity.session_proof",
-        "Agent.session_proof", "AgentIdentity.job_pass", "Agent.job_pass"
+        "Agent.session_proof", "AgentIdentity.job_pass", "Agent.job_pass", "jobPassContext",
+        "sessionKeyOf", "sessionProof", "sessionProofProblem", "Job.PassContext",
+        "Job.SessionKeyOf", "Job.SessionProof", "Job.SessionProofProblem", "Call.sessionProof",
+        "Job.passContext", "Job.sessionKeyOf", "Job.sessionProof", "Job.sessionProofProblem",
+        "GuardOptions::job_store", "MemoryJobStore::new", "MemoryJobStore::with_id"
+      ]
+    },
+    {
+      "id": "job.calls",
+      "what": "Under a job card, make a helper for a few of the card's tools in one line, sign one tool call in one line, and check that call at the tool's server in one line.",
+      "names": {
+        "python": "vouch.agent.AgentIdentity.helper",
+        "typescript": "AgentIdentity.helper",
+        "go": "signer.AgentIdentity.Helper",
+        "rust": "sdk::AgentIdentity::helper",
+        "cpp": "vouch::AgentIdentity::helper",
+        "dotnet": "AgentIdentity.Helper",
+        "java": "AgentIdentity.helper",
+        "swift": "AgentIdentity.helper(_:options:)"
+      },
+      "also": [
+        "Agent.helper", "Agent.signCall", "AgentIdentity.signCall", "Guard.checkCall",
+        "VouchAgent.helper", "VouchAgent.signCall", "HelperOptions*", "SignCallOptions*",
+        "VouchAgent.HelperOptions*", "VouchAgent.SignCallOptions*",
+        "VouchAgent.signCall(_:arguments:options:)", "Guard.checkCall(_:)",
+        "Guard.CheckCallOptions", "Guard.CheckCallOptions.amount",
+        "Guard.CheckCallOptions.consume", "Guard.CheckCallOptions.livePass",
+        "Guard.CheckCallOptions.peerSpiffeId", "Guard.CheckCallOptions.sessionProof",
+        "Guard.CheckCallOptions.spiffeBinding", "Guard.CheckCallOptions.peerCertificate",
+        "Guard.CheckCallOptions.target", "Guard.CheckCallOptions.tier"
       ]
     },
     {

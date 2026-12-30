@@ -32,7 +32,9 @@ type jobFamily struct {
 	guard        *signer.Guard
 }
 
-func newJobFamily(t *testing.T, prompt string, withStore bool) jobFamily {
+// newJobFamily is an owner, an agent, a card and a guard that counts it. Each
+// extra map adds its members to the guard's policy.
+func newJobFamily(t *testing.T, prompt string, withStore bool, extra ...map[string]any) jobFamily {
 	t.Helper()
 	owner, err := signer.NewAgentIdentity("")
 	if err != nil {
@@ -66,6 +68,11 @@ func newJobFamily(t *testing.T, prompt string, withStore bool) jobFamily {
 	doc := map[string]any{
 		"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
 		"trust": map[string]any{"roots": []any{owner.DID()}},
+	}
+	for _, more := range extra {
+		for name, value := range more {
+			doc[name] = value
+		}
 	}
 	guard, err := loadPolicy(t, doc).Guard(opts...)
 	if err != nil {

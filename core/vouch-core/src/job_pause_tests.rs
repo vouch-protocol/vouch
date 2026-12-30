@@ -224,7 +224,8 @@ fn check(card: &str, chain: &[&str]) -> Value {
 #[test]
 fn a_pause_covers_the_agent_and_every_helper_under_it_only() {
     let pauses = vec![json!({"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card"})];
-    let covered = |chain: &[&str]| covering(&pauses, &check("sha256:card", chain)).is_some();
+    let covered =
+        |chain: &[&str]| covering(&pauses, &check("sha256:card", chain), &json!({})).is_some();
     assert!(
         covered(&["did:key:lead", "did:key:h1"]),
         "the paused helper"
@@ -248,7 +249,8 @@ fn a_pause_covers_the_agent_and_every_helper_under_it_only() {
     // Another card's calls are not covered, even by the same agent.
     assert!(covering(
         &pauses,
-        &check("sha256:other", &["did:key:lead", "did:key:h1"])
+        &check("sha256:other", &["did:key:lead", "did:key:h1"]),
+        &json!({})
     )
     .is_none());
     // The rule: the pause highest in the chain is named.
@@ -259,7 +261,10 @@ fn a_pause_covers_the_agent_and_every_helper_under_it_only() {
     let said = covers_json(&json!({"fn": "job.pauseCovers", "pauses": two,
         "check": check("sha256:card", &["did:key:lead", "did:key:h1", "did:key:h1a"])}))
     .unwrap();
-    assert_eq!(said, json!({"pause": PAUSE, "did": "did:key:h1"}));
+    assert_eq!(
+        said,
+        json!({"pause": PAUSE, "did": "did:key:h1", "reach": "below"})
+    );
     let none = covers_json(&json!({"fn": "job.pauseCovers", "pauses": [],
         "check": check("sha256:card", &["did:key:lead"])}))
     .unwrap();
@@ -275,8 +280,9 @@ fn a_pause_covers_the_agent_and_every_helper_under_it_only() {
 fn a_rules_pause_reaches_its_agent_alone_and_a_family_pause_reaches_every_call() {
     let one =
         vec![json!({"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card", "reach": "self"})];
-    let covered =
-        |pauses: &[Value], chain: &[&str]| covering(pauses, &check("sha256:card", chain)).is_some();
+    let covered = |pauses: &[Value], chain: &[&str]| {
+        covering(pauses, &check("sha256:card", chain), &json!({})).is_some()
+    };
     assert!(
         covered(&one, &["did:key:lead", "did:key:h1"]),
         "the agent the rule paused"
@@ -306,11 +312,73 @@ fn a_rules_pause_reaches_its_agent_alone_and_a_family_pause_reaches_every_call()
     ] {
         assert!(covered(&family, chain), "{chain:?}");
     }
-    assert!(covering(&family, &check("sha256:other", &["did:key:lead"])).is_none());
+    assert!(covering(
+        &family,
+        &check("sha256:other", &["did:key:lead"]),
+        &json!({})
+    )
+    .is_none());
     // Reach is one of three words.
     assert!(covers_json(&json!({"fn": "job.pauseCovers",
         "pauses": [{"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card", "reach": "all"}],
         "check": check("sha256:card", &["did:key:lead"])}))
+    .is_err());
+}
+
+#[test]
+fn a_rules_pause_covers_a_helper_first_seen_after_it_and_not_one_from_before() {
+    let pauses = vec![
+        json!({"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card",
+                             "reach": "self", "since": "2026-12-30T10:00:00Z"}),
+    ];
+    let covered = |chain: &[&str], seen: Value| {
+        covering(&pauses, &check("sha256:card", chain), &seen).is_some()
+    };
+    let chain = ["did:key:lead", "did:key:h1", "did:key:h1a"];
+    // Made before the pause: it did nothing wrong, and keeps working.
+    assert!(!covered(
+        &chain,
+        json!({"did:key:h1a": "2026-12-30T09:59:59Z"})
+    ));
+    // To the millisecond.
+    assert!(!covered(
+        &chain,
+        json!({"did:key:h1a": "2026-12-30T09:59:59.999Z"})
+    ));
+    assert!(covered(
+        &chain,
+        json!({"did:key:h1a": "2026-12-30T10:00:00.001Z"})
+    ));
+    // First seen at or after the pause, or never seen: a way round it.
+    assert!(covered(
+        &chain,
+        json!({"did:key:h1a": "2026-12-30T10:00:00Z"})
+    ));
+    assert!(covered(&chain, json!({})));
+    // A helper made later by a helper from before: still below the pause.
+    let deeper = ["did:key:lead", "did:key:h1", "did:key:h1a", "did:key:h1a1"];
+    assert!(covered(
+        &deeper,
+        json!({"did:key:h1a": "2026-12-30T09:00:00Z"})
+    ));
+    // Never above or beside the paused agent.
+    assert!(!covered(&["did:key:lead"], json!({})));
+    assert!(!covered(&["did:key:lead", "did:key:h2"], json!({})));
+    // The answer says how far the pause reaches; a bad time is refused.
+    let said = covers_json(&json!({"fn": "job.pauseCovers", "pauses": pauses,
+        "check": check("sha256:card", &chain), "seen": {}}))
+    .unwrap();
+    assert_eq!(
+        said,
+        json!({"pause": PAUSE, "did": "did:key:h1", "reach": "self"})
+    );
+    let bad = json!([{"pause": PAUSE, "did": "did:key:h1", "card": "sha256:card",
+                      "reach": "self", "since": "yesterday"}]);
+    assert!(covers_json(&json!({"fn": "job.pauseCovers", "pauses": bad,
+        "check": check("sha256:card", &chain)}))
+    .is_err());
+    assert!(covers_json(&json!({"fn": "job.pauseCovers", "pauses": [],
+        "check": check("sha256:card", &chain), "seen": {"did:key:h1a": 5}}))
     .is_err());
 }
 

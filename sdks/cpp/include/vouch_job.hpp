@@ -60,6 +60,7 @@ inline Json ask(const char* fn, Json request) {
   char* err = nullptr;
   char* answer = vouch_job_rules(text.c_str(), &err);
   std::fill(text.begin(), text.end(), '\0');
+  request.wipe();
   return Json::parse(vouch::detail::take(answer, err));
 }
 

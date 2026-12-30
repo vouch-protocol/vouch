@@ -157,6 +157,10 @@ class _Taken(JobStore):
         # member is written there too, so it outlives a restart.
         self._families: Dict[str, set] = {}
         self._parents: Dict[str, Dict[str, set]] = {}
+        # When this vitals service first saw each member under each card, by
+        # its own clock: card digest to DID to time. A rule's pause also
+        # covers a helper below the paused agent first seen after it.
+        self._seen: Dict[str, Dict[str, str]] = {}
         self._family_size = 0
         self._families_lock = threading.Lock()
         self._families_log: Any = None
@@ -177,8 +181,9 @@ class _Taken(JobStore):
         for n, held in enumerate(entries, 1):
             members = held.get("members")
             if (
-                set(held) != {"card", "members"}
+                set(held) != {"card", "members", "at"}
                 or not isinstance(held["card"], str)
+                or not isinstance(held["at"], str)
                 or not isinstance(members, list)
                 or not all(
                     isinstance(m, list)
@@ -189,13 +194,15 @@ class _Taken(JobStore):
                 )
             ):
                 raise ValueError(f"{path} line {n} is not a family member")
-            self._add_members(held["card"], {(m[0], m[1]) for m in members})
+            self._add_members(held["card"], {(m[0], m[1]) for m in members}, held["at"])
 
-    def _add_members(self, digest: str, pairs: set) -> set:
-        """Note ``(did, parent)`` pairs under a card; the new ones. Call with
-        the lock held, or before the counter answers."""
+    def _add_members(self, digest: str, pairs: set, at: str) -> set:
+        """Note ``(did, parent)`` pairs under a card, seen at ``at`` (this
+        vitals service's time); the new ones. Call with the lock held, or
+        before the counter answers."""
         known = self._families.setdefault(digest, set())
         parents = self._parents.setdefault(digest, {})
+        seen = self._seen.setdefault(digest, {})
         new = set()
         for did, parent in sorted(pairs, key=lambda p: (p[0], p[1] or "")):
             if parent in parents.get(did, ()):
@@ -203,17 +210,18 @@ class _Taken(JobStore):
             if self._family_size >= MAX_FAMILY_NOTED:
                 break
             known.add(did)
+            seen.setdefault(did, at)
             parents.setdefault(did, set()).add(parent)
             self._family_size += 1
             new.add((did, parent))
         return new
 
-    def _write_members(self, digest: str, pairs: set) -> None:
+    def _write_members(self, digest: str, pairs: set, at: str) -> None:
         if self._families_log is None or not pairs:
             return
         try:
             members = sorted([did, parent] for did, parent in pairs)
-            self._families_log.append({"card": digest, "members": members})
+            self._families_log.append({"card": digest, "members": members, "at": at})
         except OSError as e:
             logger.warning("vouch vitals: a job family member could not be saved (%s)", e)
 
@@ -229,8 +237,17 @@ class _Taken(JobStore):
         caller = checked.get("caller")
         if isinstance(caller, str) and not any(d == caller for d, _ in pairs):
             pairs.add((caller, None))
+        self.note_members(digest, pairs)
+
+    def note_members(self, digest: str, pairs: set) -> None:
+        """Note ``(did, parent)`` pairs under the card, seen now by this
+        vitals service's clock: from a checked call, or from a reported try
+        whose signed chain was checked again here."""
+        from vouch.servers.vitals.pauses import _now
+
+        at = _now()
         with self._families_lock:
-            self._write_members(digest, self._add_members(digest, pairs))
+            self._write_members(digest, self._add_members(digest, set(pairs), at), at)
 
     def above(self, digest: str, did: str) -> set:
         """``did`` and every agent above it under the card, as noted here."""
@@ -245,12 +262,34 @@ class _Taken(JobStore):
                         todo.append(parent)
             return seen
 
-    def paused_under(self, digest: str, did: str) -> bool:
+    def seen_at(self, digest: str, did: str) -> Optional[str]:
+        """When this vitals service first saw ``did`` under the card, or None."""
+        with self._families_lock:
+            return self._seen.get(digest, {}).get(did)
+
+    def paused_under(self, digest: str, did: str, chain: Sequence[str] = ()) -> bool:
         """True when a pause under the card reaches ``did``: its own, an
-        owner's pause of an agent above it, or a pause of the whole family."""
+        owner's pause of an agent above it, a rule's pause of an agent above
+        it from before ``did`` was first seen here, or a pause of the whole
+        family. ``chain``: more agents above ``did``, from its signed call."""
         if self.pauses is None:
             return False
-        return self.pauses.reaches(digest, did, self.above(digest, did))
+        above = self.above(digest, did) | set(chain)
+        return self.pauses.reaches(digest, did, above, self.seen_at(digest, did))
+
+    def branch_of(self, digest: str, did: str) -> str:
+        """The agent right below the lead that ``did`` works under: ``did``
+        itself when it is the lead, works right below it, or none is noted."""
+        lead = self.lead_of(digest, did)
+        if lead == did:
+            return did
+        mine = self.above(digest, did)
+        with self._families_lock:
+            parents = {k: set(v) for k, v in self._parents.get(digest, {}).items()}
+        for member in sorted(mine):
+            if member != lead and lead in parents.get(member, ()):
+                return member
+        return did
 
     def lead_of(self, digest: str, did: str) -> str:
         """The agent at the top of ``did``'s family under the card, as noted
@@ -284,12 +323,21 @@ class _Taken(JobStore):
         """``{answer: "paused"}`` when a pause covers the call: the caller or
         an agent in its signed chain is paused under its card. Nothing is
         taken for it. A stop says stopped first."""
-        if self.pauses is None or self.pauses.covering(checked) is None:
+        if self.pauses is None:
             return None
-        stop = {"cardDigest": checked.get("cardDigest"), "cardStore": self.store_id}
+        caller, digest = checked.get("caller"), checked.get("cardDigest")
+        seen: Dict[str, str] = {}
+        if isinstance(caller, str) and isinstance(digest, str):
+            first = self.seen_at(digest, caller)
+            if first is not None:
+                seen[caller] = first
+        pause = self.pauses.covering(checked, seen)
+        if pause is None:
+            return None
+        stop = {"cardDigest": digest, "cardStore": self.store_id}
         if self._store.free(stop).get("answer") == "stopped":
             return None
-        return {"answer": "paused"}
+        return {"answer": "paused", "reach": pause.get("reach", "below")}
 
     def take(
         self, checked: Mapping[str, Any], arguments: Mapping[str, Any], now: Optional[str] = None
@@ -590,7 +638,8 @@ class VitalsCounter:
         elif taken["answer"] == "allowed" and "credential" in body:
             # The caller, or an agent above it, paused since the count.
             caller = _issuer(body["credential"])
-            if not isinstance(caller, str) or self._store.paused_under(digest, caller):
+            chain = _chain_of(body["credential"])
+            if not isinstance(caller, str) or self._store.paused_under(digest, caller, chain):
                 taken = {"answer": "paused"}
         return self._signed("look", body, taken, None)
 
@@ -710,7 +759,7 @@ class VitalsCounter:
         """Sign ``said`` as this vitals service's answer of ``kind`` to the
         very ``body`` that came, so it is good for that request alone."""
         if kind in ("count", "look"):
-            said = {k: v for k, v in said.items() if k in ("answer", "full", "request")}
+            said = {k: v for k, v in said.items() if k in ("answer", "full", "request", "reach")}
         try:
             signed = rule(
                 "job.countAnswer",
@@ -861,11 +910,7 @@ class VitalsCounter:
         if self._pause_after is None:
             return 0, None
         return self.pauses.note_tries(
-            card,
-            did,
-            [dict(t) for t in tries],
-            self._pause_after,
-            lead=self._store.lead_of(card, did),
+            card, did, [dict(t) for t in tries], self._pause_after, family=self._store
         )
 
     def _report(self, body: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -886,6 +931,10 @@ class VitalsCounter:
             read = reports.read(self, body, digest, self._clock())
         except ValueError as e:
             return 422, _no("report_refused", str(e))
+        if read["tries"]:
+            # The chains of the tries that checked out: so a try counts
+            # against its branch even when its agent never called here.
+            self._store.note_members(digest, read["family"])
         counted, pause = self.note_tries(digest, read["member"], read["tries"])
         said: Dict[str, Any] = {"answer": "read", "counted": counted}
         if pause is not None:
@@ -961,6 +1010,41 @@ def _full_line(words: Mapping[str, Any], checked: Mapping[str, Any]) -> Optional
         return str(limited[0])
     action = checked.get("action")
     return "action:" + action if isinstance(action, str) else None
+
+
+def family_of(credential: Mapping[str, Any]) -> set:
+    """``(did, parent)`` for each grant in the call's signed chain (who it
+    was given to, and who gave it), then the caller, as ``job.check`` says."""
+    subject = credential.get("credentialSubject")
+    links = subject.get("delegationChain") if isinstance(subject, Mapping) else None
+    pairs = []
+    for link in links if isinstance(links, list) else []:
+        grant = link.get("parentCredential") if isinstance(link, Mapping) else None
+        if not isinstance(grant, Mapping):
+            continue
+        intent = (grant.get("credentialSubject") or {}).get("intent")
+        who = intent.get("delegatee") if isinstance(intent, Mapping) else None
+        parent = _issuer(grant)
+        if isinstance(who, str):
+            pairs.append((who, parent if isinstance(parent, str) else None))
+    caller = _issuer(credential)
+    if isinstance(caller, str) and not any(d == caller for d, _ in pairs):
+        pairs.append((caller, pairs[-1][0] if pairs else None))
+    return set(pairs)
+
+
+def _chain_of(credential: Mapping[str, Any]) -> List[str]:
+    """The agents above the caller in its signed chain: who signed each
+    grant (the guard asking has checked the chain)."""
+    subject = credential.get("credentialSubject")
+    links = subject.get("delegationChain") if isinstance(subject, Mapping) else None
+    out: List[str] = []
+    for link in links if isinstance(links, list) else []:
+        grant = link.get("parentCredential") if isinstance(link, Mapping) else None
+        who = _issuer(grant) if isinstance(grant, Mapping) else None
+        if isinstance(who, str):
+            out.append(who)
+    return out
 
 
 def _root_card(credential: Mapping[str, Any]) -> Optional[Mapping[str, Any]]:

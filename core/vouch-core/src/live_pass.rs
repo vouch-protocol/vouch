@@ -1009,9 +1009,28 @@ pub(crate) fn job_pass_refusal(
             "there is no signed call for the session proof",
         );
     };
-    match crate::session_proof::problem(proof, call, session_key, now) {
-        None => None,
-        Some(why) => job_refuse(CODE_PROOF_INVALID, why),
+    if let Some(why) = crate::session_proof::problem(proof, call, session_key, now) {
+        return job_refuse(CODE_PROOF_INVALID, why);
+    }
+    // The proof must be made while its pass held: a time before or after
+    // the pass is one the agent wrote, and is never taken.
+    let at = |text: Option<&str>| {
+        text.and_then(|t| crate::time::parse_protocol_time_ns(t).ok())
+            .map(|ns| (ns / 1_000_000_000) as i64)
+    };
+    let made = at(proof.get("created").and_then(Value::as_str));
+    let from = at(obj.get("validFrom").and_then(Value::as_str));
+    let until = at(obj.get("validUntil").and_then(Value::as_str));
+    match (made, from, until) {
+        (Some(made), Some(from), Some(until))
+            if made >= from - JOB_SKEW_SECONDS && made <= until + JOB_SKEW_SECONDS =>
+        {
+            None
+        }
+        _ => job_refuse(
+            CODE_PROOF_INVALID,
+            "the session proof was not made while its job pass held",
+        ),
     }
 }
 

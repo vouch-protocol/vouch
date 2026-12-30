@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import argparse
 import random
+import sys
 import threading
 import time
 from typing import Any, Dict, List, Tuple
@@ -219,6 +220,9 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8088)
     parser.add_argument("--fast", action="store_true")
     args = parser.parse_args()
+    # With no one at a terminal (a script or a test run), there is no Enter
+    # to wait for, so it runs straight through.
+    args.fast = args.fast or not sys.stdin.isatty()
     demo = Demo(args.port, args.fast)
     link = demo.start()
     print("Open this link in a browser on this computer (it works once, within 2 minutes):")

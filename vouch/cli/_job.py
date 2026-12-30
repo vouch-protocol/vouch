@@ -1008,20 +1008,9 @@ def cmd_job_inbox(args: Any) -> int:
         _forget(owner)
     for note in said["notes"]:
         print(f"- {note.get('words')}")
-    for r in said["requests"]:
-        agents = r.get("agents") or [{"caller": r.get("caller"), "count": 1, "n": r.get("n")}]
-        calls = sum(int(a.get("count") or 1) for a in agents)
-        why = "its line is full" if r.get("kind") == "full" else "it needs your yes"
-        print(
-            f"- {r.get('action')}: {calls} call{'' if calls == 1 else 's'} from "
-            f"{len(agents)} agent{'' if len(agents) == 1 else 's'} wait for you, because {why}."
-        )
-        for a in agents:
-            print(
-                f"  - {a.get('caller')} asked {a.get('count')} time"
-                f"{'' if a.get('count') == 1 else 's'}. Say yes to its first with: "
-                f"vouch job approve {a.get('n')} --vitals {args.vitals} --card {args.card}"
-            )
+    say_yes = f"vouch job approve {{n}} --vitals {args.vitals} --card {args.card}"
+    for line in rule("job.requests", requests=said["requests"], command=say_yes)["lines"]:
+        print(line if line.startswith("  - ") else f"- {line}")
     if not said["notes"] and not said["requests"]:
         print("Nothing waits for you: nobody in this job is paused.")
     elif said["open"] > len(said["requests"]):

@@ -244,3 +244,64 @@ fn an_address_written_in_the_prompt_pins_the_send_line() {
         vec!["z@h.io"]
     );
 }
+
+#[test]
+fn a_send_line_with_no_recipient_asks_first_and_says_to_anyone() {
+    let line_of = |out: &Value, action: &str| {
+        out["body"]["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|l| l["action"] == action)
+            .cloned()
+            .unwrap()
+    };
+    // No argument names: nothing to pin, so it asks first.
+    let bare = json!([{"name": "send_email"}, {"name": "read_email"}, {"name": "label_message"}]);
+    let out = suggest_for("send 1 email to asha@acme.com", bare);
+    assert_eq!(
+        line_of(&out, "send_email"),
+        json!({"action": "send_email", "ask": true})
+    );
+    // Reading mail is not sending.
+    assert_ne!(line_of(&out, "read_email")["ask"], json!(true));
+    assert_ne!(line_of(&out, "label_message")["ask"], json!(true));
+    let why = out["why"].to_string();
+    assert!(why.contains("could go to anyone"), "{why}");
+    // An address with a look-alike letter is not pinned: it asks first too.
+    let out = suggest_for("send 1 email to mei@\u{430}cme.com", tools());
+    assert_eq!(
+        line_of(&out, "send_email"),
+        json!({"action": "send_email", "ask": true})
+    );
+    // A plain address pins it, and the count holds.
+    let out = suggest_for("send 1 email to asha@acme.com", tools());
+    assert_eq!(
+        line_of(&out, "send_email"),
+        json!({"action": "send_email", "max": 1, "where": {"to": {"value": "asha@acme.com"}}})
+    );
+    // A model's proposal that drops the recipient goes back to ask-first.
+    let proposal = json!({"title": "Email", "endsIn": 600,
+                          "lines": [{"action": "send_email", "max": 1}]});
+    let out = review(&json!({"fn": "job.review", "proposal": proposal,
+                             "prompt": "send 1 email", "tools": tools()}))
+    .unwrap();
+    assert_eq!(
+        out["body"]["lines"][0],
+        json!({"action": "send_email", "ask": true})
+    );
+    // The card screen says "to anyone" for a send line with no recipient.
+    let line = crate::job::Line {
+        id: "a1".into(),
+        action: "send_email".into(),
+        wheres: Vec::new(),
+        kind: crate::job::Kind::Ask,
+        shares: Vec::new(),
+    };
+    assert!(sends_to_anyone(&line));
+    let pinned = crate::job::Line {
+        wheres: vec![("to".into(), crate::job::Rule::Value(json!("asha@acme.com")))],
+        ..line
+    };
+    assert!(!sends_to_anyone(&pinned));
+}

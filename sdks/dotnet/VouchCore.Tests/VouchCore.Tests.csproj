@@ -167,6 +167,10 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>job-edge.json</Link>
     </None>
+    <None Include="../../../test-vectors/job/calls.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <Link>job-calls.json</Link>
+    </None>
     <None Include="../../../test-vectors/job/job-pass.json">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>job-pass.json</Link>

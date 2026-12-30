@@ -492,11 +492,13 @@ def test_a_rules_pause_covers_that_agent_alone_and_never_its_helpers():
     with serving(job.app) as url:
         guard = job.guard(url)
         assert run(guard, job, f["lead"], "send_email", to="asha@acme.com").allowed
+        for name in ("h1a", "h2"):
+            assert run(guard, job, f[name]).allowed
         _drift(guard, job, f["h1"])
         (held,) = job.counter.pauses.active()
         assert (held["did"], held["by"], held["reach"]) == (f["h1"].did, "rule", "self")
         assert refused_paused(run(guard, job, f["h1"]))
-        # Its helper did nothing wrong, and keeps working.
+        # Its helper from before the pause did nothing wrong, and keeps working.
         assert run(guard, job, f["h1a"]).allowed
         assert run(guard, job, f["lead"]).allowed
         assert run(guard, job, f["h2"]).allowed
@@ -508,6 +510,8 @@ def test_a_rules_pause_of_the_lead_pauses_only_the_lead():
     with serving(job.app) as url:
         guard = job.guard(url)
         assert run(guard, job, f["h2"], "send_email", to="asha@acme.com").allowed
+        for name in ("h1", "h1a"):
+            assert run(guard, job, f[name]).allowed
         _drift(guard, job, f["lead"])
         (held,) = job.counter.pauses.active()
         assert (held["did"], held["reach"]) == (f["lead"].did, "self")
@@ -522,13 +526,14 @@ def test_a_second_rules_pause_in_the_family_pauses_the_whole_family():
     with serving(job.app) as url:
         guard = job.guard(url)
         assert run(guard, job, f["lead"], "send_email", to="asha@acme.com").allowed
+        assert run(guard, job, f["h1a"]).allowed
         _drift(guard, job, f["h1"])
         assert run(guard, job, f["h2"]).allowed
-        # A second agent, anywhere in the family, keeps trying.
-        _drift(guard, job, f["h1a"])
+        # A second agent, in another branch of the family, keeps trying.
+        _drift(guard, job, f["h2"])
         reaches = sorted((p["did"], p["reach"]) for p in job.counter.pauses.active())
         assert reaches == sorted(
-            [(f["h1"].did, "self"), (f["h1a"].did, "self"), (f["lead"].did, "family")]
+            [(f["h1"].did, "self"), (f["h2"].did, "self"), (f["lead"].did, "family")]
         )
         for name in f:
             assert refused_paused(run(guard, job, f[name])), name
@@ -544,7 +549,7 @@ def test_a_second_rules_pause_in_the_family_pauses_the_whole_family():
         assert kinds.count("paused") == 1 and kinds.count("family_paused") == 1
         paused = next(m for m in inbox if m["kind"] == "paused")
         assert paused["count"] == 2
-        assert {a["did"] for a in paused["agents"]} == {f["h1"].did, f["h1a"].did}
+        assert {a["did"] for a in paused["agents"]} == {f["h1"].did, f["h2"].did}
         assert paused["words"].startswith("2 agents of this job are paused.")
         for a in paused["agents"]:
             assert a["command"].startswith(f"vouch job resume {a['did']} {a['pause']} ")
@@ -562,9 +567,9 @@ def test_a_second_rules_pause_in_the_family_pauses_the_whole_family():
         # Letting the family go on leaves the two the rule paused paused.
         resume(job, url, f["lead"].did, family_pause["pause"])
         assert run(guard, job, f["lead"]).allowed
-        assert run(guard, job, f["h2"]).allowed
+        assert run(guard, job, f["h1a"]).allowed
         assert refused_paused(run(guard, job, f["h1"]))
-        assert refused_paused(run(guard, job, f["h1a"]))
+        assert refused_paused(run(guard, job, f["h2"]))
 
 
 def test_the_owners_pause_still_covers_the_agent_and_every_helper_below_it():

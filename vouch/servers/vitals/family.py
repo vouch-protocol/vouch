@@ -713,7 +713,8 @@ class FamilyWatch:
         """The agents the counter has paused under the card, each with how far
         its pause reaches: ``below`` (the owner's pause: the helpers below it
         too, as the core's ``job.family`` shows), ``self`` (a rule's pause:
-        that agent alone) or ``family`` (every member of the card)."""
+        that agent alone, and any helper below it first seen after the pause)
+        or ``family`` (every member of the card)."""
         pauses = getattr(self.counter, "pauses", None)
         try:
             active = pauses.active() if pauses is not None else []
@@ -728,6 +729,30 @@ class FamilyWatch:
             had = out.get(p["did"])
             if had is None or reach[said] > reach[had]:
                 out[p["did"]] = said
+        if not any(p.get("card") == fam.digest and p.get("reach") == "self" for p in active):
+            return out
+        # A rule's pause also holds a helper below the paused agent that the
+        # vitals service first saw after the pause: ask the core, as the
+        # count does, for each member no pause names.
+        with fam.lock:
+            parents = {d: m.get("parent") for d, m in fam.members.items()}
+        store = getattr(self.counter, "_store", None)
+        for did in parents:
+            if did in out:
+                continue
+            chain, at, seen = [], did, set()
+            while isinstance(at, str) and at in parents and at not in seen:
+                seen.add(at)
+                chain.append({"did": at, "parent": parents[at]})
+                at = parents[at]
+            check = {"cardDigest": fam.digest, "family": chain[::-1], "caller": did}
+            first = store.seen_at(fam.digest, did) if store is not None else None
+            try:
+                said = pauses.covering(check, {did: first} if first is not None else {})
+            except Exception:  # noqa: BLE001 - the view shows what it has
+                continue
+            if said is not None and said.get("reach") == "self":
+                out[did] = "self"
         return out
 
     def _store_facts(self, fam: _Family) -> Dict[str, Any]:

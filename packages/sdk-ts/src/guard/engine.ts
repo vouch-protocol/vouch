@@ -33,6 +33,7 @@
 import { createHash } from 'node:crypto';
 
 import { core, coreJson, coreMessage, ruleCall } from '../core';
+import { vouchDebug } from '../debug';
 import { proofSuites } from '../data-integrity-hybrid';
 import { REASON_REPLICA_CHAIN_TOO_LONG } from '../grant-chain';
 import { rawEd25519 } from '../intent-freshness';
@@ -75,7 +76,7 @@ import {
 } from '../policy/rules';
 import type { RuleDecision, RuleSet } from '../policy/rules';
 import { type ReplayStore } from '../replay';
-import { jobAnswer, jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
+import { DETAIL_SIGNED_CALL, jobAnswer, jobCallResource, jobOf, jobRule, jobTime, JOB_RESOURCE_PREFIX, type JobCheck, type JobDecision, type JobStore, type JobTaken } from '../job';
 import { FileJobStore } from '../job-file';
 import { countsSignedCalls } from '../job-vitals';
 import { TryReporter, type TakesReports } from './reports';
@@ -207,6 +208,16 @@ export const DETAIL_TEMPLATE = 'an argument does not fit the resource template';
 export const DETAIL_STAR_FROM_FUNCTION =
   "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name";
 export const DETAIL_RESOURCE = 'intent.resource does not match these arguments';
+/** A copy of an agent (a replica) handed on what it may not (the core's DETAIL_REPLICA). */
+export const DETAIL_REPLICA = 'a copy of an agent cannot hand this on: ask the agent it was copied from';
+/** The fixed words the core may give under "no live session"; nothing else is taken as a detail. */
+const PASS_DETAILS: ReadonlySet<string> = new Set([
+  DETAIL_PASS_MISSING,
+  DETAIL_PASS_EXPIRED,
+  DETAIL_PASS_NOT_YET,
+  DETAIL_PASS_OTHER,
+  DETAIL_PASS_FAILED,
+]);
 export const DETAIL_AMOUNT = 'intent.amount does not match the amount this call spends';
 export const DETAIL_CALL_AMOUNT = "the call's amount is not a finite number the guard can compare";
 // Detail under "authority not fresh".
@@ -273,6 +284,9 @@ const FIXED_DETAILS = new Set([
   DETAIL_REVOKED_AGENT,
   DETAIL_REVOKED_GRANT,
   DETAIL_REVOKED_LIST,
+  DETAIL_REPLICA,
+  ...PASS_DETAILS,
+  DETAIL_SIGNED_CALL,
 ]);
 
 /** The reasons the rules give. A refused line's note may name one of these. */
@@ -782,6 +796,110 @@ function deny(reason: string, detail?: string, extra: Partial<Decision> = {}): D
   return withCode({ ...out, ...rest }, code, helpCase, helpTime);
 }
 
+/**
+ * Refused lines, said once each, then counted.
+ *
+ * A family of 20 helpers refused for the same full line would print 80 lines
+ * that differ only in who asked. The first five print in full; the same
+ * refusal again (the same action and the same words) is counted, and one
+ * line says how many: `DENY x75  sha256:...  <reason>`, when 10 seconds have
+ * passed since the last such line, and when the program ends. The audit
+ * trail still has every call. With `NODE_DEBUG=vouch`, every line is printed
+ * as it happens; a `log` function of your own gets every line too.
+ */
+class RepeatedLines {
+  /** Milliseconds between two count lines of one refusal. */
+  static readonly WINDOW_MS = 10_000;
+  /** The most refusals counted at once; past it, each is said and cleared. */
+  static readonly MOST = 256;
+  /** How many of one refusal print in full before the rest are counted. */
+  static readonly FULL = 5;
+  private readonly groups = new Map<
+    string,
+    { action: string; words: string; count: number; at: number; said: number }
+  >();
+
+  constructor(private readonly write: (line: string) => void) {
+    sayAtExit(this);
+  }
+
+  say(action: string, words: string, line: string): void {
+    if (vouchDebug()) {
+      this.write(line);
+      return;
+    }
+    const now = Date.now();
+    const key = `${action}\n${words}`;
+    let group = this.groups.get(key);
+    if (group === undefined) {
+      if (this.groups.size >= RepeatedLines.MOST) this.flush(true);
+      group = { action, words, count: 0, at: now, said: 0 };
+      this.groups.set(key, group);
+    }
+    if (group.said < RepeatedLines.FULL) {
+      group.said += 1;
+      this.write(line);
+      return;
+    }
+    group.count += 1;
+    if (now - group.at >= RepeatedLines.WINDOW_MS) {
+      this.countLine(group);
+      group.count = 0;
+      group.at = now;
+    }
+  }
+
+  /** Say every count not said yet; `clear`: forget the refusals too. */
+  flush(clear = false): void {
+    for (const group of this.groups.values()) {
+      if (group.count > 0) this.countLine(group);
+      group.count = 0;
+    }
+    if (clear) this.groups.clear();
+  }
+
+  private countLine(group: { action: string; words: string; count: number }): void {
+    this.write(
+      `DENY x${group.count}  ${group.action}  ${group.words}  (the same refusal again; the audit trail has each call)`,
+    );
+  }
+}
+
+/** Every guard's repeated lines, said when the program ends; one exit listener for all. */
+const atExit = new Set<WeakRef<RepeatedLines>>();
+let exitHooked = false;
+
+function sayAtExit(lines: RepeatedLines): void {
+  if (!exitHooked && typeof process !== 'undefined' && typeof process.once === 'function') {
+    exitHooked = true;
+    process.once('exit', () => {
+      for (const ref of atExit) {
+        try {
+          ref.deref()?.flush();
+        } catch {
+          // A count line at exit never matters more.
+        }
+      }
+    });
+  }
+  if (atExit.size >= 1024) for (const ref of atExit) if (ref.deref() === undefined) atExit.delete(ref);
+  atExit.add(new WeakRef(lines));
+}
+
+/** A refusal with its help and its code, from the table (a code from the verifier is the exact one, and is kept). */
+function withHelp(decision: Decision): Decision {
+  const { reason, detail } = decision;
+  return withExtra(decision, {
+    help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
+    code: codeFor(reason, detail),
+  });
+}
+
+/** True for an object of names and values (not a list, not null). */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
 function withExtra(decision: Decision, extra: Partial<Decision>): Decision {
   const { code, helpCase, helpTime, ...rest } = extra;
   const out = { ...decision };
@@ -842,6 +960,10 @@ export class Guard {
   private readonly recording: Recording | undefined;
   /** Reports this guard's tries under cards that name it, or undefined without an identity. */
   private readonly reporter: TryReporter | undefined;
+  /** Refused lines to stderr, said once each, then counted. */
+  private readonly denyLines = new RepeatedLines((line) => {
+    console.error(line);
+  });
 
   /**
    * @param given a Policy, a policy file, or a policy as an object. Left out:
@@ -984,6 +1106,91 @@ export class Guard {
   }
 
   /**
+   * Decide one call signed with `AgentIdentity.signCall`: `{action,
+   * arguments, credential}`, as an object or as its JSON text. The same
+   * decision as {@link check}. Run the tool with exactly
+   * `request.arguments`: they are the ones the credential signed (their hash
+   * is its resource), and the guard checks them against the job card. Never
+   * throws.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const lead = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * const guard = new Guard(policyFromObject({
+   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
+   * }), { jobStore: store, audit: false });
+   * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
+   * const decision = await guard.checkCall(JSON.stringify(request)); // an object or its JSON text
+   * // What else came with the call goes as a second argument, such as the live pass:
+   * // await guard.checkCall(request, { livePass }), or for a card counted at a vitals service
+   * // await guard.checkCall(request, { livePass: jobPass, sessionProof: proof })
+   * console.log(decision.allowed); // true
+   * ```
+   */
+  async checkCall(
+    request: unknown,
+    more: Omit<Call, 'action' | 'resource' | 'arguments' | 'argumentsAsSent' | 'resourceAsSent'> = {},
+  ): Promise<Decision> {
+    for (const name of ['action', 'resource', 'arguments', 'argumentsAsSent', 'resourceAsSent']) {
+      if (Object.prototype.hasOwnProperty.call(more, name)) {
+        throw new TypeError(`checkCall takes ${name} from the request alone`);
+      }
+    }
+    let signed: unknown = request;
+    let read: { credential?: unknown; call?: { action: string; resource: string; arguments: Record<string, unknown> }; refusal?: { reason?: unknown; detail?: unknown } };
+    try {
+      if (signed instanceof Uint8Array) signed = new TextDecoder('utf-8').decode(signed);
+      if (typeof signed === 'string') {
+        if (signed.length > this.policy.credential.maxBytes * 2) {
+          signed = null;
+        } else {
+          try {
+            signed = JSON.parse(signed);
+          } catch {
+            signed = null;
+          }
+        }
+      }
+      read = jobRule('job.readCall', { request: isPlainObject(signed) ? signed : null });
+    } catch {
+      // A request the core cannot read is refused.
+      read = { refusal: { reason: REASON_NOT_READABLE } };
+    }
+    const asked = read.call;
+    if (read.refusal !== undefined || asked === undefined) {
+      const reason = typeof read.refusal?.reason === 'string' ? read.refusal.reason : REASON_NOT_READABLE;
+      const detail = typeof read.refusal?.detail === 'string' ? read.refusal.detail : undefined;
+      const action = isPlainObject(signed) ? signed.action : undefined;
+      const call: Call = { ...more, action: typeof action === 'string' ? action : '-', resource: '' };
+      return this.refusedEarly(deny(reason, detail), call);
+    }
+    return this.check(read.credential, {
+      ...more,
+      action: asked.action,
+      resource: asked.resource,
+      arguments: asked.arguments,
+    });
+  }
+
+  /**
+   * A refusal given before this guard is asked (a request it cannot read):
+   * recorded in the audit trail and logged as one line, as the guard's own
+   * refusals are.
+   */
+  private refusedEarly(decision: Decision, call: Call): Decision {
+    const recorded = this.recorded(withHelp(decision), call);
+    this.log(recorded, call);
+    return recorded;
+  }
+
+  /**
    * {@link check}, for an adapter that has more to check. One decision is
    * logged: the final one.
    *
@@ -1045,14 +1252,7 @@ export class Guard {
     if (!decision.allowed && PASS_GONE.has(String(decision.code ?? codeFor(decision.reason, decision.detail)))) {
       decision = await this.stoppedInstead(credential, decision);
     }
-    if (!decision.allowed) {
-      const { reason, detail } = decision;
-      // A code from the verifier is the exact one, and is kept.
-      decision = withExtra(decision, {
-        help: helpFor(reason, detail, decision.helpCase, decision.helpTime),
-        code: codeFor(reason, detail),
-      });
-    }
+    if (!decision.allowed) decision = withHelp(decision);
     if (this.reporter !== undefined && !decision.allowed) {
       const parsed = typeof credential === 'string' ? safeParsed(credential, this.policy.credential.maxBytes) : credential;
       const asObject = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined;
@@ -1670,7 +1870,11 @@ export class Guard {
     }
     if (!result.isValid || !result.passport) {
       let refusal = verifyRefusal(result.error);
-      if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) refusal = withExtra(refusal, { note: REASON_REPLICA_CHAIN_TOO_LONG });
+      // The copy handed on what it may not: say so (see the core's
+      // replica_refusal for what each refusal may name).
+      if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) {
+        refusal = deny(REASON_DID_NOT_VERIFY, DETAIL_REPLICA, { note: REASON_REPLICA_CHAIN_TOO_LONG });
+      }
       // Which proof a grant or a status list was refused over, for the log only.
       const entry = (listed === '' ? this.revokedList?.problem : undefined) ?? result.revokedEntry;
       let note = entry ? `revoked_list:${entry}` : result.cause;
@@ -1983,8 +2187,12 @@ export class Guard {
         detail += ` code=${decision.code}`;
       }
       const resource = refusedResource(call);
-      line =
-        `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${logDigest(call.action)}  ${resource}  ${detail}`.trimEnd();
+      const action = logDigest(call.action);
+      line = `DENY   ${named ? loggable(issuer) : logDigest(issuer)}  ${action}  ${resource}  ${detail}`.trimEnd();
+      if (typeof sink !== 'function') {
+        this.denyLines.say(action, detail, line);
+        return;
+      }
     }
     if (typeof sink === 'function') {
       try {
@@ -2184,7 +2392,6 @@ function checkPolicy(policy: Policy, authoritySource: AuthoritySource | undefine
   }
 }
 
-/** A refusal the core gives as `{refusal: null | {reason, note}}`. */
 /**
  * What the session step needs of a call under a card counted at a vitals
  * service (`job.passContext`), or null. A card the core cannot read gives
@@ -2206,10 +2413,11 @@ function jobPassContext(credential: Record<string, unknown>): Record<string, unk
 type Refused = [reason: string, note: string, detail?: string];
 
 function askRefusal(fn: (request: string) => string, request: Record<string, unknown>): Refused | undefined {
-  const answer = coreJson<{ refusal: { reason: string; note: string; detail?: string } | null }>(fn, request);
+  const answer = coreJson<{ refusal: { reason: string; note: string; detail?: unknown } | null }>(fn, request);
   if (!answer.refusal) return undefined;
   const { reason, note, detail } = answer.refusal;
-  return detail ? [reason, note, detail] : [reason, note];
+  // Only the fixed words the core gives (live_pass_detail).
+  return typeof detail === 'string' && PASS_DETAILS.has(detail) ? [reason, note, detail] : [reason, note];
 }
 
 /** Equivocation keys as the core reads keys: a did:key or a Multikey. */

@@ -195,6 +195,8 @@ def test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_alone(jo
     for agent in job.agents:
         job.beat(agent)
     guards = [job.guard(job.watchers[0]), job.guard(job.watchers[1])]
+    for agent in (sibling, its_helper):
+        assert job.call(guards[0], agent, "run_tests", {}).allowed
     for n in range(3):
         decision = job.call(guards[n % 2], drifter, "read_file", OFF_CARD)
         assert decision.code == "job_outside", decision
@@ -206,7 +208,8 @@ def test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_alone(jo
     assert held["by"] == "rule" and len(held["why"]["tries"]) == 3
     decision = job.call(guards[0], drifter, "run_tests", {})
     assert decision.code == "job_paused", decision
-    # A rule's pause reaches the agent that tried, never the helpers below it.
+    # A rule's pause reaches the agent that tried, never the helpers it made
+    # before the pause.
     for agent in (job.lead, sibling, its_helper):
         assert job.call(guards[1], agent, "run_tests", {}).allowed
     # The owner's word lets it go on.

@@ -47,7 +47,7 @@ import {
 import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
 import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
-import { grantResourceProblem } from './grant-chain';
+import { grantChain, grantResourceProblem } from './grant-chain';
 import { encodeMLDSA44Public } from './multikey';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import {
@@ -59,13 +59,15 @@ import {
   stopHeartbeats as stopBeats,
   type HeartbeatTarget,
 } from './heartbeat';
-import { grantFor, signChecked } from './operator-grant';
+import { grantFor, grantedIntent, signChecked } from './operator-grant';
+import { vouchDebug } from './debug';
 import { Signer, generateIdentity, makesNoKeyOfItsOwn } from './signer';
 import type { CredentialVerificationResult, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 import { Verifier, verify, type VerifyOptions } from './verifier';
 import {
   issueJobCard,
+  jobRule,
   reviewJobCard,
   showJobCard,
   signJobApproval,
@@ -104,6 +106,98 @@ export interface AgentDelegateOptions {
   reputationScore?: number;
   /** The grant (or grant chain) this agent holds, to pass on part of it. */
   parentCredential?: VouchCredential | VouchCredential[];
+}
+
+/** A grant, or a grant chain (root first). */
+type ParentCredential = VouchCredential | VouchCredential[];
+
+/** One call signed with {@link Agent.signCall}: send it as it is; `guard.checkCall` decides it. */
+export interface SignedCall {
+  action: string;
+  arguments: Record<string, unknown>;
+  credential: VouchCredential;
+}
+
+/**
+ * The grant chain each identity works under (root first), when it was made by
+ * `helper` or as a replica. Kept here so no one can change it on the object.
+ */
+const heldChains = new WeakMap<Agent, VouchCredential[]>();
+
+/**
+ * Let `agent` work under `chain` (root first) from now on: its `sign`,
+ * `signCall` and `helper` need no `parentCredential`. For `issueReplicaIdentity`.
+ *
+ * @internal
+ */
+export function holdChain(agent: Agent, chain: VouchCredential[]): void {
+  heldChains.set(agent, [...chain]);
+}
+
+/**
+ * The chain `agent` works under, when it was made with one.
+ *
+ * @internal
+ */
+export function heldChainOf(agent: Agent): VouchCredential[] | undefined {
+  const held = heldChains.get(agent);
+  return held === undefined ? undefined : [...held];
+}
+
+/** Tool arguments as plain JSON values, read once. */
+function jsonReady(args: unknown): Record<string, unknown> {
+  if (args === null || typeof args !== 'object' || Array.isArray(args)) {
+    throw new Error('the arguments must be an object of argument names and values');
+  }
+  let copy: unknown;
+  try {
+    copy = JSON.parse(JSON.stringify(args));
+  } catch {
+    throw new Error('an argument has no JSON form');
+  }
+  return copy as Record<string, unknown>;
+}
+
+/** How many identities were made in memory only, in this process. */
+let mintedCount = 0;
+
+/**
+ * Say once that identities made with `persist: false` are not saved, and
+ * count the rest: a lead with 20 helpers prints one line, and one summary
+ * when the program ends. With NODE_DEBUG=vouch each one is listed.
+ */
+function mintedInMemory(did: string): void {
+  mintedCount += 1;
+  if (mintedCount === 1) {
+    console.warn(
+      `vouch: AgentIdentity minted identity ${did} (in memory only, not persisted). It is lost when ` +
+        'this process exits; call agent.save() or pass a password to keep it. More identities made in ' +
+        'memory are counted, not listed (set NODE_DEBUG=vouch to list each).',
+    );
+    if (typeof process !== 'undefined' && typeof process.once === 'function') process.once('exit', sayMinted);
+  } else if (vouchDebug()) {
+    console.warn(`vouch: AgentIdentity minted identity ${did} (in memory only)`);
+  }
+}
+
+/**
+ * The one summary line at exit, when more than one was made.
+ *
+ * @internal
+ */
+export function sayMinted(): void {
+  if (mintedCount > 1) {
+    console.warn(`vouch: AgentIdentity: ${mintedCount} identities made in memory only in this run; none were saved.`);
+  }
+}
+
+/**
+ * How many identities this process made in memory only.
+ *
+ * @internal
+ */
+export function mintedInMemoryCount(): number {
+  return mintedCount;
 }
 
 /** Options for {@link Agent.verify}: every option of `verify()` is accepted. */
@@ -200,9 +294,11 @@ export class Agent {
         }
       }
     }
-    if (!kept) {
+    if (!kept && !persist) {
+      mintedInMemory(did);
+    } else if (!kept) {
       console.warn(
-        `vouch: Agent minted identity ${did} (in memory only, not persisted). ` +
+        `vouch: AgentIdentity minted identity ${did} (in memory only, not persisted). ` +
         'It is lost when this process exits. To keep it, install the vouch-sidecar binary ' +
         '(`npx vouch-sidecar-ts` gets it) so its lock goes to the OS vault, or pass a password.'
       );
@@ -489,7 +585,156 @@ export class Agent {
    * and never given before.
    */
   async sign(opts: SignOptions): Promise<VouchCredential> {
-    return (await grantFor(this.signerInstance, opts?.parentCredential)).sign(this.signerInstance, opts);
+    return (await grantFor(this.signerInstance, this.under(opts?.parentCredential))).sign(this.signerInstance, opts);
+  }
+
+  /**
+   * The grant (chain) a call is signed under: the one given, else the chain
+   * this identity was made with (by {@link helper} or as a replica), else
+   * none (then `VOUCH_GRANT`).
+   */
+  private under(given: ParentCredential | undefined): ParentCredential | undefined {
+    return given ?? heldChains.get(this);
+  }
+
+  /**
+   * The whole chain this identity works under, root first: the one given,
+   * the one it was made with, or the one `VOUCH_GRANT` names.
+   *
+   * @throws Error it holds none.
+   */
+  private async heldChain(given: ParentCredential | undefined): Promise<VouchCredential[]> {
+    const held = (await grantFor(this.signerInstance, this.under(given))).parent;
+    if (held === undefined || (Array.isArray(held) && held.length === 0)) {
+      throw new Error(
+        'this agent holds no job card. Give the card the owner signed for it once, as parentCredential, ' +
+          'or run it under: vouch job',
+      );
+    }
+    return Array.isArray(held) ? [...held] : [held];
+  }
+
+  /**
+   * Make a helper: a new identity, kept in memory, with a grant from this
+   * agent for `actions` under the job card this agent holds. The helper's
+   * calls count against the card's limits with the whole family's. It may do
+   * only what this agent may, and only the actions named; a helper may make
+   * helpers of its own the same way.
+   *
+   * The card is the one this agent was made with, or the one `VOUCH_GRANT`
+   * names (`vouch job` sets it). In one program where you signed the card
+   * yourself, give it once: `parentCredential: card`.
+   *
+   * @throws Error this agent holds no grant, or the actions are not ones it may hand on.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const lead = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * const guard = new Guard(policyFromObject({
+   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
+   * }), { jobStore: store, audit: false });
+   * const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
+   * const second = await lead.helper({ actions: ['crm_lookup'] }); // the lead keeps the card
+   * const request = await helper.signCall('crm_lookup', { customer_id: 'C1' });
+   * console.log((await guard.checkCall(request)).allowed); // true
+   * ```
+   */
+  async helper(opts: { actions: string[]; parentCredential?: ParentCredential }): Promise<Agent> {
+    const actions = (opts as { actions?: unknown } | undefined)?.actions;
+    if (
+      !Array.isArray(actions) ||
+      actions.length === 0 ||
+      actions.some((name) => typeof name !== 'string' || name === '')
+    ) {
+      throw new Error('actions must be a list of tool names, such as ["crm_lookup"]');
+    }
+    const chain = await this.heldChain(opts.parentCredential);
+    const rootPolicy = (chain[0]?.credentialSubject as { intent?: { policy?: unknown } } | undefined)?.intent
+      ?.policy;
+    if (typeof rootPolicy !== 'object' || rootPolicy === null || !('job' in rootPolicy)) {
+      throw new Error(
+        'this agent holds no job card: the first grant of its chain is not one. ' +
+          'A helper is made under a job card (vouch job, or owner.jobCard(...))',
+      );
+    }
+    const own = grantedIntent(chain);
+    const made = await Agent.create(undefined, { persist: false });
+    const intent = {
+      action: [...new Set(actions as string[])].sort(),
+      target: own.target,
+      resource: own.resource,
+      delegatee: made.did,
+    };
+    const grant = await signChecked(
+      this.signerInstance,
+      { intent: intent as never, parentCredential: chain },
+      chain,
+    );
+    heldChains.set(made, grantChain(chain, grant));
+    this.keep(chain, opts.parentCredential);
+    return made;
+  }
+
+  /** Remember the card given once, so later calls need no `parentCredential`. */
+  private keep(chain: VouchCredential[], given: ParentCredential | undefined): void {
+    if (given !== undefined && !heldChains.has(this)) heldChains.set(this, [...chain]);
+  }
+
+  /**
+   * Sign one tool call under the job card this agent holds. `args` are the
+   * tool's arguments; `target` is the guard's target (left out, it is the
+   * card's). What comes back is the signed call, `{action, arguments,
+   * credential}`: send it to the tool's server as it is, which checks it with
+   * `guard.checkCall(request)` and then runs the tool with exactly these
+   * arguments. The card is found as {@link helper} finds it.
+   *
+   * @throws Error this agent holds no job card, the action is not on the card
+   *   or not in this agent's grant, or an argument has no JSON form.
+   *
+   * @example
+   * ```ts
+   * import { AgentIdentity, Guard, MemoryJobStore, policyFromObject } from '@vouch-protocol-official/sdk';
+   *
+   * const owner = await AgentIdentity.create(undefined, { persist: false });
+   * const lead = await AgentIdentity.create(undefined, { persist: false });
+   * const store = new MemoryJobStore();
+   * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
+   * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * const guard = new Guard(policyFromObject({
+   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
+   * }), { jobStore: store, audit: false });
+   * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
+   * console.log(request.arguments); // { customer_id: 'C1' }
+   * console.log((await guard.checkCall(request)).allowed); // true
+   * ```
+   */
+  async signCall(
+    action: string,
+    args: Record<string, unknown> = {},
+    opts: { target?: string; parentCredential?: ParentCredential } = {},
+  ): Promise<SignedCall> {
+    const chain = await this.heldChain(opts.parentCredential);
+    let given: Record<string, unknown>;
+    let intent: Record<string, unknown>;
+    try {
+      given = jsonReady(args);
+      const asked: Record<string, unknown> = { chain, action, arguments: given };
+      if (opts.target !== undefined) asked.target = opts.target;
+      intent = jobRule<{ intent: Record<string, unknown> }>('job.callIntent', asked).intent;
+    } catch (error) {
+      throw new Error(`cannot sign '${action}': ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const credential = await this.sign({ intent: intent as never, parentCredential: chain });
+    this.keep(chain, opts.parentCredential);
+    return { action, arguments: given, credential };
   }
 
   /**
@@ -630,7 +875,7 @@ export class Agent {
       }
       intent.policy = { maxSpend: opts.maxSpend };
     }
-    const under = await grantFor(this.signerInstance, opts.parentCredential);
+    const under = await grantFor(this.signerInstance, this.under(opts.parentCredential));
     if (under.path !== undefined && !opts.to) throw new Error('a grant needs to, the DID of the agent it is for');
     try {
       return under.handOn(

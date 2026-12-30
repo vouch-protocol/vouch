@@ -188,6 +188,41 @@ const SEND_WORDS: &[&str] = &[
     "email", "invite", "mail", "message", "notify", "reply", "send", "share",
 ];
 
+/// Verbs that say a tool sends to someone.
+const SEND_VERBS: &[&str] = &["forward", "invite", "notify", "reply", "send", "share"];
+/// Nouns of a message, which name a sender ("email_customer") unless a
+/// reading verb comes with them ("read_email").
+const MESSAGE_NOUNS: &[&str] = &["email", "mail", "message"];
+/// Verbs that say a tool reads or sorts messages and sends nothing.
+const READ_VERBS: &[&str] = &[
+    "archive", "count", "fetch", "find", "flag", "get", "label", "list", "look", "lookup", "mark",
+    "move", "open", "query", "read", "search", "show", "sort", "tag", "view",
+];
+
+/// True when a tool with these words sends to someone: a send verb, or a
+/// message noun with no verb that reads or sorts. When in doubt it says yes.
+fn reads_like_sending(words: &BTreeSet<String>) -> bool {
+    let has = |list: &[&str]| list.iter().any(|w| words.contains(*w));
+    has(SEND_VERBS) || (has(MESSAGE_NOUNS) && !has(READ_VERBS))
+}
+
+/// True for a line that sends to someone but pins no recipient: it may send
+/// to anyone. The card screen says so, and the suggester puts such a line in
+/// ask-first.
+pub fn sends_to_anyone(line: &Line) -> bool {
+    let words: BTreeSet<String> = name_words(&line.action).into_iter().collect();
+    reads_like_sending(&words) && !pins_recipient(line)
+}
+
+fn pins_recipient(line: &Line) -> bool {
+    line.wheres
+        .iter()
+        .any(|(a, _)| RECIPIENT_ARGUMENTS.contains(&a.to_lowercase().as_str()))
+}
+
+/// What a sending tool's line gets when no recipient was pinned on it.
+const TO_ANYONE: &str = "a send with no recipient the owner gave, so it could go to anyone";
+
 // ---------------------------------------------------------------------------
 // Words
 // ---------------------------------------------------------------------------
@@ -900,6 +935,13 @@ pub fn suggest(request: &Value) -> Result<Value> {
     let written = addresses_in(&prompt);
     for (p, tool) in placed.iter_mut().zip(&tools) {
         pin(p, tool, &named, &written);
+        if Group::of(&p.line.kind) < Group::Ask
+            && reads_like_sending(&tool.words)
+            && !pins_recipient(&p.line)
+        {
+            p.line.kind = kind_for(Group::Ask);
+            p.why = TO_ANYONE.into();
+        }
     }
     let body = body_json(&title_of(&prompt), seconds.0, &placed);
     // What comes out is a body the card reader takes.
@@ -988,6 +1030,8 @@ pub fn review(request: &Value) -> Result<Value> {
         });
         if unpinned {
             floor = Some((Group::Ask, "a value the owner did not give".into()));
+        } else if reads_like_sending(&tool.words) && !pins_recipient(&line) {
+            floor = Some((Group::Ask, TO_ANYONE.into()));
         }
         if let Some(ws) = &workspace {
             for (argument, rule) in line.wheres.iter_mut() {

@@ -111,6 +111,8 @@ const GUARD_DETAILS: &[&str] = &[
     DETAIL_TEMPLATE,
     "the resource holds '*', which a rule reads as a pattern for many names: a resource \
      function gives one name",
+    crate::guard::DETAIL_REPLICA,
+    crate::job::DETAIL_SIGNED_CALL,
     "intent.resource does not match these arguments",
     "the policy has no target, the name callers sign for",
     "the tool has a `credential` argument of its own, and the guard reads the caller's \

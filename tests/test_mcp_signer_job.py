@@ -228,7 +228,10 @@ def test_over_the_limit_the_guard_refuses_and_the_slot_is_not_taken(server):
     assert job.ran == ["send_email:asha@acme.com"]
     shown = server.job_status(parent=json.dumps(job.card))
     assert "send_email: 1 of 1 calls to send_email used" in shown
-    assert 'request 1 (waiting): send_email {"to": "asha@acme.com"}' in shown
+    assert (
+        "send_email: 1 call from 1 agent waits for you, because its limit of 1 is reached." in shown
+    ), shown
+    assert "Say yes to its first with: vouch job approve 1" in shown, shown
     assert "vouch job approve" in shown
 
 

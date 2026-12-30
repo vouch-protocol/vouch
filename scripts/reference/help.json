@@ -29,7 +29,7 @@
     "job_pass_stale": "The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card.",
     "job_session_proof_missing": "The call came without a proof by the session key its job pass names.",
     "job_session_proof_invalid": "The session proof is not by the pass's session key, is for another call, or is too old.",
-    "job_paused": "The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working.",
+    "job_paused": "The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working.",
     "job_frozen": "A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it."
   },
   "reasons": {
@@ -137,7 +137,8 @@
         "a delegating grant is not valid yet": "A grant this credential was signed under does not start yet. Wait until it starts, or check that the clocks are right.",
         "validity window reaches outside the delegating grant's": "The credential's time window starts before or ends after its grant's window. Sign again with a time window inside the grant's.",
         "validity window is longer than this server accepts": "The credential stays valid for longer than this server accepts. Sign again with a shorter lifetime.",
-        "replay store unavailable": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening."
+        "replay store unavailable": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+        "a copy of an agent cannot hand this on: ask the agent it was copied from": "A copy of an agent tried to hand on what it may not: anything without a job card, or another copy under one. Ask the agent it was copied from to make the helper instead."
       },
       "detailCodes": {
         "delegation chain required": "delegation_chain_required",
@@ -182,7 +183,8 @@
         "an argument does not fit the resource template: <value>": "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again.",
         "intent.amount does not match the amount this call spends": "The credential states a different amount from what this call spends. Sign again with exactly the amount this call spends.",
         "the call's amount is not a finite number the guard can compare": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
-        "the card does not match its credential: it was changed after signing, or the credential was signed for another card": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them."
+        "the card does not match its credential: it was changed after signing, or the credential was signed for another card": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
+        "a signed call holds a tool name, its arguments and a credential, and nothing else": "This is not a signed call the guard can read. Send what sign_call gave you, unchanged: the action, the arguments and the credential."
       }
     },
     "credential already used": {
@@ -1249,7 +1251,7 @@
       "code": "delegation_parent_mismatch"
     },
     "replica_chain_too_long": {
-      "help": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
+      "help": "A copy of an agent tried to hand on what it may not: anything at all without a job card, or another copy under one. Ask the agent it was copied from instead.",
       "area": "delegation",
       "code": "malformed_delegation"
     },

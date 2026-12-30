@@ -37,9 +37,7 @@ var guardFixedDetails = map[string]bool{
 	GuardDetailGrant: true, GuardDetailResource: true, GuardDetailAmount: true,
 	GuardDetailCallAmount: true, GuardDetailGrantEpoch: true, GuardDetailNoWorkspaceCheck: true,
 	GuardDetailRevokedAgent: true, GuardDetailRevokedGrant: true, GuardDetailRevokedList: true,
-	GuardDetailGrantLifetime: true,
-	GuardDetailPassMissing:   true, GuardDetailPassExpired: true, GuardDetailPassNotYet: true,
-	GuardDetailPassOther: true, GuardDetailPassFailed: true,
+	GuardDetailGrantLifetime:                             true,
 	"no SPIFFE ID from the mTLS peer":                    true,
 	"the mTLS peer SPIFFE ID is malformed":               true,
 	"the mTLS peer trust domain is not accepted":         true,
@@ -52,6 +50,13 @@ var guardFixedDetails = map[string]bool{
 	GuardDetailNotCanonical:                              true,
 	GuardDetailOwnCredential:                             true,
 	GuardDetailStarFromFunction:                          true,
+	GuardDetailReplica:                                   true,
+	GuardDetailPassMissing:                               true,
+	GuardDetailPassExpired:                               true,
+	GuardDetailPassNotYet:                                true,
+	GuardDetailPassOther:                                 true,
+	GuardDetailPassFailed:                                true,
+	GuardDetailSignedCall:                                true,
 }
 
 // guardFixedNotes are the notes a refused line shows as written.

@@ -38,6 +38,39 @@ type AgentIdentity struct {
 	// signs with these and with no other: a key that is neither saved nor
 	// published is one nobody can check.
 	held map[string]any
+	// chain is the grant chain this identity works under (root first), when
+	// it was made by Helper or IssueReplica, or was given its job card once:
+	// Sign, Delegate, Helper and SignCall use it when no grant is given.
+	// chainMu guards it, as one identity may sign from many goroutines.
+	chainMu sync.Mutex
+	chain   []map[string]any
+}
+
+// heldOwn is the chain this identity holds, or nil.
+func (a *AgentIdentity) heldOwn() []map[string]any {
+	a.chainMu.Lock()
+	defer a.chainMu.Unlock()
+	return a.chain
+}
+
+// hold sets the chain this identity works under.
+func (a *AgentIdentity) hold(chain []map[string]any) {
+	a.chainMu.Lock()
+	defer a.chainMu.Unlock()
+	a.chain = chain
+}
+
+// keep remembers a chain given once, so later calls need no ParentChain. A
+// chain this identity already holds is kept.
+func (a *AgentIdentity) keep(chain, given []map[string]any) {
+	if given == nil {
+		return
+	}
+	a.chainMu.Lock()
+	defer a.chainMu.Unlock()
+	if a.chain == nil {
+		a.chain = chain
+	}
 }
 
 // NewAgentIdentity makes a new identity, with its Ed25519 key and its ML-DSA-44
@@ -299,12 +332,15 @@ func (a *AgentIdentity) PublicKey() ed25519.PublicKey {
 func (a *AgentIdentity) Signer() *Signer { return a.signer }
 
 // Sign signs one action as a Vouch Credential, as Signer.Sign does. Under a
-// grant (ParentCredential, ParentChain, or the one VOUCH_GRANT names) an
-// action outside the grant is refused. Say what the action spends with
-// Intent: map[string]any{"amount": 50}.
+// grant (ParentCredential, ParentChain, the chain this identity was made with,
+// or the one VOUCH_GRANT names) an action outside the grant is refused. Say
+// what the action spends with Intent: map[string]any{"amount": 50}.
 func (a *AgentIdentity) Sign(opts SignOptions) (map[string]any, error) {
 	if len(opts.DelegationChain) > 0 {
 		return a.signer.Sign(opts)
+	}
+	if opts.ParentCredential == nil && opts.ParentChain == nil {
+		opts.ParentChain = a.heldOwn()
 	}
 	chain, err := a.grantFor(opts.ParentCredential, opts.ParentChain)
 	if err != nil {
@@ -335,7 +371,8 @@ type DelegateOptions struct {
 	// ReputationScore is this agent's own, from 0 to 100.
 	ReputationScore *int
 	// ParentChain is the grant chain this agent holds, to pass on part of it.
-	// Left out, it is the grant VOUCH_GRANT names, when there is one.
+	// Left out, it is the chain this identity was made with (Helper,
+	// IssueReplica), else the grant VOUCH_GRANT names, when there is one.
 	ParentChain []map[string]any
 }
 
@@ -350,6 +387,9 @@ func (a *AgentIdentity) Delegate(opts DelegateOptions) ([]map[string]any, error)
 		return nil, err
 	} else if problem != "" {
 		return nil, errors.New(problem)
+	}
+	if opts.ParentChain == nil {
+		opts.ParentChain = a.heldOwn()
 	}
 	intent := map[string]any{"action": opts.Action, "target": opts.Target, "resource": opts.Resource, "delegatee": opts.To}
 	if opts.MaxSpend != nil {

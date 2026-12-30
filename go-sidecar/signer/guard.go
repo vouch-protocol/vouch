@@ -1514,6 +1514,9 @@ func (g *Guard) verified(credential map[string]any, text []byte, claimed, tier s
 	}
 	if !ok || passport == nil {
 		d := guardVerifyRefusal(reason)
+		if (reason == ReasonReplicaChainTooLong || outcome.Cause == ReasonReplicaChainTooLong) && d.Reason == GuardReasonDidNotVerify {
+			d.Detail = GuardDetailReplica
+		}
 		// The exact code stays with the decision, for this server and its log.
 		d.Code = outcome.Code
 		// The help says which check failed when the verifier's answer shows it
@@ -1793,6 +1796,11 @@ func guardVerifyRefusal(reason string) GuardDecision {
 	}
 	return guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
 }
+
+// GuardDetailReplica is the detail when a copy of an agent (a replica)
+// handed on what it may not: anything at all without a job card, another
+// replica grant under one.
+const GuardDetailReplica = "a copy of an agent cannot hand this on: ask the agent it was copied from"
 
 // sessionRefusal is step 8's session part, decided by the core
 // (vouch_guard_session_refusal): ("", "", "") when the call may go on. The

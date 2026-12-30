@@ -367,8 +367,10 @@ mod tests {
             d.as_object_mut().unwrap().remove(k);
             p(d).unwrap()
         };
-        assert!(p(json!({"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [],
-            "lastCallAt": null}))
+        assert!(p(
+            json!({"apiCalls": 1, "tokensConsumed": 0, "resourcesAccessed": [],
+            "lastCallAt": null})
+        )
         .is_none());
         assert_eq!(p(json!([])).unwrap(), "digest must be a dict");
         assert_eq!(without("apiCalls"), "digest.apiCalls is required");
@@ -411,7 +413,12 @@ mod tests {
             p(both).unwrap(),
             "digest.resourcesTruncated disagrees with resourcesTotal"
         );
-        for bad in [json!(1), json!(""), json!("2026-01-01 00:00:00"), json!(true)] {
+        for bad in [
+            json!(1),
+            json!(""),
+            json!("2026-01-01 00:00:00"),
+            json!(true),
+        ] {
             assert_eq!(
                 with("lastCallAt", bad),
                 "digest.lastCallAt must be a protocol time"

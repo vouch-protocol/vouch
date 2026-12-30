@@ -502,7 +502,7 @@ def test_the_guards_own_rules_stay_the_ceiling():
     assert job.store.read()["lines"] == []
 
 
-def test_a_replica_works_under_the_card_and_cannot_hand_it_on():
+def test_a_replica_works_under_the_card_and_counts_with_the_family():
     from vouch.delegation.replica import issue_replica_identity
 
     job = Job()
@@ -538,15 +538,26 @@ def test_a_replica_works_under_the_card_and_cannot_hand_it_on():
             },
             parent_credential=chain,
         )
-    # A replica cannot hand its authority on.
+    # Under a card, a replica may make an ordinary helper (it counts with the
+    # family), but never another replica.
     helper = identity()
-    with pytest.raises(ValueError):
+    assert replica_signer.sign(
+        intent={
+            "action": "crm_lookup",
+            "target": TARGET,
+            "resource": job.card["credentialSubject"]["intent"]["resource"],
+            "delegatee": helper.did,
+        },
+        parent_credential=chain,
+    )
+    with pytest.raises(ValueError, match="replica_chain_too_long"):
         replica_signer.sign(
             intent={
                 "action": "crm_lookup",
                 "target": TARGET,
                 "resource": job.card["credentialSubject"]["intent"]["resource"],
                 "delegatee": helper.did,
+                "replicaOf": replica_signer.did,
             },
             parent_credential=chain,
         )

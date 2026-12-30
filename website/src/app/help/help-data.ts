@@ -2381,7 +2381,8 @@ Say you run three copies of one agent. If they all use one DID, you cannot tell 
 So each copy gets a DID of its own. Your agent signs each copy a **replica grant**: a permission slip that says "this copy may do this, for me".
 
 - The copy can never do more than the grant says.
-- The copy cannot hand its permission on to anyone else.
+- Outside a job card, the copy cannot hand its permission on to anyone else.
+- Under a job card, the copy may make helpers with no more than it holds, and they count against the same card. It can never make another copy.
 - You can cut off one copy, and the others keep working.
 
 A replica grant lasts one day unless you choose another length.
@@ -2507,7 +2508,11 @@ You can also give the grant a status list entry when you issue it (\`credential_
 
 ## Why a copy cannot pass it on
 
-A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+Outside a job card, a signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+
+Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"])\` works. A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
+
+\`issue_replica_identity\` gives back the copy as an \`AgentIdentity\` that remembers its grant, so \`copy.sign(...)\` and \`copy.sign_call(...)\` need no \`parent_credential\`.
 
 ## Try it yourself {#try-replicas}
 
@@ -2603,13 +2608,23 @@ To pause one agent, and every helper it made, while the rest of the family works
 vouch job pause AGENT_DID --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID
 \`\`\`
 
-The view shows it, and every helper below it, as paused. An agent the vitals service pauses by its own rule shows as paused alone, and its helpers keep working. The command prints a pause id. \`vouch job resume AGENT_DID PAUSE_ID\` with the same options lets it go on.
+The view shows it, and every helper below it, as paused. An agent the vitals service pauses by its own rule shows as paused, with any helper it made after the pause. The helpers it made before keep working. The command prints a pause id. \`vouch job resume AGENT_DID PAUSE_ID\` with the same options lets it go on.
 
 To say yes to a request that is waiting for you, where \`1\` is its number:
 
 \`\`\`bash
 vouch job approve 1 --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID
 \`\`\`
+
+## What it does not cover {#watch-not-covered}
+
+Vouch Protocol checks each call that reaches a guard against the limits you set. It does not check these:
+
+- **Bad work inside the limits.** If the card allows an email to Asha, a badly written email to Asha is allowed too.
+- **Any route without a guard.** A tool, a file or a network path with no guard in front of it is not checked at all.
+- **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
+- **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
+- **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
 `,
       },
       {
@@ -3033,7 +3048,7 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_pass_stale\` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
 | \`job_session_proof_missing\` | The call came without a proof by the session key its job pass names. |
 | \`job_session_proof_invalid\` | The session proof is not by the pass's session key, is for another call, or is too old. |
-| \`job_paused\` | The owner paused this agent and any helper it made, or a rule paused this one agent, or the whole job after a second agent kept trying. The rest of the job keeps working. |
+| \`job_paused\` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
 | \`job_frozen\` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
 
 **Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: \`countedAt: {"vitals": "<DID>"}\`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
@@ -3042,15 +3057,23 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 
 **When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once. The counter then refuses every job pass that agent holds, old ones too, and every guard refuses its calls as \`job_frozen\`. An agent that crashed and came back while its old session still looked live is stopped the same way. The vitals service prints the command for it, and only the job's owner can run it: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`. An agent that stops with \`stop_heartbeats()\` and starts again keeps getting job passes.
 
-**When one helper drifts, pause it, and the rest keep working.** Run \`vouch job pause <helper DID> --vitals <URL> --card <card file>\`. Its calls, and the calls of every helper it made, are refused as \`job_paused\` at every guard, and it gets no job pass. A restart or a new session does not lift it. A paused agent heartbeats again every 5 seconds, so when you let it go on, it works again within seconds. The command prints the line that lets it go on, and only your key can sign it: \`vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>\`.
+**When one helper drifts, pause it, and the rest keep working.** Run \`vouch job pause <helper DID> --vitals <URL> --card <card file>\`. Its calls, and the calls of every helper it made, are refused as \`job_paused\` at every guard, and it gets no job pass. A restart or a new session does not lift it. A paused agent heartbeats again after 5, 10 and 20 seconds, then at its normal pace, so when you let it go on, it works again soon. It speeds up only when your vitals service signed the paused answer. The command prints the line that lets it go on, and only your key can sign it: \`vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>\`.
 
-The vitals service also pauses a helper on its own after three tries the card does not allow. A try is a call outside the card that a guard you named in the card's \`watchedBy\` reported, or one more call on a line that is full, with any arguments, a few seconds after the helper was told so. The vitals service checks each reported call again itself, so a guard cannot report a good agent into a pause. The call's arguments go only to your vitals service, are used in memory for that check, and are never stored or logged. This pause holds only that helper: the helpers it made did nothing wrong, so they keep working. If a second agent of the same job is paused this way, the whole job is paused, because the drift goes on. The tries are kept with the pauses, so a restart does not forget them.
+The vitals service also pauses a helper on its own after three tries the card does not allow. A try is a call outside the card that a guard you named in the card's \`watchedBy\` reported, or one more call on a line that is full, with any arguments, a few seconds after the helper was told so. The vitals service checks each reported call again itself, so a guard cannot report a good agent into a pause. The call's arguments go only to your vitals service, are used in memory for that check, and are never stored or logged. This pause holds that helper, and any helper it makes after the pause, so a new helper is no way round it. The helpers it made before did nothing wrong, so they keep working. A try also counts against the branch it comes from (the helper right below the lead that it works under), so making new helpers gives no new free tries. The whole job is paused when a second agent in another branch is paused this way, or when a paused agent keeps trying. Tries an agent reports about itself never pause the rest of the job. A session proof must be made while its job pass holds. The tries are kept with the pauses, so a restart does not forget them.
 
-To see who is paused, why, and the exact command to let each one go on, run \`vouch job inbox --vitals <URL> --card <card file>\`. It also lists the requests that wait for you, and tells you when many agents of the job keep trying though none reached three. Each card line gets one entry, naming every agent that asked there and how many times, and all the paused agents share one note, each with its own command.
+To see who is paused, why, and the exact command to let each one go on, run \`vouch job inbox --vitals <URL> --card <card file>\`. It also lists the requests that wait for you, and tells you when many agents of the job keep trying though none reached three, again at 10 and 25 tries in all and more. Each card line gets one entry, naming every agent that asked there and how many times, and all the paused agents share one note, each with its own command.
 
 **When a device is cut off from the vitals service.** Its guards refuse every call under the card, free lines too, as \`job_store_unavailable\`. Nothing runs on the guard's own word. The card's \`offline\` steps are read, but they do not let anything run yet. When the link is back, the first call is checked at the vitals service again, so a pause or a stop you made in the meantime holds at once. The tries a guard saw while cut off are kept in its memory, at most 8 for each agent, and sent with the next try.
 
 While cut off, a device cannot see: a pause, a stop or a yes you made at the vitals service; the tries other guards reported; or how many uses of a line are left. Calls that are not under a job card are checked as before, and a pause does not reach them. Tries kept in a guard's memory are lost if that guard restarts before the link is back.
+
+**What a job card does not cover.** Vouch Protocol checks each call that reaches a guard against the limits you set. It does not check these:
+
+- **Bad work inside the limits.** If the card allows an email to Asha, a badly written email to Asha is allowed too.
+- **Any route without a guard.** A tool, a file or a network path with no guard in front of it is not checked at all.
+- **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
+- **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
+- **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
 
 Where you find the code:
 

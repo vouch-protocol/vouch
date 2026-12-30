@@ -2618,7 +2618,8 @@ def build() -> Dict[str, Dict[str, Any]]:
     cases = build_cases()
     given = [case["expect"] for case in cases]
     details_elsewhere = {
-        _engine.DETAIL_OWN_CREDENTIAL: "the MCP guard gives it before it asks for a decision"
+        _engine.DETAIL_OWN_CREDENTIAL: "the MCP guard gives it before it asks for a decision",
+        _engine.DETAIL_SIGNED_CALL: "check_call gives it before it asks for a decision",
     }
     reasons = {one["reason"] for one in given} - {None}
     details = {one["detail"] for one in given}

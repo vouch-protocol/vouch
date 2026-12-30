@@ -5,7 +5,8 @@ sees it. A guard the card's owner named in ``watchedBy`` tells the counter
 (``POST /report``) with a ``VouchGuardReport``: the agent-signed calls it
 refused, with their arguments, job passes and session proofs. The counter
 believes none of the guard's words. It checks every call again, with a guard
-of its own, at the moment the agent made it (the time in its session proof),
+of its own, at the moment the agent made it (the time in its session proof,
+kept inside its job pass's life),
 and counts a call only when that check says it is outside the card
 (``job.isTry``). A call inside the card, a call by another agent than the one
 reported, a call whose signature, arguments, job pass or session proof do not
@@ -103,8 +104,16 @@ def _recheck(
         return None
     if now - when > timedelta(seconds=REPORT_WINDOW):
         return None
-    at = now_text(when)
     live_pass = attempt.get("livePass")
+    # The time in the session proof is the agent's word: the check runs at a
+    # moment inside the job pass's life, whatever the agent wrote.
+    if isinstance(live_pass, Mapping):
+        start, end = _moment(live_pass.get("validFrom")), _moment(live_pass.get("validUntil"))
+        if start is not None and when < start:
+            when = start
+        if end is not None and when > end:
+            when = end
+    at = now_text(when)
     if job_pass_refusal(live_pass, proof, credential, counter.vitals, at) is not None:
         return None
     rules = Rules(target=intent["target"], roots=list(counter._owners)).allow(
@@ -139,7 +148,9 @@ def _recheck(
 
 
 def read(counter: Any, body: Mapping[str, Any], digest: str, now: datetime) -> Dict[str, Any]:
-    """The tries in one report that check out: ``{member, tries}``.
+    """The tries in one report that check out: ``{member, tries, family}``.
+    ``family`` holds ``(did, parent)`` from the signed chains of the guard's
+    tries that checked out.
 
     Raises:
       ValueError: the report is not one this card's owner allows: not signed
@@ -154,6 +165,7 @@ def read(counter: Any, body: Mapping[str, Any], digest: str, now: datetime) -> D
         raise ValueError("this report is for another job card")
     member = said["member"]
     tries: List[Dict[str, Any]] = []
+    family: set = set()
     if said["kind"] == "self":
         if digest not in counter._store.cards_of(member):
             raise ValueError("this agent was never seen working under this job card here")
@@ -167,12 +179,15 @@ def read(counter: Any, body: Mapping[str, Any], digest: str, now: datetime) -> D
                 }
             )
     else:
+        from vouch.servers.vitals.count import family_of
+
         for attempt in said["tries"]:
             counted = _recheck(counter, attempt, member, digest, now)
             if counted is not None:
                 counted["by"] = said["by"]
                 tries.append(counted)
-    return {"member": member, "tries": tries}
+                family |= family_of(attempt["credential"])
+    return {"member": member, "tries": tries, "family": family}
 
 
 __all__ = ["REPORT_WINDOW", "read"]

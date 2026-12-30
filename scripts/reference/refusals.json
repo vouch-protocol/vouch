@@ -207,6 +207,34 @@
     "meaning": "The credential names no issuer.",
     "fix": "Send a credential made by a signer: it always names its issuer."
   },
+  "no live pass came with the call": {
+    "meaning": "The rule needs a live session, and no live pass came with the call.",
+    "fix": "Start heartbeats (agent.start_heartbeats) and send agent.live_pass with each call, or agent.job_pass for a card counted at a vitals service."
+  },
+  "the live pass has expired": {
+    "meaning": "The live pass that came with the call has run out. Live passes last only a few seconds.",
+    "fix": "Send the newest live pass: keep heartbeats running and read agent.live_pass right before each call."
+  },
+  "the live pass is not valid yet": {
+    "meaning": "The live pass starts later than now. The clocks of the agent, the vitals service and this server may differ.",
+    "fix": "Set the clocks right on each machine (NTP), then send the newest live pass."
+  },
+  "the live pass is not for this identity": {
+    "meaning": "The live pass names another agent than the one that signed the call.",
+    "fix": "Send the live pass of the agent that signs the call. Each helper sends its own."
+  },
+  "the live pass did not verify": {
+    "meaning": "The live pass is not one a trusted vitals service signed, or it was changed on the way.",
+    "fix": "Send the live pass unchanged, from a vitals service this server trusts (heartbeat.vitals)."
+  },
+  "a copy of an agent cannot hand this on: ask the agent it was copied from": {
+    "meaning": "A copy of an agent (a replica) tried to pass its permission on. A copy may do the work, and under a job card it may make ordinary helpers, but it never makes a copy of itself.",
+    "fix": "Ask the agent it was copied from to make the helper or the copy."
+  },
+  "a signed call holds a tool name, its arguments and a credential, and nothing else": {
+    "meaning": "What came to check_call is not a signed call: it misses one of action, arguments and credential, or holds something more.",
+    "fix": "Send exactly what sign_call (signCall) gave back, unchanged."
+  },
   "intent.resource does not match these arguments": {
     "meaning": "The credential's resource is not the resource these call arguments make.",
     "fix": "Sign with the resource call_resource (callResource in TypeScript) gives for exactly these arguments."

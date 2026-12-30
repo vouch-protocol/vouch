@@ -12,7 +12,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { Agent, Guard, MemoryReplayStore, VitalsJobStore, policyFromObject, requireGuard } from '../src/index';
 import { issueJobCard, jobCallResource, signJobPause, signJobStop, type JobCheck, type JobTaken } from '../src/job';
-import type { SignedCall } from '../src/job-vitals';
+import type { CountedCall } from '../src/job-vitals';
 import { mustHavePythonVitals, pythonVitalsMissing, skipPythonVitals, startPythonVitals, type PythonVitals } from './helpers/vitals-counter';
 
 const TARGET = 'acme-dev';
@@ -33,7 +33,7 @@ class HeldStore extends VitalsJobStore {
   counted: () => void = () => undefined;
   release: Promise<void> = Promise.resolve();
 
-  override async count(check: JobCheck, args: Obj, now: string, call: SignedCall): Promise<JobTaken> {
+  override async count(check: JobCheck, args: Obj, now: string, call: CountedCall): Promise<JobTaken> {
     const said = await super.count(check, args, now, call);
     if (said.answer === 'allowed') {
       this.counted();
@@ -222,7 +222,7 @@ describe.skipIf(skipPythonVitals)('two TypeScript guards count one card at a Pyt
     const relay = createServer((req, res) => {
       let raw = '';
       req.on('data', (chunk: Buffer) => (raw += chunk.toString()));
-      req.on('end', async () => {
+      const relayed = async (): Promise<void> => {
         let path = req.url ?? '/';
         let body = JSON.parse(raw) as Record<string, unknown>;
         if (path === '/count') {
@@ -236,6 +236,12 @@ describe.skipIf(skipPythonVitals)('two TypeScript guards count one card at a Pyt
         });
         res.writeHead(reply.status, { 'Content-Type': 'application/json' });
         res.end(await reply.text());
+      };
+      req.on('end', () => {
+        relayed().catch(() => {
+          res.writeHead(502);
+          res.end();
+        });
       });
     });
     await new Promise<void>((done) => relay.listen(0, '127.0.0.1', done));

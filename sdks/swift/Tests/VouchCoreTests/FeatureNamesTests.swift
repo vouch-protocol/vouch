@@ -13,6 +13,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = AgentIdentity.checkStructureOnly(_:expectedResource:clockSkewSeconds:)
         _ = AgentIdentity.delegate(to:action:target:resource:options:)
         _ = AgentIdentity.fromBackend(did:publicKey:sign:)
+        _ = AgentIdentity.helper(_:options:)
         _ = AgentIdentity.issueReplica(action:target:resource:options:)
         _ = AgentIdentity.jobCard(_:to:tools:target:options:)
         _ = AgentIdentity.load(did:)

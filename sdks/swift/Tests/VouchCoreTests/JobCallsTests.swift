@@ -1,0 +1,257 @@
+import Foundation
+import XCTest
+
+@testable import VouchCore
+
+/// A helper in one line, a call signed in one line, and the guard's check of
+/// it in one line, under one job card with one counter.
+final class JobCallsTests: XCTestCase {
+    private static let body = """
+        {"title":"Look up 2 customers","endsIn":3600,"lines":[
+        {"action":"crm_lookup","different":"customer_id","max":2},
+        {"action":"send_email","max":1}]}
+        """
+
+    private struct Family {
+        let owner: AgentIdentity
+        let lead: AgentIdentity
+        let card: String
+        let cardResource: String
+        let gate: Guard
+    }
+
+    /// `session`: the policy needs a live pass from a vitals service on every call.
+    private func family(session: Bool = false) throws -> Family {
+        let store = try MemoryJobStore()
+        let owner = try AgentIdentity.create()
+        let lead = try AgentIdentity.create()
+        let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
+        let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
+        let policy = """
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"checks":{"revocation":false},
+             "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]\(try sessionPolicy(session))}
+            """
+        let gate = try Guard(
+            Policy.parse(policy), replayStore: MemoryReplayStore(), log: { _ in }, audit: .off, jobStore: store)
+        return Family(owner: owner, lead: lead, card: card, cardResource: resource, gate: gate)
+    }
+
+    private func sessionPolicy(_ session: Bool) throws -> String {
+        guard session else { return "" }
+        let vitals = try AgentIdentity.create()
+        return #","freshness":{"tiers":{"routine":{"requireSession":true}}},"heartbeat":{"vitals":[""#
+            + vitals.did + #""],"quorum":1}"#
+    }
+
+    private func message(_ error: Error) -> String {
+        if case CoreError.Core(let said) = error { return said }
+        return "\(error)"
+    }
+
+    func testAHelperSignsACallAndTheGuardCountsIt() throws {
+        let job = try family()
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
+        let read = try JsonReader.read(request)
+        XCTAssertEqual(read["action"]?.string, "crm_lookup")
+        XCTAssertEqual(read["arguments"]?["customer_id"]?.string, "C1")
+        let first = job.gate.checkCall(request)
+        XCTAssertTrue(first.allowed, "\(first.reason ?? "") \(first.detail ?? "")")
+
+        // A helper of the helper needs no card: it remembers its chain.
+        let grand = try helper.helper(["crm_lookup"])
+        XCTAssertTrue(job.gate.checkCall(try grand.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
+        // The card allows two different customers for the whole family.
+        let third = job.gate.checkCall(try grand.signCall("crm_lookup", arguments: #"{"customer_id":"C3"}"#))
+        XCTAssertFalse(third.allowed)
+        // The same request twice is a replay.
+        XCTAssertFalse(job.gate.checkCall(request).allowed)
+    }
+
+    func testATamperedArgumentIsRefused() throws {
+        let job = try family()
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
+        let tampered = request.replacingOccurrences(of: #""customer_id":"C1""#, with: #""customer_id":"C9""#)
+        XCTAssertNotEqual(tampered, request)
+        let decision = job.gate.checkCall(tampered)
+        XCTAssertFalse(decision.allowed)
+        XCTAssertEqual(decision.reason, GuardReason.mismatch)
+        XCTAssertEqual(decision.detail, "intent.resource does not match these arguments")
+        XCTAssertNotNil(decision.help)
+    }
+
+    func testGarbageIsRefusedWithoutAnError() throws {
+        let job = try family()
+        let signedCall = "a signed call holds a tool name, its arguments and a credential, and nothing else"
+        for garbage in ["not json", "", "[]", "42", #"{"action":"crm_lookup","arguments":{}}"#,
+                        #"{"action":"crm_lookup","arguments":{},"credential":"x"}"#,
+                        #"{"action":"crm_lookup","arguments":{},"credential":{},"more":1}"#,
+                        String(repeating: "[", count: 5000)] {
+            let decision = job.gate.checkCall(garbage)
+            XCTAssertFalse(decision.allowed, garbage)
+            XCTAssertNotNil(decision.reason, garbage)
+        }
+        let notJson = job.gate.checkCall("not json")
+        XCTAssertEqual(notJson.reason, GuardReason.mismatch)
+        XCTAssertEqual(notJson.detail, signedCall)
+        XCTAssertNotNil(notJson.help)
+        XCTAssertEqual(job.gate.checkCall(#"{"action":"crm_lookup","arguments":{}}"#).reason, GuardReason.noCredential)
+    }
+
+    func testAHelperOrACallWiderThanItsGrantIsRefused() throws {
+        let job = try family()
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        XCTAssertThrowsError(try helper.helper(["send_email"]))
+        XCTAssertThrowsError(try helper.helper([])) {
+            XCTAssertEqual(self.message($0), "actions must be a list of tool names")
+        }
+        XCTAssertThrowsError(try helper.signCall("send_email")) {
+            XCTAssertTrue(self.message($0).hasPrefix("cannot sign 'send_email': "), self.message($0))
+        }
+        XCTAssertThrowsError(try helper.signCall("delete_all")) {
+            XCTAssertTrue(self.message($0).contains("is not on this job card"), self.message($0))
+        }
+        XCTAssertThrowsError(
+            try helper.signCall(
+                "crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: SignCallOptions(target: "prod")))
+        XCTAssertThrowsError(try helper.signCall("crm_lookup", arguments: "not json"))
+        XCTAssertThrowsError(try job.owner.signCall("crm_lookup")) {
+            XCTAssertTrue(self.message($0).contains("holds no job card"), self.message($0))
+        }
+        XCTAssertThrowsError(try job.owner.helper(["crm_lookup"]))
+    }
+
+    func testAReplicaIsAnIdentityThatRemembersItsGrant() throws {
+        // With no card: the replica signs under its grant with nothing more said.
+        let parent = try AgentIdentity.create()
+        let made = try parent.issueReplica(action: "read", target: "crm", resource: "customers")
+        let copy: AgentIdentity = made.replica
+        let action = try copy.sign(action: "read", target: "crm", resource: "customers/7")
+        let verifier = try AgentIdentity.create()
+        verifier.trust(did: parent.did, publicKey: parent.publicKey)
+        verifier.trust(did: copy.did, publicKey: copy.publicKey)
+        XCTAssertTrue(try verifier.verify(action, status: .byCaller).valid)
+        XCTAssertThrowsError(try copy.sign(action: "read", target: "crm", resource: "salaries/7"))
+
+        // Under a card: the replica grant is signed under the helper's chain,
+        // and the replica's calls count with the family's.
+        let job = try family()
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        let (replica, chain) = try helper.issueReplica(
+            action: "crm_lookup", target: "acme-dev", resource: job.cardResource)
+        guard case .array(let grants) = try JsonReader.read(chain) else { return XCTFail("not a chain") }
+        XCTAssertEqual(grants.count, 3)
+        let call = try replica.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
+        XCTAssertTrue(job.gate.checkCall(call).allowed)
+        // A copy may make helpers under a card, never another copy.
+        XCTAssertTrue(
+            job.gate.checkCall(try replica.helper(["crm_lookup"]).signCall(
+                "crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
+        XCTAssertThrowsError(
+            try replica.issueReplica(action: "crm_lookup", target: "acme-dev", resource: job.cardResource))
+    }
+
+    /// Every case of test-vectors/job/calls.json, through the core this SDK
+    /// uses, and each signed call the guard cannot read through checkCall.
+    func testEverySharedCallCase() throws {
+        let vector = try JsonReader.read(try sharedVector("job/calls.json"))
+        var ran = 0
+        for list in ["callIntent", "readCall", "requests", "lookAlike"] {
+            guard case .array(let cases)? = vector[list] else { return XCTFail("no \(list) in the vector") }
+            for (index, item) in cases.enumerated() {
+                let request = try XCTUnwrap(item["request"]?.members)
+                let fn = try XCTUnwrap(item["request"]?["fn"]?.string)
+                let body = Json.object(request.filter { $0.name != "fn" }).text
+                if case .bool(true)? = item["refused"] {
+                    XCTAssertThrowsError(try Job.rule(fn, body), "\(list) \(index)")
+                } else {
+                    let answer = try VJ.parse(try Job.rule(fn, body))
+                    XCTAssertEqual(answer, try VJ.parse(try XCTUnwrap(item["answer"]).text), "\(list) \(index)")
+                }
+                ran += 1
+            }
+        }
+        // A signed call the core refuses to read, the guard refuses the same way.
+        let gate = try family().gate
+        guard case .array(let reads)? = vector["readCall"] else { return XCTFail("no readCall") }
+        for item in reads {
+            guard let refusal = item["answer"]?["refusal"], refusal.members != nil,
+                let signed = item["request"]?["request"]
+            else { continue }
+            let decision = gate.checkCall(signed.text)
+            XCTAssertFalse(decision.allowed)
+            XCTAssertEqual(decision.reason, refusal["reason"]?.string)
+            XCTAssertEqual(decision.detail, refusal["detail"]?.string)
+        }
+        guard case .array(let rules)? = vector["replicaRule"] else { return XCTFail("no replicaRule") }
+        for (index, item) in rules.enumerated() {
+            let answer = try JsonReader.read(
+                grantChainRules(
+                    requestJson: Json.object([
+                        Json.Member("fn", .string("replicaRuleBroken")),
+                        Json.Member("intents", try XCTUnwrap(item["intents"])),
+                    ]).text))
+            XCTAssertEqual(
+                try VJ.parse(try XCTUnwrap(answer["ok"]).text), try VJ.parse(try XCTUnwrap(item["answer"]).text),
+                "replicaRule \(index)")
+            ran += 1
+        }
+        XCTAssertGreaterThan(ran, 20)
+    }
+
+    func testTheLeadKeepsTheCardItIsGivenOnce() throws {
+        let job = try family()
+        XCTAssertNil(job.lead.held)
+        _ = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        XCTAssertNotNil(job.lead.held)
+        // The second helper needs no card, and its call is allowed.
+        let second = try job.lead.helper(["crm_lookup"])
+        XCTAssertTrue(job.gate.checkCall(try second.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)).allowed)
+        // signCall keeps the card the same way.
+        let other = try family()
+        let first = try other.lead.signCall(
+            "crm_lookup", arguments: #"{"customer_id":"C1"}"#, options: SignCallOptions(parentCredential: other.card))
+        XCTAssertTrue(other.gate.checkCall(first).allowed)
+        XCTAssertTrue(other.gate.checkCall(try other.lead.signCall("crm_lookup", arguments: #"{"customer_id":"C2"}"#)).allowed)
+        // A chain it already holds is kept, when it is given another card.
+        let held = job.lead.held
+        let card2 = try JobGuardTests.issue(job.owner, job.lead.did, JobCallsTests.body, storeId: Job.newIds().storeId)
+        _ = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: card2))
+        XCTAssertEqual(job.lead.held, held)
+        // A call that fails keeps nothing.
+        let fresh = try family()
+        XCTAssertThrowsError(
+            try fresh.lead.signCall("delete_all", options: SignCallOptions(parentCredential: fresh.card)))
+        XCTAssertThrowsError(try fresh.lead.helper(["delete_all"], options: HelperOptions(parentCredential: fresh.card)))
+        XCTAssertNil(fresh.lead.held)
+    }
+
+    func testAHelperUnderAPlainGrantIsRefused() throws {
+        let job = try family()
+        let grant = try job.owner.delegate(to: job.lead.did, action: "crm_lookup", target: "acme-dev", resource: "customers")
+        XCTAssertThrowsError(try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: grant))) {
+            XCTAssertEqual(
+                self.message($0),
+                "this agent holds no job card: the first grant of its chain is not one. A helper is made under a "
+                    + "job card (vouch job, or owner.job_card(...))")
+        }
+        XCTAssertNil(job.lead.held)
+    }
+
+    func testTheLivePassGoesBesideTheSignedCall() throws {
+        let job = try family(session: true)
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        let none = job.gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#))
+        XCTAssertFalse(none.allowed)
+        XCTAssertEqual(none.reason, GuardReason.noSession)
+        XCTAssertEqual(none.detail, "no live pass came with the call")
+        // A pass that came reaches the check: this one does not verify.
+        let bad = job.gate.checkCall(
+            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#), livePass: #"{"a":1}"#)
+        XCTAssertFalse(bad.allowed)
+        XCTAssertEqual(bad.reason, GuardReason.noSession)
+        XCTAssertNotNil(bad.detail)
+        XCTAssertNotEqual(bad.detail, "no live pass came with the call")
+    }
+}

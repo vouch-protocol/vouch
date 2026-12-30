@@ -164,6 +164,22 @@ Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     
 - Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new Guard.Options().jobStore(new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
+Helpers and calls take one line each. The agent makes a helper for some of the card's tools, the helper signs a call, and the tool's server checks it:
+
+```java
+AgentIdentity helper = agent.helper(List.of("crm_lookup"),
+        new VouchAgent.HelperOptions().parentCredential(card));      // once; helpers remember their card
+String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
+Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
+```
+
+- A helper may do only what the agent may, and only the tools named. Its calls count against the card's limits with the whole family's. A helper makes helpers of its own the same way, with no card given.
+- The agent keeps the card you gave it once, so its next `helper` and `signCall` need no card.
+- A live pass or anything else that came with the call goes in `gate.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`.
+- Under `vouch job` the agent finds its card by itself (`VOUCH_GRANT`), so `agent.helper(List.of("crm_lookup"))` is enough.
+- `signCall` refuses a tool that is not on the card or not in the helper's grant, before anything is signed. `checkCall` refuses a request whose arguments were changed after signing, and never throws.
+- `issueReplica` gives back the copy as an `AgentIdentity` (the entry's key) with its grant (the value). The copy remembers its grant, so it signs with no parent credential.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

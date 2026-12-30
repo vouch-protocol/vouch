@@ -28,14 +28,6 @@ MAX_KEPT = 1000
 MAX_WAITING = 1000
 
 
-def _digest(value: Any) -> str:
-    import hashlib
-
-    from vouch.crypto import jcs
-
-    return "sha256:" + hashlib.sha256(jcs.canonicalize(value)).hexdigest()
-
-
 class TryReporter:
     """Reports one guard's tries. ``identity`` is the guard's own
     ``AgentIdentity`` or ``Signer`` (did:key, Ed25519). ``clock`` gives the
@@ -51,7 +43,8 @@ class TryReporter:
         if key is None or not isinstance(did, str) or not did.startswith("did:key:"):
             raise ValueError("a guard's identity is a did:key with an Ed25519 key")
         self.did = did
-        self._seed = key.private_bytes_raw().hex()
+        # The key is read again for each report: no copy of the seed is kept.
+        self._signer = signer
         self._store = store
         self._clock = clock
         self._lock = threading.Lock()
@@ -72,22 +65,12 @@ class TryReporter:
             logger.warning("Vouch Protocol: a try could not be noted for its report (%s)", e)
 
     def _note(self, credential: Mapping[str, Any], call: Any, code: Optional[str]) -> None:
-        from vouch.job._rules import job_of, rule
+        from vouch.job._rules import rule
 
-        if not rule("job.isTry", code=code or "")["try"]:
-            return
-        subject = credential.get("credentialSubject")
-        links = subject.get("delegationChain") if isinstance(subject, Mapping) else None
-        card = links[0].get("parentCredential") if isinstance(links, list) and links else None
-        job = job_of(card) if isinstance(card, Mapping) else None
-        if job is None or self.did not in (job.get("watchedBy") or []):
-            return
-        issuer = credential.get("issuer")
-        member = issuer.get("id") if isinstance(issuer, Mapping) else issuer
-        if not isinstance(member, str):
-            return
-        digest = rule("job.lines", card=dict(card))["cardDigest"]
-        attempt: Dict[str, Any] = {
+        # The core decides what goes in a report, as at every guard.
+        asked: Dict[str, Any] = {
+            "guard": self.did,
+            "code": code or "",
             "credential": dict(credential),
             "arguments": dict(getattr(call, "arguments", None) or {}),
         }
@@ -96,9 +79,13 @@ class TryReporter:
             ("sessionProof", getattr(call, "session_proof", None)),
         ):
             if isinstance(value, Mapping):
-                attempt[name] = dict(value)
+                asked[name] = dict(value)
+        said = rule("job.reportNote", **asked)["try"]
+        if said is None:
+            return
+        card, digest, member = said["card"], said["job"], said["member"]
+        mark, attempt = said["mark"], said["attempt"]
         key = (digest, member)
-        mark = _digest(credential)
         with self._lock:
             if mark in self._sent:
                 return
@@ -148,7 +135,7 @@ class TryReporter:
                 "job.reportBuild",
                 kind="guard",
                 by=self.did,
-                seed=self._seed,
+                seed=self._signer._raw_priv.private_bytes_raw().hex(),
                 job=digest,
                 member=member,
                 tries=[t for _, t in batch],

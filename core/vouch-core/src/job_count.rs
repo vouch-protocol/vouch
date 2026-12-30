@@ -110,7 +110,7 @@ fn text<'a>(m: &'a Map<String, Value>, name: &str) -> Result<&'a str> {
         .ok_or_else(|| bad(format!("\"{name}\" must be text")))
 }
 
-fn nonce_of<'a>(m: &'a Map<String, Value>) -> Result<&'a str> {
+fn nonce_of(m: &Map<String, Value>) -> Result<&str> {
     let nonce = text(m, "nonce")?;
     if !nonce_ok(nonce) {
         return Err(bad("\"nonce\" must be 16 to 64 letters and digits"));
@@ -192,6 +192,20 @@ fn taken_of(taken: &Value, answers: &[&str]) -> Result<Value> {
         None | Some(Value::Null) => {}
         Some(n) if n.as_u64().is_some_and(|n| n >= 1) => out["request"] = n.clone(),
         Some(_) => return Err(bad("\"said.request\" must be a request number")),
+    }
+    // How far the pause that refused the call reaches, for its words.
+    match taken.get("reach") {
+        None | Some(Value::Null) => {}
+        Some(Value::String(r))
+            if answer == "paused" && crate::job_pause::REACHES.contains(&r.as_str()) =>
+        {
+            out["reach"] = json!(r)
+        }
+        Some(_) => {
+            return Err(bad(
+                "\"said.reach\" must be below, self or family, on a paused answer",
+            ))
+        }
     }
     Ok(out)
 }
@@ -323,7 +337,7 @@ fn family_said(said: &Value) -> Result<Value> {
 /// The members `said_of` may give back for `kind`.
 fn said_names(kind: &str) -> &'static [&'static str] {
     match kind {
-        "count" | "look" => &["answer", "full", "request"],
+        "count" | "look" => &["answer", "full", "request", "reach"],
         "stop" => &["answer"],
         "approve" => &["answer", "n"],
         "pause" | "resume" => &["answer", "pause"],
@@ -334,7 +348,7 @@ fn said_names(kind: &str) -> &'static [&'static str] {
     }
 }
 
-fn kind_of<'a>(m: &'a Map<String, Value>) -> Result<&'a str> {
+fn kind_of(m: &Map<String, Value>) -> Result<&str> {
     let kind = text(m, "kind")?;
     if !KINDS.contains(&kind) {
         return Err(bad(format!("\"kind\" must be one of {}", KINDS.join(", "))));

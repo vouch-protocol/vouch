@@ -726,6 +726,64 @@ public final class Guard: @unchecked Sendable {
         }
     }
 
+    /// Decide one call signed with ``VouchAgent/signCall(_:arguments:options:)``:
+    /// `{"action", "arguments", "credential"}` as JSON text. The same decision
+    /// as ``check(_:_:)``. Run the tool only when ``Decision/allowed`` is true,
+    /// and with exactly the request's `arguments`: they are the ones the
+    /// credential signed, and the guard checks them against the job card. It
+    /// never throws.
+    ///
+    /// What else came with the call goes beside the request, as in ``Call``:
+    /// the live pass, the caller's mTLS workload and its SPIFFE binding. Under
+    /// a card counted at a vitals service, the live pass is the job pass, and
+    /// the session proof comes with it. The action, the resource and the
+    /// arguments come only from the request.
+    public func checkCall(
+        _ request: String, livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
+        spiffeBinding: String? = nil, peerCertificate: [Data]? = nil
+    ) -> Decision {
+        let signed = (try? JsonReader.read(request)) ?? .null
+        let read: Json
+        do {
+            read = try Job.ask("job.readCall", [Json.Member("request", signed)])
+        } catch {
+            read = .object([
+                Json.Member(
+                    "refusal",
+                    .object([Json.Member("reason", .string(GuardReason.notReadable)), Json.Member("detail", .null)])),
+            ])
+        }
+        if let refusal = read["refusal"], refusal.members != nil {
+            let action = signed["action"]?.string
+            let seen = [Json.Member("action", .text(action)), Json.Member("resource", .null)]
+            return spanned("function", .object([Json.Member("action", .text(action))])) {
+                settled({ seen }) {
+                    let reason = refusal["reason"]?.string ?? GuardReason.notReadable
+                    let detail = refusal["detail"]?.string
+                    let decision = try Decision(
+                        .object([
+                            Json.Member("allowed", .bool(false)), Json.Member("reason", .string(reason)),
+                            Json.Member("detail", .text(detail)),
+                            Json.Member("help", .text(Vouch.help(forReason: reason, detail: detail))),
+                            Json.Member("code", .text(Vouch.code(forReason: reason, detail: detail))),
+                        ]), yesMayStand: false)
+                    return (decision, "DENY   -  -  -  \(reason)\(detail.map { " (\($0))" } ?? "")")
+                }
+            }
+        }
+        guard let call = read["call"], let action = call["action"]?.string,
+            let resource = call["resource"]?.string, let arguments = call["arguments"], arguments.members != nil,
+            let credential = read["credential"], credential.members != nil
+        else {
+            return settled { throw GuardFailure.badAnswer }
+        }
+        return check(
+            credential.text,
+            Call(
+                action, resource, livePass: livePass, peerSpiffeId: peerSpiffeId, spiffeBinding: spiffeBinding,
+                peerCertificate: peerCertificate, arguments: arguments.text, sessionProof: sessionProof))
+    }
+
     /// Run `body` only when the call may run, and give back what it gives.
     /// Otherwise throw ``RefusedError``, and `body` never runs.
     public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T {

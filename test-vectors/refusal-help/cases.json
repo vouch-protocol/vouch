@@ -325,6 +325,13 @@
       "why": "detail"
     },
     {
+      "reason": "credential did not verify",
+      "detail": "a copy of an agent cannot hand this on: ask the agent it was copied from",
+      "help": "A copy of an agent tried to hand on what it may not: anything without a job card, or another copy under one. Ask the agent it was copied from to make the helper instead.",
+      "code": null,
+      "why": "detail"
+    },
+    {
       "reason": "credential does not match request",
       "help": "The credential was signed for a different call: its action, target or resource is not this call's. Sign a new credential for exactly this call.",
       "code": null
@@ -410,6 +417,13 @@
       "reason": "credential does not match request",
       "detail": "the card does not match its credential: it was changed after signing, or the credential was signed for another card",
       "help": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
+      "code": null,
+      "why": "detail"
+    },
+    {
+      "reason": "credential does not match request",
+      "detail": "a signed call holds a tool name, its arguments and a credential, and nothing else",
+      "help": "This is not a signed call the guard can read. Send what sign_call gave you, unchanged: the action, the arguments and the credential.",
       "code": null,
       "why": "detail"
     },
@@ -2115,7 +2129,7 @@
     },
     {
       "reason": "replica_chain_too_long",
-      "help": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
+      "help": "A copy of an agent tried to hand on what it may not: anything at all without a job card, or another copy under one. Ask the agent it was copied from instead.",
       "code": "malformed_delegation"
     },
     {

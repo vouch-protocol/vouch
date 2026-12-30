@@ -813,6 +813,21 @@ struct Call {
   std::optional<std::vector<std::string>> peer_certificate;
 };
 
+// What else came with a call signed with AgentIdentity::sign_call, for
+// Guard::check_call. The action, the resource and the arguments come from the
+// signed call alone, so they are not here. Each field is as in Call.
+struct CheckCallOptions {
+  std::optional<std::string> live_pass;       // a LivePass that came with the call, as JSON (a job pass under a vitals card)
+  std::optional<std::string> session_proof;   // a job call's session proof that came with it, as JSON
+  std::optional<std::string> target;          // your service, when it is not the policy's target
+  std::optional<std::string> tier;            // "routine", "sensitive" or "critical"; else the rule's
+  std::optional<double> amount;               // what the call spends; the credential must say the same
+  std::optional<std::string> peer_spiffe_id;  // the caller's SPIFFE ID
+  std::optional<std::string> spiffe_binding;  // a VouchSpiffeBinding that came with the call, as JSON
+  bool peer_read = false;                     // your server looked which workload calls, whatever it found
+  std::optional<std::vector<std::string>> peer_certificate;  // the caller's client certificate, as in Call
+};
+
 namespace guard_detail {
 struct GuardAccess;  // what the task governor uses of a guard (vouch_governor.hpp)
 }  // namespace guard_detail
@@ -1952,6 +1967,50 @@ class Guard {
     return checked(credential, call, nullptr);
   }
 
+  // Decide one call signed with AgentIdentity::sign_call: the request
+  // {"action", "arguments", "credential"} as JSON text. The same decision as
+  // check(). On a yes, run the tool with exactly the request's arguments:
+  // they are the ones the credential signed (their hash is its resource), and
+  // the guard checks them against the job card. `with` is what else came
+  // with the call, such as the live pass. Never throws.
+  //
+  //   vouch::CheckCallOptions with;
+  //   with.live_pass = helper_live_pass_json;
+  //   vouch::Decision decision = guard.check_call(request, with);
+  Decision check_call(const std::string& request, const CheckCallOptions& with = CheckCallOptions()) const noexcept {
+    using guard_detail::Json;
+    try {
+      Json signed_call;
+      try {
+        signed_call = Json::parse(request);
+      } catch (const JsonError&) {
+        // Not JSON with one reading: the core refuses it as no signed call.
+      }
+      Json ask_read = Json::object();
+      ask_read.set("request", signed_call);
+      const Json read = job::detail::ask("job.readCall", std::move(ask_read));
+      if (const Json* refusal = read.find("refusal")) {
+        std::string action = "-";
+        if (signed_call.is_object()) {
+          const Json* named = signed_call.find("action");
+          if (named != nullptr && named->is_text() && !named->as_text().empty()) action = named->as_text();
+        }
+        return refuse_call(called(action, "", with), Decision::denied(refusal->at("reason").as_text(),
+                                                                      refusal->at("detail").as_text_or_empty(), ""));
+      }
+      const Json& asked = read.at("call");
+      Call call = called(asked.at("action").as_text(), asked.at("resource").as_text(), with);
+      call.arguments = asked.at("arguments").dump();
+      return check(read.at("credential").dump(), call);
+    } catch (...) {
+      try {
+        return refuse_call(Call("-", ""), failed("the guard could not finish the check"));
+      } catch (...) {
+        return failed("the guard could not finish the check");
+      }
+    }
+  }
+
   // check() for a call whose amount only your tool can say. `amount` is asked
   // once every other check passed, so a refused call asks for nothing. Nothing,
   // or a throw, refuses the call. call.amount is not used.
@@ -2125,6 +2184,21 @@ class Guard {
     if (const auto id = options_.peer_certificate->read_or_none(*chain, now())) {
       call.set("peerSpiffeId", Json::text(*id));
     }
+  }
+
+  // The call check_call decides: what the signed call says, and what else came with it.
+  static Call called(const std::string& action, const std::string& resource, const CheckCallOptions& with) {
+    Call call(action, resource);
+    call.live_pass = with.live_pass;
+    call.session_proof = with.session_proof;
+    call.target = with.target;
+    call.tier = with.tier;
+    call.amount = with.amount;
+    call.peer_spiffe_id = with.peer_spiffe_id;
+    call.spiffe_binding = with.spiffe_binding;
+    call.peer_read = with.peer_read;
+    call.peer_certificate = with.peer_certificate;
+    return call;
   }
 
   // Record and log a call that was refused before it could be checked.

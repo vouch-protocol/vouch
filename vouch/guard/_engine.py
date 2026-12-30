@@ -172,6 +172,12 @@ DETAIL_NOT_CANONICAL = "arguments cannot be canonicalized"
 DETAIL_TEMPLATE = "an argument does not fit the resource template"
 #: A ``resource=`` function gave text with ``*``: no template is involved.
 DETAIL_STAR_FROM_FUNCTION = STAR_FROM_FUNCTION
+#: A replica handed on what it may not (the core's DETAIL_REPLICA).
+DETAIL_REPLICA = "a copy of an agent cannot hand this on: ask the agent it was copied from"
+#: A signed call (check_call) that is not {action, arguments, credential}.
+DETAIL_SIGNED_CALL = (
+    "a signed call holds a tool name, its arguments and a credential, and nothing else"
+)
 DETAIL_RESOURCE = "intent.resource does not match these arguments"
 # Detail under "tool is not protected".
 DETAIL_NO_TARGET = "the policy has no target, the name callers sign for"
@@ -662,6 +668,7 @@ class Guard:
         self._named = frozenset(set(trust.issuers) | set(trust.keys) | set(trust.roots))
         # The log notes that name a rule of this policy with an except.
         self._fence_notes = _fence_notes(policy.rules)
+        self._deny_lines = RepeatedLines(logger)
         _forksafe.track(self)
 
     def _after_fork(self) -> None:
@@ -811,6 +818,67 @@ class Guard:
         """Decide one call. Never raises; emits exactly one log line (and,
         with vouch.telemetry on, one ``vouch.guard`` span)."""
         return self._checked(credential, call)
+
+    def check_call(self, request: Any, **call: Any) -> Decision:
+        """Decide one call signed with :meth:`vouch.AgentIdentity.sign_call`:
+        ``{"action", "arguments", "credential"}``, as an object or as its JSON
+        text. The same decision as :meth:`check`::
+
+            decision = guard.check_call(request, live_pass=helper.live_pass)
+            if decision.allowed:
+                result = look_up_customer(**request["arguments"])
+
+        Run the tool with exactly ``request["arguments"]``: they are the ones
+        the credential signed (their hash is its resource), and the guard
+        checks them against the job card.
+
+        Args:
+          request: the signed call.
+          **call: what else came with the call, as :class:`Call` takes it,
+            such as ``live_pass=``, or for a card counted at a vitals service
+            the job pass and its proof:
+            ``live_pass=agent.job_pass, session_proof=agent.session_proof(request)``.
+            The action, resource and arguments come from the request alone.
+
+        Raises:
+          TypeError: ``call`` names the action, resource or arguments, or
+            something :class:`Call` does not take. A request itself never
+            raises: a bad one is refused.
+        """
+        taken = sorted({"action", "resource", "arguments"} & set(call))
+        if taken:
+            raise TypeError(f"check_call takes {', '.join(taken)} from the request alone")
+        Call("-", "", **call)  # a name Call does not take fails here, before anything is read
+        from vouch.job._rules import rule
+
+        signed: Any = request
+        if isinstance(signed, (bytes, bytearray)):
+            signed = bytes(signed).decode("utf-8", "replace")
+        if isinstance(signed, str):
+            if len(signed) > self._policy.credential.max_bytes * 2:
+                signed = None
+            else:
+                try:
+                    signed = json.loads(signed)
+                except (ValueError, RecursionError):
+                    signed = None
+        try:
+            read = rule("job.readCall", request=signed if isinstance(signed, dict) else None)
+        except Exception as exc:  # noqa: BLE001 - a request the core cannot read is refused
+            read = {"refusal": {"reason": REASON_NOT_READABLE, "detail": None}}
+            logger.debug("job.readCall: %s", type(exc).__name__)
+        refusal = read.get("refusal")
+        if refusal is not None:
+            action = signed.get("action") if isinstance(signed, dict) else None
+            return self._refused_early(
+                _deny(str(refusal.get("reason")), refusal.get("detail")),
+                Call(action if isinstance(action, str) else "-", "", **call),
+            )
+        asked = read["call"]
+        return self.check(
+            read["credential"],
+            Call(asked["action"], asked["resource"], arguments=asked["arguments"], **call),
+        )
 
     def _checked(
         self,
@@ -1087,7 +1155,7 @@ class Guard:
             replica = replica_chain_problem(passport)
             if replica is not None:
                 refusal = _deny(
-                    REASON_DID_NOT_VERIFY, DETAIL_FAILED, note=replica, code=code_for(replica)
+                    REASON_DID_NOT_VERIFY, DETAIL_REPLICA, note=replica, code=code_for(replica)
                 )
         if refusal is not None:
             return _with(refusal, issuer=printable, passport=passport)
@@ -1636,7 +1704,11 @@ class Guard:
 
             replica = replica_chain_problem(None, credential)
             if replica is not None:
-                refusal = _with(refusal, note=replica)
+                # The copy handed on what it may not: say so (see the core's
+                # replica_refusal for what each refusal may name).
+                refusal = _deny(
+                    REASON_DID_NOT_VERIFY, DETAIL_REPLICA, note=replica, code=code_for(replica)
+                )
             # Which proof a grant or a status list was refused over, for the
             # log only.
             entry = getattr(outcome, "revoked_entry", None)
@@ -1824,14 +1896,100 @@ class Guard:
         if decision.code is not None and decision.code != decision._sent_code():
             # The reason and detail do not say this much on their own.
             detail += f" code={decision.code}"
-        logger.warning(
+        action = log_digest(call.action)
+        self._deny_lines.say(
+            (action, detail),
             "%s  %s  %s  %s  %s",
             "DENY ",
             _loggable(issuer) if named else log_digest(issuer),
-            log_digest(call.action),
+            action,
             _refused_resource(call),
             detail,
         )
+
+
+class RepeatedLines:
+    """Refused lines, said once each, then counted.
+
+    A family of 20 helpers refused for the same full line would print 80
+    lines that differ only in who asked. The first five print in full; the
+    same refusal again (the same action and the same words) is counted, and
+    one line says how many: ``DENY x75  sha256:...  <reason>``, when 10
+    seconds have passed since the last such line, and when the program ends.
+    The audit trail still has every call. With the ``vouch`` logger at DEBUG
+    (``vouch -v``), every line is printed as it happens.
+    """
+
+    #: Seconds between two count lines of one refusal.
+    WINDOW = 10.0
+    #: The most refusals counted at once; past it, each is said and cleared.
+    MOST = 256
+    #: How many of one refusal print in full before the rest are counted.
+    FULL = 5
+
+    def __init__(self, log: logging.Logger) -> None:
+        self._log = log
+        self._lock = threading.Lock()
+        self._groups: Dict[Tuple[str, str], List[Any]] = {}
+        import atexit
+        import weakref
+
+        atexit.register(_flush_repeated, weakref.ref(self))
+
+    def say(self, key: Tuple[str, str], fmt: str, *args: Any) -> None:
+        """Log ``fmt % args`` the first time ``key`` is refused, then count it."""
+        if self._log.isEnabledFor(logging.DEBUG):
+            self._log.warning(fmt, *args)
+            return
+        now = time.monotonic()
+        due: List[Tuple[Tuple[str, str], int]] = []
+        full = False
+        with self._lock:
+            group = self._groups.get(key)
+            if group is None:
+                if len(self._groups) >= self.MOST:
+                    due = [(k, g[0]) for k, g in self._groups.items() if g[0]]
+                    self._groups.clear()
+                # [counted and not said yet, when last said, said in full]
+                group = self._groups[key] = [0, now, 0]
+            if group[2] < self.FULL:
+                group[2] += 1
+                full = True
+            else:
+                group[0] += 1
+                if now - group[1] >= self.WINDOW:
+                    due.append((key, group[0]))
+                    group[0], group[1] = 0, now
+        if full:
+            self._log.warning(fmt, *args)
+        for (action, words), count in due:
+            self._count_line(action, words, count)
+
+    def flush(self) -> None:
+        """Say every count not said yet."""
+        with self._lock:
+            due = [(k, g[0]) for k, g in self._groups.items() if g[0]]
+            for group in self._groups.values():
+                group[0] = 0
+        for (action, words), count in due:
+            self._count_line(action, words, count)
+
+    def _count_line(self, action: str, words: str, count: int) -> None:
+        self._log.warning(
+            "DENY x%d  %s  %s  (the same refusal again; the audit trail has each call)",
+            count,
+            action,
+            words,
+        )
+
+
+def _flush_repeated(ref: Any) -> None:
+    lines = ref()
+    if lines is not None:
+        try:
+            lines.flush()
+        except Exception:  # noqa: BLE001 - a count line at exit never matters more
+            pass
 
 
 #: Said after the first allowed line a program with no logging set up sees.

@@ -32,7 +32,8 @@ test_guard_threads: $(GUARD_DEPS)
 guard: test_guard test_guard_memory test_guard_threads test_media
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_guard_memory
-	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads test_media
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads
+	LD_LIBRARY_PATH=../lib ./test_media
 
 test_limits: test_limits.cpp ../include/vouch_limits.hpp ../include/vouch_pacing.hpp ../include/vouch_reputation.hpp ../include/vouch_governor.hpp ../include/vouch_audit.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_limits.cpp -o test_limits $(LDFLAGS)

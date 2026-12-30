@@ -214,7 +214,7 @@ Each identity can hold only one live heartbeat session. Two copies on one DID lo
 
 So your agent signs each copy a replica grant. The copy gets its own DID and may do only what the grant says. If one copy misbehaves, revoke that copy alone, and the other nine keep working.
 
-The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScript), \`IssueReplica\` (Go, .NET), \`issue_replica\` (Rust, C++), \`issueReplica\` (Java, Swift).`,
+The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScript), \`IssueReplica\` (Go, .NET), \`issue_replica\` (Rust, C++), \`issueReplica\` (Java, Swift). Each gives back the copy as an identity of its own, which remembers its grant.`,
         helpLinks: [
           { label: 'Copies of an agent', href: '/help/#replica-identities' },
           { label: 'See it: one agent, many copies', href: '/demos/replicas/' },
@@ -222,11 +222,13 @@ The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScr
       },
       {
         q: 'Can a copy of my agent hand its permission on?',
-        a: `No. A copy may act, and that's all.
+        a: `Not on its own. Outside a job card, a copy may act, and that's all.
 
 A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`.
 
-To give permission to another agent, issue the grant from your original agent.`,
+Under a job card, a copy may make helpers, as the lead does: \`copy.helper(actions=[...])\`. Each helper gets no more than the copy holds, counts against the same card, and stops with the same stop. A copy can never make another copy.
+
+To give permission to another agent outside a job, issue the grant from your original agent.`,
         helpLinks: [
           { label: 'Copies of an agent', href: '/help/#replica-identities' },
         ],
@@ -239,6 +241,21 @@ To give permission to another agent, issue the grant from your original agent.`,
 
 Put the did:key the vitals service prints when it starts in place of \`VITALS_DID\`. The command draws the family as a tree in your terminal: who made whom, what each one has used, and who is quiet, paused or stopped. It also prints a link to a live page on the same computer. Only you, the owner of the job card, can read it.`,
         helpLinks: [{ label: 'Watch a swarm grow', href: '/help/#watch-a-swarm' }],
+      },
+      {
+        q: 'How do I make a helper and sign a call under a job card?',
+        a: `One line each.
+
+\`\`\`python
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)
+\`\`\`
+
+\`helper\` makes a new identity with a grant for those actions under the card. Its calls count against the card's limits with the whole family's. \`sign_call\` finds the card and signs the call for exactly these arguments. On the tool's server, \`check_call\` gives the same answer as \`check\`, and a changed argument is refused.
+
+The names are the same in every language, in its own style: \`helper\`, \`signCall\` and \`checkCall\` in TypeScript, Java and Swift, \`Helper\`, \`SignCall\` and \`CheckCall\` in Go and .NET, \`helper\`, \`sign_call\` and \`check_call\` in Rust and C++.`,
+        helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
       },
       {
         q: 'What is the heartbeat?',

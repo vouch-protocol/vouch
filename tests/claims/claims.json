@@ -49,6 +49,20 @@
       ]
     },
     {
+      "id": "changelog-replica-helpers-under-card",
+      "source": "CHANGELOG.md",
+      "text": "**A copy of an agent can make helpers under a job card.** A replica may hand on a part of what it holds, never more, and its helpers count against the same card and stop with the same stop.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::a_replica_signs_a_helper_under_a_card_but_never_another_replica",
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason",
+        "tests/test_job_guard.py::test_a_replica_works_under_the_card_and_counts_with_the_family"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-174-the-first-lesson-shows-unsigned-and-wrong-calls-refused",
       "source": "CHANGELOG.md",
       "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
@@ -633,6 +647,21 @@
         "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
         "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ]
+    },
+    {
+      "id": "changelog-live-pass-words",
+      "source": "CHANGELOG.md",
+      "text": "**Some refusal words changed.** A guard now says why a live pass failed: \"no live pass came with the call\", \"the live pass has expired\", \"the live pass is not valid yet\", \"the live pass is not for this identity\" or \"the live pass did not verify\".",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::the_live_pass_detail_says_which_fact_failed_and_no_more",
+        "tests/test_job_simple.py::test_a_missing_live_pass_is_named_as_missing",
+        "tests/test_job_simple.py::test_a_guard_that_needs_a_live_pass_names_a_missing_one_through_check_call",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -1798,6 +1827,19 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "changelog-replica-refusal-words",
+      "source": "CHANGELOG.md",
+      "text": "A guard that refuses a copy for this now says so in plain words.",
+      "tests": [
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -3862,6 +3904,19 @@
       ]
     },
     {
+      "id": "cl-rust-guard-counts-job-cards",
+      "source": "CHANGELOG.md",
+      "text": "Before, it refused every call under a card.",
+      "tests": [
+        "core/vouch-core/src/sdk/job.rs::the_guard_counts_the_story_in_one_shared_store",
+        "core/vouch-core/src/sdk/job.rs::a_store_that_cannot_answer_refuses_every_call_under_the_card",
+        "core/vouch-core/src/sdk/job.rs::a_call_counted_at_another_store_is_refused"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-before-it-refused-the-call-without-a-reason",
       "source": "CHANGELOG.md",
       "text": "Before, it refused the call without a reason.",
@@ -5349,6 +5404,20 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "changelog-replica-never-copies",
+      "source": "CHANGELOG.md",
+      "text": "It still can never make another copy, and without a job card it still hands nothing on.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::the_replica_rule_under_a_card_and_without_one",
+        "core/vouch-core/src/job_calls_tests.rs::without_a_card_a_replica_still_hands_nothing_on",
+        "tests/test_job_simple.py::test_without_a_card_a_replica_still_hands_nothing_on"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -7621,6 +7690,20 @@
       ]
     },
     {
+      "id": "changelog-requests-asks-first-wording",
+      "source": "CHANGELOG.md",
+      "text": "The owner's list of waiting requests says \"(asks first)\" where it said \"(waiting)\", and puts refused calls of one limit on one line.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::full_requests_are_one_entry_per_line_with_each_agent_and_asks_come_first",
+        "tests/test_job_simple.py::test_the_owner_sees_one_entry_per_full_limit_and_the_ask_first",
+        "tests/test_job_cli.py::test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-20-the-proof-configuration-is-then-hashed-w",
       "source": "CHANGELOG.md",
       "text": "The proof configuration is then hashed with the proof's `@context`.",
@@ -7880,6 +7963,17 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "changelog-deny-lines-counted",
+      "source": "CHANGELOG.md",
+      "text": "The same refusal again within a few seconds is one line with a count, such as \"DENY x20\".",
+      "tests": [
+        "tests/test_job_simple.py::test_twenty_helpers_say_minted_once_and_a_repeated_refusal_once"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -8377,6 +8471,18 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-job-report-7",
+      "source": "CHANGELOG.md",
+      "text": "Tries an agent reports about itself never pause the rest of the job.",
+      "tests": [
+        "tests/test_job_pause_reach.py::test_an_agent_and_its_own_helper_cannot_pause_the_whole_job",
+        "tests/test_job_pause_reach.py::test_two_agents_in_different_branches_reporting_themselves_do_not_pause_the_job"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -9629,7 +9735,7 @@
     {
       "id": "spec-job-793-1",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash or control character anywhere, is refused.",
+      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash, control character or non-ASCII sign anywhere (a two-dot leader or a fullwidth full stop, say: only letters, digits and accents may be non-ASCII), is refused.",
       "tests": [
         "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused",
         "core/vouch-core/src/job_tests.rs::total_lines_add_up_exactly"
@@ -9682,6 +9788,20 @@
       "tests": [
         "tests/test_delegation_verify.py::test_leaf_broader_than_grant_is_rejected",
         "tests/test_policy_limits.py::test_numeric_policy_direction_is_exact_past_2_to_the_53"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-778-second-replica-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A chain that holds a second replica grant after the first is refused in both cases, so a copy never makes another copy, and a copy never hands on the right to make copies.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::the_replica_rule_under_a_card_and_without_one",
+        "core/vouch-core/src/job_calls_tests.rs::a_replica_signs_a_helper_under_a_card_but_never_another_replica",
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason"
       ],
       "languages": [
         "python",
@@ -10019,7 +10139,7 @@
     {
       "id": "spec-job-pass-6",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` over this call, or was made more than 35 seconds before or 5 seconds after the guard's clock (`job_session_proof_invalid`).",
+      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` over this call, or was made more than 35 seconds before or 5 seconds after the guard's clock, or its `created` falls outside the job pass's `validFrom` minus 5 seconds to `validUntil` plus 5 seconds (`job_session_proof_invalid`).",
       "tests": [
         "core/vouch-core/src/job_pass_tests.rs::an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew",
         "core/vouch-core/src/job_pass_tests.rs::a_pass_that_widens_its_card_is_refused",
@@ -10027,13 +10147,29 @@
         "core/vouch-core/src/job_pass_tests.rs::a_pass_for_another_card_is_refused",
         "core/vouch-core/src/job_pass_tests.rs::a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused",
         "core/vouch-core/src/job_pass_tests.rs::a_session_proof_replayed_on_another_call_is_refused",
-        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers"
+        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers",
+        "tests/test_job_pause_reach.py::test_a_session_proof_dated_before_its_job_pass_is_refused"
       ],
       "languages": [
         "rust",
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "spec-797-signed-call-read",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard reads that request, works the resource out again from `action` and `arguments`, and refuses a request with any other member, with a credential that is not an object, or whose credential's resource is not the one the arguments give (`credential does not match request`).",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::a_signed_call_that_cannot_be_read_is_refused_in_fixed_words",
+        "core/vouch-core/src/job_calls_tests.rs::changed_arguments_give_a_resource_the_credential_does_not_name",
+        "tests/test_job_simple.py::test_a_forged_or_odd_request_is_refused_and_never_raises",
+        "tests/test_job_simple.py::test_changed_arguments_are_refused_and_take_no_slot"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10150,6 +10286,19 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-778-replica-refusal-detail",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that refuses a chain for this rule gives the detail \"a copy of an agent cannot hand this on: ask the agent it was copied from\", because the rule is about the chain's shape and leaks no key or signature.",
+      "tests": [
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10643,6 +10792,19 @@
       ]
     },
     {
+      "id": "spec-797-tool-runs-with-request-arguments",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A tool MUST run with exactly the request's `arguments`.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::a_signed_call_reads_back_as_the_call_it_signed",
+        "tests/test_job_simple.py::test_check_call_takes_what_came_with_the_call"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-1326-a-trust-layer-credential-must-carry-exactly-one",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A trust-layer credential MUST carry exactly one of the three type values defined below in addition to `VerifiableCredential`.",
@@ -10907,18 +11069,6 @@
       "languages": [
         "rust",
         "go"
-      ]
-    },
-    {
-      "id": "spec-705-a-verifier-refuses-a-chain-that-goes-on-past-a-r",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on.",
-      "tests": [
-        "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
-        "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on"
-      ],
-      "languages": [
-        "python"
       ]
     },
     {
@@ -12317,6 +12467,20 @@
       "tests": [
         "tests/test_grant_chain_rules.py::test_fleet_accepts_older_nested_chains_and_mixed_chains",
         "tests/test_grant_chain_rules.py::test_fleet_refuses_a_nested_sub_grant_from_another_root"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
+      "id": "spec-778-outside-a-card-replica-chain-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Outside a job card, a verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on.",
+      "tests": [
+        "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
+        "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on",
+        "core/vouch-core/src/job_calls_tests.rs::without_a_card_a_replica_still_hands_nothing_on"
       ],
       "languages": [
         "python",

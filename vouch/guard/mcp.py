@@ -107,6 +107,7 @@ from vouch.verifier import showable_did
 
 from vouch.guard._engine import (
     DETAIL_OWN_CREDENTIAL,
+    RepeatedLines,
     REASON_ALREADY_USED,
     REASON_NO_CREDENTIAL,
     REASON_NOT_PROTECTED,
@@ -445,8 +446,13 @@ def _not_protected(name: str, detail: Optional[str] = None) -> Decision:
     shown = f"{REASON_NOT_PROTECTED} ({detail})" if detail else REASON_NOT_PROTECTED
     # The caller chose the name, so the log shows its digest (as the guard's
     # own line does for every refused call).
-    logger.warning("DENY   -  %s  -  %s", log_digest(name), shown)
+    digest = log_digest(name)
+    _NOT_PROTECTED_LINES.say((digest, shown), "DENY   -  %s  -  %s", digest, shown)
     return Decision(False, REASON_NOT_PROTECTED, detail)
+
+
+#: The same "not protected" refusal again is counted, not repeated.
+_NOT_PROTECTED_LINES = RepeatedLines(logger)
 
 
 # -- what the server tells an agent when it connects -----------------------------

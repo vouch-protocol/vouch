@@ -155,7 +155,7 @@ export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
 export { Agent, AgentIdentity } from './agent';
-export type { AgentCreateOptions, AgentVerifyOptions } from './agent';
+export type { AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
 export { Credential } from './credential';
 // Help for refusals and errors: what to do next, in plain words. And the fixed
 // codes for a problem with a chain of grants and for a credential used twice.
@@ -1211,7 +1211,7 @@ export {
 } from './job';
 export { FileJobStore, jobsFolder } from './job-file';
 export { VitalsJobStore, countsSignedCalls, DEFAULT_VITALS_TIMEOUT_MS, MAX_VITALS_ANSWER_BYTES } from './job-vitals';
-export type { LastLook, SignedCall, SignedCallCounter, VitalsJobStoreOptions } from './job-vitals';
+export type { LastLook, CountedCall, SignedCallCounter, VitalsJobStoreOptions } from './job-vitals';
 export type {
   JobCardBody,
   JobCardLine,

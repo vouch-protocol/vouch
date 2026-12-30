@@ -1209,23 +1209,43 @@ const TLDS: &[&str] = &[
     "ai", "app", "co", "com", "dev", "edu", "gov", "io", "net", "org",
 ];
 
+/// The marks a sentence puts around a word: they are never part of an
+/// address or a domain, so "asha@acme.com." names acme.com.
+const SENTENCE_MARKS: &[char] = &[
+    '.', ',', ';', ':', '!', '?', '(', ')', '[', ']', '{', '}', '"', '\'', '<', '>', '\u{201c}',
+    '\u{201d}', '\u{2018}', '\u{2019}', '\u{ab}', '\u{bb}',
+];
+
 /// Why a value shown on the screen may not be what it looks like, if it may
-/// not.
+/// not. The answer follows "it", as in "Check the title: it ...".
+///
+/// The text is read word by word, each word without the sentence marks
+/// around it ([`SENTENCE_MARKS`]), so a full stop or a bracket next to an
+/// address is never read as part of its domain. A word that mixes scripts,
+/// holds a letter that only looks Latin, or names a domain that only starts
+/// like a familiar one (acme.com.evil.io) is flagged.
 pub fn look_alike(text: &str) -> Option<String> {
-    let scripts: BTreeSet<&str> = text.chars().filter_map(script_of).collect();
+    text.split_whitespace()
+        .map(|word| word.trim_matches(SENTENCE_MARKS))
+        .filter(|word| !word.is_empty())
+        .find_map(word_look_alike)
+}
+
+fn word_look_alike(word: &str) -> Option<String> {
+    let scripts: BTreeSet<&str> = word.chars().filter_map(script_of).collect();
     if scripts.len() > 1 {
         return Some(format!(
             "mixes letters from {} scripts",
             scripts.into_iter().collect::<Vec<_>>().join(" and ")
         ));
     }
-    if let Some(c) = text.chars().find(|c| confusable(*c)) {
+    if let Some(c) = word.chars().find(|c| confusable(*c)) {
         return Some(format!(
             "has \"{c}\" (U+{:04X}), which looks like a Latin letter",
             c as u32
         ));
     }
-    let domain = text.rsplit_once('@').map(|(_, d)| d).unwrap_or(text);
+    let domain = word.rsplit_once('@').map(|(_, d)| d).unwrap_or(word);
     if domain.contains('.') && !domain.contains('/') {
         let labels: Vec<&str> = domain.split('.').collect();
         if labels.len() > 2
@@ -1235,11 +1255,11 @@ pub fn look_alike(text: &str) -> Option<String> {
                 .any(|l| TLDS.contains(l))
         {
             return Some(format!(
-                "the domain {domain} only starts like a familiar one"
+                "names the domain {domain}, which only starts like a familiar one"
             ));
         }
         if domain.chars().count() > 40 {
-            return Some(format!("the domain {domain} is very long"));
+            return Some(format!("names the domain {domain}, which is very long"));
         }
     }
     None
@@ -1336,6 +1356,9 @@ fn line_words(line: &Line, warnings: &mut Vec<String>) -> String {
             }
         }
         parts.push(shown);
+    }
+    if crate::job_suggest::sends_to_anyone(line) {
+        parts.push("to anyone".into());
     }
     parts.join(", ")
 }
@@ -1910,6 +1933,147 @@ pub(crate) fn look_alike_json(request: &Value) -> Result<Value> {
         .and_then(Value::as_str)
         .ok_or_else(|| bad("\"text\" must be text"))?;
     Ok(json!({ "warning": look_alike(text) }))
+}
+
+/// The owner's list of open requests, in plain words: `{lines: [...]}`.
+///
+/// One entry for each line of the card and kind (ask first, or full),
+/// whoever asked, as the vitals service's inbox gives them: the line says
+/// how many calls from how many agents wait and why, and under it each
+/// agent that asked there, how many times, and the exact command that says
+/// yes to its first request. So 20 helpers that each hit a full line add to
+/// one entry, never to the owner's messages. Ask-first entries come first,
+/// then full lines, in the order each first came. Requests already said yes
+/// to are listed last, one line each. A used request is left out.
+///
+/// `requests` is what a counter's `read()` gives, or the inbox's entries,
+/// which already carry `agents: [{caller, count, n}]`. `card` (its
+/// `policy.job`), when given, adds each full line's limit. `command` is how
+/// the owner says yes, with `{n}` for the request's number (default `vouch
+/// job approve {n}`).
+pub fn requests_lines(requests: &[Value], card: Option<&Card>, command: &str) -> Vec<String> {
+    let open: Vec<&Value> = requests
+        .iter()
+        .filter(|r| !r.get("used").and_then(Value::as_bool).unwrap_or(false))
+        .collect();
+    let text = |r: &Value, name: &str| {
+        r.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let number = |r: &Value| r.get("n").and_then(Value::as_u64).unwrap_or(0);
+    let approved = |r: &Value| r.get("approved").and_then(Value::as_bool).unwrap_or(false);
+    let say_yes = |n: u64| command.replace("{n}", &n.to_string());
+    let plural = |n: u64, one: &str| {
+        if n == 1 {
+            format!("{n} {one}")
+        } else {
+            format!("{n} {one}s")
+        }
+    };
+    // (kind, line, action) -> [(caller, count, first n)], in the order each came.
+    type Entry = (bool, String, String, Vec<(String, u64, u64)>);
+    let mut entries: Vec<Entry> = Vec::new();
+    for r in open.iter().filter(|r| !approved(r)) {
+        let full = text(r, "kind") == "full";
+        let (line, action) = (text(r, "lineId"), text(r, "action"));
+        let at = match entries
+            .iter()
+            .position(|(f, l, a, _)| *f == full && *l == line && *a == action)
+        {
+            Some(at) => at,
+            None => {
+                entries.push((full, line, action, Vec::new()));
+                entries.len() - 1
+            }
+        };
+        let asked: Vec<(String, u64, u64)> = match r.get("agents").and_then(Value::as_array) {
+            Some(agents) => agents
+                .iter()
+                .map(|a| {
+                    let count = a.get("count").and_then(Value::as_u64).unwrap_or(1).max(1);
+                    (text(a, "caller"), count, number(a))
+                })
+                .collect(),
+            None => vec![(text(r, "caller"), 1, number(r))],
+        };
+        let agents = &mut entries[at].3;
+        for (caller, count, n) in asked {
+            match agents.iter_mut().find(|(c, _, _)| *c == caller) {
+                Some((_, held, first)) => {
+                    *held += count;
+                    *first = (*first).min(n);
+                }
+                None => agents.push((caller, count, n)),
+            }
+        }
+    }
+    entries.sort_by_key(|(full, ..)| *full);
+    let mut out = Vec::new();
+    for (full, line, action, agents) in entries {
+        let calls: u64 = agents.iter().map(|(_, count, _)| count).sum();
+        let why = if full {
+            match card
+                .and_then(|c| c.line(&line))
+                .and_then(|l| l.kind.limit())
+            {
+                Some(max) => format!("its limit of {max} is reached"),
+                None => "its line is full".to_string(),
+            }
+        } else {
+            "it needs your yes".to_string()
+        };
+        out.push(format!(
+            "{action}: {} from {} {} for you, because {why}.",
+            plural(calls, "call"),
+            plural(agents.len() as u64, "agent"),
+            if calls == 1 { "waits" } else { "wait" },
+        ));
+        for (caller, count, n) in agents {
+            let who = if caller.is_empty() {
+                "an agent"
+            } else {
+                caller.as_str()
+            };
+            out.push(format!(
+                "  - {who} asked {}. Say yes to its first with: {}",
+                plural(count, "time"),
+                say_yes(n)
+            ));
+        }
+    }
+    for r in open.iter().filter(|r| approved(r)) {
+        let arguments = r
+            .get("arguments")
+            .map(crate::jcs::canonicalize_to_string)
+            .unwrap_or_else(|| "{}".into());
+        out.push(format!(
+            "request {} (approved): {} {arguments}. The agent's next try of it runs once",
+            number(r),
+            text(r, "action")
+        ));
+    }
+    out
+}
+
+pub(crate) fn requests_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "requests", "card", "command"])?;
+    let requests = match m.get("requests") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(r)) if r.iter().all(Value::is_object) => r.clone(),
+        Some(_) => return Err(bad("\"requests\" must be the list a counter's read gives")),
+    };
+    let card = match m.get("card") {
+        None | Some(Value::Null) => None,
+        Some(card) => Some(Card::read(card)?),
+    };
+    let command = match m.get("command") {
+        None | Some(Value::Null) => "vouch job approve {n}",
+        Some(Value::String(c)) if c.contains("{n}") && !c.contains(['\n', '\r']) => c.as_str(),
+        Some(_) => return Err(bad("\"command\" must be one line of text with {n} in it")),
+    };
+    Ok(json!({"lines": requests_lines(&requests, card.as_ref(), command)}))
 }
 
 pub(crate) fn from_text_json(request: &Value) -> Result<Value> {

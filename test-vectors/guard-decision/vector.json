@@ -75,6 +75,8 @@
   "arguments cannot be canonicalized",
   "an argument does not fit the resource template",
   "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+  "a copy of an agent cannot hand this on: ask the agent it was copied from",
+  "a signed call holds a tool name, its arguments and a credential, and nothing else",
   "intent.resource does not match these arguments",
   "the policy has no target, the name callers sign for",
   "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
@@ -93,7 +95,8 @@
   "the mTLS peer SPIFFE ID does not match the binding"
  ],
  "detailsElsewhere": {
-  "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": "the MCP guard gives it before it asks for a decision"
+  "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": "the MCP guard gives it before it asks for a decision",
+  "a signed call holds a tool name, its arguments and a credential, and nothing else": "check_call gives it before it asks for a decision"
  },
  "start": [
   {
@@ -8459,12 +8462,12 @@
    "expect": {
     "allowed": false,
     "reason": "credential did not verify",
-    "detail": "signature, issuer binding, or validity window failed",
+    "detail": "a copy of an agent cannot hand this on: ask the agent it was copied from",
     "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
     "ruleId": null,
     "tier": null,
     "note": "replica_chain_too_long",
-    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [replica_chain_too_long] code=malformed_delegation",
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (a copy of an agent cannot hand this on: ask the agent it was copied from) [replica_chain_too_long] code=malformed_delegation",
     "code": "malformed_delegation",
     "passport": null
    },

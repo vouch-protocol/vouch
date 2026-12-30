@@ -258,7 +258,7 @@ REASONS = {
     "scope_exceeds_parent": "A step in the chain asks for more than the grant above it gives. Narrow that step so it fits inside the grant above it.",
     "currency_mismatch": "The money limit is in one currency, and this amount names another or none. State the amount in the currency the grant or budget names, spelled the same.",
     "delegation_parent_mismatch": "A grant in the chain does not point to the grant above it. Hand authority on with a Vouch Protocol SDK, which links each grant to the one above it.",
-    "replica_chain_too_long": "A copy of an agent tried to hand its authority on, and copies may only act. Issue grants from the original identity instead.",
+    "replica_chain_too_long": "A copy of an agent tried to hand on what it may not: anything at all without a job card, or another copy under one. Ask the agent it was copied from instead.",
     "delegation_cycle": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
     "json error: the credential names its own issuer as the delegatee (delegation_cycle)": "The grant chain hands authority back to someone already in it. Use a chain in which every holder is different.",
     "subject_issuer_mismatch": "A step in the chain is signed by someone other than the holder the step above names. Rebuild the chain from the grants exactly as they were issued.",
@@ -667,6 +667,7 @@ DETAILS = {
             "validity window reaches outside the delegating grant's": "The credential's time window starts before or ends after its grant's window. Sign again with a time window inside the grant's.",
             "validity window is longer than this server accepts": "The credential stays valid for longer than this server accepts. Sign again with a shorter lifetime.",
             "replay store unavailable": "This server could not check whether the credential was used before, so it refused the call. Wait a moment and try again, and tell the owner of this server if it keeps happening.",
+            "a copy of an agent cannot hand this on: ask the agent it was copied from": "A copy of an agent tried to hand on what it may not: anything without a job card, or another copy under one. Ask the agent it was copied from to make the helper instead.",
         },
         (
         ),
@@ -684,6 +685,7 @@ DETAILS = {
             "intent.amount does not match the amount this call spends": "The credential states a different amount from what this call spends. Sign again with exactly the amount this call spends.",
             "the call's amount is not a finite number the guard can compare": "The amount this call spends could not be read as a plain number, so the call cannot be checked. Send the amount as a plain number, or ask the owner of this server if it already is one.",
             "the card does not match its credential: it was changed after signing, or the credential was signed for another card": "The agent card was changed after it was signed, or its credential belongs to another card. Fetch the card and its credential again from the agent that publishes them.",
+            "a signed call holds a tool name, its arguments and a credential, and nothing else": "This is not a signed call the guard can read. Send what sign_call gave you, unchanged: the action, the arguments and the credential.",
         },
         (
             (("an argument does not fit the resource template: ", "", ), "An argument the tool builds its resource from is missing or in a form it cannot use. Send that argument as plain text, a number, or true or false, and sign again."),

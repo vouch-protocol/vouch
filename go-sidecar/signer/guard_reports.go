@@ -191,10 +191,10 @@ func (r *tryReporter) send(next reportSend) {
 		for i, t := range batch {
 			tries[i] = t.attempt
 		}
-		made, err := jobRule("job.reportBuild", map[string]any{
-			"kind": "guard", "by": r.identity.DID(), "seed": seed, "job": next.key.job,
+		made, err := jobRuleWithSeed("job.reportBuild", map[string]any{
+			"kind": "guard", "by": r.identity.DID(), "job": next.key.job,
 			"member": next.key.member, "tries": tries, "now": jobTime(r.now()),
-		})
+		}, seed)
 		if err != nil {
 			return err
 		}

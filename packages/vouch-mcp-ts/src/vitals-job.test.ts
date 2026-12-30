@@ -25,7 +25,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
 import { issueJobCard } from '../../sdk-ts/src/job';
-import type { SignedCall } from '../../sdk-ts/src/job-vitals';
+import type { CountedCall } from '../../sdk-ts/src/job-vitals';
 import { mustHavePythonVitals, pythonVitalsMissing, skipPythonVitals, startPythonVitals, type PythonVitals } from '../../sdk-ts/tests/helpers/vitals-counter';
 import * as one from './index.js';
 import * as two from './server.js';
@@ -71,7 +71,7 @@ class HeldStore extends VitalsJobStore {
   counted: () => void = () => undefined;
   release: Promise<void> = Promise.resolve();
 
-  override async count(check: JobCheck, args: Obj, now: string, call: SignedCall): Promise<JobTaken> {
+  override async count(check: JobCheck, args: Obj, now: string, call: CountedCall): Promise<JobTaken> {
     const said = await super.count(check, args, now, call);
     if (said.answer === 'allowed') {
       this.counted();
