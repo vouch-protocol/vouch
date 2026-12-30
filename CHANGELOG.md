@@ -412,6 +412,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **Ctrl-C at the "Create one now?" question stops the program at once.** Before, in a program with more than one thread, Ctrl-C could wait until the question's minute ran out.
 - **The job card's look-alike warning reads right.** A full stop or comma after an address ("email asha@acme.com.") is no longer read as part of the domain, and the warning is a whole sentence: "Check the title: it names the domain ..., which only starts like a familiar one."
 
 - **Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused. Before, Python read it and the other languages did not.
