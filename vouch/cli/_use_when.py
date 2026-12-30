@@ -324,6 +324,31 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "job": {
+        "--limits FILE": (
+            "Use it for most jobs: write the job's limits yourself, as job card YAML (free, "
+            "limited, ask_first), and the card is made from them alone. It lasts one hour unless "
+            "you add ends_in. Without it, the prompt and --tools give a draft card for you to "
+            "check: word rules, no model, and it does not understand the prompt."
+        ),
+        "--vitals URL": (
+            "Use it with approve when the job's guards run on several servers and count at one "
+            "vitals service. Your yes is kept there and used once, at whichever server the call "
+            "comes to. Give --card too. Use it with watch to follow the job's family at that "
+            "vitals service."
+        ),
+        "--once": (
+            "Use it with watch to print the job's family once and stop, for a script or a log, "
+            "instead of following it live."
+        ),
+        "--vitals-did DID": (
+            "Use it with --vitals when the card does not name its vitals service. Give the "
+            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+            "are believed, so a program in between cannot answer for it."
+        ),
+        "--card FILE": (
+            "Use it with approve --vitals: the card file of the job, so the request is read and "
+            "your yes is signed for that card."
+        ),
         "--tools FILE": (
             "Use it so the card names your agent's real tools. The file is a JSON list of tool "
             "names, or of objects with name, arguments and an optional label."
@@ -413,6 +438,16 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
         ),
     },
     "revoke": {
+        "--vitals URL": (
+            "Use it with a job card file when the job's guards run on several servers and count "
+            "at one vitals service. The stop is signed with your key and sent there, and every "
+            "server refuses the job's calls from the next one on."
+        ),
+        "--vitals-did DID": (
+            "Use it with --vitals when the card does not name its vitals service. Give the "
+            "did:key that vouch vitals prints when it starts. Only answers signed by that DID "
+            "are believed, so a program in between cannot answer for it."
+        ),
         "--undo": (
             "Use it to let an agent or a grant in again at this server. A grant you took back in "
             "a list on your website stays taken back: give the agent a new grant."
@@ -1066,6 +1101,11 @@ USE_WHEN: Dict[str, Dict[str, str]] = {
             "after a restart. Off by default: a lapse is no sign of a copy. When lapsed sessions "
             "fill the room for agents you did not list, new ones are turned away: send POST /reset "
             '{"unlisted_lapsed": true}, or list your agents in heartbeat.vitalsService.agents.'
+        ),
+        "--counter": (
+            "Use it when the guards of one job run on different servers: each one counts the job "
+            "card's limits here, so the whole family of agents shares one set. Start one vitals "
+            "service for each job, and put the store id it prints in the card."
         ),
         "--data-dir DATA_DIR": (
             "Use it when the default ~/.vouch/vitals is wrong for your machine, for example a "

@@ -59,6 +59,9 @@ let package = Package(
             // live-cosign.json links test-vectors/live-cosign/vector.json,
             // did-webvh.json links test-vectors/did-webvh/vector.json,
             // guard-audit.json links test-vectors/guard-audit/vector.json,
+            // heartbeat-vitals.json and heartbeat-vitals-random.json link
+            // vector.json and random.json in test-vectors/heartbeat-vitals,
+            // heartbeat-agent.json links test-vectors/heartbeat-agent/vector.json,
             // budget.json links test-vectors/limits/budget.json,
             // reputation.json links test-vectors/reputation/vector.json,
             // governor.json links test-vectors/governor/vector.json,
@@ -68,7 +71,9 @@ let package = Package(
             // gemini-robotics-declarations.json links
             // test-vectors/gemini-robotics/declarations.json and
             // job-<name>.json links test-vectors/job/<name>.json (wire, suggest,
-            // text, counter and edge).
+            // text, counter and edge). job-pass.json links
+            // test-vectors/job/job-pass.json and job-session-proof.json links
+            // test-vectors/job/session-proof.json.
             resources: [
                 .process("Resources/vector.json"),
                 .process("Resources/flat.json"),
@@ -91,6 +96,9 @@ let package = Package(
                 .process("Resources/did-webvh.json"),
                 .process("Resources/mt-vec1.json"),
                 .process("Resources/mt-vec2.json"),
+                .process("Resources/heartbeat-vitals.json"),
+                .process("Resources/heartbeat-vitals-random.json"),
+                .process("Resources/heartbeat-agent.json"),
                 .process("Resources/budget.json"),
                 .process("Resources/reputation.json"),
                 .process("Resources/governor.json"),
@@ -112,6 +120,8 @@ let package = Package(
                 .process("Resources/job-text.json"),
                 .process("Resources/job-counter.json"),
                 .process("Resources/job-edge.json"),
+                .process("Resources/job-pass.json"),
+                .process("Resources/job-session-proof.json"),
             ]
         ),
     ]

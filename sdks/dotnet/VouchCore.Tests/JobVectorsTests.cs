@@ -551,6 +551,41 @@ public class JobVectorsTests
         Assert.True(owner.Verify(card));
     }
 
+    internal const string Ceiling = """{"version":1,"target":"acme","trust":{"issuers":["did:web:acme.com"]},"rules":[{"did":"*","allow":[{"action":"read_sales","resource":"**"},{"action":"read_salaries","resource":"**","tier":"critical"}]}]}""";
+
+    /// <summary>{action: free, limited or ask} of a drafted card body.</summary>
+    internal static Dictionary<string, string> Groups(string body)
+    {
+        var out_ = new Dictionary<string, string>();
+        foreach (JsonNode? line in JobTesting.Obj(body)["lines"]!.AsArray())
+        {
+            JsonObject l = line!.AsObject();
+            string action = JobTesting.Text(l["action"])!;
+            out_[action] = l["ask"]?.GetValue<bool>() == true ? "ask" : l.ContainsKey("max") || l.ContainsKey("total") ? "limited" : "free";
+        }
+        return out_;
+    }
+
+    [Fact]
+    public void JobCardDraftNeverGoesPastTheOwnersPolicy()
+    {
+        AgentIdentity owner = AgentIdentity.Create();
+        AgentIdentity agent = AgentIdentity.Create();
+        string? body = null;
+        owner.JobCard("Compare sales and salaries this year", new JobCardOptions
+        {
+            To = agent.Did, Tools = """[{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}]""", Target = "acme", Store = new MemoryJobStore(), Policy = Ceiling,
+            Approve = (_, b) => { body = b; return true; },
+        });
+        Assert.Equal(new Dictionary<string, string> { ["read_sales"] = "free", ["read_salaries"] = "ask" }, Groups(body!));
+        // Adversarial: a policy that does not load is refused, not ignored.
+        Assert.Throws<VouchException>(() => owner.JobCard("Compare sales", new JobCardOptions
+        {
+            To = agent.Did, Tools = """[{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}]""", Target = "acme", Store = new MemoryJobStore(), Policy = """{"version":9}""",
+            Approve = (_, _) => true,
+        }));
+    }
+
     [Fact]
     public void JobCardTakesTheOwnersModelThroughTheFloorAndItsEndsIn()
     {
@@ -585,14 +620,14 @@ public class JobVectorsTests
     public void JobCardSignsWithAKeyHeldElsewhere()
     {
         AgentIdentity local = AgentIdentity.Create();
-        AgentIdentity held = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => LimitRules.Ed25519(local.SeedB64, input));
+        AgentIdentity held = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Convert.FromBase64String(HeartbeatCore.Ed25519Sign(local.SeedB64, input)));
         JobCardOptions Options() => new()
         {
             To = AgentIdentity.Create().Did, Tools = Tools, Target = "acme-dev", Store = new MemoryJobStore(), Approve = (_, _) => true,
         };
         Assert.True(local.Verify(held.JobCard("Look up 20 customers", Options())));
         string stranger = AgentIdentity.Create().SeedB64;
-        AgentIdentity wrong = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => LimitRules.Ed25519(stranger, input));
+        AgentIdentity wrong = AgentIdentity.FromBackend(local.Did, Jwk(local.PublicKeyB64), input => Convert.FromBase64String(HeartbeatCore.Ed25519Sign(stranger, input)));
         Assert.Throws<VouchException>(() => wrong.JobCard("Look up 20 customers", Options()));
     }
 
@@ -608,6 +643,43 @@ public class JobVectorsTests
 
     internal static string Jwk(string publicB64)
         => "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"" + Convert.ToBase64String(Convert.FromBase64String(publicB64)).TrimEnd('=').Replace('+', '-').Replace('/', '_') + "\"}";
+
+    // -- one call signed under a card, and read at the guard ----------------------
+
+    [Fact]
+    public void SigningAndReadingACallAreAsTheVectorSays()
+    {
+        JsonObject calls = Load("calls.json");
+        int ran = 0;
+        foreach (JsonNode? one in calls["callIntent"]!.AsArray())
+        {
+            var request = (JsonObject)one!["request"]!.DeepClone();
+            request.Remove("fn");
+            if (one["refused"] is JsonValue refused && refused.GetValue<bool>())
+                Assert.Throws<VouchException>(() => Job.Rule("job.callIntent", request.ToJsonString()));
+            else
+                JobTesting.Same(one["answer"], Job.Rule("job.callIntent", request.ToJsonString()), "callIntent");
+            ran++;
+        }
+        foreach (string name in new[] { "readCall", "requests", "lookAlike" })
+        {
+            foreach (JsonNode? one in calls[name]!.AsArray())
+            {
+                var request = (JsonObject)one!["request"]!.DeepClone();
+                string fn = JobTesting.Text(request["fn"]);
+                request.Remove("fn");
+                JobTesting.Same(one["answer"], Job.Rule(fn, request.ToJsonString()), name);
+                ran++;
+            }
+        }
+        foreach (JsonNode? one in calls["replicaRule"]!.AsArray())
+        {
+            JsonObject answer = VouchAgent.GrantRule(new JsonObject { ["fn"] = "replicaRuleBroken", ["intents"] = one!["intents"]!.DeepClone() });
+            JobTesting.Same(one["answer"], answer["ok"], "replicaRule");
+            ran++;
+        }
+        Assert.True(ran >= 26, $"only {ran} cases ran");
+    }
 }
 
 /// <summary>Where a folder store is by default, and a card signed with no store. These set VOUCH_DIR, so nothing else runs beside them.</summary>

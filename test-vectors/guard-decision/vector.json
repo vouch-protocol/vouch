@@ -64,12 +64,19 @@
   "a delegating grant is not valid yet",
   "validity window reaches outside the delegating grant's",
   "validity window is longer than this server accepts",
+  "no live pass came with the call",
+  "the live pass has expired",
+  "the live pass is not valid yet",
+  "the live pass is not for this identity",
+  "the live pass did not verify",
   "a grant in the chain lasts longer than this server accepts",
   "replay store unavailable",
   "a delegation grant is not a call credential",
   "arguments cannot be canonicalized",
   "an argument does not fit the resource template",
   "the resource holds '*', which a rule reads as a pattern for many names: a resource function gives one name",
+  "a copy of an agent cannot hand this on: ask the agent it was copied from",
+  "a signed call holds a tool name, its arguments and a credential, and nothing else",
   "intent.resource does not match these arguments",
   "the policy has no target, the name callers sign for",
   "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
@@ -88,7 +95,8 @@
   "the mTLS peer SPIFFE ID does not match the binding"
  ],
  "detailsElsewhere": {
-  "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": "the MCP guard gives it before it asks for a decision"
+  "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name": "the MCP guard gives it before it asks for a decision",
+  "a signed call holds a tool name, its arguments and a credential, and nothing else": "check_call gives it before it asks for a decision"
  },
  "start": [
   {
@@ -8454,12 +8462,12 @@
    "expect": {
     "allowed": false,
     "reason": "credential did not verify",
-    "detail": "signature, issuer binding, or validity window failed",
+    "detail": "a copy of an agent cannot hand this on: ask the agent it was copied from",
     "issuer": "did:key:z6Mkt6316e2PN3mZdB6N9CrzomJYUd1s5yBZi1XYHmwT9TUP",
     "ruleId": null,
     "tier": null,
     "note": "replica_chain_too_long",
-    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (signature, issuer binding, or validity window failed) [replica_chain_too_long] code=malformed_delegation",
+    "log": "DENY   sha256:3926c3eeb094d6a9  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  credential did not verify (a copy of an agent cannot hand this on: ask the agent it was copied from) [replica_chain_too_long] code=malformed_delegation",
     "code": "malformed_delegation",
     "passport": null
    },
@@ -12225,12 +12233,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12461,12 +12469,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass is not for this identity",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_subject_mismatch",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_subject_mismatch]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass is not for this identity) [live_pass_subject_mismatch]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12537,12 +12545,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12613,12 +12621,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12689,12 +12697,88 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass has expired",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_expired",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_expired]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass has expired) [live_pass_expired]",
+    "code": null,
+    "passport": {
+     "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "iss": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+     "validFrom": "2026-12-01T10:00:00Z",
+     "validUntil": "2026-12-01T10:05:00Z",
+     "credentialId": "urn:uuid:00000000-0000-4000-8000-000000000001",
+     "intent": {
+      "action": "read",
+      "target": "files",
+      "resource": "reports/q3"
+     },
+     "reputationScore": null,
+     "delegationChain": [],
+     "parentGrantDigest": null
+    }
+   },
+   "replay": null,
+   "seen": {},
+   "asked": {}
+  },
+  {
+   "name": "session: one that starts later",
+   "step": 8,
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
+   "call": {
+    "action": "read",
+    "resource": "reports/q3",
+    "livePass": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "LivePass"
+     ],
+     "issuer": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+     "validFrom": "2026-12-01T10:16:00Z",
+     "validUntil": "2026-12-01T10:26:00Z",
+     "credentialSubject": {
+      "id": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+      "initialTrust": 1.0,
+      "decayLambda": 0.0001
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-12-01T10:01:00Z",
+      "verificationMethod": "did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie#z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z31qDtHmgyB9xX5me8kEakvAsh7HaZB4gf9RqN1FbM7KFjVMGE15qZA9ntAhZwvU6VjsFR33fz1U3BEcEPTyGCw6d"
+     }
+    }
+   },
+   "now": "2026-12-01T10:01:00Z",
+   "revokedList": null,
+   "can": [
+    "documents",
+    "logs",
+    "statusLists"
+   ],
+   "answers": {},
+   "store": "first",
+   "expect": {
+    "allowed": false,
+    "reason": "no live session",
+    "detail": "the live pass is not valid yet",
+    "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
+    "ruleId": null,
+    "tier": "routine",
+    "note": "live_pass_not_yet_valid",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass is not valid yet) [live_pass_not_yet_valid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12765,12 +12849,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12830,12 +12914,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12879,12 +12963,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_malformed:not an object",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_malformed:sha256:7ea2f34019caa424]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_malformed:sha256:7ea2f34019caa424]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12928,12 +13012,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_malformed:credential type must include LivePass, got []",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_malformed:sha256:c8b17d3d59ebd5fc]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_malformed:sha256:c8b17d3d59ebd5fc]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -12977,12 +13061,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_malformed:not an object or a list of copies",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_malformed:sha256:4d021be80b78285e]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_malformed:sha256:4d021be80b78285e]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13162,7 +13246,7 @@
   {
    "name": "session: none is needed, and a bad one came",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"did:key:z6Mkon3Necd6NkkyfoGoHxid2znGc59LU3K7mubaRcFbLfLX\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"read-reports\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"tiers\":{\"routine\":{\"requireSession\":false}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"],\"quorum\":1}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -13208,12 +13292,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_signature_invalid",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_signature_invalid]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_signature_invalid]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13284,12 +13368,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13573,12 +13657,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13685,12 +13769,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_quorum_not_met:1<2",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_quorum_not_met:sha256:cafcf706500f101c]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13791,12 +13875,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_copies_differ",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_copies_differ]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_copies_differ]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13867,12 +13951,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "the live pass did not verify",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_unverified:no vitals service key supplied",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_unverified:sha256:3e95b9419f5a15d3]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (the live pass did not verify) [live_pass_unverified:sha256:3e95b9419f5a15d3]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13897,7 +13981,7 @@
   {
    "name": "tier: the policy's own for every call",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"routine\":{\"requireSession\":false},\"sensitive\":{\"requireSession\":false},\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -13948,7 +14032,7 @@
   {
    "name": "tier: the rule's",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"routine\":{\"requireSession\":false},\"sensitive\":{\"requireSession\":false},\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000080\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/x\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2gn7925SkirXJQVNE4Q7vqD7iRgGAma8wJ745hNPNVpMTijN1GCzn5udyjJ3YMxp1AYooAhb4xcwE4u9ENgSCGM3\"}}",
    "call": {
     "action": "read",
@@ -13966,12 +14050,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "critical",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:263af2e798692e26  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:263af2e798692e26  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -13996,7 +14080,7 @@
   {
    "name": "tier: the call's, over the rule's",
    "step": 10,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"routine\":{\"requireSession\":false},\"sensitive\":{\"requireSession\":false},\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000080\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/x\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z2gn7925SkirXJQVNE4Q7vqD7iRgGAma8wJ745hNPNVpMTijN1GCzn5udyjJ3YMxp1AYooAhb4xcwE4u9ENgSCGM3\"}}",
    "call": {
     "action": "read",
@@ -14048,7 +14132,7 @@
   {
    "name": "tier: the call's, over the policy's",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"routine\":{\"requireSession\":false},\"sensitive\":{\"requireSession\":false},\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -14067,12 +14151,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "critical",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -14097,7 +14181,7 @@
   {
    "name": "tier: a name nobody knows is the strictest",
    "step": 8,
-   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
+   "policy": "{\"version\":1,\"target\":\"files\",\"trust\":{\"issuers\":[\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\"]},\"rules\":[{\"did\":\"*\",\"allow\":[{\"id\":\"secret\",\"action\":\"read\",\"resource\":\"reports/x\",\"tier\":\"critical\"},{\"id\":\"rest\",\"action\":\"read\",\"resource\":\"reports/**\"}]}],\"freshness\":{\"defaultTier\":\"sensitive\",\"tiers\":{\"routine\":{\"requireSession\":false},\"sensitive\":{\"requireSession\":false},\"critical\":{\"requireSession\":true}}},\"heartbeat\":{\"vitals\":[\"did:key:z6MkgeAYjgfXDoaxMou4TKNEtGJ8cYHARPASB12ehQ8b13ie\"]}}",
    "credential": "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"id\":\"urn:uuid:00000000-0000-4000-8000-000000000001\",\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"validFrom\":\"2026-12-01T10:00:00Z\",\"validUntil\":\"2026-12-01T10:05:00Z\",\"credentialSubject\":{\"id\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"vouchVersion\":\"1.0\",\"intent\":{\"action\":\"read\",\"target\":\"files\",\"resource\":\"reports/q3\"}},\"proof\":{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":\"DataIntegrityProof\",\"cryptosuite\":\"eddsa-jcs-2022\",\"created\":\"2026-12-01T10:01:00Z\",\"verificationMethod\":\"did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH#z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH\",\"proofPurpose\":\"assertionMethod\",\"proofValue\":\"z3iNGevoAjXX61kZGGwWPqdNupeaF1qEdmPe8ijf14zR8Hv8SQ2waJqhTvzKdzT6GM6Q7vEHzWSX1wndZEuaUxRhm\"}}",
    "call": {
     "action": "read",
@@ -14116,12 +14200,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "low",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18033,12 +18117,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18093,12 +18177,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "sensitive",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
@@ -18285,12 +18369,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

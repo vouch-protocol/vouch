@@ -88,10 +88,15 @@ func TestIssueReplicaActsInsideItsGrantAndNoFurther(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	copyOf, grant, err := parent.IssueReplica("read", "crm", "customers", ReplicaOptions{})
+	copyOf, chain, err := parent.IssueReplica("read", "crm", "customers", ReplicaOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
+	// With no chain held, the chain is the replica grant alone.
+	if len(chain) != 1 {
+		t.Fatalf("chain of %d", len(chain))
+	}
+	grant := chain[0]
 	if copyOf.DID() == parent.DID() {
 		t.Fatal("the replica has the parent's DID")
 	}
@@ -157,10 +162,11 @@ func TestIssueReplicaKeepsStatusAndLifetime(t *testing.T) {
 		"id": "https://s.example.com/l#1", "type": "BitstringStatusListEntry", "statusPurpose": "revocation",
 		"statusListIndex": "1", "statusListCredential": "https://s.example.com/l",
 	}
-	_, grant, err := parent.IssueReplica("read", "crm", "customers", ReplicaOptions{ValidSeconds: 600, CredentialStatus: status})
+	_, chain, err := parent.IssueReplica("read", "crm", "customers", ReplicaOptions{ValidSeconds: 600, CredentialStatus: status})
 	if err != nil {
 		t.Fatal(err)
 	}
+	grant := chain[len(chain)-1]
 	if grant["credentialStatus"].(map[string]any)["statusListIndex"] != "1" {
 		t.Fatalf("status %v", grant["credentialStatus"])
 	}

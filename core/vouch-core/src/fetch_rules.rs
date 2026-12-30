@@ -60,6 +60,8 @@ pub(crate) enum Kind {
     StatusList,
     /// An answer of the signing sidecar.
     Sidecar,
+    /// An answer of a vitals service's job counter.
+    Vitals,
 }
 
 impl Kind {
@@ -71,8 +73,10 @@ impl Kind {
             Some("log") => Ok(Kind::Log),
             Some("statusList") => Ok(Kind::StatusList),
             Some("sidecar") if with_sidecar => Ok(Kind::Sidecar),
+            Some("vitals") if with_sidecar => Ok(Kind::Vitals),
             _ if with_sidecar => Err(CoreError::Json(
-                "\"kind\" must be \"document\", \"log\", \"statusList\" or \"sidecar\"".into(),
+                "\"kind\" must be \"document\", \"log\", \"statusList\", \"sidecar\" or \"vitals\""
+                    .into(),
             )),
             _ => Err(CoreError::Json(
                 "\"kind\" must be \"document\", \"log\" or \"statusList\"".into(),
@@ -86,6 +90,8 @@ impl Kind {
             Kind::Document | Kind::Log => 1024 * 1024,
             Kind::StatusList => 5 * 1024 * 1024,
             Kind::Sidecar => 4 * 1024 * 1024,
+            // As the Python, TypeScript and Go counter clients read it.
+            Kind::Vitals => 64 * 1024,
         }
     }
 
@@ -99,7 +105,7 @@ impl Kind {
             Kind::Document => "application/did+json, application/json",
             Kind::Log => "text/jsonl, application/jsonl, application/json",
             Kind::StatusList => "application/vc+ld+json, application/ld+json, application/json",
-            Kind::Sidecar => "application/json",
+            Kind::Sidecar | Kind::Vitals => "application/json",
         }
     }
 }
@@ -748,7 +754,9 @@ pub(crate) fn checked_body(kind: Kind, body: &[u8]) -> core::result::Result<Stri
                 .map(str::to_string)
                 .map_err(|_| "the DID log is not UTF-8 text".into());
         }
-        Kind::Sidecar => return Err("a sidecar answer is not a fetched document".into()),
+        Kind::Sidecar | Kind::Vitals => {
+            return Err("a sidecar or vitals answer is not a fetched document".into())
+        }
     };
     if body.len() > kind.max_bytes() {
         return Err(large.into());
@@ -876,6 +884,19 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
         ));
     }
 
+    request_bytes(at, method, path, body, token)
+}
+
+/// The bytes of one request to a sidecar or a vitals service at `at`, and
+/// where to send them: the answer of [`sidecar_request_json`] and
+/// [`vitals_request_json`].
+fn request_bytes(
+    at: SidecarAt,
+    method: &str,
+    path: &str,
+    body: Option<&Value>,
+    token: Option<&str>,
+) -> Result<Value> {
     // The request, as Python's http.client writes it.
     let data = match body.map(py_compact_json).transpose() {
         Ok(data) => data,
@@ -938,6 +959,83 @@ pub(crate) fn sidecar_request_json(request: &Value) -> Result<Value> {
     answer.insert("tokenSent".into(), Value::Bool(token.is_some()));
     answer.insert("bytesB64".into(), Value::String(b64(bytes.as_bytes())));
     Ok(Value::Object(answer))
+}
+
+// =============================================================================
+// vitalsRequest
+// =============================================================================
+
+/// The paths a guard sends a vitals service's job counter.
+const VITALS_PATHS: [&str; 3] = ["/count", "/still-allowed", "/report"];
+
+/// `{"url", "path", "body", "token"?}` to `{"host", "port", "tls",
+/// "addresses", "tokenSent", "bytesB64"}`, or `{"refusal"}`: one POST of a
+/// guard to the job counter at a vitals service, as the Python, TypeScript
+/// and Go counter clients send it.
+///
+/// - `url` is `http://` to this machine only (`localhost`, 127.x.x.x as four
+///   plain numbers, or ::1), or `https://` to any host, with no user name or
+///   password. A path it carries is left out.
+/// - `path` is `/count`, `/still-allowed` or `/report` (a guard's report of
+///   tries), `body` the JSON object to send,
+///   and `token` the count token (`VOUCH_VITALS_COUNT_TOKEN`), or null.
+/// - Connect to `addresses` when given, else to what `host` stands for; use
+///   TLS when `tls` is true.
+/// - Read the answer with `httpAnswer`, kind `vitals`: any status but a
+///   redirect gives the body, which the counter client reads.
+pub(crate) fn vitals_request_json(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let members = object(request, &["fn", "url", "path", "body", "token"])?;
+    let url = text_member(members, "url")?;
+    let path = text_member(members, "path")?;
+    if !VITALS_PATHS.contains(&path) {
+        return Err(CoreError::Json(
+            "\"path\" must be \"/count\", \"/still-allowed\" or \"/report\"".into(),
+        ));
+    }
+    let body = match members.get("body") {
+        Some(body @ Value::Object(_)) => body,
+        _ => return Err(CoreError::Json("\"body\" must be an object".into())),
+    };
+    let token = match members.get("token") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(token)) => {
+            Some(token.trim_matches(crate::did_web::py_space)).filter(|t| !t.is_empty())
+        }
+        Some(_) => return Err(CoreError::Json("\"token\" must be a string or null".into())),
+    };
+    if token.is_some_and(|t| !t.bytes().all(|b| (0x20..=0x7e).contains(&b))) {
+        return Ok(refusal(
+            "the count token holds a character that cannot be sent, such as a line break",
+        ));
+    }
+    let not_one = || {
+        format!(
+            "{} is not a vitals service address: use http(s)://host:port",
+            crate::grant_chain::py_repr_str(url)
+        )
+    };
+    let mut at = match sidecar_address(url) {
+        Ok(at) => at,
+        Err(_) if url.contains('@') => {
+            return Ok(refusal(
+                "a vitals service address holds no user name or password",
+            ))
+        }
+        Err(_) => return Ok(refusal(not_one())),
+    };
+    if !(at.host.contains(':') || parse_v4(&at.host).is_some() || is_plain_name(&at.host, true)) {
+        return Ok(refusal(not_one()));
+    }
+    if !at.tls && !is_this_machine(&at.host) {
+        return Ok(refusal(format!(
+            "{} is plain http to another machine: the signed calls and the count token would \
+             travel in the clear. Use https (a TLS proxy in front of vouch vitals)",
+            crate::grant_chain::py_repr_str(url)
+        )));
+    }
+    at.prefix = String::new();
+    request_bytes(at, "POST", path, Some(body), token)
 }
 
 /// `{"ips": [address], "host": name}` to `{"ips": [address]}`: the addresses a
@@ -1071,6 +1169,65 @@ fn py_compact_json(value: &Value) -> core::result::Result<String, crate::py_json
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn vitals(url: &str, path: &str, token: Option<&str>) -> Value {
+        vitals_request_json(&json!({
+            "fn": "vitalsRequest", "url": url, "path": path,
+            "body": {"credential": {"id": "x"}, "nonce": "n"}, "token": token,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_count_goes_over_http_to_this_machine_only_and_over_https_anywhere() {
+        let here = vitals("http://127.0.0.1:8088/", "/count", Some("t0k"));
+        assert_eq!(here["host"], "127.0.0.1");
+        assert_eq!(here["port"], 8088);
+        assert_eq!(here["tls"], false);
+        assert_eq!(here["addresses"], json!(["127.0.0.1"]));
+        let bytes =
+            crate::did_webvh::base64_decode(here["bytesB64"].as_str().unwrap(), "b").unwrap();
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(
+            text.starts_with("POST /count HTTP/1.1\r\nHost: 127.0.0.1:8088\r\n"),
+            "{text}"
+        );
+        assert!(text.contains("Authorization: Bearer t0k\r\n"), "{text}");
+        assert!(
+            text.ends_with("\r\n\r\n{\"credential\":{\"id\":\"x\"},\"nonce\":\"n\"}"),
+            "{text}"
+        );
+        let local = vitals("http://localhost:1", "/still-allowed", None);
+        assert_eq!(local["addresses"], json!(["127.0.0.1", "::1"]));
+        // A path in the address is not sent.
+        let far = vitals("https://vitals.example.com/x", "/count", None);
+        assert_eq!(far["tls"], true);
+        let bytes =
+            crate::did_webvh::base64_decode(far["bytesB64"].as_str().unwrap(), "b").unwrap();
+        assert!(String::from_utf8(bytes)
+            .unwrap()
+            .starts_with("POST /count HTTP/1.1\r\n"));
+        for (url, why) in [
+            ("http://vitals.example.com", "plain http to another machine"),
+            ("http://10.0.0.5:8088", "plain http to another machine"),
+            ("http://127.1", "not a vitals service address"),
+            ("http://user:pw@127.0.0.1:1", "no user name or password"),
+            ("ftp://127.0.0.1", "not a vitals service address"),
+        ] {
+            let said = vitals(url, "/count", None);
+            assert!(
+                said["refusal"].as_str().unwrap().contains(why),
+                "{url}: {said}"
+            );
+        }
+        assert!(vitals("http://127.0.0.1:1", "/count", Some("a\nb"))["refusal"].is_string());
+        for path in ["/stop", "/approve", "/count/../stop", "count"] {
+            assert!(vitals_request_json(&json!({
+                "fn": "vitalsRequest", "url": "http://127.0.0.1:1", "path": path, "body": {}
+            }))
+            .is_err());
+        }
+    }
 
     fn n6(text: &str) -> u128 {
         parse_v6(text).unwrap_or_else(|| panic!("{text} must parse"))

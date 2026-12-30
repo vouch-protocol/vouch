@@ -125,10 +125,15 @@ One line each:
 - Kernel enforcement: `vouch run --grant FILE --grant-issuer DID` has the Linux kernel hold an agent to the files, connections and pings its signed grant lists.
 - OpenTelemetry: `vouch.telemetry.enable()` / `enableTelemetry(tracer)`.
 - History: `vouch history <did>` shows one agent's checked timeline.
-- Heartbeats: `agent.heartbeat(to=vitals.did)` and `Vitals(identity).check(...)`, with `agent.start_heartbeats(...)` on a timer, in Python, TypeScript, Go and Rust.
+- Heartbeats: `agent.heartbeat(to=vitals.did)` and `Vitals(identity).check(...)`, with `agent.start_heartbeats(...)` on a timer, in all eight SDK languages (named in each language's style).
 - Session lineage: each heartbeat session names the one before it; two sessions
   with the same key naming the same earlier one prove a copied key, and the agent
   is frozen everywhere.
+- Swarms (new in 5.0.0): `vouch job "<prompt>" --tools FILE -- <command>` turns a
+  prompt into a job card the owner signs once: free to do, limited, ask me first.
+  The agent and every helper it makes share its limits. `vouch job
+  approve N` says yes to one call. A heartbeat shows an agent is alive and still
+  allowed, never that it behaves. See the Swarms of Agents and Job Cards section.
 - Copies of one agent: each gets its own DID and a replica grant
   (`issue_replica_identity`, `issueReplicaIdentity`). A copy cannot pass it on.
 - Live co-sign: for the most serious actions the authority's group signs its

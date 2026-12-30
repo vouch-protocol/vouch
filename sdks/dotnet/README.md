@@ -165,10 +165,14 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 
 - `Approve` gets the card as plain text and as JSON, and returns true on yes. Without it nothing is signed. `Suggest` lets your own model propose the card, and the Vouch Protocol core still puts back anything it loosens.
 - The agent signs each call under the card with `ParentCredential = card`, for the resource `Job.CallResource(cardId, argumentsJson)`. `gate.CheckToolCall` finds that resource by itself. With `gate.Check`, give the call its `Arguments` too.
+- Helpers and calls in one line each. `agent.Helper(new[] { "crm_lookup" }, new HelperOptions { ParentCredential = card })` makes a helper with a grant for just those tools, under the card. `helper.SignCall("crm_lookup", """{"customer_id":"C1"}""")` signs one call and gives back the request to send, `{action, arguments, credential}`. On the server, `gate.CheckCall(request)` decides it; run the tool with `decision.Arguments`. What else came with the call, such as the live pass, goes in `new CheckCallOptions { LivePass = pass }`. The agent keeps the card it was given once, and a helper keeps its own chain, so later helpers and calls need no `ParentCredential`. Every call counts against the card's limits with the whole family's.
+- `agent.IssueReplica(action, target, resource)` gives back `(AgentIdentity Replica, string Grant)`. The replica remembers its grant, so it signs with no `ParentCredential`. Made by a helper, it works under the same card and may make helpers there, never another copy.
 - `MemoryJobStore` counts in this process. `FileJobStore(storeId, folder, create: true)` counts in a folder that every guard on this computer shares. Left out, `JobCard` makes a `FileJobStore` under `~/.vouch/jobs` (or `$VOUCH_DIR/jobs`) and keeps the card there.
 - `store.Read()` shows the counts and the calls that wait for you. Sign your yes to one of them with `owner.SignJobApproval(card, request)` and keep it with `store.Approve(n, approval, card)`. `owner.SignJobStop(card)` signs a stop of that card for `store.Stop(stop, card)`, and `store.Stop()` stops everything counted there.
 - `Job.Rule(fn, requestJson)` runs any job rule of the core, such as `job.check`.
 - A call under a card is refused when the guard has no job store and the card's folder is not there.
+- A card counted at a vitals service needs two things with each call: that card's job pass (`Call.LivePass`) and a session proof (`Call.SessionProof`), made with `Job.SessionProof(signedCall, sessionSeed)` by the session key the pass names. In MCP they go in `_meta`, the proof under `Job.SessionProofMetaKey`. `Job.SessionKeyOf`, `Job.SessionProofProblem` and `Job.PassContext` help the service and the caller check them.
+- Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new GuardOptions { JobStore = new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId) }`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 ## Every decision is recorded (new in 4.5.0)
@@ -194,6 +198,32 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 - When the usual place cannot be written, such as in a read-only container, the guard keeps serving and says so once, with the fix. A file you named that cannot be written stops the guard from starting, with a `PolicyException`.
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
+
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent can show every minute that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent sends with its calls.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+var me = AgentIdentity.Create();
+var service = new Vitals(AgentIdentity.Create());
+
+JsonObject pass = service.Check(me.Heartbeat(service.Did));   // one heartbeat, one live pass
+
+me.StopHeartbeats();
+me.StartHeartbeats(service, every: 60, onProblem: Console.WriteLine);
+Console.WriteLine(me.LivePass?["validUntil"]);                // send me.LivePass with each call
+me.StopHeartbeats();
+```
+
+- `Check` gives the signed live pass, or throws `HeartbeatRefused`. Its message says why in plain words, and `Reasons` holds the codes.
+- For a vitals service on another server, call `StartHeartbeats(did, send)`. `send` delivers the heartbeat and gives back the service's answer.
+- `me.Heartbeat(did)` makes one heartbeat for you to send yourself. `me.Heartbeat(did, retry: true)` makes the last one again after a lost answer.
+- An agent cannot be its own vitals service.
+- `HeartbeatSession` and `CanaryChain` are there when you want to drive the steps yourself.
 
 ## The caller's workload (new in the next release)
 

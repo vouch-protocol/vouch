@@ -128,6 +128,9 @@
                     <a class="function" href="#sign_approval">sign_approval</a>
             </li>
             <li>
+                    <a class="function" href="#sign_pause">sign_pause</a>
+            </li>
+            <li>
                     <a class="function" href="#sign_stop">sign_stop</a>
             </li>
     </ul>
@@ -644,7 +647,7 @@ not the card owner's, or the request was approved already.</li>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">job_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">prompt</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">approve</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suggest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">contacts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ends_in</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">workspace</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#JobStore">JobStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_locked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">job_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">prompt</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">limits</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">approve</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suggest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">contacts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ends_in</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">workspace</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n"><a href="#JobStore">JobStore</a></span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_locked</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -652,22 +655,51 @@ not the card owner's, or the request was approved already.</li>
     
             <div class="docstring"><p>Make and sign a job card for the agent <code>to</code>, for a service owner.</p>
 
-<p>The prompt and the tools become a card body with no model (the core's
-suggester). With <code>suggest=</code>, your own model proposes the body instead
+<p>The main way: write the limits yourself, in the card's YAML, and pass
+them as <code>limits</code>::</p>
+
+<pre><code>limits = '''
+free:
+  - read_sales
+limited:
+  - send_email: { max: 1, to: asha@acme.com }
+ask_first:
+  - deploy
+'''
+</code></pre>
+
+<p>Without <code>limits</code>, the prompt and the tools give a draft for you to
+check (the core's suggester: word rules, no model). It does not
+understand the prompt. It starts from your own rules (each tool's
+<code>group</code>, and <code>policy</code> when you give it) and only narrows them: a
+tool the prompt does not clearly name asks first, pay, health, personal
+and secret data is never free unless your rules say so, and a broad tool
+such as <code>run_sql</code> or a shell always asks first. A prompt too vague to
+go on puts every tool in ask-first, and the screen starts with one short
+question. With <code>suggest=</code>, your own model proposes the draft instead
 (<code>suggest(prompt=..., tools=..., contacts=...)</code> returns ``{title,
-endsIn, lines}``), and the core puts it through the same floor: anything
-it loosens is put back. The card's screen goes to ``approve(screen,
-body)<code>; only True signs. With no</code>approve``, a person at a terminal is
-asked; with no terminal, nothing is signed.</p>
+endsIn, lines}``), and the core puts it through the same floor.</p>
+
+<p>Either way the card's screen goes to <code>approve(screen, body)</code>; only
+True signs. With no <code>approve</code>, a person at a terminal is asked; with
+no terminal, nothing is signed. Vouch Protocol then checks each action
+against the signed card. It checks actions, not what the agent thinks.</p>
 
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
 <li><strong>owner:</strong>  the owner's <code>AgentIdentity</code> or <code>Signer</code>. Never the agent's.</li>
-<li><strong>prompt:</strong>  the job, in the owner's words.</li>
+<li><strong>prompt:</strong>  the job, in the owner's words. It is the card's title when
+<code>limits</code> has no <code>job:</code> line.</li>
 <li><strong>to:</strong>  the agent's DID.</li>
-<li><strong>tools:</strong>  the agent's tools: names, dicts or functions.</li>
+<li><strong>tools:</strong>  the agent's tools: names, dicts or functions. Needed for a
+draft; with <code>limits</code>, only their labels are used, for the screen.</li>
 <li><strong>target:</strong>  the guard's target.</li>
+<li><strong>limits:</strong>  your own limits: the card's YAML text, as <code>vouch job</code> shows
+it, or a card body <code>{title, endsIn, lines}</code>. No draft is made.</li>
+<li><strong>policy:</strong>  your guard's policy (JSON text or a dict). A draft never goes
+past it: a tool it does not allow is left off, a critical tier asks
+first, and a sensitive tier is at most limited.</li>
 <li><strong>ends_in:</strong>  seconds the card lasts (60 to 86400), instead of the prompt's.</li>
 <li><strong>workspace:</strong>  the folder file tools stay inside.</li>
 <li><strong>store:</strong>  the counter. Give the guard the same one as <code>job_store</code>.
@@ -677,6 +709,13 @@ show it. Tests and samples pass a <code><a href="#MemoryJobStore">MemoryJobStore
 <code><a href="#FileJobStore">FileJobStore</a></code> with an explicit <code>folder</code>.</li>
 <li><strong>key_locked:</strong>  True only when the owner's key is locked with a passphrase.
 Otherwise the card's screen says the key is not locked.</li>
+<li><strong>vitals:</strong>  the address of the vitals service that counts the card, such
+as <code>http://127.0.0.1:8088</code>, for a family whose guards run on
+several servers. Give <code>vitals_did</code> with it.</li>
+<li><strong>vitals_did:</strong>  that service's did:key. The card names it
+(<code>countedAt.vitals</code>), so every guard believes only its answers, and
+every agent gets its job passes from it. Each guard then counts with
+<code>VitalsJobStore.of(vitals, card)</code>.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
@@ -713,6 +752,34 @@ proofs, Ed25519 and ML-DSA-44.</p>
 <ul>
 <li><strong>ValueError:</strong>  the key is not the card owner's, or the request is not one
 the core takes.</li>
+</ul>
+</div>
+
+
+                </section>
+                <section id="sign_pause">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_pause</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">owner</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">pause</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resume</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#sign_pause"></a>
+    
+            <div class="docstring"><p>Sign the owner's word pausing agent <code>did</code> under <code>card</code>, or, with
+<code>resume=True</code>, letting pause <code>pause</code> go on. Send it to the vitals
+service the card counts at (<code>VitalsJobStore.pause</code> and <code>.resume</code>).</p>
+
+<p>A new pause gets a new random id (<code>pz_...</code>) unless <code>pause</code> names one.
+The word lasts <code>seconds</code> (by default 300, at most 900), names one
+agent, one card and one pause id, and is used once.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the key is not the card owner's, <code>resume</code> names no
+pause, or a value is not one the core takes.</li>
 </ul>
 </div>
 

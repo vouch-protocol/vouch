@@ -77,23 +77,29 @@ static void replica_vector() {
 static void replica_api() {
   using vouch::Agent;
   const Agent parent = Agent::create();
-  const vouch::ReplicaIdentity made = parent.issue_replica("read", "crm", "customers");
-  const Agent& copy = made.replica;
+  const std::pair<vouch::AgentIdentity, std::string> made = parent.issue_replica("read", "crm", "customers");
+  const Agent& copy = made.first;
+  const std::string& made_grant = made.second;
   CHECK(copy.did() != parent.did());
-  const Json grant = Json::parse(made.grant);
+  const Json grant = Json::parse(made_grant);
   const Json& intent = grant.at("credentialSubject").at("intent");
   CHECK(intent.at("replicaOf").as_text() == parent.did());
   CHECK(intent.at("delegatee").as_text() == copy.did());
-  CHECK(vouch::Agent::verify_with(made.grant, parent.public_key_b64()));
+  CHECK(vouch::Agent::verify_with(made_grant, parent.public_key_b64()));
 
   vouch::SignOptions under;
-  under.parent_credential = made.grant;
+  under.parent_credential = made_grant;
   const std::string action = copy.sign("read", "crm", "customers/7", under);
   vouch::AgentVerifyOptions roots;
   roots.trusted_root = {parent.did()};
   const vouch::VerifyOutcome outcome = parent.verify(action, roots);
   CHECK(outcome.valid);
   if (!outcome.valid) std::printf("  replica action: %s\n", outcome.reason.c_str());
+  // The replica remembers its grant: it signs with no parent credential.
+  const std::string remembered = copy.sign("read", "crm", "customers/8");
+  CHECK(parent.verify(remembered, roots).valid);
+  CHECK(Json::parse(remembered).at("credentialSubject").find("delegationChain") != nullptr);
+  CHECK(refusal([&] { copy.sign("read", "crm", "salaries/8"); }) != "(no refusal)");
 
   // Wider than the grant.
   CHECK(refusal([&] { copy.sign("read", "crm", "salaries/7", under); }) != "(no refusal)");
@@ -101,9 +107,13 @@ static void replica_api() {
   // A replica cannot hand its grant on.
   const Agent other = Agent::create();
   vouch::DelegateOptions on;
-  on.parent_credential = made.grant;
+  on.parent_credential = made_grant;
   const std::string handed = refusal([&] { copy.delegate(other.did(), "read", "crm", "customers", on); });
   CHECK(handed.find("replica_chain_too_long") != std::string::npos);
+  // Nor with the grant it remembers, and with no job card it makes no helper.
+  CHECK(refusal([&] { copy.delegate(other.did(), "read", "crm", "customers"); }).find("replica_chain_too_long") !=
+        std::string::npos);
+  CHECK(refusal([&] { copy.helper({"read"}); }) != "(no refusal)");
   // Someone else cannot sign under it.
   CHECK(refusal([&] { other.sign("read", "crm", "customers/7", under); }) != "(no refusal)");
   // A changed grant, or the wrong key, does not verify.
@@ -114,7 +124,7 @@ static void replica_api() {
   subject.set("intent", wider);
   changed.set("credentialSubject", subject);
   CHECK(!vouch::Agent::verify_with(changed.dump(), parent.public_key_b64()));
-  CHECK(!vouch::Agent::verify_with(made.grant, copy.public_key_b64()));
+  CHECK(!vouch::Agent::verify_with(made_grant, copy.public_key_b64()));
   // The parent's own DID.
   vouch::ReplicaOptions self;
   self.replica = std::make_shared<Agent>(parent);
@@ -126,7 +136,7 @@ static void replica_api() {
   status.credential_status =
       "{\"id\":\"https://s.example.com/l#1\",\"type\":\"BitstringStatusListEntry\",\"statusPurpose\":"
       "\"revocation\",\"statusListIndex\":\"1\",\"statusListCredential\":\"https://s.example.com/l\"}";
-  const Json with = Json::parse(parent.issue_replica("read", "crm", "customers", status).grant);
+  const Json with = Json::parse(parent.issue_replica("read", "crm", "customers", status).second);
   CHECK(with.at("credentialStatus").at("statusListIndex").as_text() == "1");
   status.credential_status = "{not json";
   CHECK(refusal([&] { parent.issue_replica("read", "crm", "customers", status); }) != "(no refusal)");

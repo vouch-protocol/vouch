@@ -2433,7 +2433,8 @@ char *vouch_identity_rules(const char *request_json, char **err_out);
  * answer may hold keys: the library wipes its copies, and vouch_string_free
  * wipes the answer. NULL (with *err_out set) on a request it cannot read.
  */
-char *vouch_identity_store(const char *request_json, char **err_out);
+char *vouch_identity_store(const char *request_json,
+                           char **err_out);
 
 /**
  * The rules of every limit (vouch_core::limits::rules_json), one JSON

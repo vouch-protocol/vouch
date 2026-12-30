@@ -47,6 +47,11 @@
     "DETAIL_NO_TARGET": "the policy has no target, the name callers sign for",
     "DETAIL_NO_WORKSPACE_CHECK": "this server does not check which workspace a call comes from",
     "DETAIL_OWN_CREDENTIAL": "the tool has a `credential` argument of its own, and the guard reads the caller's credential there: remove the tool's argument or give it another name",
+    "DETAIL_PASS_EXPIRED": "the live pass has expired",
+    "DETAIL_PASS_FAILED": "the live pass did not verify",
+    "DETAIL_PASS_MISSING": "no live pass came with the call",
+    "DETAIL_PASS_NOT_YET": "the live pass is not valid yet",
+    "DETAIL_PASS_OTHER": "the live pass is not for this identity",
     "DETAIL_RESOURCE": "intent.resource does not match these arguments",
     "DETAIL_REVOKED_AGENT": "this server revoked the agent, or one above it",
     "DETAIL_REVOKED_GRANT": "this server revoked it",
@@ -83,7 +88,14 @@
     "REASON_MALFORMED_RULES": "malformed rules",
     "REASON_NO_MATCHING_RULE": "no matching rule",
     "REASON_RESOURCE_OUTSIDE_SCOPE": "resource outside scope",
-    "REASON_UNKNOWN_DID": "unknown did"
+    "REASON_UNKNOWN_DID": "unknown did",
+    "DETAIL_PASS_EXPIRED": "the live pass has expired",
+    "DETAIL_PASS_FAILED": "the live pass did not verify",
+    "DETAIL_PASS_MISSING": "no live pass came with the call",
+    "DETAIL_PASS_NOT_YET": "the live pass is not valid yet",
+    "DETAIL_PASS_OTHER": "the live pass is not for this identity",
+    "DETAIL_REPLICA": "a copy of an agent cannot hand this on: ask the agent it was copied from",
+    "DETAIL_SIGNED_CALL": "a signed call holds a tool name, its arguments and a credential, and nothing else"
   },
   "rules": {
     "REASON_INVALID_RESOURCE": "invalid resource",

@@ -13,7 +13,8 @@
         return {"agent": passport.iss}
 
 The credential comes in the ``Vouch-Credential`` header only (a LivePass
-in ``Vouch-Live-Pass``), and a request that sends two credentials there
+in ``Vouch-Live-Pass``, and the session proof of a call under a card counted
+at a vitals service in ``Vouch-Session-Proof``), and a request that sends two credentials there
 is refused. The call binds to the action (default: the
 endpoint function's name) and the resource: by default the method and the
 request URL (``METHOD scheme://host/path`` plus ``?query``), and for ``POST``,
@@ -119,6 +120,7 @@ from vouch.guard._resource import (
     BODY_BOUND_METHODS,
     DETAIL_TARGET,
     DETAIL_UNSIGNED_BODY,
+    SESSION_PROOF_HEADER,
     STAR_FROM_FUNCTION,
     http_resource,
     request_url,
@@ -361,6 +363,9 @@ class RouteGuard:
         if credential is not None and len(credential.encode("utf-8", "surrogateescape")) > limit:
             return early(Decision(False, REASON_NOT_READABLE, DETAIL_TOO_LARGE))
         live_pass = _live_pass(joined_value(request.headers.getlist(self.live_pass_header)), limit)
+        session_proof = _live_pass(
+            joined_value(request.headers.getlist(SESSION_PROOF_HEADER)), limit
+        )
         if resource is None and bind_body and in_body and _body_is_gone(request):
             self._say_gone(name)
         try:
@@ -387,6 +392,7 @@ class RouteGuard:
             value,
             transport="http",
             live_pass=live_pass,
+            session_proof=session_proof,
             log_resource=f"{request.method} {request.scope['path']}",
             resource_error=error,
             amount=None if spends is None else _in_this_loop(spends),

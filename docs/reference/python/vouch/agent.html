@@ -80,6 +80,12 @@
                                 <a class="function" href="#Agent.delegate">delegate</a>
                         </li>
                         <li>
+                                <a class="function" href="#Agent.helper">helper</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Agent.sign_call">sign_call</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#Agent.sign_post_quantum">sign_post_quantum</a>
                         </li>
                         <li>
@@ -96,6 +102,12 @@
                         </li>
                         <li>
                                 <a class="variable" href="#Agent.live_pass">live_pass</a>
+                        </li>
+                        <li>
+                                <a class="variable" href="#Agent.job_pass">job_pass</a>
+                        </li>
+                        <li>
+                                <a class="function" href="#Agent.session_proof">session_proof</a>
                         </li>
                         <li>
                                 <a class="variable" href="#Agent.heartbeat_session">heartbeat_session</a>
@@ -481,7 +493,7 @@ False, as a grant that caps spending needs.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">job_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">prompt</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">approve</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suggest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">contacts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ends_in</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">workspace</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">job_card</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">prompt</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">tools</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="p">()</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">limits</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">policy</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">approve</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="nb">bool</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suggest</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[</span><span class="o">...</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">contacts</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Sequence</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">ends_in</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">workspace</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">store</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -491,23 +503,36 @@ False, as a grant that caps spending needs.</p>
 owner: one grant for a whole job, which the agent and every helper it
 makes work under, with one set of limits counted in one place.</p>
 
-<p>The prompt and the tools become the card with no model. The card's
-screen goes to <code>approve(screen, body)</code>, and only True signs; with no
-<code>approve</code>, a person at a terminal is asked. See
+<p>The main way is to write the limits yourself, as <code>limits</code>. The
+card's screen goes to <code>approve(screen, body)</code>, and only True signs;
+with no <code>approve</code>, a person at a terminal is asked. See
 <code><a href="job.html#job_card">vouch.job.job_card()</a></code> for every option::</p>
 
 <pre><code>store = MemoryJobStore()  # or FileJobStore(store_id, folder=..., create=True)
 card = owner.job_card(
     "Look up 20 customers and email Asha",
-    to=agent<a href="did.html">vouch.did</a>, tools=[crm_lookup, send_email], target="acme-dev",
-    approve=lambda screen, body: show_and_ask(screen), store=store,
+    to=agent<a href="did.html">vouch.did</a>, target="acme-dev", store=store,
+    limits='''
+    limited:
+      - crm_lookup: { different: customer_id, max: 20 }
+      - send_email: { max: 1, to: asha@acme.com }
+    ''',
+    approve=lambda screen, body: show_and_ask(screen),
 )
 guard = Guard(rules, job_store=store)
 </code></pre>
 
+<p>Without <code>limits</code>, give <code>tools=</code> and the prompt gives a draft card
+for you to check: word rules, no model, and it does not understand
+the prompt. It only ever narrows your own rules.</p>
+
 <p>Without <code>store</code>, the counts go in a new folder under
 <code>$VOUCH_DIR/jobs</code> (default <code>~/.vouch/jobs</code>), where <code>vouch job</code>
 finds them. Pass the same store to the guard as <code>job_store</code>.</p>
+
+<p>For guards on several servers, count the card at a vitals service:
+<code>vitals="http://127.0.0.1:8088", vitals_did=vitals<a href="did.html">vouch.did</a></code>. Each guard
+then counts with <code>VitalsJobStore.of(vitals_url, card)</code>.</p>
 
 <h6 id="raises">Raises:</h6>
 
@@ -608,6 +633,78 @@ job card needs only <code>to</code> and <code>action</code>::</p>
 <pre><code>helper = AgentIdentity(persist=False)
 grant = agent.delegate(to=helper<a href="did.html">vouch.did</a>, action=["crm_lookup"])
 </code></pre>
+</div>
+
+
+                            </div>
+                            <div id="Agent.helper" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">helper</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">actions</span><span class="p">:</span> <span class="n">Sequence</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#Agent">Agent</a></span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.helper"></a>
+    
+            <div class="docstring"><p>Make a helper: a new identity, kept in memory, with a grant from
+this agent for <code>actions</code> under the job card this agent holds::</p>
+
+<pre><code>helper = lead.helper(actions=["crm_lookup"])
+request = helper.sign_call("crm_lookup", customer_id="C1")
+</code></pre>
+
+<p>The helper's calls count against the card's limits with the whole
+family's. It may do only what this agent may, and only the actions
+named; a helper may make helpers of its own the same way.</p>
+
+<p>The card is the one this agent was made with, or the one
+<code>VOUCH_GRANT</code> names (<code>vouch job</code> sets it). In one program where you
+signed the card yourself, give it once: <code>parent_credential=card</code>.
+This agent keeps it, so later calls need no <code>parent_credential</code>.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  this agent holds no job card, or the actions are not ones
+it may hand on.</li>
+</ul>
+</div>
+
+
+                            </div>
+                            <div id="Agent.sign_call" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">sign_call</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="o">/</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">arguments</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.sign_call"></a>
+    
+            <div class="docstring"><p>Sign one tool call under the job card this agent holds::</p>
+
+<pre><code>request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)
+</code></pre>
+
+<p>The keyword arguments are the tool's arguments. <code>target</code> is the
+guard's target; left out, it is the card's. What comes back is the
+signed call, <code>{"action", "arguments", "credential"}</code>: send it to the
+tool's server as it is, which checks it with
+<code><a href="../vouch.html#Guard.check_call">vouch.Guard.check_call()</a></code> and then runs the tool with exactly
+these arguments. A tool argument may not be called <code>target</code>,
+<code>parent_credential</code> or <code>credential</code>.</p>
+
+<p>The card is found as <code><a href="#Agent.helper">helper()</a></code> finds it.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  this agent holds no job card, the action is not on the
+card or not in this agent's grant, or an argument has no JSON form.</li>
+</ul>
 </div>
 
 
@@ -773,7 +870,7 @@ than the session's, or the heartbeats run on a timer.</li>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
+        <span class="name">start_heartbeats</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">to</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">every</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">60</span>,</span><span class="param">	<span class="n">on_problem</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="ne">Exception</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">vitals_did</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">card</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="kc">None</span>:</span></span>
 
         
     </div>
@@ -791,19 +888,26 @@ of the key (<code>HeartbeatScheduler</code> does all of this).</p>
 
 <ul>
 <li><strong>to:</strong>  a vitals service's address (<code>https://...</code>, the <code>vouch vitals</code>
-service; its DID is read once from <code>GET /healthz</code>), a
-<code>~<a href="../vouch.html#Vitals">vouch.heartbeat.vitals.Vitals</a></code> in this program, or a
-list of them.</li>
+service), a <code>~<a href="../vouch.html#Vitals">vouch.heartbeat.vitals.Vitals</a></code> in this
+program, or a list of them.</li>
 <li><strong>every:</strong>  seconds between heartbeats; the same as the vitals service's.</li>
 <li><strong>on_problem:</strong>  called with each problem the timer meets (a refused
 heartbeat, a vitals service out of reach). By default it is logged.</li>
+<li><strong>vitals_did:</strong>  for an address in <code>to</code>, the vitals service's DID (the
+did:key <code>vouch vitals</code> prints when it starts), or one per
+address. The service is never asked who it is: something on the
+way could name its own key.</li>
+<li><strong>card:</strong>  instead of <code>vitals_did</code>, a job card that names its vitals
+service (<code>countedAt.vitals</code>). Left out, it is the card this
+identity holds (from <code><a href="#Agent.helper">helper()</a></code>, or the one given once),
+when that card names one.</li>
 </ul>
 
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>HeartbeatError:</strong>  the timer already runs, <code>to</code> cannot be used, or a
-vitals service's DID cannot be read.</li>
+<li><strong>HeartbeatError:</strong>  the timer already runs, <code>to</code> cannot be used, or an
+address in <code>to</code> has no DID from <code>vitals_did</code> or <code>card</code>.</li>
 </ul>
 </div>
 
@@ -838,6 +942,55 @@ one. Calling it when nothing runs does nothing.</p>
 there is none or it has run out. Send it with each call:
 <code>Call(..., live_pass=agent.live_pass)</code>, the <code>Vouch-Live-Pass</code>
 header, or the MCP <code>_meta</code> key <code>com.vouch-protocol/live-pass</code>.</p>
+</div>
+
+
+                            </div>
+                            <div id="Agent.job_pass" class="classattr">
+                                <div class="attr variable">
+            <span class="name">job_pass</span><span class="annotation">: Optional[Dict[str, Any]]</span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.job_pass"></a>
+    
+            <div class="docstring"><p>The job pass for the card given to <code><a href="#Agent.start_heartbeats">start_heartbeats()</a></code>, when
+that card is counted at a vitals service (<code>countedAt.vitals</code>), or
+None. It is asked for when there is none or it has less than 10
+seconds left, so each read may wait for the vitals service. A job
+pass names this agent's session key, which lives in memory only, and
+lasts 30 seconds at most. Send it with each call under the card in
+place of <code><a href="#Agent.live_pass">live_pass</a></code>, together with <code><a href="#Agent.session_proof">session_proof()</a></code>::</p>
+
+<pre><code>Call(..., live_pass=agent.job_pass,
+     session_proof=agent.session_proof(credential))
+</code></pre>
+</div>
+
+
+                            </div>
+                            <div id="Agent.session_proof" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">session_proof</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span>, </span><span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#Agent.session_proof"></a>
+    
+            <div class="docstring"><p>The session proof of a signed call <code>credential</code>: a proof by this
+agent's session key, which a call under a card counted at a vitals
+service needs beside its job pass (<code><a href="#Agent.job_pass">job_pass</a></code>). Send it as
+<code>Call(session_proof=...)</code>, the <code>Vouch-Session-Proof</code> header, or
+the MCP <code>_meta</code> key <code>com.vouch-protocol/session-proof</code>. A signed
+call from <code><a href="#Agent.sign_call">sign_call()</a></code> may be given whole::</p>
+
+<pre><code>guard.check_call(request, live_pass=agent.job_pass,
+                 session_proof=agent.session_proof(request))
+</code></pre>
+
+<p>None before <code><a href="#Agent.start_heartbeats">start_heartbeats()</a></code>.</p>
 </div>
 
 

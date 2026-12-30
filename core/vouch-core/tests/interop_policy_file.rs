@@ -221,7 +221,7 @@ fn the_examples_load_with_their_meaning() {
     assert!(payer.mldsa44.is_some() && payer.slhdsa128.is_none());
     assert_eq!(b.checks.chain, ChainCheck::Optional);
     let critical = b.freshness.tier("critical");
-    assert!(critical.require_session);
+    assert_eq!(critical.require_session, Some(true));
     assert!(critical.authority_rule().enforce_epoch);
     assert!(!critical.authority_rule().require_live_cosign);
     let vitals = b.heartbeat.vitals_service.as_ref().unwrap();

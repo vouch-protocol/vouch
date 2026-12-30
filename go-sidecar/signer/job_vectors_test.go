@@ -478,3 +478,45 @@ func TestJobPostQuantumVector(t *testing.T) {
 		jobSame(t, what, got, c["answer"])
 	}
 }
+
+// One call signed under a card, and read at the guard (calls.json).
+func TestJobCallsVector(t *testing.T) {
+	vector := jobVector(t, "calls.json")
+	ran := 0
+	for i, each := range jobList(vector["callIntent"]) {
+		c := jobObj(each)
+		request := jobWithout(c["request"], "fn")
+		got, err := jobRule("job.callIntent", request)
+		if refused, _ := c["refused"].(bool); refused {
+			if err == nil {
+				t.Fatalf("callIntent %d was not refused: %v", i, got)
+			}
+		} else if err != nil {
+			t.Fatalf("callIntent %d: %v", i, err)
+		} else {
+			jobSame(t, fmt.Sprintf("callIntent %d", i), got, c["answer"])
+		}
+		ran++
+	}
+	for _, name := range []string{"readCall", "requests", "lookAlike"} {
+		for i, each := range jobList(vector[name]) {
+			c := jobObj(each)
+			fn, _ := jobObj(c["request"])["fn"].(string)
+			got := jobMust(t, fn, jobWithout(c["request"], "fn"))
+			jobSame(t, fmt.Sprintf("%s %d", name, i), got, c["answer"])
+			ran++
+		}
+	}
+	for i, each := range jobList(vector["replicaRule"]) {
+		c := jobObj(each)
+		got, err := grantRule(map[string]any{"fn": "replicaRuleBroken", "intents": c["intents"]})
+		if err != nil {
+			t.Fatalf("replicaRule %d: %v", i, err)
+		}
+		jobSame(t, fmt.Sprintf("replicaRule %d", i), got, c["answer"])
+		ran++
+	}
+	if ran < 26 {
+		t.Fatalf("only %d cases ran", ran)
+	}
+}

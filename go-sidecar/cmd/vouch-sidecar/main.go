@@ -239,6 +239,30 @@ func main() {
 		}
 	}
 
+	var beats *sidecarBeats
+	if address := settings.policy.ClientVitals; address != "" {
+		target, err := newHTTPVitals(address, settings.policy.TrustedVitals, settings.policy.PinnedKeys())
+		if err != nil {
+			fatal(err)
+		}
+		// A key that lives only as long as the process has no history to
+		// keep. Any other keeps its lineage, under a lock, next to the keys.
+		var store *beatStore
+		if !keys.ephemeral {
+			keystore := defaultKeystoreDir()
+			if keystore == "" {
+				fatal(errors.New("heartbeat.client needs a home folder for the heartbeat lineage (~/.vouch/keys/lineage), or VOUCH_DIR"))
+			}
+			if store, err = openBeatStore(paths.Join(keystore, "lineage"), id.did); err != nil {
+				fatal(err)
+			}
+		}
+		beats = newSidecarBeats(s, target, store, time.Duration(settings.policy.ClientInterval)*time.Second, logger)
+		if err := beats.check(); err != nil {
+			fatal(err)
+		}
+	}
+
 	addr := net.JoinHostPort(*host, strconv.Itoa(*port))
 	handler := newHandler(s, serverConfig{
 		listen:              addr,
@@ -259,6 +283,7 @@ func main() {
 		policy:              settings.policy,
 		grant:               grant,
 		grantSet:            grantSet,
+		heartbeats:          beats,
 	})
 
 	srv := newHTTPServer(addr, handler)
@@ -298,6 +323,8 @@ func main() {
 	defer stop()
 	failed := make(chan error, 1)
 	go func() { failed <- srv.ListenAndServe() }()
+	beats.start()
+	defer beats.close()
 
 	select {
 	case err := <-failed:

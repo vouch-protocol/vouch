@@ -32,7 +32,9 @@ type jobFamily struct {
 	guard        *signer.Guard
 }
 
-func newJobFamily(t *testing.T, prompt string, withStore bool) jobFamily {
+// newJobFamily is an owner, an agent, a card and a guard that counts it. Each
+// extra map adds its members to the guard's policy.
+func newJobFamily(t *testing.T, prompt string, withStore bool, extra ...map[string]any) jobFamily {
 	t.Helper()
 	owner, err := signer.NewAgentIdentity("")
 	if err != nil {
@@ -66,6 +68,11 @@ func newJobFamily(t *testing.T, prompt string, withStore bool) jobFamily {
 	doc := map[string]any{
 		"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
 		"trust": map[string]any{"roots": []any{owner.DID()}},
+	}
+	for _, more := range extra {
+		for name, value := range more {
+			doc[name] = value
+		}
 	}
 	guard, err := loadPolicy(t, doc).Guard(opts...)
 	if err != nil {
@@ -698,5 +705,74 @@ func TestJobRequirePostQuantumJobCardsAsksTheOwnersPinAndNotTheAgents(t *testing
 	}
 	if lines := f.lines(t); len(lines) != 1 {
 		t.Fatalf("a refused card counted: %v", lines)
+	}
+}
+
+// ownerCeiling is a guard policy that allows read_sales and, at the critical
+// tier, read_salaries: the owner's ceiling for a job card draft.
+const ownerCeiling = `{"version":1,"target":"acme","trust":{"issuers":["did:web:acme.com"]},
+"rules":[{"did":"*","allow":[{"action":"read_sales","resource":"**"},
+{"action":"read_salaries","resource":"**","tier":"critical"}]}]}`
+
+func draftGroups(body map[string]any) map[string]string {
+	out := map[string]string{}
+	lines, _ := body["lines"].([]any)
+	for _, l := range lines {
+		line := l.(map[string]any)
+		action := line["action"].(string)
+		switch {
+		case line["ask"] == true:
+			out[action] = "ask"
+		case line["max"] != nil || line["total"] != nil:
+			out[action] = "limited"
+		default:
+			out[action] = "free"
+		}
+	}
+	return out
+}
+
+func TestJobCardDraftNeverGoesPastTheOwnersPolicy(t *testing.T) {
+	owner, _ := signer.NewAgentIdentity("")
+	agent, _ := signer.NewAgentIdentity("")
+	store, _ := signer.NewMemoryJobStore("")
+	tools := []signer.JobTool{{Name: "run_sql"}, {Name: "read_sales"}, {Name: "read_salaries"}, {Name: "deploy"}}
+	var body map[string]any
+	_, err := owner.JobCard("Compare sales and salaries this year", signer.JobCardOptions{
+		To: agent.DID(), Tools: tools, Target: "acme", Store: store, Policy: ownerCeiling,
+		Approve: func(_ string, b map[string]any) bool { body = b; return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := draftGroups(body)
+	if len(got) != 2 || got["read_sales"] != "free" || got["read_salaries"] != "ask" {
+		t.Fatalf("the draft went past the owner's policy: %v", got)
+	}
+	// Adversarial: a policy that does not load is refused, not ignored.
+	_, err = owner.JobCard("Compare sales", signer.JobCardOptions{
+		To: agent.DID(), Tools: tools, Target: "acme", Store: store, Policy: `{"version":9}`,
+		Approve: func(string, map[string]any) bool { return true },
+	})
+	if err == nil {
+		t.Fatal("a policy that does not load was ignored")
+	}
+}
+
+func TestJobCardDraftReadsAToolsDescription(t *testing.T) {
+	owner, _ := signer.NewAgentIdentity("")
+	agent, _ := signer.NewAgentIdentity("")
+	store, _ := signer.NewMemoryJobStore("")
+	var body map[string]any
+	_, err := owner.JobCard("Fetch the notes for room 4", signer.JobCardOptions{
+		To: agent.DID(), Target: "acme", Store: store,
+		Tools:   []signer.JobTool{{Name: "fetch_notes", Description: "Fetch a patient's clinical notes"}},
+		Approve: func(_ string, b map[string]any) bool { body = b; return true },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := draftGroups(body)["fetch_notes"]; got == "free" {
+		t.Fatalf("health data by its description came out free: %v", draftGroups(body))
 	}
 }

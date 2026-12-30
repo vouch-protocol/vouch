@@ -1296,7 +1296,9 @@ def test_a_route_refuses_two_credential_headers(caplog: pytest.LogCaptureFixture
 
     for pairs in _header_pairs(signed(), signed()):
         caplog.clear()
-        with caplog.at_level("INFO", logger="vouch.guard"):
+        # At DEBUG the guard says every refusal in full, so each request shows
+        # its own line (at INFO, the same refusal is counted after five).
+        with caplog.at_level("DEBUG", logger="vouch.guard"):
             answer = client.post("/charge", content=body, headers=pairs)
         assert answer.status_code == 401, pairs
         assert answer.json()["detail"] == {

@@ -171,6 +171,26 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent proves every minute or so that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent can send with its calls. Heartbeats and live passes are JSON text.
+
+```swift
+import VouchCore
+
+let agent = try AgentIdentity.create()
+let vitals = try Vitals(AgentIdentity.create())   // the service has its own identity
+
+try agent.startHeartbeats(vitals, every: 60) { problem in print(problem) }
+print(agent.livePass ?? "no live pass yet")
+agent.stopHeartbeats()
+```
+
+- To send one heartbeat yourself, write `let beat = try agent.heartbeat(to: vitals.did)` and then `try vitals.check(beat)`. A refusal throws `HeartbeatRefused`, whose message says why.
+- When the vitals service runs somewhere else, give its DID and your own sender: `agent.startHeartbeats(to: did, send: { beat in ... })`. The sender returns the service's answer as JSON.
+- After a failed send, `agent.heartbeat(to: did, retry: true)` gives the last heartbeat again.
+- An agent cannot be its own vitals service.
+
 ## The caller's workload (new in the next release)
 
 The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
@@ -414,7 +434,19 @@ let credential = try agent.sign(
 let decision = gate.check(credential, Call("crm_lookup", resource, arguments: arguments))
 ```
 
+The same in one line each: the agent makes a helper for some of the card's tools, the helper signs one call, and the tool's server checks it.
+
+```swift
+let helper = try agent.helper(["crm_lookup"], options: HelperOptions(parentCredential: card))
+let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#)
+let decision = gate.checkCall(request)  // run the tool with exactly request's arguments
+```
+
+A helper remembers its chain, so its own `sign`, `signCall` and `helper` need no `parentCredential`. It may do only what its maker may, and only the tools named. Under `vouch job` (which sets `VOUCH_GRANT`) the agent finds its card by itself. A replica made with `issueReplica` is an `AgentIdentity` too, and remembers its grant the same way: under a job card it may make helpers, never another copy.
+
 `MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
+
+Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `try Guard(policy, jobStore: try VitalsJobStore(url: "http://127.0.0.1:8088", vitals: vitalsDid, storeId: storeId))`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
 When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 

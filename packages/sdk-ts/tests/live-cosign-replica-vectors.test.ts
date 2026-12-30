@@ -19,6 +19,7 @@ import {
   verifyProof,
 } from '../src';
 import { core } from '../src/core';
+import type { VouchCredential } from '../src/vc';
 
 const VECTORS = path.join(__dirname, '..', '..', '..', 'test-vectors');
 const read = (name: string) => JSON.parse(fs.readFileSync(path.join(VECTORS, name, 'vector.json'), 'utf8'));
@@ -37,11 +38,19 @@ function rawPublic(key: crypto.KeyObject): Uint8Array {
   return new Uint8Array(Buffer.from(x, 'base64url'));
 }
 
-function signerOf(keys: Obj): Signer {
+function jwkOf(keys: Obj): string {
   const seed = Buffer.from(keys.ed25519Seed as string, 'base64');
   const x = Buffer.from(keys.ed25519PublicKey as string, 'base64').toString('base64url');
-  const jwk = { kty: 'OKP', crv: 'Ed25519', d: seed.toString('base64url'), x };
-  return new Signer({ privateKey: JSON.stringify(jwk), did: keys.did as string });
+  return JSON.stringify({ kty: 'OKP', crv: 'Ed25519', d: seed.toString('base64url'), x });
+}
+
+function signerOf(keys: Obj): Signer {
+  return new Signer({ privateKey: jwkOf(keys), did: keys.did as string });
+}
+
+/** A replica is an AgentIdentity: the same keys, as one. */
+function agentOf(keys: Obj): Agent {
+  return Agent.load(jwkOf(keys), keys.did as string);
 }
 
 describe('live authority co-sign: the shared cases', () => {
@@ -155,16 +164,17 @@ describe('live authority co-sign: what is refused', () => {
 
 describe('replica identity: the shared cases', () => {
   const parent = signerOf(REPLICA.parent);
-  const replica = signerOf(REPLICA.replica);
+  const replica = agentOf(REPLICA.replica);
 
   test('the grant has the reference shape, and the reference grant verifies', async () => {
     const shared = REPLICA.issue[0];
-    const { grant } = await issueReplicaIdentity(parent, {
+    const { grant: made } = await issueReplicaIdentity(parent, {
       action: shared.request.sign.action,
       target: shared.request.sign.target,
       resource: shared.request.sign.resource,
       replica,
     });
+    const grant = made as VouchCredential;
     const want = shared.expect.credential;
     const subject = (grant as unknown as Obj).credentialSubject as Obj;
     expect(subject.intent).toEqual(want.credentialSubject.intent);
@@ -186,7 +196,7 @@ describe('replica identity: the shared cases', () => {
   test('the parent DID as the replica is refused with the reference words', async () => {
     const own = REPLICA.issue.find((c: { name: string }) => c.name === 'own-did');
     await expect(
-      issueReplicaIdentity(parent, { action: 'read', target: 'crm', resource: 'customers', replica: signerOf(REPLICA.parent) }),
+      issueReplicaIdentity(parent, { action: 'read', target: 'crm', resource: 'customers', replica: agentOf(REPLICA.parent) }),
     ).rejects.toThrow(own.expect.error);
   });
 
@@ -194,13 +204,15 @@ describe('replica identity: the shared cases', () => {
     const boss = await Agent.create(undefined, { persist: false });
     const { replica: copy, grant } = await issueReplicaIdentity(boss, { action: 'read', target: 'crm', resource: 'customers' });
     const under = (intent: Obj) => copy.sign({ intent: intent as never, parentCredential: grant });
+    // The copy works under its grant with no parentCredential too.
+    await expect(copy.sign({ action: 'read', target: 'crm', resource: 'customers/8' })).resolves.toBeTruthy();
     await expect(under({ action: 'read', target: 'crm', resource: 'customers/7' })).resolves.toBeTruthy();
     await expect(under({ action: 'read', target: 'crm', resource: 'salaries/7' })).rejects.toThrow();
     await expect(under({ action: 'delete', target: 'crm', resource: 'customers/7' })).rejects.toThrow();
     const other = await Agent.create(undefined, { persist: false });
     await expect(under({ action: 'read', target: 'crm', resource: 'customers', delegatee: other.did })).rejects.toThrow();
     await expect(
-      signerOf(REPLICA.other).sign({ intent: { action: 'read', target: 'crm', resource: 'customers/7' }, parentCredential: grant }),
+      signerOf(REPLICA.other).sign({ intent: { action: 'read', target: 'crm', resource: 'customers/7' }, parentCredential: grant as VouchCredential }),
     ).rejects.toThrow();
   });
 });

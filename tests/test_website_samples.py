@@ -70,6 +70,18 @@ PENDING = {
 
 #: text only that sample holds -> setup of its own, where the shared names differ.
 OWN_SETUP = {
+    'lead.helper(actions=["look_up_customer"], parent_credential=card)': (
+        "from vouch import AgentIdentity, Guard\n"
+        "from vouch.job import MemoryJobStore\n"
+        "from vouch.policy import Rules\n"
+        "owner, lead = AgentIdentity(persist=False), AgentIdentity(persist=False)\n"
+        "store = MemoryJobStore()\n"
+        "card = owner.job_card('Look up 20 customers', to=lead.did, "
+        "tools=[{'name': 'look_up_customer', 'arguments': ['customer_id']}], target='shop', "
+        "approve=lambda screen, body: True, store=store)\n"
+        "guard = Guard(Rules(target='shop', roots=[owner.did]).allow('look_up_customer', "
+        "resource='job:*/*'), job_store=store, audit=False)"
+    ),
     'sign_intent("read_file", target="files"': (
         "from vouch import AgentIdentity\n"
         "owner = AgentIdentity(persist=False)\n"

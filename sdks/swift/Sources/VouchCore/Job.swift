@@ -22,6 +22,9 @@ import Foundation
 ///     options: SignOptions(parentCredential: card))
 /// ```
 public enum Job {
+    /// The MCP `_meta` key that carries a call's session proof.
+    public static let sessionProofMetaKey = "com.vouch-protocol/session-proof"
+
     /// What every job resource starts with.
     static let resourcePrefix = "job:"
 
@@ -70,6 +73,70 @@ public enum Job {
             .first.map(String.init) ?? ""
         guard !cardId.isEmpty, let made = try? callResource(cardId, arguments) else { return nil }
         return made.utf8.elementsEqual(claimed.utf8) ? claimed : nil
+    }
+
+    // MARK: Job passes and session proofs
+
+    /// What a call under a card counted at a vitals service needs a job pass
+    /// for: `{"vitals","cardDigest","cardUntil"}` as JSON, or nil when the call
+    /// needs no job pass. `credential` is the signed call credential, as JSON.
+    ///
+    /// - Throws: ``CoreError`` when the core refused the request.
+    public static func passContext(_ credential: String) throws -> String? {
+        let answer = try ask("job.passContext", [Json.Member("credential", try object(credential, "the credential"))])
+        guard let job = answer["job"], !job.isNull else { return nil }
+        return job.text
+    }
+
+    /// The session proof of `call`, the signed call credential, by the session
+    /// key with this 32-byte Ed25519 seed. It travels beside the call: as
+    /// `_meta` member ``sessionProofMetaKey`` in MCP, or in `Call`'s
+    /// `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).
+    ///
+    /// - Throws: ``CoreError`` when the seed is not 32 bytes, or the core
+    ///   refused the request.
+    public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil) throws -> String {
+        let answer = try buildSessionProof(try object(call, "the call"), sessionSeed, created ?? now())
+        guard let proof = answer["sessionProof"] else { throw CoreError.Core(message: "the core gave no session proof") }
+        return proof.text
+    }
+
+    /// The session key (an Ed25519 Multikey) of a 32-byte session seed. The
+    /// vitals service names it in each job pass it signs for the agent.
+    ///
+    /// - Throws: ``CoreError`` when the seed is not 32 bytes.
+    public static func sessionKeyOf(_ sessionSeed: Data) throws -> String {
+        let answer = try buildSessionProof(.object([]), sessionSeed, "1970-01-01T00:00:00Z")
+        guard let key = answer["sessionKey"]?.string else { throw CoreError.Core(message: "the core gave no session key") }
+        return key
+    }
+
+    /// Why `proof` is not the session key's proof of `call` at `now` (nil: now),
+    /// or nil when it holds.
+    ///
+    /// - Throws: ``CoreError`` when the core refused the request.
+    public static func sessionProofProblem(
+        _ proof: String, call: String, sessionKey: String, now: String? = nil
+    ) throws -> String? {
+        let answer = try ask(
+            "job.sessionProofVerify",
+            [
+                Json.Member("sessionProof", try object(proof, "the session proof")),
+                Json.Member("call", try object(call, "the call")), Json.Member("sessionKey", .string(sessionKey)),
+                Json.Member("now", .string(now ?? Job.now())),
+            ])
+        return answer["problem"]?.string
+    }
+
+    private static func buildSessionProof(_ call: Json, _ seed: Data, _ created: String) throws -> Json {
+        guard seed.count == 32 else { throw CoreError.Core(message: "the session seed must be 32 bytes") }
+        let hex = seed.map { String(format: "%02x", $0) }.joined()
+        return try ask(
+            "job.sessionProofBuild",
+            [
+                Json.Member("call", call), Json.Member("sessionSeed", .string(hex)),
+                Json.Member("created", .string(created)),
+            ])
     }
 
     /// One call of the core's job rules. A refusal is thrown in the core's words.
@@ -532,6 +599,10 @@ public struct JobCardOptions {
     public var endsIn: Int?
     /// The folder file tools stay inside.
     public var workspace: String?
+    /// Your guard's policy, as JSON text. A draft never goes past it: a tool it
+    /// does not allow is left off, a critical tier asks first, and a sensitive
+    /// tier is at most limited.
+    public var policy: String?
     /// True only when the owner's key is locked with a passphrase. Otherwise the
     /// screen says the key is not locked.
     public var keyLocked: Bool
@@ -539,7 +610,7 @@ public struct JobCardOptions {
     public init(
         store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil,
         suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil,
-        workspace: String? = nil, keyLocked: Bool = false
+        workspace: String? = nil, policy: String? = nil, keyLocked: Bool = false
     ) {
         self.store = store
         self.approve = approve
@@ -547,6 +618,7 @@ public struct JobCardOptions {
         self.contacts = contacts
         self.endsIn = endsIn
         self.workspace = workspace
+        self.policy = policy
         self.keyLocked = keyLocked
     }
 }
@@ -593,6 +665,12 @@ public extension VouchAgent {
             request.append(Json.Member("contacts", list))
         }
         if let workspace = options.workspace { request.append(Json.Member("workspace", .string(workspace))) }
+        if let policy = options.policy {
+            request += [
+                Json.Member("policy", .string(policy)), Json.Member("agentDid", .string(to)),
+                Json.Member("target", .string(target)),
+            ]
+        }
         var body: Json
         if let suggest = options.suggest {
             let proposal = try Job.object(try suggest(Json.object(request).text), "the proposed card")

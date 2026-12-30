@@ -6,7 +6,6 @@ returns them, so a person at a terminal and an agent see the same words.
 
 from __future__ import annotations
 
-import json
 from typing import Any, Dict, List, Mapping, Optional
 
 from vouch.job._rules import job_of, rule
@@ -60,16 +59,25 @@ def count_lines(card: Optional[Mapping[str, Any]], state: Mapping[str, Any]) -> 
     return out
 
 
-def request_lines(state: Mapping[str, Any]) -> List[str]:
-    """One line for each request that is not used yet."""
-    out = []
-    for r in state.get("requests") or []:
-        if r.get("used"):
-            continue
-        mark = "approved" if r.get("approved") else "waiting"
-        args_text = json.dumps(r.get("arguments"), ensure_ascii=False, sort_keys=True)
-        out.append(f"request {r['n']} ({mark}): {r.get('action')} {args_text}")
-    return out
+def request_lines(
+    state: Mapping[str, Any],
+    card: Optional[Mapping[str, Any]] = None,
+    command: Optional[str] = None,
+) -> List[str]:
+    """The open requests, in the core's words (``job.requests``): one entry
+    per card line and kind, whoever asked ("crm_lookup: 80 calls from 20
+    agents wait for you, because its limit of 20 is reached."), each agent
+    under it with how many times it asked and the command that says yes to
+    its first, ask-first lines at the top, then the ones said yes to
+    already. ``command`` is how the owner says yes, with ``{n}`` for the
+    number."""
+    job = job_of(card) if card else None
+    asked: Dict[str, Any] = {"requests": list(state.get("requests") or [])}
+    if job is not None:
+        asked["card"] = dict(job)
+    if command is not None:
+        asked["command"] = command
+    return list(rule("job.requests", **asked)["lines"])
 
 
 def report_lines(
@@ -79,10 +87,12 @@ def report_lines(
     *,
     stopped: bool = False,
 ) -> List[str]:
-    """The whole report of one job: its title, then its family, its counts
-    and its open requests, each indented under it."""
+    """The whole report of one job: its title, then what waits for the
+    owner (its open requests), its counts and its family, each indented
+    under it."""
     title = (job_of(card) or {}).get("title", "") if card else "(its card cannot be checked)"
     head = f"{store_id}  {title}" + ("  (stopped)" if stopped else "")
     family = rule("job.family", members=state.get("members") or [])
-    body = family_lines(family) + count_lines(card, state) + request_lines(state)
+    # What waits for the owner comes first.
+    body = request_lines(state, card) + count_lines(card, state) + family_lines(family)
     return [head] + ["  " + line for line in body]

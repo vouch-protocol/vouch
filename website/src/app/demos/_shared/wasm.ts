@@ -32,6 +32,7 @@ export type Core = {
   guardRules: (requestJson: string) => string;
   guardAudit: (requestJson: string) => string;
   accountabilityRules: (requestJson: string) => string;
+  jobRules: (requestJson: string) => string;
   verifierHelpCase: (reason: string, cause?: string) => string | undefined;
   helpForCase: (reason: string, detail?: string, helpCase?: string, time?: string) => string | undefined;
 };

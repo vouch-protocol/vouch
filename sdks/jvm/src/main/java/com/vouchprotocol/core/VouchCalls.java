@@ -65,7 +65,7 @@ final class VouchCalls {
         } catch (VouchAgent.VouchAgentException e) {
             throw new CallNotSentException(notSent + e.getMessage());
         }
-        boolean named = parentCredential != null && !parentCredential.isEmpty();
+        boolean named = agent.named(parentCredential);
         String under = parent == null ? ""
                 : named ? " under the grant" : " under the grant VOUCH_GRANT names";
         synchronized (session) {

@@ -194,6 +194,10 @@ public partial class VouchAgent
     private JsonObject _extra = new();
     private Func<byte[], byte[]>? _backend;
 
+    // The grant chain this identity works under (root first), when it was made
+    // by Helper or as a replica: what it signs under when no parent credential is given.
+    private JsonArray? _held;
+
     /// <summary>
     /// The identity this computer saved, the one <c>vouch init</c> made: the key
     /// VOUCH_KEY names, else the identity <paramref name="did"/> (or VOUCH_DID)
@@ -293,7 +297,7 @@ public partial class VouchAgent
     /// <summary>
     /// Give another agent (<paramref name="to"/>, its DID) a permission: this
     /// action, at this service, on this and what is under it. Returns the grant,
-    /// or under VOUCH_GRANT the whole chain, ready to hand on.
+    /// or under VOUCH_GRANT or the chain this identity holds (<see cref="Helper"/>) the whole chain, ready to hand on.
     /// </summary>
     public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)
     {
@@ -365,7 +369,7 @@ public partial class VouchAgent
         bool given = !string.IsNullOrEmpty(parentCredential);
         JsonNode? parent = given
             ? ParseGrant(parentCredential!)
-            : Store(new JsonObject { ["fn"] = "grant", ["did"] = _did })["parentCredential"]?.DeepClone();
+            : _held?.DeepClone() ?? Store(new JsonObject { ["fn"] = "grant", ["did"] = _did })["parentCredential"]?.DeepClone();
         if (parent is not null) sign["parentCredential"] = parent.DeepClone();
         JsonNode credential;
         if (_backend is not null)
@@ -389,7 +393,7 @@ public partial class VouchAgent
                 ["publicKey"] = _publicB64,
                 ["signature"] = Convert.ToBase64String(signature ?? Array.Empty<byte>()),
             })["credential"]!;
-            // prepare gives the grant alone; a grant under VOUCH_GRANT goes on as the chain.
+            // prepare gives the grant alone; a grant under VOUCH_GRANT or the chain this identity holds goes on as the chain.
             if (grant && parent is not null && !given)
             {
                 JsonObject chain = Call(text => { IntPtr r = vouch_grant_chain_rules(text, out IntPtr e); return (r, e); },
@@ -546,7 +550,7 @@ public partial class VouchAgent
     public string Sign(string action, string target, string resource, int? validSeconds = null)
     {
         // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-        if (_backend is not null || Environment.GetEnvironmentVariable("VOUCH_GRANT") is not null)
+        if (_backend is not null || _held is not null || Environment.GetEnvironmentVariable("VOUCH_GRANT") is not null)
             return Sign(action, target, resource, new SignOptions { ValidSeconds = validSeconds });
         return SignPlain(action, target, resource, validSeconds);
     }
