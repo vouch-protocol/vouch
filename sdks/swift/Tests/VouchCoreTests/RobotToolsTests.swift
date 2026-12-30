@@ -187,8 +187,9 @@ final class RobotToolsTests: XCTestCase {
 
     /// A motor command as the vector writes it: point, forceN, speedMps and
     /// nearHumans (each but point may be left out).
-    private func vectorMotorCommand(_ m: Json) -> MotorCommand {
+    private func vectorMotorCommand(_ m: Json, _ robot: Party) -> MotorCommand {
         var command = MotorCommand(point: numbers(m["point"]))
+        command.robotKey = robot.pin
         command.forceN = double(m["forceN"])
         command.speedMps = double(m["speedMps"])
         if case .bool(let yes)? = m["nearHumans"] { command.nearHumans = yes }
@@ -316,7 +317,7 @@ final class RobotToolsTests: XCTestCase {
                 var checked: [Json] = []
                 for m in items(commands) {
                     checked.append(checkedJson(try VouchRobotics.checkMotorCommand(
-                        order: order ?? "null", robotDid: robot.did, trust: trust, command: vectorMotorCommand(m))))
+                        order: order ?? "null", robotDid: robot.did, trust: trust, command: vectorMotorCommand(m, robot))))
                 }
                 let limits = at(order.map(parse), "credentialSubject", "intent", "handOffLimits")
                 answer = answer.with("handOffLimits", limits).with("motor", .array(checked))
@@ -350,6 +351,7 @@ final class RobotToolsTests: XCTestCase {
     private func setupGuard(_ grant: Json, _ specs: [Json], _ orders: Orders) throws -> RobotTools {
         let robot = try vectorParty("robot")
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.approvers = trustOf(try vectorParty("person"))
         opts.approve = { _ in nil }
@@ -416,7 +418,7 @@ final class RobotToolsTests: XCTestCase {
         for played in orders {
             let got = Json.array(try items(played["commands"]).map { c in
                 checkedJson(try VouchRobotics.checkMotorCommand(order: at(played, "order").text, robotDid: robot.did,
-                                                                trust: trust, command: vectorMotorCommand(c)))
+                                                                trust: trust, command: vectorMotorCommand(c, robot)))
             })
             XCTAssert(same(got, played["expect"]),
                       "\(played["name"]?.string ?? ""): want \(played["expect"]?.text ?? ""), got \(got.text)")
@@ -431,11 +433,13 @@ final class RobotToolsTests: XCTestCase {
                                             area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
             options.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
             options.needsApproval = gated
+            options.mldsaKeys = op.mldsaKeys
             return try VouchRobotics.issueRobotGrant(operatorDid: op.did, operatorSeed: op.seed, options: options)
         }
         let grant = try gating(["grip"])
         // A guard without the grip cannot tell what the grant's grip does.
         var bare = RobotToolsOptions()
+        bare.mldsaKeys = robot.mldsaKeys
         bare.where = { [0.5, 0.5, 0.5] }
         let without = try ["move_arm", "open_gripper", "run_instruction"].map(vectorTool)
         XCTAssertThrowsError(try RobotTools(tools: toolsKeeping(without, RanLog(), nil), robotDid: robot.did,
@@ -453,6 +457,7 @@ final class RobotToolsTests: XCTestCase {
         let ran = RanLog()
         let orders = Orders()
         var opts = RobotToolsOptions()
+        opts.mldsaKeys = robot.mldsaKeys
         opts.where = { [0.5, 0.5, 0.5] }
         opts.approvers = trustOf(try vectorParty("person"))
         opts.approve = { _ in nil }
@@ -470,6 +475,7 @@ final class RobotToolsTests: XCTestCase {
         command.forceN = 15
         command.speedMps = 0
         command.nearHumans = false
+        command.robotKey = robot.pin
         let checked = try VouchRobotics.checkMotorCommand(order: order, robotDid: robot.did, trust: try operatorTrust(),
                                                           command: command)
         XCTAssertFalse(checked.ok)

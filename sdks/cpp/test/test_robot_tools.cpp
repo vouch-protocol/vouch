@@ -379,7 +379,9 @@ static Json play_case(const Json& c) {
       const Json order = called ? orders->last() : Json();
       Json checked = Json::array();
       for (const Json& command : commands->as_list()) {
-        const rb::MotorCheck m = rb::check_motor_command(order, robot.did, trust, vector_motor_command(command));
+        rb::MotorCommand motor = vector_motor_command(command);
+        motor.robot_key = pin(robot);
+        const rb::MotorCheck m = rb::check_motor_command(order, robot.did, trust, motor);
         Json reasons = Json::array();
         for (const std::string& r : m.reasons) reasons.push(Json::text(r));
         checked.push(object({{"ok", Json::boolean(m.ok)}, {"reasons", reasons}}));
@@ -416,7 +418,7 @@ static void play_every_shared_case() {
 static std::unique_ptr<rb::RobotTools> setup_guard(const Json& grant, const std::vector<Json>& specs,
                                                    const std::shared_ptr<OrderLog>& orders) {
   const Party robot = vector_party("robot");
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.approvers = trust_of(vector_party("person"));
   opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
@@ -489,8 +491,9 @@ static void controller_checks_every_shared_order() {
   for (const Json& played : orders) {
     Json got = Json::array();
     for (const Json& c : played.at("commands").as_list()) {
-      const rb::MotorCheck m =
-          rb::check_motor_command(played.at("order"), robot.did, operator_trust(), vector_motor_command(c));
+      rb::MotorCommand command = vector_motor_command(c);
+      command.robot_key = pin(robot);
+      const rb::MotorCheck m = rb::check_motor_command(played.at("order"), robot.did, operator_trust(), command);
       Json reasons = Json::array();
       for (const std::string& r : m.reasons) reasons.push(Json::text(r));
       got.push(object({{"ok", Json::boolean(m.ok)}, {"reasons", reasons}}));
@@ -515,6 +518,8 @@ static Json grant_gating(const std::vector<std::string>& gated) {
   options.needs_approval = gated;
   options.valid = std::chrono::hours(1);
   const Party op = vector_party("operator");
+  options.mldsa_secret_b64 = op.mldsa_secret;
+  options.mldsa_public_b64 = op.mldsa_public;
   return rb::issue_robot_grant(op.did, op.seed, options);
 }
 
@@ -524,7 +529,7 @@ static void grant_naming_a_grip_gates_it_and_narrows_the_hand_off() {
   // A guard without the grip cannot tell what the grant's grip does.
   std::string refusal;
   try {
-    rb::RobotToolsOptions bare;
+    rb::RobotToolsOptions bare = options_of(robot);
     bare.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
     rb::RobotTools refused(tools_keeping({vector_tool("move_arm"), vector_tool("open_gripper"),
                                           vector_tool("run_instruction")},
@@ -540,7 +545,7 @@ static void grant_naming_a_grip_gates_it_and_narrows_the_hand_off() {
   free_grip.set("robotTool", without(free_grip.at("robotTool"), "needsApproval"));
   auto ran = std::make_shared<RanLog>();
   auto orders = std::make_shared<OrderLog>();
-  rb::RobotToolsOptions opts;
+  rb::RobotToolsOptions opts = options_of(robot);
   opts.where = [] { return std::vector<double>{0.5, 0.5, 0.5}; };
   opts.approvers = trust_of(vector_party("person"));
   opts.approve = [](const rb::RobotApprovalRequest&) { return Json(); };
@@ -561,6 +566,7 @@ static void grant_naming_a_grip_gates_it_and_narrows_the_hand_off() {
   grip.force_n = 15;
   grip.speed_mps = 0;
   grip.near_humans = false;
+  grip.robot_key = pin(robot);
   const rb::MotorCheck m = rb::check_motor_command(order, robot.did, operator_trust(), grip);
   check(!m.ok && m.reasons == std::vector<std::string>{"over_limits", "hand_off_limits: force_exceeded: 15N > 0N"},
         "a 15 N grip under the narrowed order is refused");

@@ -198,9 +198,9 @@ class RobotToolsTest {
      * A motor command as the vector writes it: point, forceN, speedMps and
      * nearHumans (each but point may be left out).
      */
-    private static MotorCommand vectorMotorCommand(Object m) {
+    private static MotorCommand vectorMotorCommand(Object m, Party robot) {
         Map<String, Object> c = map(m);
-        return new MotorCommand().point(numbers(c.get("point")))
+        return new MotorCommand().point(numbers(c.get("point"))).robotKey(robot.pin())
                 .forceN(c.get("forceN") instanceof Number f ? f.doubleValue() : null)
                 .speedMps(c.get("speedMps") instanceof Number sp ? sp.doubleValue() : null)
                 .nearHumans(c.get("nearHumans") instanceof Boolean nb ? nb : null);
@@ -317,7 +317,7 @@ class RobotToolsTest {
                 }
                 List<Object> checked = new ArrayList<>();
                 for (Object m : commands) {
-                    MotorCheck got = RobotTools.checkMotorCommand(order, robot.did(), trust, vectorMotorCommand(m));
+                    MotorCheck got = RobotTools.checkMotorCommand(order, robot.did(), trust, vectorMotorCommand(m, robot));
                     checked.add(obj("ok", got.ok(), "reasons", got.reasons()));
                 }
                 Object limits = null;
@@ -375,9 +375,9 @@ class RobotToolsTest {
         Party robot = vectorParty(v, "robot");
         Party person = vectorParty(v, "person");
         return new RobotTools(toolsKeeping(specs, new RanLog(), orders), robot.did(), robot.seed(), grant, operatorTrust(),
-                new RobotToolsOptions()
+                robotOptions(robot)
                         .where(() -> new double[] {0.5, 0.5, 0.5})
-                        .approvers(obj(person.did(), person.pub()))
+                        .approvers(obj(person.did(), person.pin()))
                         .approve(r -> null));
     }
 
@@ -445,7 +445,7 @@ class RobotToolsTest {
             List<Object> got = new ArrayList<>();
             for (Object c : list(played.get("commands"))) {
                 MotorCheck m = RobotTools.checkMotorCommand(map(played.get("order")), robot.did(), operatorTrust(),
-                        vectorMotorCommand(c));
+                        vectorMotorCommand(c, robot));
                 got.add(obj("ok", m.ok(), "reasons", m.reasons()));
             }
             assertTrue(same(sameJson(got), played.get("expect")),
@@ -465,13 +465,15 @@ class RobotToolsTest {
                 .area(obj("type", "box", "minM", List.of(0L, 0L, 0L), "maxM", List.of(1L, 1L, 1L)))
                 .limits(obj("maxForceN", 20L, "maxSpeedMps", 0.5))
                 .needsApproval(gated)
-                .valid(Duration.ofHours(1));
+                .valid(Duration.ofHours(1))
+                .mldsaSecretKey(operator.mldsaSecret())
+                .mldsaPublicKey(operator.mldsaPublic());
         Map<String, Object> grant = RobotTools.issueRobotGrant(operator.did(), operator.seed(), gating.apply(List.of("grip")));
         // A guard without the grip cannot tell what the grant's grip does.
         List<Object> bare = List.of(vectorTool(v, "move_arm"), vectorTool(v, "open_gripper"), vectorTool(v, "run_instruction"));
         Vouch.VouchException refused = assertThrows(Vouch.VouchException.class,
                 () -> new RobotTools(toolsKeeping(bare, new RanLog(), null), robot.did(), robot.seed(), grant, operatorTrust(),
-                        new RobotToolsOptions().where(() -> MIDDLE)).close());
+                        robotOptions(robot).where(() -> MIDDLE)).close());
         assertTrue(refused.getMessage().contains("so mark run_instruction needsApproval: true"), refused.getMessage());
         // A grip whose own definition asks no person: the grant gates it.
         Map<String, Object> freeGrip = new LinkedHashMap<>(vectorTool(v, "grip"));
@@ -483,9 +485,9 @@ class RobotToolsTest {
         RanLog ran = new RanLog();
         List<Map<String, Object>> orders = new ArrayList<>();
         try (RobotTools guard = new RobotTools(toolsKeeping(specs, ran, orders), robot.did(), robot.seed(), grant,
-                operatorTrust(), new RobotToolsOptions()
+                operatorTrust(), robotOptions(robot)
                         .where(() -> MIDDLE)
-                        .approvers(obj(person.did(), person.pub()))
+                        .approvers(obj(person.did(), person.pin()))
                         .approve(r -> null))) {
             Map<String, Object> g = guard.call("grip", obj("force_n", 15L));
             assertTrue(g.get("error") instanceof String, "want the grip to wait for a person, got " + g);
@@ -497,7 +499,8 @@ class RobotToolsTest {
         Map<String, Object> order = orders.get(0);
         Object limits = map(map(order.get("credentialSubject")).get("intent")).get("handOffLimits");
         assertTrue(same(obj("maxForceN", 0L, "maxSpeedMps", 0.5), limits), String.valueOf(limits));
-        MotorCheck grip = RobotTools.checkMotorCommand(order, robot.did(), operatorTrust(), inside().forceN(15.0).speedMps(0.0));
+        MotorCheck grip = RobotTools.checkMotorCommand(order, robot.did(), operatorTrust(),
+                inside().robotKey(robot.pin()).forceN(15.0).speedMps(0.0));
         assertFalse(grip.ok());
         assertEquals(List.of("over_limits", "hand_off_limits: force_exceeded: 15N > 0N"), grip.reasons());
         assertThrows(Vouch.VouchException.class,
@@ -687,12 +690,12 @@ class RobotToolsTest {
         Map<String, Object> limits = map(map(map(order.get().get("credentialSubject")).get("intent")).get("handOffLimits"));
         assertEquals(0.0, ((Number) limits.get("maxForceN")).doubleValue());
         assertEquals(0.5, ((Number) limits.get("maxSpeedMps")).doubleValue());
-        MotorCommand grip = inside().forceN(15.0).speedMps(0.0);
+        MotorCommand grip = inside().robotKey(robot.pin()).forceN(15.0).speedMps(0.0);
         assertEquals(List.of("over_limits", "hand_off_limits: force_exceeded: 15N > 0N"),
                 RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), grip).reasons());
         // A command that does not say its force, or whose force is not a number: refused.
-        assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().forceN(null)).ok());
-        assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().forceN(Double.NaN)).ok());
+        assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().robotKey(robot.pin()).forceN(null)).ok());
+        assertFalse(RobotTools.checkMotorCommand(order.get(), robot.did(), operatorTrust(), inside().robotKey(robot.pin()).forceN(Double.NaN)).ok());
         // The limits taken out of the order, or raised: the order no longer holds.
         for (Object changed : new Object[] {null, obj("maxForceN", 20L)}) {
             Map<String, Object> widened = map(RobotTools.plain(order.get()));

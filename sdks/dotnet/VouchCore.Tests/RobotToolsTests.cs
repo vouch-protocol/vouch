@@ -139,9 +139,10 @@ public class RobotToolsTests
 
     // A motor command as the vector writes it: point, forceN, speedMps and
     // nearHumans (each but point may be left out).
-    private static MotorCommand VectorMotorCommand(JsonNode m) => new()
+    private static MotorCommand VectorMotorCommand(JsonNode m, JsonObject robotKey) => new()
     {
         Point = Numbers(m["point"]!),
+        RobotKey = robotKey,
         ForceN = m["forceN"]?.GetValue<double>(),
         SpeedMps = m["speedMps"]?.GetValue<double>(),
         NearHumans = m["nearHumans"] is JsonValue nh && nh.TryGetValue(out bool nb) ? nb : null,
@@ -277,7 +278,7 @@ public class RobotToolsTests
                 var checkedCommands = new JsonArray();
                 foreach (var m in commands)
                 {
-                    checkedCommands.Add(Checked(RobotTools.CheckMotorCommand(order!, robot.Did, trust, VectorMotorCommand(m!))));
+                    checkedCommands.Add(Checked(RobotTools.CheckMotorCommand(order!, robot.Did, trust, VectorMotorCommand(m!, robot.Pin()))));
                 }
                 answer["handOffLimits"] = order?["credentialSubject"]?["intent"]?["handOffLimits"]?.DeepClone();
                 answer["motor"] = checkedCommands;
@@ -319,8 +320,10 @@ public class RobotToolsTests
         var person = VectorParty(v, "person");
         return new RobotTools(ToolsKeeping(specs, new RanLog(), orders), robot.Did, robot.Seed, grant, OperatorTrust(), new RobotToolsOptions
         {
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
             Where = () => Middle,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             Approve = _ => null,
         });
     }
@@ -388,7 +391,7 @@ public class RobotToolsTests
             var played = ov!.AsObject();
             var order = played["order"]!.AsObject();
             var got = new JsonArray(played["commands"]!.AsArray()
-                .Select(c => (JsonNode?)Checked(RobotTools.CheckMotorCommand(order, robot.Did, OperatorTrust(), VectorMotorCommand(c!))))
+                .Select(c => (JsonNode?)Checked(RobotTools.CheckMotorCommand(order, robot.Did, OperatorTrust(), VectorMotorCommand(c!, robot.Pin()))))
                 .ToArray());
             Assert.True(Same(got, played["expect"]), $"{Text(played["name"])}: want {played["expect"]!.ToJsonString()}, got {got.ToJsonString()}");
         }
@@ -409,12 +412,16 @@ public class RobotToolsTests
             Limits = new JsonObject { ["maxForceN"] = 20, ["maxSpeedMps"] = 0.5 },
             NeedsApproval = gated,
             Valid = TimeSpan.FromHours(1),
+            MldsaSecretKey = op.MldsaSecret,
+            MldsaPublicKey = op.MldsaPublic,
         };
         var grant = RobotTools.IssueRobotGrant(op.Did, op.Seed, Gating("grip"));
         // A guard without the grip cannot tell what the grant's grip does.
         var bare = new[] { "move_arm", "open_gripper", "run_instruction" }.Select(n => VectorTool(v, n));
         var refused = Assert.ThrowsAny<VouchException>(() => new RobotTools(ToolsKeeping(bare, new RanLog(), null), robot.Did, robot.Seed, grant, OperatorTrust(), new RobotToolsOptions
         {
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
             Where = () => Middle,
         }));
         Assert.Contains("so mark run_instruction needsApproval: true", refused.Message);
@@ -426,8 +433,10 @@ public class RobotToolsTests
         var orders = new List<JsonObject?>();
         using var guard = new RobotTools(ToolsKeeping(specs, ran, orders), robot.Did, robot.Seed, grant, OperatorTrust(), new RobotToolsOptions
         {
+            MldsaSecretKey = robot.MldsaSecret,
+            MldsaPublicKey = robot.MldsaPublic,
             Where = () => Middle,
-            Approvers = new JsonObject { [person.Did] = person.Public },
+            Approvers = new JsonObject { [person.Did] = person.Pin() },
             Approve = _ => null,
         });
         var gripped = guard.Call("grip", new JsonObject { ["force_n"] = 15 });
@@ -437,7 +446,7 @@ public class RobotToolsTests
         var order = orders.Single()!;
         var limits = order["credentialSubject"]!["intent"]!["handOffLimits"];
         Assert.True(Same(new JsonObject { ["maxForceN"] = 0, ["maxSpeedMps"] = 0.5 }, limits), limits?.ToJsonString());
-        var grip = RobotTools.CheckMotorCommand(order, robot.Did, OperatorTrust(), Command(Middle, speed: 0, force: 15));
+        var grip = RobotTools.CheckMotorCommand(order, robot.Did, OperatorTrust(), Command(Middle, speed: 0, force: 15, robotKey: robot.Pin()));
         Assert.False(grip.Ok);
         Assert.Equal(new[] { "over_limits", "hand_off_limits: force_exceeded: 15N > 0N" }, grip.Reasons);
         Assert.Throws<VouchException>(() => RobotTools.IssueRobotGrant(op.Did, op.Seed, Gating("open_door")));
@@ -621,12 +630,12 @@ public class RobotToolsTests
         var limits = order!["credentialSubject"]!["intent"]!["handOffLimits"]!;
         Assert.Equal(0, limits["maxForceN"]!.GetValue<double>());
         Assert.Equal(0.5, limits["maxSpeedMps"]!.GetValue<double>());
-        var grip = Command(Middle, speed: 0, force: 15);
+        var grip = Command(Middle, speed: 0, force: 15, robotKey: robot.Pin());
         Assert.Equal(new[] { "over_limits", "hand_off_limits: force_exceeded: 15N > 0N" },
             RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), grip).Reasons);
         // A command that does not say its force, or whose force is not a number: refused.
-        Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, force: null)).Ok);
-        Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, force: double.NaN)).Ok);
+        Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, force: null, robotKey: robot.Pin())).Ok);
+        Assert.False(RobotTools.CheckMotorCommand(order!, robot.Did, OperatorTrust(), Command(Middle, force: double.NaN, robotKey: robot.Pin())).Ok);
         // The limits taken out of the order, or raised: the order no longer holds.
         foreach (var changed in new JsonNode?[] { null, new JsonObject { ["maxForceN"] = 20 } })
         {
@@ -1152,7 +1161,7 @@ public class RobotToolsTests
             Assert.Equal("handed over", Text(guard.Call("run_instruction", new JsonObject { ["instruction"] = "wave" })["output"]));
             var command = new MotorCommand
             {
-                Point = Middle, ForceN = 5, SpeedMps = 0.2, NearHumans = false, PostQuantum = false,
+                Point = Middle, ForceN = 0, SpeedMps = 0.2, NearHumans = false, PostQuantum = false,
                 RobotKey = new JsonObject { ["ed25519"] = robot.Public },
             };
             got = RobotTools.CheckMotorCommand(order!, robot.Did, trust, command);

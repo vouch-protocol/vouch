@@ -429,7 +429,9 @@ func playCase(t *testing.T, v map[string]any, c map[string]any) []any {
 			}
 			checked := []any{}
 			for _, cv := range commands {
-				m, err := CheckMotorCommand(order, robot.did, trust, vectorMotorCommand(t, cv.(map[string]any)), nil)
+				command := vectorMotorCommand(t, cv.(map[string]any))
+				command.RobotKey = robot.pin
+				m, err := CheckMotorCommand(order, robot.did, trust, command, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -483,8 +485,9 @@ func setupGuard(t *testing.T, v map[string]any, grant map[string]any, specs []an
 	robot := vectorParty(t, v, "robot")
 	person := vectorParty(t, v, "person")
 	return GuardRobotTools(toolsKeeping(specs, &ranLog{}, &orderLog{}), robot.did, robot.key, grant, operatorTrust(t), RobotToolsOptions{
+		MLDSAKey:  robot.mldsa,
 		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
-		Approvers: map[string]any{person.did: person.public},
+		Approvers: map[string]any{person.did: person.pin},
 		Approve:   func(RobotApprovalRequest) (any, error) { return nil, nil },
 	})
 }
@@ -564,7 +567,9 @@ func TestRobotToolsControllerChecksEverySharedOrder(t *testing.T) {
 		got := []any{}
 		for _, cv := range played["commands"].([]any) {
 			order := played["order"].(map[string]any)
-			m, err := CheckMotorCommand(order, robot.did, operatorTrust(t), vectorMotorCommand(t, cv.(map[string]any)), nil)
+			command := vectorMotorCommand(t, cv.(map[string]any))
+			command.RobotKey = robot.pin
+			m, err := CheckMotorCommand(order, robot.did, operatorTrust(t), command, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -602,6 +607,7 @@ func TestRobotToolsGrantNamingAGripGatesItAndNarrowsTheHandOff(t *testing.T) {
 			Limits:        map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
 			NeedsApproval: gated,
 			Valid:         time.Hour,
+			MLDSAKey:      operator.mldsa,
 		}
 	}
 	grant, err := IssueRobotGrant(operator.did, operator.key, options("grip"))
@@ -611,7 +617,8 @@ func TestRobotToolsGrantNamingAGripGatesItAndNarrowsTheHandOff(t *testing.T) {
 	// A guard without the grip cannot tell what the grant's grip does.
 	specs := []any{vectorTool(t, v, "move_arm"), vectorTool(t, v, "open_gripper"), vectorTool(t, v, "run_instruction")}
 	_, err = GuardRobotTools(toolsKeeping(specs, &ranLog{}, &orderLog{}), robot.did, robot.key, grant, operatorTrust(t), RobotToolsOptions{
-		Where: func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
+		MLDSAKey: robot.mldsa,
+		Where:    func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
 	})
 	if err == nil || !strings.Contains(err.Error(), "so mark run_instruction needsApproval: true") {
 		t.Fatalf("want the guard without a grip refused, got %v", err)
@@ -622,8 +629,9 @@ func TestRobotToolsGrantNamingAGripGatesItAndNarrowsTheHandOff(t *testing.T) {
 	specs = []any{vectorTool(t, v, "move_arm"), grip, vectorTool(t, v, "open_gripper"), vectorTool(t, v, "run_instruction")}
 	ran, orders := &ranLog{}, &orderLog{}
 	guard, err := GuardRobotTools(toolsKeeping(specs, ran, orders), robot.did, robot.key, grant, operatorTrust(t), RobotToolsOptions{
+		MLDSAKey:  robot.mldsa,
 		Where:     func() ([]float64, error) { return []float64{0.5, 0.5, 0.5}, nil },
-		Approvers: map[string]any{person.did: person.public},
+		Approvers: map[string]any{person.did: person.pin},
 		Approve:   func(RobotApprovalRequest) (any, error) { return nil, nil },
 	})
 	if err != nil {
@@ -644,7 +652,8 @@ func TestRobotToolsGrantNamingAGripGatesItAndNarrowsTheHandOff(t *testing.T) {
 	}
 	f := func(x float64) *float64 { return &x }
 	no := false
-	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(15), SpeedMps: f(0), NearHumans: &no}
+	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: f(15), SpeedMps: f(0), NearHumans: &no,
+		RobotKey: robot.pin}
 	checked, err := CheckMotorCommand(order, robot.did, operatorTrust(t), command, nil)
 	wantReasons := []string{"over_limits", "hand_off_limits: force_exceeded: 15N > 0N"}
 	if err != nil || checked.Ok || !reflect.DeepEqual(checked.Reasons, wantReasons) {
@@ -1542,8 +1551,8 @@ func TestRobotToolsEd25519OnlyOperatorNeedsTheOptOut(t *testing.T) {
 	if r := opted.Call("run_instruction", map[string]any{"instruction": "pick up the cup"}, ""); r["output"] != "handed over" {
 		t.Fatalf("got %v", r)
 	}
-	five, slow := 5.0, 0.2
-	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: &five, SpeedMps: &slow,
+	none, slow := 0.0, 0.2
+	command := MotorCommand{Point: []float64{0.5, 0.5, 0.5}, ForceN: &none, SpeedMps: &slow,
 		NearHumans: new(bool), RobotKey: edOnly(robot)}
 	lines.Reset()
 	if got, _ := CheckMotorCommand(order, robot.did, trust, command, nil); got.Ok {
