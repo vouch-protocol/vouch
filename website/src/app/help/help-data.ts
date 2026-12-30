@@ -2693,6 +2693,8 @@ Approve the job once. Every helper stays inside it. You write one job card, or c
 
 The [job card demo](/demos/job-card/) runs the whole story in your browser. For the ideas, see [Swarms of agents](/concepts/swarms/).
 
+**Long sessions.** Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted all night, and you can stop it in the middle. See [Long sessions](/concepts/long-sessions/).
+
 ## The three groups
 
 - **Free to do:** allowed, and not counted. For example, run the tests.
@@ -5404,6 +5406,16 @@ A key file uses the one Multikey format (see "Pointing a service at a key" in [M
 ## Health check
 
 \`GET /health\` returns 200 OK, with a JSON body saying whether it's ready and when it last signed.
+
+## Heartbeats from the sidecar
+
+Put \`"heartbeat": {"vitals": ["did:key:z6Mk..."], "client": {"vitals": "https://vitals.example.com", "interval": "60s"}}\` in the policy, and the sidecar sends a heartbeat signed with its own key to that vitals service every interval, and gets back a live pass.
+
+A heartbeat holds facts only: how many requests the sidecar signed, and when it signed the last. It shows the sidecar is running and holds its key. It does not show that the agent behind it behaves.
+
+Signing never waits for a heartbeat. While the vitals service is down, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. When its last live pass ends, guards that ask for one refuse its calls until a heartbeat gets through. \`GET /health\` shows how the heartbeats go, under \`heartbeat\`. The vitals service's DID must be pinned in \`heartbeat.vitals\`, as its only entry: the sidecar never asks the service who it is, and does not start without it. A did:web service also needs its key in \`trust.keys\`. A live pass that does not check out against that key is not used. The current live pass is there too, as \`livePass\`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
+
+Each session names a session key of its own in its signed first heartbeat, with a commitment to a restart secret that no heartbeat shows. The sidecar keeps its last session and that secret in \`~/.vouch/keys/lineage\`, readable only by you. After a restart, its new session names the last one and shows the secret, so the vitals service gives it job passes at once. A copy of the key running elsewhere has neither, and when the vitals service sees two sessions of one key at once it stops job passes for that key until the owner lifts the stop.
 
 ## Observability
 
@@ -9778,7 +9790,7 @@ When authority is handed down, \`attenuates(parent, child)\` makes sure it only 
 
 ## Trust that fades when a robot goes quiet {#robotics-liveness}
 
-An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that, where the verifier asks for it.
+An identity or limits credential stays valid until someone revokes it. A robot that moves outside its signed limits, or goes dark, should lose trust on its own. The robot heartbeat does that, where the verifier asks for it. It checks each commanded move against the limits. It does not detect drift, wear or tampering on its own.
 
 Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summary of what it physically did. A \`MotionCollector\` records each commanded move and checks it against the signed limits. Its summary holds:
 

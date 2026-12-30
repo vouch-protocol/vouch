@@ -7,6 +7,9 @@ package signer_test
 
 import (
 	"encoding/json"
+	"fmt"
+	"log"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -284,5 +287,85 @@ func TestJobCallsTheAmountTheToolSpendsIsChecked(t *testing.T) {
 	spent := 10.0
 	if d := f.guard.CheckCall(request, signer.CheckCallOptions{Amount: &spent}); d.Allowed {
 		t.Fatal("a call that states no amount ran with a spend of 10")
+	}
+}
+
+func TestJobCallsTwentyHelpersSayOneRepeatedRefusalOnce(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	doc := map[string]any{
+		"target": guardTarget, "rules": allowAll, "checks": map[string]any{"revocation": false}, "audit": false,
+		"trust": map[string]any{"roots": []any{f.owner.DID()}},
+	}
+	guard, err := loadPolicy(t, doc).Guard(signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardJobStore(f.store))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	flush := signer.GuardDenyLines(guard, func(line string) { lines = append(lines, line) })
+	var said strings.Builder
+	log.SetOutput(&said)
+	defer log.SetOutput(os.Stderr)
+	helpers := make([]*signer.AgentIdentity, 20)
+	for i := range helpers {
+		if helpers[i], err = f.agent.Helper([]string{"crm_lookup"}, underCard(f)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	allowed := 0
+	var first map[string]any
+	for i, h := range helpers {
+		request, err := h.SignCall("crm_lookup", map[string]any{"customer_id": fmt.Sprintf("C%d", i)}, signer.SignCallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first == nil {
+			first = request
+		}
+		if guard.CheckCall(request, signer.CheckCallOptions{}).Allowed {
+			allowed++
+		}
+	}
+	// Twenty helpers made in memory say nothing each.
+	if strings.Contains(said.String(), "minted identity") {
+		t.Fatalf("a line per helper: %s", said.String())
+	}
+	// The card allows two customers; the other 18 refusals print five lines.
+	if allowed != 2 || len(lines) != 5 {
+		t.Fatalf("allowed %d, lines %d: %q", allowed, len(lines), lines)
+	}
+	for _, line := range lines {
+		if !strings.HasPrefix(line, "DENY   ") {
+			t.Fatalf("line: %q", line)
+		}
+	}
+	// What the guard says on its own 10 seconds later.
+	lines = nil
+	flush()
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "DENY x13  ") {
+		t.Fatalf("the count line: %q", lines)
+	}
+	// Adversarial: another refusal (the first call again) is its own group,
+	// said in full.
+	lines = nil
+	guard.CheckCall(first, signer.CheckCallOptions{})
+	if len(lines) != 1 || !strings.HasPrefix(lines[0], "DENY   ") {
+		t.Fatalf("another refusal: %q", lines)
+	}
+	// A log function of your own gets every line.
+	var own []string
+	mine, err := loadPolicy(t, doc).Guard(signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardJobStore(f.store),
+		signer.WithGuardLog(func(line string, _ signer.GuardDecision) { own = append(own, line) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, h := range helpers {
+		request, err := h.SignCall("crm_lookup", map[string]any{"customer_id": fmt.Sprintf("D%d", i)}, signer.SignCallOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		mine.CheckCall(request, signer.CheckCallOptions{})
+	}
+	if len(own) != 20 {
+		t.Fatalf("your own log got %d lines", len(own))
 	}
 }

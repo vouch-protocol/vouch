@@ -192,6 +192,11 @@ type Policy struct {
 	// TrustedVitals and Quorum are the heartbeat section.
 	TrustedVitals []string
 	Quorum        int64
+	// ClientVitals and ClientInterval are heartbeat.client: the vitals
+	// service (its http:// or https:// address) this sidecar sends its own
+	// heartbeats to, and how often, in seconds. Empty: it sends none.
+	ClientVitals   string
+	ClientInterval int64
 }
 
 // DelegatesAccepted reports whether an issuer that is not listed is
@@ -1140,8 +1145,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	cl := r.obj(h["client"], "/heartbeat/client", "vitals", "interval")
 	if url, has := r.str(cl, "vitals", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
 		r.err("/heartbeat/client/vitals", "must be an http:// or https:// URL")
+	} else if has {
+		p.ClientVitals = url
 	}
-	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
+	p.ClientInterval = r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
 	vitalsServices := r.dids(h, "vitals", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
 	p.TrustedVitals, p.Quorum = vitalsServices, quorum

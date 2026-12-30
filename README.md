@@ -48,7 +48,9 @@ Every helper stays inside it. You write one job card, or check a draft made from
 vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py
 ```
 
-New in 5.0.0. [How it works](https://vouch-protocol.org/concepts/swarms/), [the guide](https://vouch-protocol.org/help/#job-cards) and [a demo in your browser](https://vouch-protocol.org/demos/job-card/).
+[How it works](https://vouch-protocol.org/concepts/swarms/), [the guide](https://vouch-protocol.org/help/#job-cards) and [a demo in your browser](https://vouch-protocol.org/demos/job-card/).
+
+**Long sessions.** Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted all night, and you can stop it in the middle. [How it works](https://vouch-protocol.org/concepts/long-sessions/).
 
 ---
 

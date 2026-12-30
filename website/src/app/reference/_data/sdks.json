@@ -947,7 +947,7 @@
             },
             {
               "signature": "public Action<string>? Log",
-              "summary": "Takes one line for each decision. Leave it out to write them to standard error."
+              "summary": "Takes one line for each decision, every line. Leave it out to write them to standard error, where the same refusal again (the same action and the same words) prints in full five times and is then counted: one line says how many, 10 seconds later and when the program ends."
             },
             {
               "signature": "public Audit? Audit",

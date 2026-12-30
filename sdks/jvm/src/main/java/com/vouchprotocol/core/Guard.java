@@ -57,6 +57,8 @@ public final class Guard {
     private final ReplayStore store;
     private final Clock clock;
     private final Log log;
+    /** Refused lines for the default log, said once each, then counted; null with a log of your own. */
+    final RepeatedLines denyLines;
     private final Map<String, Ask> sources;
     private final DidVersions versions;
     private final String escrowKey;
@@ -104,6 +106,7 @@ public final class Guard {
         this.store = storeFor(policy, options.replayStore);
         this.clock = options.clock;
         this.log = options.log;
+        this.denyLines = options.logSet ? null : new RepeatedLines(line -> LOGGER.warning(line));
         this.sources = new LinkedHashMap<>(options.sources);
         this.versions = options.versions;
         this.versions.keep(policy.trustedRoot());
@@ -802,7 +805,11 @@ public final class Guard {
         // Recorded first, then logged once: a refusal for the trail is the one line.
         decision = recorded(seen, decision);
         try {
-            log.write(decision.log(), decision);
+            if (denyLines != null && !decision.allowed() && !LOGGER.isLoggable(Level.FINE)) {
+                denyLines.say(decision.log());
+            } else {
+                log.write(decision.log(), decision);
+            }
         } catch (Throwable e) {
             decision = Decision.unfinished("the log: " + nameOf(e), action.get());
         }
@@ -1527,6 +1534,7 @@ public final class Guard {
         private ReplayStore replayStore;
         private Clock clock = Clock.systemUTC();
         private Log log = (line, decision) -> LOGGER.log(decision.allowed() ? Level.INFO : Level.WARNING, line);
+        private boolean logSet;
         final Map<String, Ask> sources = new LinkedHashMap<>();
         DidVersions versions = DidVersions.SHARED;
         private String escrowKey;
@@ -1765,14 +1773,19 @@ public final class Guard {
         }
 
         /**
-         * Where the one line for each decision goes. By default it is the
-         * {@code java.util.logging} logger named {@code vouch.guard}.
+         * Where the one line for each decision goes, every line. By default it
+         * is the {@code java.util.logging} logger named {@code vouch.guard},
+         * where the same refusal again (the same action and the same words)
+         * prints in full five times and is then counted: one line says how
+         * many, 10 seconds later and when the program ends. With that logger
+         * at {@code FINE}, every line prints.
          *
          * @param log the function
          * @return this
          */
         public Options log(Log log) {
             this.log = Objects.requireNonNull(log, "log");
+            this.logSet = true;
             return this;
         }
 

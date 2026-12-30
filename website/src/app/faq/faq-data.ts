@@ -1352,6 +1352,18 @@ All 100 share one set of limits from your job card, so 100 helpers can't do more
         meta: 'Specification 9.2.1. New in 5.0.0.',
       },
       {
+        q: 'My agent works all night. How does it stay trusted, and how do I stop it?',
+        a: `Heartbeats keep trust live while the agent works. The job card keeps it inside the job.
+
+Its heartbeat shows it is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time, against the job card.
+
+To stop it in the middle, run \`vouch revoke\` with the card's file, and every call under the card is refused from then on. Work done before the stop stays done.`,
+        helpLinks: [
+          { label: 'Long sessions, explained', href: '/concepts/long-sessions/' },
+          { label: 'Stopping an agent', href: '/help/#stop-an-agent' },
+        ],
+      },
+      {
         q: 'Can I stop them all?',
         a: `Yes, at a server. Revoke the lead, and every helper under it is refused there at once. Other servers see it within about 5 minutes.
 

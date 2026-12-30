@@ -4595,6 +4595,23 @@
       ]
     },
     {
+      "id": "changelog-deny-lines-counted-other-guards",
+      "source": "CHANGELOG.md",
+      "text": "Go, .NET, Java and Swift guards do the same with their default log: the same refusal prints in full five times, then one line says how many, 10 seconds later.",
+      "tests": [
+        "go-sidecar/signer::TestJobCallsTwentyHelpersSayOneRepeatedRefusalOnce",
+        "sdks/dotnet/VouchCore.Tests/JobCallsTests.cs::TwentyHelpersSayARepeatedRefusalOnce",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobCallsTest.java::twentyHelpersSayARepeatedRefusalOnce",
+        "sdks/swift/Tests/VouchCoreTests/JobCallsTests.swift::testTwentyHelpersSayARepeatedRefusalOnce"
+      ],
+      "languages": [
+        "go",
+        "dotnet",
+        "jvm",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-40-go-signer-guard-signer-newguard-or-policy-policy",
       "source": "CHANGELOG.md",
       "text": "Go: `signer.Guard` (`signer.NewGuard`, or `policy.Policy.Guard()`) decides one call from a policy with the same steps and refusal words as the Python and TypeScript guards, and `signer.VerifySessionVoucher` and `signer.EvaluateTrust` check a SessionVoucher on the Rust core.",
@@ -6406,6 +6423,19 @@
       ]
     },
     {
+      "id": "cl-sidecar-signing-never-waits-for-a-heartbeat",
+      "source": "CHANGELOG.md",
+      "text": "Signing never waits for a heartbeat.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestSidecarKeepsSigningWhileVitalsIsDownAndBeatsAgainAfter",
+        "tests/test_sidecar_heartbeat.py::test_the_sidecar_signs_while_vitals_is_away_and_beats_once_it_is_back"
+      ],
+      "languages": [
+        "go",
+        "python"
+      ]
+    },
+    {
       "id": "cl-122-signing-refuses-a-lifetime-of-zero-or-less-or-on",
       "source": "CHANGELOG.md",
       "text": "Signing refuses a lifetime of zero or less, or one that is not a whole number of seconds, for every signed object in Python and TypeScript.",
@@ -8184,6 +8214,20 @@
       ]
     },
     {
+      "id": "cl-sidecar-pins-the-vitals-identity",
+      "source": "CHANGELOG.md",
+      "text": "The vitals service's DID must be pinned in `heartbeat.vitals`, as its only entry, as in the example: the sidecar never asks the service who it is, and it does not start without it.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestTheVitalsIdentityMustBePinned",
+        "go-sidecar/cmd/vouch-sidecar::TestTheSidecarNeverAsksTheServiceWhoItIs",
+        "go-sidecar/cmd/vouch-sidecar::TestAServiceThatIsNotThePinnedOneGivesNoPass",
+        "go-sidecar/cmd/vouch-sidecar::TestALivePassThatDoesNotCheckOutIsNeitherKeptNorShown"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-they-never-follow-a-download-from-https-to-plain",
       "source": "CHANGELOG.md",
       "text": "They never follow a download from https to plain http, not even to this machine.",
@@ -8708,6 +8752,19 @@
         "tests/test_pacing_state.py::TestSpentReceipts::test_a_class_floor_is_checked_against_what_is_left"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-sidecar-pass-ends-guards-refuse",
+      "source": "CHANGELOG.md",
+      "text": "When its last pass ends, guards that ask for one refuse its calls until a heartbeat gets through.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestASidecarThatStopsSendingLosesItsLivePass",
+        "tests/test_sidecar_heartbeat.py::test_a_sidecar_that_stops_loses_its_live_pass_within_the_window"
+      ],
+      "languages": [
+        "go",
         "python"
       ]
     },

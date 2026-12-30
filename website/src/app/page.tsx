@@ -241,6 +241,13 @@ export default function HomePage() {
               See how it works
             </Link>
           </div>
+          <p className="text-ink-soft text-[1.02rem] leading-relaxed max-w-prose mt-8">
+            <span className="font-semibold text-ink">Long sessions.</span> Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted
+            all night, and you can stop it in the middle.{' '}
+            <Link href="/concepts/long-sessions/" className="text-burgundy no-underline border-b border-burgundy">
+              Long sessions
+            </Link>
+          </p>
         </div>
       </section>
 

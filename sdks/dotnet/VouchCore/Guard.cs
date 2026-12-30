@@ -340,7 +340,11 @@ public sealed class GuardOptions
     /// </summary>
     public VouchAgent? Identity { get; init; }
 
-    /// <summary>Takes one line for each decision. Leave it out to write them to standard error.</summary>
+    /// <summary>
+    /// Takes one line for each decision, every line. Leave it out to write them to standard error, where the
+    /// same refusal again (the same action and the same words) prints in full five times and is then counted:
+    /// one line says how many, 10 seconds later and when the program ends.
+    /// </summary>
     public Action<string>? Log { get; init; }
 
     /// <summary>
@@ -383,6 +387,8 @@ public sealed class Guard
     private readonly string? _escrowKey;
     private readonly Func<DateTimeOffset> _clock;
     private readonly Action<string> _log;
+    /// <summary>Refused lines for the default log, said once each, then counted; null with a Log of your own.</summary>
+    internal readonly RepeatedLines? DenyLines;
     private readonly SeenVersions _seen;
     private readonly CoreRules? _audit;
     private readonly Recording? _recording;
@@ -431,6 +437,7 @@ public sealed class Guard
         _escrowKey = options.EscrowKey;
         _clock = options.Clock ?? (() => DateTimeOffset.UtcNow);
         _log = options.Log ?? (line => Console.Error.WriteLine(line));
+        if (options.Log is null) DenyLines = new RepeatedLines(_log);
         _seen = seen ?? SeenVersions.Shared;
         _spiffe = options.Spiffe;
         _peer = options.PeerCertificate;
@@ -870,7 +877,9 @@ public sealed class Guard
         decision = Recorded(seen, decision);
         try
         {
-            _log(decision.LogLine ?? throw new JsonException("a decision without its log line"));
+            string line = decision.LogLine ?? throw new JsonException("a decision without its log line");
+            if (DenyLines is not null && !decision.Allowed) DenyLines.Say(line);
+            else _log(line);
         }
         catch (Exception e)
         {

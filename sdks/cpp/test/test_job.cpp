@@ -839,6 +839,41 @@ static void jobs_folder_expands_only_the_home_folder(const fs::path& folder) {
 // helper signs one call, and the guard reads and counts it. Then the
 // adversarial cases: a changed argument, requests that are not signed calls,
 // a helper wider than its grant, an action off the card, and copies.
+// Twenty helpers: the C++ guard logs only to a log function of your own, so it
+// prints no line of its own for each helper, and your log gets every line.
+static void twenty_helpers_and_your_log_gets_every_line() {
+  Family f;
+  std::vector<std::string> lines;
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = f.store;
+  options.log = [&](const std::string& line) { lines.push_back(line); };
+  Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
+      "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(Json::text(f.owner.did()));
+  trust.set("roots", roots);
+  policy.set("trust", trust);
+  vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  vouch::HelperOptions under;
+  under.parent_credential = f.card;
+  int allowed = 0;
+  for (int i = 0; i < 20; ++i) {
+    const vouch::AgentIdentity helper = f.agent.helper({"crm_lookup"}, under);
+    const std::string args = R"({"customer_id": "C)" + std::to_string(i) + R"("})";
+    if (guard.check_call(helper.sign_call("crm_lookup", args)).allowed()) ++allowed;
+  }
+  check(allowed == 2, "the card allows two customers");
+  check(lines.size() == 20, "your log gets every line: " + std::to_string(lines.size()));
+  int denies = 0;
+  for (const std::string& line : lines) {
+    if (line.rfind("DENY ", 0) == 0) ++denies;
+    check(line.find("minted identity") == std::string::npos, "no line per helper");
+  }
+  check(denies == 18, "each refusal is a line of its own");
+}
+
 static void helper_signs_calls_the_guard_checks() {
   Family f;
   vouch::HelperOptions under;
@@ -1027,6 +1062,7 @@ int main(int argc, char** argv) {
   guard_takes_no_slot_without_the_audit_entry(folder);
   guard_takes_a_tool_call_signed_as_sent();
   helper_signs_calls_the_guard_checks();
+  twenty_helpers_and_your_log_gets_every_line();
   check_call_takes_the_live_pass();
   the_lead_keeps_the_card();
   jobs_folder_expands_only_the_home_folder(folder);

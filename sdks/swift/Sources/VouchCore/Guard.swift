@@ -258,6 +258,9 @@ public final class Guard: @unchecked Sendable {
     private let escrowKey: String?
     private let clock: () throws -> Date
     private let log: (String) throws -> Void
+    /// Refused lines for the default log, said once each, then counted; nil
+    /// with a `log` of your own.
+    let denyLines: RepeatedLines?
     let core: GuardCore
     private let spiffe: SpiffeBindings?
     private let peerCertificate: PeerCertificate?
@@ -314,8 +317,10 @@ public final class Guard: @unchecked Sendable {
     ///     "events"}`. An error from it changes no decision.
     ///   - spanPartners: the DIDs whose refusals a span may name.
     ///   - clock: the time, for tests.
-    ///   - log: gets one safe line for each decision. The default writes it to
-    ///     standard error.
+    ///   - log: gets one safe line for each decision, every line. Left out, the
+    ///     lines go to standard error, where the same refusal again (the same
+    ///     action and the same words) prints in full five times and is then
+    ///     counted: one line says how many, 10 seconds later.
     ///   - audit: where the guard records each decision (new in 4.5.0): `.off`,
     ///     `.file("logs/audit.jsonl")`, `.file(..., required: true)` or `.required`.
     ///     Leave it out for the policy's `"audit"`, and without that for
@@ -343,9 +348,10 @@ public final class Guard: @unchecked Sendable {
         authorityEpochs: AuthorityEpochs? = nil, spiffe: SpiffeBindings? = nil,
         peerCertificate: PeerCertificate? = nil, onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() },
-        log: @escaping (String) throws -> Void = { fputs($0 + "\n", stderr) }, audit: Audit? = nil,
+        log: ((String) throws -> Void)? = nil, audit: Audit? = nil,
         jobStore: JobStore? = nil, identity: VouchAgent? = nil
     ) throws {
+        let standardError: (String) -> Void = { fputs($0 + "\n", stderr) }
         var sources = Guard.sources(
             fetchDocument, fetchDidLog, fetchStatusList, authoritySource, lastPulse, epochs, .shared)
         if let ask = revocationRegistry {
@@ -361,8 +367,8 @@ public final class Guard: @unchecked Sendable {
         try self.init(
             policy: policy.policy(), core: .native, replayStore: replayStore, sources: sources,
             escrowKey: escrowKey, spiffe: spiffe, peerCertificate: peerCertificate, onSpan: onSpan,
-            spanPartners: spanPartners, clock: clock, log: log, audit: audit, jobStore: jobStore,
-            identity: identity)
+            spanPartners: spanPartners, clock: clock, log: log ?? standardError, audit: audit, jobStore: jobStore,
+            identity: identity, denyLines: log == nil ? RepeatedLines(write: standardError) : nil)
     }
 
     /// The functions a developer gave, each with the form its answers take. A text
@@ -406,7 +412,7 @@ public final class Guard: @unchecked Sendable {
         peerCertificate: PeerCertificate? = nil, onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in },
         audit: Audit? = nil, say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError,
-        jobStore: JobStore? = nil, identity: VouchAgent? = nil
+        jobStore: JobStore? = nil, identity: VouchAgent? = nil, denyLines: RepeatedLines? = nil
     ) throws {
         guard replayStore != nil || policy.replayStore == "memory" else {
             throw PolicyError(
@@ -433,6 +439,7 @@ public final class Guard: @unchecked Sendable {
         self.partners = spanPartners
         self.clock = clock
         self.log = log
+        self.denyLines = denyLines
         self.say = say
         self.jobStore = jobStore
         reporter = try identity.map {
@@ -878,7 +885,11 @@ public final class Guard: @unchecked Sendable {
             line = Guard.failureLine(refused)
         }
         do {
-            try log(line)
+            if let lines = denyLines, !decision.allowed {
+                lines.say(line)
+            } else {
+                try log(line)
+            }
         } catch where !decision.allowed {
             // It was refused already. The caller still hears why.
         } catch {

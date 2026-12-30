@@ -362,6 +362,59 @@ mod tests {
     }
 
     #[test]
+    fn twenty_helpers_print_nothing_of_their_own_and_your_log_gets_every_line() {
+        let owner = AgentIdentity::create().unwrap();
+        let lead = AgentIdentity::create().unwrap();
+        let store: std::sync::Arc<dyn super::super::JobStore> =
+            std::sync::Arc::new(super::super::MemoryJobStore::new().unwrap());
+        let card = story_card(&owner, &lead, &store.store_id());
+        let under = HelperOptions {
+            parent_credential: Some(&card),
+        };
+        let helpers: Vec<AgentIdentity> = (0..20)
+            .map(|_| lead.helper(&["send_email"], under.clone()).unwrap())
+            .collect();
+        // The Rust guard logs only to a log function of your own: it prints
+        // no line of its own for each helper, and your log gets every line.
+        let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let kept = lines.clone();
+        let policy = super::super::Policy::from_json(
+            &json!({
+                "version": 1, "target": "shop", "trust": {"roots": [owner.did()]},
+                "checks": {"revocation": false},
+                "rules": [{"did": "*", "allow": [{"action": "send_email", "resource": "job:*/*"}]}],
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let options = super::super::GuardOptions::new()
+            .replay_store(super::super::MemoryReplayStore::new())
+            .job_store(store)
+            .log(move |line| kept.lock().unwrap().push(line.to_string()));
+        let guard = Guard::with_options(policy, options).unwrap();
+        let allowed = helpers
+            .iter()
+            .filter(|h| {
+                let request = h
+                    .sign_call(
+                        "send_email",
+                        &json!({"to": "asha@acme.com"}),
+                        SignCallOptions::default(),
+                    )
+                    .unwrap();
+                guard
+                    .check_call(&request, CheckCallOptions::default())
+                    .allowed
+            })
+            .count();
+        assert_eq!(allowed, 1);
+        let lines = lines.lock().unwrap();
+        assert_eq!(lines.len(), 20);
+        assert_eq!(lines.iter().filter(|l| l.starts_with("DENY ")).count(), 19);
+        assert!(!lines.iter().any(|l| l.contains("minted identity")));
+    }
+
+    #[test]
     fn the_guard_counts_the_story_in_one_shared_store() {
         let owner = AgentIdentity::create().unwrap();
         let lead = AgentIdentity::create().unwrap();

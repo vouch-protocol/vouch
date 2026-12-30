@@ -48,6 +48,60 @@ final class JobCallsTests: XCTestCase {
         return "\(error)"
     }
 
+    func testTwentyHelpersSayARepeatedRefusalOnce() throws {
+        let store = try MemoryJobStore()
+        let owner = try AgentIdentity.create()
+        let lead = try AgentIdentity.create()
+        let card = try JobGuardTests.issue(owner, lead.did, JobCallsTests.body, storeId: store.storeId)
+        let policy = try Policy.parse("""
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"checks":{"revocation":false},
+             "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
+            """)
+        let said = NSMutableArray()
+        let write: (String) -> Void = { line in said.add(line) }
+        // The default log's grouping, written here in place of standard error.
+        let gate = try Guard(
+            policy: policy, core: .native, replayStore: MemoryReplayStore(), log: write, audit: .off,
+            jobStore: store, denyLines: RepeatedLines(write: write))
+        let helpers = try (0..<20).map { _ in
+            try lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: card))
+        }
+        var first: String?
+        var allowed = 0
+        for (i, helper) in helpers.enumerated() {
+            let request = try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C\#(i)"}"#)
+            first = first ?? request
+            if gate.checkCall(request).allowed { allowed += 1 }
+        }
+        let lines = { said.compactMap { $0 as? String } }
+        // Twenty helpers made in memory say nothing each.
+        XCTAssertFalse(lines().contains { $0.contains("minted identity") })
+        // The card allows two customers; the other 18 refusals print five lines.
+        XCTAssertEqual(allowed, 2)
+        XCTAssertEqual(lines().filter { $0.hasPrefix("DENY   ") }.count, 5, "\(lines())")
+        // What the guard says on its own 10 seconds later.
+        said.removeAllObjects()
+        gate.denyLines?.flush()
+        XCTAssertEqual(lines().count, 1)
+        XCTAssertTrue(lines().first?.hasPrefix("DENY x13  ") ?? false, "\(lines())")
+        // Adversarial: another refusal (the first call again) is its own group, said in full.
+        said.removeAllObjects()
+        XCTAssertFalse(gate.checkCall(try XCTUnwrap(first)).allowed)
+        XCTAssertEqual(lines().count, 1)
+        XCTAssertTrue(lines().first?.hasPrefix("DENY   ") ?? false)
+        // A log of your own gets every line.
+        var own: [String] = []
+        let mine = try Guard(
+            policy, replayStore: MemoryReplayStore(), log: { own.append($0) }, audit: .off, jobStore: store)
+        XCTAssertNil(mine.denyLines)
+        for (i, helper) in helpers.enumerated() {
+            _ = mine.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"D\#(i)"}"#))
+        }
+        XCTAssertEqual(own.count, 20)
+        // Left out, the guard groups its own lines.
+        XCTAssertNotNil(try Guard(policy, replayStore: MemoryReplayStore(), audit: .off, jobStore: store).denyLines)
+    }
+
     func testWhatCameWithTheCallIsCheckedToo() throws {
         let job = try family()
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))

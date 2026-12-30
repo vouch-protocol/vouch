@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Text.Json.Nodes;
 using VouchProtocol.Core;
 using Xunit;
@@ -41,6 +42,57 @@ public sealed class JobCallsTests : IDisposable
 
         internal AgentIdentity Helper(params string[] actions)
             => Lead.Helper(actions, new HelperOptions { ParentCredential = Card });
+    }
+
+    [Fact]
+    public void TwentyHelpersSayARepeatedRefusalOnce()
+    {
+        var f = new Family();
+        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + f.Owner.Did + "\"]},"
+            + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        // The default log, to standard error.
+        var guard = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, JobStore = f.Store });
+        var said = new System.IO.StringWriter();
+        System.IO.TextWriter before = Console.Error;
+        Console.SetError(said);
+        try
+        {
+            var helpers = new AgentIdentity[20];
+            for (int i = 0; i < helpers.Length; i++) helpers[i] = f.Helper("crm_lookup");
+            string? first = null;
+            int allowed = 0;
+            for (int i = 0; i < helpers.Length; i++)
+            {
+                string request = helpers[i].SignCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}");
+                first ??= request;
+                if (guard.CheckCall(request).Allowed) allowed++;
+            }
+            string[] Lines() => said.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            // Twenty helpers made in memory say nothing each.
+            Assert.DoesNotContain("minted identity", said.ToString());
+            // The card allows two customers; the other 18 refusals print five lines.
+            Assert.Equal(2, allowed);
+            Assert.Equal(5, Lines().Count(line => line.StartsWith("DENY   ", StringComparison.Ordinal)));
+            // What the guard says on its own 10 seconds later.
+            said.GetStringBuilder().Clear();
+            guard.DenyLines!.Flush();
+            Assert.Single(Lines());
+            Assert.StartsWith("DENY x13  ", Lines()[0]);
+            // Adversarial: another refusal (the first call again) is its own group, said in full.
+            said.GetStringBuilder().Clear();
+            Assert.False(guard.CheckCall(first!).Allowed);
+            Assert.Single(Lines());
+            Assert.StartsWith("DENY   ", Lines()[0]);
+            // A Log of your own gets every line.
+            var own = new System.Collections.Generic.List<string>();
+            var mine = new Guard(policy, new GuardOptions { ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, JobStore = f.Store, Log = own.Add });
+            for (int i = 0; i < helpers.Length; i++) mine.CheckCall(helpers[i].SignCall("crm_lookup", "{\"customer_id\":\"D" + i + "\"}"));
+            Assert.Equal(20, own.Count);
+        }
+        finally
+        {
+            Console.SetError(before);
+        }
     }
 
     [Fact]

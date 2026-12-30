@@ -81,6 +81,87 @@ class JobCallsTest {
     }
 
     @Test
+    void twentyHelpersSayARepeatedRefusalOnce() {
+        Family f = new Family();
+        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
+                + f.owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        java.util.List<String> said = new java.util.ArrayList<>();
+        java.util.logging.Handler handler = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                synchronized (said) {
+                    said.add(record.getMessage());
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        java.util.logging.Logger vouch = java.util.logging.Logger.getLogger("vouch");
+        java.util.logging.Logger guardLog = java.util.logging.Logger.getLogger("vouch.guard");
+        vouch.addHandler(handler);
+        try {
+            // The default log, the vouch.guard logger.
+            Guard guard = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore())
+                    .audit(Audit.off()).jobStore(f.store));
+            List<AgentIdentity> helpers = new java.util.ArrayList<>();
+            for (int i = 0; i < 20; i++) {
+                helpers.add(f.helper("crm_lookup"));
+            }
+            String first = null;
+            int allowed = 0;
+            for (int i = 0; i < helpers.size(); i++) {
+                String request = helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"C" + i + "\"}");
+                first = first == null ? request : first;
+                allowed += guard.checkCall(request).allowed() ? 1 : 0;
+            }
+            // Twenty helpers made in memory say nothing each.
+            assertFalse(said.stream().anyMatch(line -> line.contains("minted identity")), said.toString());
+            // The card allows two customers; the other 18 refusals print five lines.
+            assertEquals(2, allowed);
+            assertEquals(5, said.stream().filter(line -> line.startsWith("DENY   ")).count(), said.toString());
+            // What the guard says on its own 10 seconds later.
+            said.clear();
+            guard.denyLines.flush();
+            assertEquals(1, said.size(), said.toString());
+            assertTrue(said.get(0).startsWith("DENY x13  "), said.get(0));
+            // Adversarial: another refusal (the first call again) is its own group, said in full.
+            said.clear();
+            assertFalse(guard.checkCall(first).allowed());
+            assertEquals(1, said.size(), said.toString());
+            assertTrue(said.get(0).startsWith("DENY   "), said.get(0));
+            // With the logger at FINE, every line.
+            said.clear();
+            java.util.logging.Level level = guardLog.getLevel();
+            guardLog.setLevel(java.util.logging.Level.FINE);
+            try {
+                for (int i = 0; i < 3; i++) {
+                    guard.checkCall(helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"E" + i + "\"}"));
+                }
+            } finally {
+                guardLog.setLevel(level);
+            }
+            assertEquals(3, said.stream().filter(line -> line.startsWith("DENY   ")).count(), said.toString());
+            // A log of your own gets every line.
+            List<String> own = new java.util.ArrayList<>();
+            Guard mine = new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore())
+                    .audit(Audit.off()).jobStore(f.store).log((line, d) -> own.add(line)));
+            for (int i = 0; i < helpers.size(); i++) {
+                mine.checkCall(helpers.get(i).signCall("crm_lookup", "{\"customer_id\":\"D" + i + "\"}"));
+            }
+            assertEquals(20, own.size());
+        } finally {
+            vouch.removeHandler(handler);
+        }
+    }
+
+    @Test
     void aHelperSignsCallsUnderTheCardAndTheFamilyIsCounted() {
         Family f = new Family();
         AgentIdentity helper = f.helper("crm_lookup");

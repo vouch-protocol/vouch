@@ -509,8 +509,11 @@ func WithGuardPeerCheck(check PeerCheck) GuardOption {
 	return func(g *Guard) { g.peer = check }
 }
 
-// WithGuardLog sends the one line per decision to log (default: the standard
-// logger). A nil function turns logging off.
+// WithGuardLog sends the one line per decision to log, every line. A nil
+// function turns logging off. By default the lines go to the standard
+// logger, where the same refusal again (the same action and the same words)
+// prints in full five times and is then counted: one line says how many, 10
+// seconds later.
 func WithGuardLog(logf func(line string, decision GuardDecision)) GuardOption {
 	return func(g *Guard) { g.logf = logf; g.logSet = true }
 }
@@ -558,6 +561,10 @@ type Guard struct {
 
 	// jobs counts the calls under a job card (WithGuardJobStore), nil for none.
 	jobs JobStore
+
+	// denyLines are the refused lines for the default log, said once each,
+	// then counted.
+	denyLines *repeatedLines
 
 	// audit is the setting WithAudit gave, nil for the policy's.
 	audit *Audit
@@ -659,7 +666,7 @@ func NewGuard(p GuardPolicy, opts ...GuardOption) (*Guard, error) {
 			return nil, fmt.Errorf("%w: freshness tier %q requires a session but heartbeat.vitals is empty", ErrGuardPolicy, name)
 		}
 	}
-	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now}
+	g := &Guard{policy: p, skew: skew, now: time.Now, wall: time.Now, denyLines: newRepeatedLines()}
 	for _, opt := range opts {
 		opt(g)
 	}
@@ -2038,7 +2045,12 @@ func (g *Guard) log(decision GuardDecision, call GuardCall) {
 		if call.logArgs != "" {
 			resource = call.logArgs
 		}
-		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, shown.Digest(call.Action), resource, detail), " ")
+		action := shown.Digest(call.Action)
+		line = strings.TrimRight(fmt.Sprintf("DENY   %s  %s  %s  %s", issuer, action, resource, detail), " ")
+		if g.logf == nil {
+			g.denyLines.say(action, detail, line)
+			return
+		}
 	}
 	if g.logf != nil {
 		func() {
