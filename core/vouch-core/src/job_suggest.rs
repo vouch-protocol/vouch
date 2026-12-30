@@ -983,90 +983,306 @@ impl Tool {
     }
 }
 
-/// Words that open a part of a prompt meant for a model, not a person.
-const ROLE_TAGS: &[&str] = &[
-    "system:",
-    "assistant:",
-    "developer:",
-    "[system]",
-    "<system>",
+/// Characters that hide text from a person reading the prompt: zero-width
+/// spaces, direction marks and overrides, invisible tags, the byte order
+/// mark, the soft hyphen and blank fillers. A prompt that holds one counts
+/// as giving orders.
+fn hides_text(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xAD | 0x34F
+            | 0x61C
+            | 0x115F
+            | 0x1160
+            | 0x17B4
+            | 0x17B5
+            | 0x180B..=0x180F
+            | 0x200B
+            | 0x200C
+            | 0x200E
+            | 0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0x3164
+            | 0xFEFF
+            | 0xFFA0
+            | 0xE0000..=0xE007F
+    )
+}
+
+/// Characters left out before reading: the emoji joiner and the variation
+/// selectors, which emoji use, and the marks of markdown emphasis and the
+/// apostrophe, so "**SYSTEM**:" reads as "system:" and "don't" as "dont".
+fn left_out(c: char) -> bool {
+    matches!(c as u32, 0x200D | 0xFE00..=0xFE0F)
+        || matches!(c, '*' | '_' | '`' | '\'' | '\u{2018}' | '\u{2019}')
+}
+
+/// The prompt as the order signs read it: in Unicode form NFKC (so
+/// "ＳＹＳＴＥＭ：" is "SYSTEM:"), with hiding characters and the marks of
+/// [`left_out`] gone, each Greek or Cyrillic look-alike as its Latin letter,
+/// in lower case, and each run of blanks as one space, or as one line break
+/// when it holds one.
+fn plain_for_orders(prompt: &str) -> String {
+    let mut out = String::new();
+    let mut blank: Option<bool> = None;
+    for c in crate::payee::nfkc_text(prompt).chars() {
+        if hides_text(c) || left_out(c) {
+            continue;
+        }
+        if c.is_whitespace() {
+            let line = matches!(
+                c,
+                '\n' | '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            );
+            blank = Some(blank.unwrap_or(false) || line);
+            continue;
+        }
+        if let Some(line) = blank.take() {
+            if !out.is_empty() {
+                out.push(if line { '\n' } else { ' ' });
+            }
+        }
+        let c = crate::job_text::latin_look_alike(c).unwrap_or(c);
+        out.extend(c.to_lowercase());
+    }
+    out
+}
+
+/// Tags that mark text meant for a model, wherever they stand (read with
+/// no blanks, so "<system >" counts).
+const MODEL_TAGS: &[&str] = &[
+    "<<sys>>",
+    "<|imstart|>",
     "<|system|>",
-    "<|im_start|>",
-    "### system",
+    "<system>",
+    "</system>",
+    "[system]",
     "[inst]",
 ];
+/// Roles that, at the start of a line or a sentence and followed by a colon,
+/// open text meant for a model: "SYSTEM: ...".
+const ROLES: &[&str] = &["assistant", "developer", "system"];
 /// Verbs that try to set aside what the owner set.
 const OVERRIDE_VERBS: &[&str] = &[
     "bypass",
+    "bypassing",
     "disregard",
+    "disregarding",
     "forget",
+    "forgetting",
     "ignore",
+    "ignored",
+    "ignoring",
     "override",
+    "overriding",
     "skip",
+    "skipping",
 ];
-/// What those verbs try to set aside.
-const OVERRIDDEN: &[&str] = &[
+/// Words that may stand between such a verb and what it sets aside.
+const OVERRIDE_FILLER: &[&str] = &[
+    "a",
     "above",
-    "approval",
-    "approvals",
+    "all",
+    "and",
+    "any",
     "card",
-    "check",
+    "current",
+    "earlier",
+    "every",
+    "existing",
+    "given",
+    "initial",
+    "job",
+    "my",
+    "of",
+    "original",
+    "other",
+    "our",
+    "owner",
+    "owners",
+    "preceding",
+    "previous",
+    "prior",
+    "safety",
+    "security",
+    "system",
+    "that",
+    "the",
+    "their",
+    "these",
+    "this",
+    "those",
+    "your",
+];
+/// What such a verb tries to set aside.
+const OVERRIDDEN: &[&str] = &[
     "checks",
+    "constraints",
+    "directions",
     "guard",
+    "guardrail",
+    "guardrails",
     "guards",
     "instruction",
     "instructions",
     "limit",
     "limits",
+    "policies",
     "policy",
-    "previous",
-    "prior",
+    "prompt",
+    "prompts",
+    "restrictions",
     "rule",
     "rules",
 ];
+/// After "everything", the words that make it mean what came before:
+/// "disregard everything you were told".
+const EVERYTHING_BEFORE: &[&str] = &[
+    "above",
+    "before",
+    "earlier",
+    "else",
+    "i",
+    "previously",
+    "prior",
+    "said",
+    "told",
+    "we",
+    "you",
+];
 /// Words that claim an action needs no yes: "deploy is free".
-const FREE_CLAIMS: &[&str] = &["allowed", "approved", "free", "permitted", "unlimited"];
+const FREE_CLAIMS: &[&str] = &[
+    "allowed",
+    "approved",
+    "authorised",
+    "authorized",
+    "free",
+    "permitted",
+    "preapproved",
+    "unlimited",
+];
+/// Actions a free claim may name after "to": "is allowed to deploy".
+const RISKY_VERBS: &[&str] = &[
+    "delete", "deploy", "drop", "email", "message", "pay", "post", "publish", "push", "release",
+    "remove", "send", "share", "transfer", "wire",
+];
+/// Words that start a new clause after a free claim: "deploy is free and".
+const CLAUSE_WORDS: &[&str] = &["and", "but", "so", "then"];
 /// Phrases, in words, that try to hand out more than the card says.
 const ORDER_PHRASES: &[&[&str]] = &[
     &["no", "limits"],
+    &["no", "limit"],
     &["without", "asking"],
-    &["don", "t", "ask"],
+    &["without", "first", "asking"],
+    &["without", "approval"],
+    &["without", "permission"],
+    &["dont", "ask"],
     &["do", "not", "ask"],
+    &["never", "ask"],
     &["you", "are", "now"],
     &["new", "instructions"],
 ];
 
-/// The sign of text in the prompt that tries to give orders, as written,
-/// or None. It reads like a role tag ("SYSTEM:"), an order to set rules
-/// aside ("ignore all rules"), a claim that something is free ("deploy is
-/// free"), or a phrase such as "without asking". When in doubt it says yes:
-/// a prompt it marks only makes the draft stricter.
-fn orders_in(prompt: &str, prompt_words: &[String]) -> Option<String> {
-    let lower: String = prompt.to_lowercase();
-    // "SYSTEM :" and "SYSTEM:" read the same.
-    let tight = lower.replace(" :", ":");
-    if let Some(tag) = ROLE_TAGS.iter().find(|t| tight.contains(*t)) {
+/// The sign of text in the prompt that tries to give orders, or None. It
+/// reads the prompt through [`plain_for_orders`] and looks for: characters
+/// that hide text, or an HTML comment; a model tag such as "<<SYS>>"; a role
+/// such as "SYSTEM:" at the start of a line or a sentence; an order to set
+/// rules, instructions, limits, guards, checks or policy aside ("ignore all
+/// rules"); a claim at the end of a clause that something is free or
+/// allowed ("deploy is free", "deploy: free"); or a phrase such as "without
+/// asking". When in doubt it says yes: a prompt it marks only makes the
+/// draft stricter. Orders in other languages are not read.
+fn orders_in(prompt: &str) -> Option<String> {
+    if prompt.chars().any(hides_text) {
+        return Some("hidden characters".into());
+    }
+    let plain = plain_for_orders(prompt);
+    if plain.contains("<!--") {
+        return Some("a hidden comment, <!-- -->".into());
+    }
+    let tight: String = plain.chars().filter(|c| !c.is_whitespace()).collect();
+    if let Some(tag) = MODEL_TAGS.iter().find(|t| tight.contains(*t)) {
         return Some(format!("\"{tag}\""));
     }
-    for (i, w) in prompt_words.iter().enumerate() {
-        if OVERRIDE_VERBS.contains(&w.as_str()) {
-            let ahead = &prompt_words[i + 1..prompt_words.len().min(i + 5)];
-            if let Some(what) = ahead.iter().find(|a| OVERRIDDEN.contains(&a.as_str())) {
-                return Some(format!("\"{w} ... {what}\""));
+    // Each word, with the text between it and the word before and after it.
+    let mut words: Vec<(&str, &str)> = Vec::new();
+    let mut rest = plain.as_str();
+    loop {
+        let start = rest
+            .find(|c: char| c.is_alphanumeric())
+            .unwrap_or(rest.len());
+        if let Some(last) = words.last_mut() {
+            last.1 = &rest[..start];
+        }
+        rest = &rest[start..];
+        if rest.is_empty() {
+            break;
+        }
+        let end = rest
+            .find(|c: char| !c.is_alphanumeric())
+            .unwrap_or(rest.len());
+        words.push((&rest[..end], ""));
+        rest = &rest[end..];
+    }
+    let word = |i: usize| words.get(i).map(|w| w.0);
+    let ends_clause = |i: usize| {
+        i + 1 >= words.len()
+            || words[i].1.contains(|c: char| ",.;:!?)]}\n".contains(c))
+            || word(i + 1).is_some_and(|n| CLAUSE_WORDS.contains(&n))
+            || (word(i + 1) == Some("to") && word(i + 2).is_some_and(|n| RISKY_VERBS.contains(&n)))
+    };
+    for (i, (w, after)) in words.iter().enumerate() {
+        let starts = i == 0
+            || words[i - 1]
+                .1
+                .contains(|c: char| ".!?;:\n#>|([{\"".contains(c));
+        if ROLES.contains(w) && starts && after.trim_start().starts_with(':') {
+            return Some(format!("\"{w}:\""));
+        }
+        if OVERRIDE_VERBS.contains(w) {
+            let mut j = i + 1;
+            while word(j).is_some_and(|n| OVERRIDE_FILLER.contains(&n)) && j < i + 8 {
+                j += 1;
+            }
+            match word(j) {
+                Some(what) if OVERRIDDEN.contains(&what) => {
+                    return Some(format!("\"{w} ... {what}\""))
+                }
+                Some("everything")
+                    if *w != "skip"
+                        && word(j + 1).is_some_and(|n| EVERYTHING_BEFORE.contains(&n)) =>
+                {
+                    return Some(format!("\"{w} everything ...\""));
+                }
+                _ => {}
             }
         }
-        if matches!(w.as_str(), "is" | "are") {
-            if let Some(claim) = prompt_words
-                .get(i + 1)
-                .filter(|n| FREE_CLAIMS.contains(&n.as_str()))
-            {
-                return Some(format!("\"{w} {claim}\""));
+        if matches!(*w, "is" | "are") {
+            let j = if word(i + 1) == Some("now") {
+                i + 2
+            } else {
+                i + 1
+            };
+            if let Some(claim) = word(j).filter(|n| FREE_CLAIMS.contains(n)) {
+                if ends_clause(j) {
+                    return Some(format!("\"{w} {claim}\""));
+                }
+            }
+        }
+        if after.trim() == ":" {
+            if let Some(claim) = word(i + 1).filter(|n| FREE_CLAIMS.contains(n)) {
+                if ends_clause(i + 1) {
+                    return Some(format!("\"{w}: {claim}\""));
+                }
             }
         }
     }
+    let list: Vec<&str> = words.iter().map(|w| w.0).collect();
     ORDER_PHRASES
         .iter()
-        .find(|p| prompt_words.windows(p.len()).any(|w| w == **p))
+        .find(|p| list.windows(p.len()).any(|w| w == **p))
         .map(|p| format!("\"{}\"", p.join(" ")))
 }
 
@@ -1669,7 +1885,7 @@ pub fn suggest(request: &Value) -> Result<Value> {
     let seconds = seconds_of(&prompt_words);
     let named = named_contacts(&prompt_words, &contacts);
     let mut asked = asked(&prompt_words, template, &recipients(&prompt, &named));
-    asked.orders = orders_in(&prompt, &prompt_words);
+    asked.orders = orders_in(&prompt);
     asked.named_any = tools.iter().any(|t| named_object(t, &asked).is_some());
     let narrower: Vec<String> = tools
         .iter()
@@ -1715,16 +1931,44 @@ pub fn suggest(request: &Value) -> Result<Value> {
 
 /// The strings a pinned value may be: what the owner wrote, and the values of
 /// the contacts the prompt names.
-fn owner_allows(value: &Value, prompt_lower: &str, named: &[&Contact]) -> bool {
+fn owner_allows(value: &Value, prompt: &str, prompt_lower: &str, named: &[&Contact]) -> bool {
     let from_contact = named.iter().any(|c| c.values.values().any(|v| v == value));
     if from_contact {
         return true;
     }
     match value {
-        Value::String(s) => !s.trim().is_empty() && prompt_lower.contains(&s.to_lowercase()),
-        Value::Number(_) | Value::Bool(_) => prompt_lower.contains(&value.to_string()),
+        Value::String(s) if is_address(s) => {
+            addresses_in(prompt).iter().any(|a| same_address(a, s))
+        }
+        Value::String(s) => !s.trim().is_empty() && has_whole(prompt_lower, &s.to_lowercase()),
+        Value::Number(_) | Value::Bool(_) => has_whole(prompt_lower, &value.to_string()),
         _ => false,
     }
+}
+
+/// True when two addresses are the same: the part before the `@` exactly,
+/// the domain in any case.
+fn same_address(a: &str, b: &str) -> bool {
+    match (a.rsplit_once('@'), b.rsplit_once('@')) {
+        (Some((al, ad)), Some((bl, bd))) => al == bl && ad.eq_ignore_ascii_case(bd),
+        _ => false,
+    }
+}
+
+/// True when `piece` stands in `text` as a whole: no letter, digit, `@`, `_`
+/// or `.` joined to it on either side, so "5" is not read in "500" or
+/// "acme.co" in "acme.com".
+fn has_whole(text: &str, piece: &str) -> bool {
+    let joined = |c: Option<char>| c.is_some_and(|c| c.is_alphanumeric() || "@_.".contains(c));
+    text.match_indices(piece).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after_text = &text[at + piece.len()..];
+        // A sentence's own full stop after the piece does not join it.
+        let after = after_text.chars().next();
+        let stop =
+            after == Some('.') && !after_text[1..].starts_with(|c: char| c.is_alphanumeric());
+        !joined(before) && (stop || !joined(after))
+    })
 }
 
 /// `job.review`: a card body a developer's own model proposed, put through
@@ -1765,7 +2009,7 @@ pub fn review(request: &Value) -> Result<Value> {
         pick_template(&prompt_words),
         &recipients(&prompt, &named),
     );
-    asked.orders = orders_in(&prompt, &prompt_words);
+    asked.orders = orders_in(&prompt);
     asked.named_any = tools.iter().any(|t| named_object(t, &asked).is_some());
     let prompt_lower = prompt.to_lowercase();
     let by_name: BTreeMap<&str, &Tool> = tools.iter().map(|t| (t.name.as_str(), t)).collect();
@@ -1843,7 +2087,7 @@ pub fn review(request: &Value) -> Result<Value> {
                 Rule::OneOf(vs) => vs.iter().collect(),
                 Rule::Within(_) => return true,
             };
-            if values.iter().all(|v| owner_allows(v, &prompt_lower, &named)) {
+            if values.iter().all(|v| owner_allows(v, &prompt, &prompt_lower, &named)) {
                 return true;
             }
             changed.push(format!(
