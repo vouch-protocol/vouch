@@ -1807,17 +1807,20 @@ class HeartbeatVitals:
         with self._lock:
             return self._job_frozen_locked(did)
 
-    def unfreeze_job_passes(self, did: str, word: Dict[str, Any], card: str = "") -> bool:
+    def unfreeze_job_passes(self, did: str, word: Dict[str, Any], card: str, proof: str) -> bool:
         """Lift the job pass freeze of ``did`` on the owner's checked word
         (``word``, kept with the unfreeze), under the card with digest
-        ``card``. True when it was frozen.
+        ``card``. ``proof`` is the digest of the freeze the word names
+        (``proof_digest``): another freeze is never lifted by it. True when it
+        was frozen.
 
         Raises:
+          FreezeChanged: the freeze is another one now; nothing is lifted.
           OSError: the unfreeze could not be written; it is not made.
         """
         with self._lock:
             was = self._job_frozen_locked(did)
-            self._job_freezes().unfreeze(did, word, card)
+            self._job_freezes().unfreeze(did, word, card, proof)
             for sid in self._job_sessions_of(did):
                 state = self._load_state(did, sid)
                 if state and state.pop("job_frozen", None):

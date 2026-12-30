@@ -483,7 +483,7 @@ def test_a_freeze_holds_on_the_same_store_without_its_file(job: Any) -> None:
     )
     session_id = _session_of(job.lead).session_id
     assert started_again.job_session(job.lead.did, session_id)[1] == "job_session_key_conflict"
-    assert started_again.unfreeze_job_passes(job.lead.did, {"id": "urn:uuid:test"}) is True
+    assert started_again.unfreeze_job_passes(job.lead.did, {"id": "urn:uuid:test"}, "", "") is True
     assert started_again.job_session(job.lead.did, session_id)[1] != "job_session_key_conflict"
 
 
@@ -679,6 +679,45 @@ def test_only_the_owner_of_the_agents_card_lifts_its_freeze(job: Any, tmp_path: 
     answer = _unfreeze(job, _word(job, other))
     assert answer.status_code == 403 and answer.json()["reasons"] == ["not_the_owners_word"]
     assert job.coordinator.job_frozen(job.lead.did)
+
+
+def test_a_word_for_one_freeze_never_lifts_a_freeze_that_came_after_its_check(
+    job: Any, tmp_path: Any
+) -> None:
+    from vouch.heartbeat.job_freezes import proof_digest
+
+    _freezes_file(job, tmp_path)
+    _freeze_the_lead(job)
+    did = job.lead.did
+    first, second = _word(job, job.owner), _word(job, job.owner)
+    assert first["id"] != second["id"]
+    later = {"kind": "two_sessions_live", "seen": "a freeze that came after the check"}
+    lift = job.coordinator.unfreeze_job_passes
+    calls: List[str] = []
+
+    def in_the_gap(*args: Any) -> bool:
+        # Between the server's check of the first word and its unfreeze: the
+        # second word lifts the first freeze, and a new freeze comes in.
+        if not calls:
+            calls.append("gap")
+            freezes = job.coordinator.job_freezes
+            assert lift(did, second, "", proof_digest(freezes.proof(did))) is True
+            with job.coordinator._lock:
+                job.coordinator._freeze_job_passes(did, later)
+        return lift(*args)
+
+    job.coordinator.unfreeze_job_passes = in_the_gap
+    try:
+        answer = _unfreeze(job, first)
+    finally:
+        del job.coordinator.unfreeze_job_passes
+    assert calls == ["gap"]
+    assert answer.status_code == 409 and answer.json()["reasons"] == ["freeze_changed"]
+    # The new freeze stays: only a word that names it lifts it.
+    assert job.coordinator.job_frozen(did)
+    assert job.coordinator.job_freezes.proof(did) == later
+    assert _unfreeze(job, first).status_code == 403
+    assert _unfreeze(job, _word(job, job.owner)).json() == {"ok": True, "unfrozen": True}
 
 
 def test_the_owner_lifts_a_freeze_with_one_call(job: Any, tmp_path: Any) -> None:

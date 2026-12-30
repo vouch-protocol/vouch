@@ -23,6 +23,7 @@ import threading
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, Optional, Set
 
+from vouch.exceptions import VouchError
 from vouch.job.signed_log import SignedLog, digest
 
 logger = logging.getLogger("vouch.vitals")
@@ -39,6 +40,12 @@ UNFREEZE_ACTION = "unfreeze_job_passes"
 UNFREEZE_COMMAND = (
     "vouch job unfreeze {did} --vitals <this vitals URL> --card <the job's card file>"
 )
+
+
+class FreezeChanged(VouchError):
+    """The freeze is not the one the owner's word was checked against: it
+    was lifted and a new one came in meanwhile. The word lifts only the
+    freeze it names, so the new one stays."""
 
 
 def _now() -> str:
@@ -178,17 +185,26 @@ class JobFreezes:
             UNFREEZE_COMMAND.format(did=did),
         )
 
-    def unfreeze(self, did: str, word: Dict[str, Any], card: str) -> bool:
+    def unfreeze(self, did: str, word: Dict[str, Any], card: str, proof: str) -> bool:
         """Lift the freeze of ``did`` on ``word``, the owner's signed word
         for it, checked by the caller, under the card with digest ``card``.
-        True when it was frozen.
+        ``proof`` is the digest of the freeze the word was checked against
+        (``proof_digest``): only that freeze is lifted. True when it was
+        frozen.
 
         Raises:
+          FreezeChanged: ``did`` is frozen by another proof now, or the word
+            lifted a freeze already; nothing is lifted.
           OSError: the unfreeze could not be written; it is not made.
         """
         with self._lock:
             if did not in self._frozen:
                 return False
+            # Checked again here, under the lock: between the caller's check
+            # and now, another word may have lifted the freeze and a new one
+            # come in. This word names the old one only.
+            if proof_digest(self._frozen[did]) != proof or str(word.get("id")) in self._used_words:
+                raise FreezeChanged(f"the job pass freeze of {did} changed; nothing was lifted")
             self._write({"did": did, "at": _now(), "word": word, "card": card})
             del self._frozen[did]
             self._used_words.add(str(word.get("id")))
@@ -215,4 +231,4 @@ def _public_key_of(did: Any, resolver: Optional[Callable[[str], Any]]) -> Any:
         return None
 
 
-__all__ = ["JobFreezes", "UNFREEZE_ACTION", "proof_digest"]
+__all__ = ["FreezeChanged", "JobFreezes", "UNFREEZE_ACTION", "proof_digest"]

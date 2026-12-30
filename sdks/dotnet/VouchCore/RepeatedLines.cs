@@ -15,7 +15,7 @@ namespace VouchProtocol.Core;
 /// caller's refusals are its own, so they always print. The audit trail still has every call.
 /// A <see cref="GuardOptions.Log"/> of your own gets every line.
 /// </summary>
-internal sealed class RepeatedLines
+internal sealed class RepeatedLines : IDisposable
 {
     /// <summary>The time a window lasts: the time between two count lines of one refusal.</summary>
     internal static readonly TimeSpan Window = TimeSpan.FromSeconds(10);
@@ -49,23 +49,14 @@ internal sealed class RepeatedLines
     {
         _write = write;
         _now = now;
-        // Said when the program ends, when it crashes, and on Ctrl+C. The handlers hold
-        // the lines weakly, so a guard dropped long before is not kept alive by them.
-        var self = new WeakReference<RepeatedLines>(this);
-        void Said()
-        {
-            if (self.TryGetTarget(out RepeatedLines? lines)) lines.Flush();
-        }
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => Said();
-        AppDomain.CurrentDomain.UnhandledException += (_, _) => Said();
-        try
-        {
-            Console.CancelKeyPress += (_, _) => Said();
-        }
-        catch (PlatformNotSupportedException)
-        {
-            // No console keys here (a browser, a phone): the other two still say it.
-        }
+        AtExit.Keep(this);
+    }
+
+    /// <summary>Say every count not said yet, and stop: the program's end no longer says them.</summary>
+    public void Dispose()
+    {
+        AtExit.Drop(this);
+        Flush();
     }
 
     /// <summary>
@@ -160,5 +151,70 @@ internal sealed class RepeatedLines
         if (!line.StartsWith(Deny, StringComparison.Ordinal)) return null;
         string[] parts = line[Deny.Length..].Split("  ", 4);
         return parts.Length == 4 ? (parts[0], parts[1], parts[2], parts[3]) : null;
+    }
+}
+
+/// <summary>
+/// Every guard's repeated lines, said when the program ends, when it crashes, and on Ctrl+C.
+/// One set of handlers for the whole program, hooked once. The lines are held weakly, so a
+/// guard dropped long before is not kept alive here.
+/// </summary>
+internal static class AtExit
+{
+    private static readonly object Lock = new();
+    private static readonly List<WeakReference<RepeatedLines>> All = new();
+    private static bool _hooked;
+
+    internal static void Keep(RepeatedLines lines)
+    {
+        lock (Lock)
+        {
+            if (!_hooked)
+            {
+                _hooked = true;
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => SayAll();
+                AppDomain.CurrentDomain.UnhandledException += (_, _) => SayAll();
+                try
+                {
+                    Console.CancelKeyPress += (_, _) => SayAll();
+                }
+                catch (PlatformNotSupportedException)
+                {
+                    // No console keys here (a browser, a phone): the other two still say it.
+                }
+            }
+            All.RemoveAll(one => !one.TryGetTarget(out _));
+            All.Add(new WeakReference<RepeatedLines>(lines));
+        }
+    }
+
+    internal static void Drop(RepeatedLines lines)
+    {
+        lock (Lock)
+        {
+            All.RemoveAll(one => !one.TryGetTarget(out RepeatedLines? kept) || ReferenceEquals(kept, lines));
+        }
+    }
+
+    /// <summary>How many lines are kept to be said at the end, for a test.</summary>
+    internal static int Kept(RepeatedLines lines)
+    {
+        lock (Lock)
+        {
+            return All.FindAll(one => one.TryGetTarget(out RepeatedLines? kept) && ReferenceEquals(kept, lines)).Count;
+        }
+    }
+
+    private static void SayAll()
+    {
+        List<RepeatedLines> kept = new();
+        lock (Lock)
+        {
+            foreach (WeakReference<RepeatedLines> one in All)
+            {
+                if (one.TryGetTarget(out RepeatedLines? lines)) kept.Add(lines);
+            }
+        }
+        foreach (RepeatedLines lines in kept) lines.Flush();
     }
 }

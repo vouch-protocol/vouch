@@ -371,7 +371,7 @@ public sealed class GuardOptions
 /// if (!d.Allowed) return d.Help;
 /// </code>
 /// </example>
-public sealed class Guard
+public sealed class Guard : IDisposable
 {
     /// <summary>The most questions to the core one call may take. The core needs one for each key in a chain of grants, and three for a call under a job card.</summary>
     private const int MaxRounds = 64;
@@ -526,6 +526,12 @@ public sealed class Guard
         (string? policy, string? list) = _revoked?.Place ?? (null, null);
         return Revoking.Change(fn, policy, list, what, "guard.Unrevoke({})", "guard.Revoke({})");
     }
+
+    /// <summary>
+    /// Say the counts of refusals not said yet on the default log, now. A guard you drop
+    /// without this says them when the program ends.
+    /// </summary>
+    public void Dispose() => DenyLines?.Dispose();
 
     /// <summary>
     /// Decide one call. It never throws: what goes wrong is a refusal. A yes uses the

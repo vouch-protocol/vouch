@@ -995,6 +995,10 @@
               "summary": "What this server has revoked: one entry for each agent (\"did\") or grant (\"grant\"), as \"vouch revoke\" lists it."
             },
             {
+              "signature": "public void Dispose()",
+              "summary": "Say the counts of refusals not said yet on the default log, now. A guard you drop without this says them when the program ends."
+            },
+            {
               "signature": "public Decision Check(string? credential, Call call)",
               "summary": "Decide one call. It never throws: what goes wrong is a refusal. A yes uses the credential up, so check a call once, right before it runs."
             },
@@ -6303,7 +6307,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1207,
+      "memberCount": 1208,
       "undocumented": 209
     },
     {

@@ -118,6 +118,24 @@ public sealed class JobCallsTests : IDisposable
     }
 
     [Fact]
+    public void DisposeSaysTheCountAndLetsGoOfTheExitList()
+    {
+        var said = new System.Collections.Generic.List<string>();
+        var lines = new RepeatedLines(said.Add, () => TimeSpan.Zero);
+        // One place in the program's one exit list, never a handler of its own.
+        Assert.Equal(1, AtExit.Kept(lines));
+        const string A = "DENY   did:key:z6MkA  sha256:a  sha256:r  job limit reached";
+        for (int i = 0; i < 7; i++) lines.Say(A);
+        Assert.Equal(5, said.Count);
+        lines.Dispose();
+        Assert.Equal(0, AtExit.Kept(lines));
+        Assert.Equal(6, said.Count);
+        Assert.StartsWith("DENY x2  did:key:z6MkA  ", said[5]);
+        lines.Dispose();
+        Assert.Equal(6, said.Count);
+    }
+
+    [Fact]
     public void AHelperSignsACallAndTheGuardCountsItWithTheFamily()
     {
         var f = new Family();
