@@ -83,6 +83,11 @@ ARGUMENTS = [
     ('max_grant_valid_seconds', 'request.max_grant_valid_seconds', 'int'),
     ('status_list_dir', 'request.status_list_dir', 'str'),
     ('fetch_status_lists', 'request.fetch_status_lists', 'bool'),
+    (
+        'fail_closed_on_unreachable_status',
+        'request.fail_closed_on_unreachable_status',
+        'bool',
+    ),
     ('replay_store_path', 'request.replay_store_path', 'str'),
     ('stamp_time_from_clock', 'stamp_time_from_clock', 'bool'),
 ]
@@ -109,6 +114,9 @@ DESCRIPTIONS = {
     'trusted_operators_json': 'Operators whose grants let unlisted planners in; same format.',
     'max_grant_valid_seconds': 'Longest grant lifetime accepted, in seconds (default 86400).',
     'status_list_dir': 'Directory of synced status lists, read before the network.',
+    'fail_closed_on_unreachable_status': (
+        'true to refuse a revocable grant when its status list cannot be reached.'
+    ),
     'robot_private_key_file': "File holding the robot's private key JWK (keep it 0600).",
     'blackbox_key_file': 'File holding the 64-hex-character black-box key (keep it 0600).',
     'replay_store_path': 'File the gate remembers accepted requests in, across restarts.',

@@ -81,6 +81,7 @@ PARAMETERS: Tuple[Tuple[str, Any], ...] = (
     ('request.max_grant_valid_seconds', DEFAULT_MAX_GRANT_SECONDS),
     ('request.status_list_dir', ''),
     ('request.fetch_status_lists', True),
+    ('request.fail_closed_on_unreachable_status', False),
     ('request.replay_store_path', ''),
     ('request.max_unauthenticated_denials_per_second', 50.0),
     # Behaviour
@@ -327,6 +328,9 @@ def core_from_params(
             status_source=StatusListSource(
                 str(merged.get('request.status_list_dir') or ''),
                 network=bool(merged.get('request.fetch_status_lists')),
+            ),
+            fail_closed_on_unreachable_status=bool(
+                merged.get('request.fail_closed_on_unreachable_status')
             ),
             replay_store_path=replay_store_path_from_params(merged),
         )

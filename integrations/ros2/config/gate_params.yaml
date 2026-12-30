@@ -93,10 +93,14 @@
       # can be reached. status_list_dir holds synced copies of the lists (one
       # file per list, named by the SHA-256 of its URL, see
       # vouch_ros2.grants.status_list_filename); it is read first. With
-      # fetch_status_lists true, a list not on disk is fetched over HTTPS. A
-      # list that cannot be reached does not block the request.
+      # fetch_status_lists true, a list not on disk is fetched over HTTPS. By
+      # default, a list that cannot be reached does not block the request.
       status_list_dir: ""
       fetch_status_lists: true
+      # Set to true to refuse a revocable grant whose status list cannot be
+      # reached (with grant_status_unreachable), instead of falling back on
+      # max_grant_valid_seconds while offline.
+      fail_closed_on_unreachable_status: false
       # File the gate remembers accepted requests in, so a restart does not
       # forget them and a captured request cannot be sent again. Empty means
       # "<blackbox.log_path>.replay", or with no log path,

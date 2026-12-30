@@ -73,6 +73,8 @@ GRANT_WIDENS_SCOPE = 'grant_widens_scope'
 GRANT_REVOKED = 'grant_revoked'
 #: A grant's status list was reached but could not be trusted or read.
 GRANT_STATUS_INVALID = 'grant_status_invalid'
+#: A grant's status list could not be reached and fail-closed mode is enabled.
+GRANT_STATUS_UNREACHABLE = 'grant_status_unreachable'
 #: The action is inside the robot's scope but outside a grant's.
 OUTSIDE_GRANT = 'outside_grant'
 
@@ -87,6 +89,7 @@ GRANT_REASONS = (
     GRANT_WIDENS_SCOPE,
     GRANT_REVOKED,
     GRANT_STATUS_INVALID,
+    GRANT_STATUS_UNREACHABLE,
     OUTSIDE_GRANT,
 )
 
@@ -210,15 +213,19 @@ def check_grant_status(
     key_for: Callable[[str], Any],
     *,
     clock_skew_seconds: int = 30,
+    fail_closed_on_unreachable: bool = False,
 ) -> Tuple[Optional[str], str]:
     """
     Check one grant's credentialStatus, if it has one.
 
     Returns ``(refusal, outcome)``. ``refusal`` is None or one of
-    :data:`GRANT_REVOKED` / :data:`GRANT_STATUS_INVALID`. ``outcome`` is
+    :data:`GRANT_REVOKED` / :data:`GRANT_STATUS_INVALID` /
+    :data:`GRANT_STATUS_UNREACHABLE`. ``outcome`` is
     :data:`STATUS_NOT_LISTED`, :data:`STATUS_CHECKED` or
-    :data:`STATUS_UNREACHABLE`. An unreachable list does not refuse: an
-    offline robot relies on short grant lifetimes instead.
+    :data:`STATUS_UNREACHABLE`. By default, an unreachable list does not
+    refuse so an offline robot relies on short grant lifetimes instead; set
+    ``fail_closed_on_unreachable=True`` to refuse with
+    :data:`GRANT_STATUS_UNREACHABLE` when the list cannot be reached.
     """
     if 'credentialStatus' not in grant:
         return None, STATUS_NOT_LISTED
@@ -242,6 +249,8 @@ def check_grant_status(
     if result.reason in (STATUS_REVOKED, STATUS_SUSPENDED):
         return GRANT_REVOKED, STATUS_CHECKED
     if unreachable:
+        if fail_closed_on_unreachable:
+            return GRANT_STATUS_UNREACHABLE, STATUS_UNREACHABLE
         return None, STATUS_UNREACHABLE
     return GRANT_STATUS_INVALID, STATUS_CHECKED
 
@@ -259,6 +268,7 @@ __all__ = [
     'GRANT_SCOPE_FIELD',
     'GRANT_SCOPE_MALFORMED',
     'GRANT_STATUS_INVALID',
+    'GRANT_STATUS_UNREACHABLE',
     'GRANT_TASKS_FIELD',
     'GRANT_WIDENS_SCOPE',
     'OUTSIDE_GRANT',

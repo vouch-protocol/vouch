@@ -2399,6 +2399,17 @@
           ]
         },
         {
+          "reason": "grant_status_unreachable",
+          "meaning": "The grant's status list could not be reached and request.fail_closed_on_unreachable_status is true.",
+          "fix": "Sync the operator's status list into request.status_list_dir, restore network access to the status list URL, or set request.fail_closed_on_unreachable_status to false to rely on short grant lifetimes while offline.",
+          "help": null,
+          "code": null,
+          "sources": [
+            "integrations/ros2/vouch_ros2/grants.py"
+          ],
+          "newIn": "4.5.0"
+        },
+        {
           "reason": "outside_grant",
           "meaning": "The action fits the robot but not a grant in the chain. The reasons after it say which limit.",
           "fix": "Keep the action inside every grant's limits and tasks, or ask the operator for a wider grant.",
