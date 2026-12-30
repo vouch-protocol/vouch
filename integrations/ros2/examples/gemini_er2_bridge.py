@@ -249,7 +249,7 @@ class Er2Bridge(Node):
         # A VouchApproval names what it approves as "action:<action id>".
         if not isinstance(approves, str) or not approves.startswith('action:'):
             return
-        action_id = approves[len('action:') :]
+        action_id = approves.split(':', 1)[1]
         with self._arrived:
             self._approvals.setdefault(action_id, []).append(approval)
             self._arrived.notify_all()
