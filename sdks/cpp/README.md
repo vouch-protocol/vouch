@@ -25,7 +25,7 @@ JCS canonicalization, Ed25519, did:key/multikey, Data Integrity proofs
 (eddsa-jcs-2022), credential verify, delegation (build a link, validate a chain's
 time-bound rule), dual-proof ML-DSA-44 verify (the earlier composite proof is refused), and
 BitstringStatusList revocation. `vouch.hpp` wraps the whole C ABI for C++.
-`vouch::AgentIdentity` holds an identity and signs with it. `vouch::Agent` is the same class under its older name, so code that uses `vouch::Agent` keeps working. (`vouch::AgentIdentity` is new in 4.5.0; on 4.4.1 use `vouch::Agent`)
+`vouch::AgentIdentity` holds an identity and signs with it.
 `AgentIdentity::verify` decides on the Rust core and accepts the agent's own
 credentials and those of issuers named with `AgentIdentity::trust(did, public_key)` (a
 did:key only once named, and a short-lived credential once), and
@@ -64,14 +64,14 @@ helper a permission, and guards a call.
 
 int main() {
   // Sign one action.
-  vouch::Agent boss = vouch::Agent::create();
+  vouch::AgentIdentity boss = vouch::AgentIdentity::create();
   std::string credential = boss.sign("read_customer", "crm", "customers/7");
 
   // Verify it.
   std::cout << boss.verify(credential) << "\n";  // 1
 
   // Delegate: the helper may read customers for you.
-  vouch::Agent helper = vouch::Agent::create();
+  vouch::AgentIdentity helper = vouch::AgentIdentity::create();
   std::string grant = boss.delegate(helper.did(), "read_customer", "crm", "customers");
   vouch::SignOptions under;
   under.parent_credential = grant;
@@ -219,14 +219,12 @@ Leave `verify` out: the core checks the signatures. Give it only to check them w
 
 ## Names shared with the other SDKs
 
-In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK. The earlier names keep working and give the same answer.
+In `vouch.hpp`, the same thing has the same name as in every other Vouch Protocol SDK, and each thing has one name.
 
-(The options form, with `VerifyOptions` and `trusted_root`, is new in 4.5.0; on 4.4.1 pass the values by position, with `verify_with_roots` for trusted roots.)
-
-- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names. The positional `verify_with_keys`, `verify_with_roots` and `verify_with_root_keys` are the earlier forms.
+- `vouch::verify_with_keys(credential_json, options)` verifies a credential with the keys you hold. The options are `public_key_b64` (required), `mldsa44_public_key_b64`, `slhdsa128_public_key_b64`, `now`, `clock_skew_seconds`, `trusted_root` and `require_post_quantum`. .NET, Java and Swift use the same option names.
 - `trusted_root` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `vouch::attach_proof` adds one signature (Ed25519) to a finished credential.
-- `vouch::generate_slhdsa128` makes an SLH-DSA key pair. `vouch::slhdsa128_generate` is its earlier name.
+- `vouch::generate_slhdsa128` makes an SLH-DSA key pair.
 
 ```cpp
 vouch::VerifyOptions options;
@@ -261,27 +259,27 @@ if (agent.verify(credential_json)) {
 }
 ```
 
-`Agent::verify` says yes only when all of this is true:
+`AgentIdentity::verify` says yes only when all of this is true:
 
-- The issuer is this agent, or one you named with `Agent::trust`. A did:key counts only once you have named it.
+- The issuer is this agent, or one you named with `AgentIdentity::trust`. A did:key counts only once you have named it.
 - The signature is good, and that issuer's key made it.
 - The credential has started and has not ended (30 seconds of slack).
 - If it comes with grants, they start at an issuer you trust and every step allows the next.
 - You see it for the first time. A credential that lasts more than 12 hours can be shown again.
 - It names no status list, or you handed the list over and the credential is not cancelled in it.
 
-`Agent::verify` does not do these things:
+`AgentIdentity::verify` does not do these things:
 
 - **It does not compare the credential with the call you are about to run.** Read its action, target and resource, and check that they are the ones of this call.
 - **It fetches nothing.** It does not look up a DID document or a status list.
 - **It does not check post-quantum signatures.** It refuses a credential that carries one. `vouch::verify_decision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`Agent::verify_with(credential_json, public_key_b64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity::verify_with(credential_json, public_key_b64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials
 
-An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `Agent::verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
+An issuer can cancel a credential before it ends. It writes that in a status list, a signed file on its website, and the credential names the file. `AgentIdentity::verify` does not fetch the file. So it refuses such a credential, with the reason `status_unavailable`, unless you say one of these:
 
 ```cpp
 // You fetched the list. The URL is in credentialStatus.statusListCredential.
@@ -295,9 +293,9 @@ vouch::VerifyOutcome outcome =
 if (!outcome.valid) std::cout << outcome.reason << "\n";
 ```
 
-Fetch a list over https, and only from the website of an issuer you trust. `Agent::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
+Fetch a list over https, and only from the website of an issuer you trust. `AgentIdentity::verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
-`Agent::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+`AgentIdentity::load(did, seed_b64, public_key_b64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `vouch::VouchError`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Audit trail, history and actions that wait
 
@@ -339,18 +337,18 @@ names that 4.4.0 does not have. `vouch_trust.hpp` has
 #include "vouch_trust.hpp"
 
 // An identity for your own domain, saved locked with a password.
-vouch::Agent shop = vouch::Agent::create("shop.example.com");
+vouch::AgentIdentity shop = vouch::AgentIdentity::create("shop.example.com");
 std::string where = shop.save("a long passphrase");
 
 // Open it again. VOUCH_KEY_PASSPHRASE unlocks it.
 setenv("VOUCH_KEY_PASSPHRASE", "a long passphrase", 1);
-vouch::Agent again = vouch::Agent::load(shop.did());
+vouch::AgentIdentity again = vouch::AgentIdentity::load(shop.did());
 
 // A key that stays in a key service. Your function gets the bytes to sign in
 // base64 and gives back the signature in base64.
 auto service = vouch::root_of_trust::generate_did_key_identity();  // stands in for yours
 std::string public_key = service.did.substr(std::string("did:key:").size());
-vouch::Agent remote = vouch::Agent::from_backend(
+vouch::AgentIdentity remote = vouch::AgentIdentity::from_backend(
     "did:web:shop.example.com", public_key, [service](const std::string& bytes_b64) {
       char* err = nullptr;
       return vouch::detail::take(
@@ -365,8 +363,8 @@ std::string paid = remote.sign("pay", "bank", "accounts/7");
 #include <iostream>
 #include "vouch.hpp"
 
-vouch::Agent boss = vouch::Agent::create();
-vouch::Agent helper = vouch::Agent::create();
+vouch::AgentIdentity boss = vouch::AgentIdentity::create();
+vouch::AgentIdentity helper = vouch::AgentIdentity::create();
 
 // The helper may pay from this account, at most 50 each time.
 vouch::DelegateOptions cap;
@@ -379,7 +377,7 @@ pay.amount = 20;
 std::string credential = helper.sign("pay", "bank", "accounts/7", pay);
 
 // A third party accepts the helper because its permission starts at the boss.
-vouch::Agent server = vouch::Agent::create();
+vouch::AgentIdentity server = vouch::AgentIdentity::create();
 server.trust(helper.did(), helper.public_key_b64());
 vouch::AgentVerifyOptions from;
 from.trusted_root = {boss.did()};
@@ -394,7 +392,7 @@ std::cout << outcome.valid << " " << outcome.reason << "\n";
 #include "vouch.hpp"
 #include "vouch_trust.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 std::string credential = agent.sign("read", "crm", "customers/7");
 
 // What it says. This reads it and does not verify it.
@@ -424,7 +422,7 @@ std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":
 #include <iostream>
 #include "vouch_guard.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Policy policy = vouch::Rules("crm")
                            .trusted_root(agent.did())
                            .allow("read_customer", "customers/**")
@@ -491,7 +489,7 @@ vouch::Guard gate(vouch::Rules("crm")
 ```cpp
 #include "vouch_call.hpp"
 
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 
 // Your own functions: each run is signed first.
 vouch::SignToolsOptions for_reports;
@@ -573,7 +571,7 @@ auto root = rot::generate_did_key_identity();
 auto bank = rot::generate_did_key_identity();
 auto agent = rot::generate_did_key_identity();
 std::string recognized = rot::build_recognized_issuer(root, bank.did);
-std::string identity = rot::build_agent_identity(bank, agent.did, R"({"owner":"Acme"})");
+std::string identity = rot::build_agent_identity_credential(bank, agent.did, R"({"owner":"Acme"})");
 vouch::IdentityChainResult found = rot::verify_identity_chain(identity, recognized, root.did);
 std::cout << found.ok << " " << found.issuer_did << "\n";
 ```
@@ -586,8 +584,8 @@ std::cout << found.ok << " " << found.issuer_did << "\n";
 #include "vouch_json.hpp"
 #include "vouch_trust.hpp"
 
-vouch::Agent fleet = vouch::Agent::create();
-vouch::Agent device = vouch::Agent::create();
+vouch::AgentIdentity fleet = vouch::AgentIdentity::create();
+vouch::AgentIdentity device = vouch::AgentIdentity::create();
 std::string grant = fleet.delegate(device.did(), "read", "depot", "shelves");
 vouch::SignOptions under;
 under.parent_credential = grant;
@@ -808,7 +806,7 @@ auto chip = vouch::root_of_trust::generate_did_key_identity();
 
 // A robot's identity, tied to its hardware. attestation is your hardware
 // root's statement, as multibase.
-std::string robot = vouch::robotics::mint_identity(
+std::string robot = vouch::robotics::mint_robot_identity(
     key.seed_b64, R"({"robotDid":"did:web:arm-7.example.com","make":"Acme","model":"Arm",)"
                   R"("serial":"7","rootKind":"TPM","rootPublicMultibase":")" +
                       chip.did.substr(8) +
@@ -858,7 +856,7 @@ refuses it, `revokedEntry` names what is on the list.
 #include "vouch_json.hpp"
 
 using vouch::detail::Json;
-vouch::Agent agent = vouch::Agent::create();
+vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 std::string credential = agent.sign("read", "crm", "customers/7");
 
 // Check it as if it were years later, so it has ended.
@@ -900,8 +898,8 @@ In code, `Rules::from_json` sets the limit and `RuleOptions::except` sets the li
 #include <iostream>
 #include "vouch_guard.hpp"
 
-vouch::Agent boss = vouch::Agent::create();
-vouch::Agent helper = vouch::Agent::create();
+vouch::AgentIdentity boss = vouch::AgentIdentity::create();
+vouch::AgentIdentity helper = vouch::AgentIdentity::create();
 
 vouch::RuleOptions not_pay;
 not_pay.except = {"reports/pay/**"};
@@ -1079,4 +1077,4 @@ A card counted at a vitals service needs two things with each call: that card's 
 
 Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`). Include `vouch_job_vitals.hpp` and give each guard the counter there: `guard_options.job_store = std::make_shared<vouch::job::VitalsJobStore>("http://127.0.0.1:8088", vitals_did, store_id)`, where `store_id` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 
-When the owner's key has an ML-DSA-44 part, as `Agent::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.
+When the owner's key has an ML-DSA-44 part, as `AgentIdentity::create` makes it, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44. The guard checks both.

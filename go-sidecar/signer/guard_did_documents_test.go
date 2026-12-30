@@ -302,7 +302,7 @@ func TestAGuardWithBothOptionsAsksNoResolverForAGrantIssuer(t *testing.T) {
 func TestAPinnedAgentWithAPostQuantumProofAndNoKeyForItIsRefusedPlainly(t *testing.T) {
 	agent := newWebParty(t, "did:web:agent.example")
 	key, _ := agent.sign.PublicKeyMultikey()
-	dual := signedBy(t, agent.sign.SignHybrid, signer.SignOptions{
+	dual := signedBy(t, agent.sign.SignPostQuantum, signer.SignOptions{
 		Intent: map[string]any{"action": "read", "target": guardTarget, "resource": "a"},
 	})
 	bare := map[string]any{"id": agent.sign.DID(), "verificationMethod": agent.document["verificationMethod"], "assertionMethod": agent.document["assertionMethod"].([]any)[:1]}
@@ -460,7 +460,7 @@ func TestAGuardChecksBothProofsWithTheDocumentsKeys(t *testing.T) {
 	agent, other := newWebParty(t, "did:web:agent.example"), newWebParty(t, "did:web:agent.example")
 	key, _ := agent.sign.PublicKeyMultikey()
 	intent := map[string]any{"action": "read", "target": guardTarget, "resource": "a"}
-	dual := signedBy(t, agent.sign.SignHybrid, signer.SignOptions{Intent: intent})
+	dual := signedBy(t, agent.sign.SignPostQuantum, signer.SignOptions{Intent: intent})
 	proofs := dual["proof"].([]any)
 	one := map[string]any{}
 	for name, value := range dual {
@@ -471,7 +471,7 @@ func TestAGuardChecksBothProofsWithTheDocumentsKeys(t *testing.T) {
 	for name, value := range dual {
 		mixed[name] = value
 	}
-	mixed["proof"] = []any{proofs[0], signedBy(t, other.sign.SignHybrid, signer.SignOptions{Intent: intent})["proof"].([]any)[1]}
+	mixed["proof"] = []any{proofs[0], signedBy(t, other.sign.SignPostQuantum, signer.SignOptions{Intent: intent})["proof"].([]any)[1]}
 	for trust, by := range map[string]map[string]any{
 		"listed": {"issuers": []any{agent.sign.DID()}},
 		"pinned": {"keys": map[string]any{agent.sign.DID(): key}},
@@ -514,7 +514,7 @@ func TestAGuardAsksForThePostQuantumProofOfEveryGrant(t *testing.T) {
 	grant := func(p webParty, both bool, to string, parent ...map[string]any) map[string]any {
 		sign := p.sign.Sign
 		if both {
-			sign = p.sign.SignHybrid
+			sign = p.sign.SignPostQuantum
 		}
 		return signedBy(t, sign, signer.SignOptions{
 			Intent:      map[string]any{"action": "read", "target": guardTarget, "resource": "a", "delegatee": to},
@@ -570,7 +570,7 @@ func TestVerifyWithReadsTheDocument(t *testing.T) {
 	}
 	intent := map[string]any{"action": "read", "target": guardTarget, "resource": "a"}
 	one := signedBy(t, agent.sign.Sign, signer.SignOptions{Intent: intent})
-	dual := signedBy(t, agent.sign.SignHybrid, signer.SignOptions{Intent: intent})
+	dual := signedBy(t, agent.sign.SignPostQuantum, signer.SignOptions{Intent: intent})
 	host := &documentHost{documents: map[string]map[string]any{agent.url: agent.document}}
 	fetch := signer.WithDIDDocumentFetcher(host.fetch)
 	key := signer.WithPublicKey(agent.sign.PublicKeyEd25519())
@@ -686,7 +686,7 @@ func TestAGuardRefusesALivePassSignedWithTheAgentsOwnKey(t *testing.T) {
 			livePass any
 			allowed  bool
 		}{"self": {self, false}, "good": {good, true}} {
-			cred := signedBy(t, agent.sign.SignHybrid, signer.SignOptions{
+			cred := signedBy(t, agent.sign.SignPostQuantum, signer.SignOptions{
 				Intent: map[string]any{"action": "read", "target": guardTarget, "resource": resource},
 			})
 			c := call("read", resource)

@@ -33,7 +33,7 @@
           },
           "validFrom": "2026-05-01T11:59:00Z",
           "validUntil": "2026-05-01T12:59:00Z",
-          "parentProofValue": "zG5ybrgkfABuHmppaJ7EqsuZmmywFFKoCarSNMeZevQKRNLLePL4Xsu56zxcf8Ry",
+          "parentProofValue": "z5fLRj3a9wR8oSKwNUUmq41PBjAuLsQtocuXZmhdBcbFZSqWezJTy8ku65FXbTZ1",
           "parentCredential": {
             "@context": [
               "https://www.w3.org/ns/credentials/v2",
@@ -63,10 +63,10 @@
               ],
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
-              "created": "2026-12-21T13:21:50Z",
+              "created": "2026-12-30T08:24:44Z",
               "verificationMethod": "did:web:company.example#key-1",
               "proofPurpose": "assertionMethod",
-              "proofValue": "zG5ybrgkfABuHmppaJ7EqsuZmmywFFKoCarSNMeZevQKRNLLePL4Xsu56zxcf8Ryi2dM187nphVyww5xAsbwAzgY"
+              "proofValue": "z5fLRj3a9wR8oSKwNUUmq41PBjAuLsQtocuXZmhdBcbFZSqWezJTy8ku65FXbTZ15ywYCMKLsHJePB5wkqBtfHpUN"
             }
           }
         },
@@ -80,7 +80,7 @@
           },
           "validFrom": "2026-05-01T11:59:00Z",
           "validUntil": "2026-05-01T12:29:00Z",
-          "parentProofValue": "zaRhejpQtEj5dqhgtTcPwQse3JCoFcU1L2BG3RhRoipsorkeJGEhjkE2cre43deT",
+          "parentProofValue": "z6rs58ytzvWUMZqggyXF9sHQnUBA8FLnj3zE8aDVURPSf8WiktMi1bnfJBueXdMZ",
           "parentCredential": {
             "@context": [
               "https://www.w3.org/ns/credentials/v2",
@@ -102,7 +102,7 @@
                 "resource": "https://files.example/reports",
                 "delegatee": "did:web:Helper.example:team:Writer"
               },
-              "parentGrantDigest": "uEiClcEykJIIM27iMNlCvL8yT4ETIyzg8VpFfAzpfZTFlNQ"
+              "parentGrantDigest": "uEiBUlpv_Ho1e6ZNMFFh1OV2HaalKdWQE3sHp7AWJhcsJJQ"
             },
             "proof": {
               "@context": [
@@ -111,10 +111,10 @@
               ],
               "type": "DataIntegrityProof",
               "cryptosuite": "eddsa-jcs-2022",
-              "created": "2026-12-21T13:21:50Z",
+              "created": "2026-12-30T08:24:44Z",
               "verificationMethod": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV#z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
               "proofPurpose": "assertionMethod",
-              "proofValue": "zaRhejpQtEj5dqhgtTcPwQse3JCoFcU1L2BG3RhRoipsorkeJGEhjkE2cre43deT7aeraKNvkU6UzrbsvdTGEDH6"
+              "proofValue": "z6rs58ytzvWUMZqggyXF9sHQnUBA8FLnj3zE8aDVURPSf8WiktMi1bnfJBueXdMZ5TQmrvMaLtcfCcLEjviVShuQ"
             }
           }
         }
@@ -127,14 +127,14 @@
       ],
       "type": "DataIntegrityProof",
       "cryptosuite": "eddsa-jcs-2022",
-      "created": "2026-12-21T13:21:50Z",
+      "created": "2026-12-30T08:24:44Z",
       "verificationMethod": "did:web:Helper.example:team:Writer#key-1",
       "proofPurpose": "assertionMethod",
-      "proofValue": "zBGtUeJ8Ttx8DuFBjn4cGV6ddL17cqnZzhE9xATtN5obfTnoRLpXSDPV5BU13wJdvNwcgySATP6TdFweFgXYzYwK"
+      "proofValue": "z4ovpBzCUF29A3KC4DZ41ZJqF7cdaavgaDrqFQ3nnXN8yDoCWW6B9E7Zn6JT2sKwLHANwA8vTrACkmmZ2KrcAzZqQ"
     }
   },
   "now": "2026-05-01T12:00:00Z",
-  "trustedRoots": [
+  "trustedRoot": [
     "did:web:company.example"
   ],
   "resolvedKeys": {
@@ -172,10 +172,10 @@
         ],
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-12-21T13:21:50Z",
+        "created": "2026-12-30T08:24:44Z",
         "verificationMethod": "did:web:company.example#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "zG5ybrgkfABuHmppaJ7EqsuZmmywFFKoCarSNMeZevQKRNLLePL4Xsu56zxcf8Ryi2dM187nphVyww5xAsbwAzgY"
+        "proofValue": "z5fLRj3a9wR8oSKwNUUmq41PBjAuLsQtocuXZmhdBcbFZSqWezJTy8ku65FXbTZ15ywYCMKLsHJePB5wkqBtfHpUN"
       }
     },
     "passedOn": {
@@ -199,7 +199,7 @@
           "resource": "https://files.example/reports",
           "delegatee": "did:web:Helper.example:team:Writer"
         },
-        "parentGrantDigest": "uEiClcEykJIIM27iMNlCvL8yT4ETIyzg8VpFfAzpfZTFlNQ"
+        "parentGrantDigest": "uEiBUlpv_Ho1e6ZNMFFh1OV2HaalKdWQE3sHp7AWJhcsJJQ"
       },
       "proof": {
         "@context": [
@@ -208,10 +208,10 @@
         ],
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-12-21T13:21:50Z",
+        "created": "2026-12-30T08:24:44Z",
         "verificationMethod": "did:key:z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV#z6MkjkxcrsuBXGxVYAZFC1hPUViiRXLC5Kup4G9aBkFoPimV",
         "proofPurpose": "assertionMethod",
-        "proofValue": "zaRhejpQtEj5dqhgtTcPwQse3JCoFcU1L2BG3RhRoipsorkeJGEhjkE2cre43deT7aeraKNvkU6UzrbsvdTGEDH6"
+        "proofValue": "z6rs58ytzvWUMZqggyXF9sHQnUBA8FLnj3zE8aDVURPSf8WiktMi1bnfJBueXdMZ5TQmrvMaLtcfCcLEjviVShuQ"
       }
     },
     "sibling": {
@@ -243,16 +243,16 @@
         ],
         "type": "DataIntegrityProof",
         "cryptosuite": "eddsa-jcs-2022",
-        "created": "2026-12-21T13:21:50Z",
+        "created": "2026-12-30T08:24:44Z",
         "verificationMethod": "did:web:company.example#key-1",
         "proofPurpose": "assertionMethod",
-        "proofValue": "zqfCaDcfsQoo9hdU2Jpwr9GKShfmZYGaLh3uYCopxy9piB52g14No6sqNXziX62qNBbXQu7TNLe3ReyBGPDqFQ1a"
+        "proofValue": "z4cT8zxs9pXhbzx6rMwAYarwk92vnsHXpUBNFnDkgwMv4dpicwnVwe3XR68BwhaZ1TPxYYhfRoNuUiS78ihFM77to"
       }
     }
   },
   "digests": {
     "top": "uEiBpNIfFYfuZ2Erd12XclGeMOGafmMLW7u0KD79w1DOERQ",
-    "passedOn": "uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA",
+    "passedOn": "uEiBQeuWVXkybpzJWeOQKgBCXcsWpY25WV-RBvVWHfV7b4A",
     "sibling": "uEiD7nEqgK5xcKObdyaxziL3yGgzIUbrhSd1WGzQbUi5zeA"
   },
   "cases": [
@@ -393,20 +393,20 @@
     },
     {
       "name": "the grant that was passed on",
-      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA\"}]}",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBQeuWVXkybpzJWeOQKgBCXcsWpY25WV-RBvVWHfV7b4A\"}]}",
       "expect": {
         "valid": false,
         "reason": "revoked_here:grant",
-        "entry": "uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA"
+        "entry": "uEiBQeuWVXkybpzJWeOQKgBCXcsWpY25WV-RBvVWHfV7b4A"
       }
     },
     {
       "name": "the call itself",
-      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiAoqmvAMXjZSlu-zP0wXL4RV1GJCPTbkS0Myn2_xvX1aA\"}]}",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBeq_DeEwKENswjn1agOq8hk-gwBBXF8btDTnc_HgM2ug\"}]}",
       "expect": {
         "valid": false,
         "reason": "revoked_here:grant",
-        "entry": "uEiAoqmvAMXjZSlu-zP0wXL4RV1GJCPTbkS0Myn2_xvX1aA"
+        "entry": "uEiBeq_DeEwKENswjn1agOq8hk-gwBBXF8btDTnc_HgM2ug"
       }
     },
     {
@@ -420,11 +420,11 @@
     },
     {
       "name": "a grant whose proof is gone",
-      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA\"}]}",
+      "revokedList": "{\"version\": 1, \"revoked\": [{\"grant\": \"uEiBQeuWVXkybpzJWeOQKgBCXcsWpY25WV-RBvVWHfV7b4A\"}]}",
       "expect": {
         "valid": false,
         "reason": "revoked_here:grant",
-        "entry": "uEiBzcxfFGpsNt16bTWQGygHIvuuW0gwGaJR4flTFoK-MtA"
+        "entry": "uEiBQeuWVXkybpzJWeOQKgBCXcsWpY25WV-RBvVWHfV7b4A"
       }
     },
     {

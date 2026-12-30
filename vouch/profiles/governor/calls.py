@@ -75,8 +75,8 @@ from vouch.profiles.governor.grants import (
     ARGUMENTS_KEY,
     CALL_RESOURCE,
     MAX_TASK_SECONDS,
-    MAX_TOOL_CALLS,
-    RESERVED_ARGUMENT,
+    MAX_USES,
+    CREDENTIAL_ARG,
     call_resource,
     check_arguments,
     is_amount,
@@ -87,10 +87,7 @@ DETAIL_NOT_TASK_GRANT = "not signed under a task grant from the governor"
 DETAIL_ARGUMENTS = "arguments outside the task grant"
 DETAIL_AMOUNT = "intent.amount does not match the amount argument"
 DETAIL_CALLS = "the task grant's calls are used up"
-DETAIL_RESERVED = f"the argument name {RESERVED_ARGUMENT!r} is reserved"
-#: The core guard's grant-epoch detail (``vouch.guard``): the same refusal
-#: whether the tool's guard or this check finds it.
-DETAIL_EPOCH = DETAIL_GRANT_EPOCH
+DETAIL_RESERVED = f"the argument name {CREDENTIAL_ARG!r} is reserved"
 # Fixed words, so a refused log line shows them as written.
 add_fixed_words(
     DETAIL_NOT_TASK_GRANT, DETAIL_ARGUMENTS, DETAIL_AMOUNT, DETAIL_CALLS, DETAIL_RESERVED
@@ -134,7 +131,7 @@ def tool_policy(
     a sensitive or critical tier that some tool uses, and no tier asks for
     a live authority co-sign. A tier no tool uses checks nothing. The epoch
     check needs an authority source on the guard
-    (:class:`~vouch.profiles.governor.WorkerEpochs`); the guard refuses to
+    (:class:`~vouch.profiles.governor.AuthorityEpochs`); the guard refuses to
     start without one. Other policy sections (``credential``, ``network``,
     ...) pass through.
 
@@ -291,7 +288,7 @@ class TaskGrantGuard:
         the guard's replay store, through
         :class:`.uses.ReplayStoreUseCounter`, when None.
       epochs: the worker epochs the governor publishes
-        (:class:`~vouch.profiles.governor.WorkerEpochs`). A call is then
+        (:class:`~vouch.profiles.governor.AuthorityEpochs`). A call is then
         refused unless its task grant records exactly the worker's current
         epoch (``issue_task_grant(worker_epoch=...)``), on every tier, so a
         raised epoch ends the worker's earlier grants for good, and its older
@@ -332,7 +329,7 @@ class TaskGrantGuard:
             epochs = source  # cancels are in use here, so grant epochs are checked too
         if epochs is not None and not callable(getattr(epochs, "epoch", None)):
             raise ValueError(
-                "epochs answers epoch(worker_did), as WorkerEpochs does; a guard with an "
+                "epochs answers epoch(worker_did), as AuthorityEpochs does; a guard with an "
                 "authority source checks task grant epochs, so pass epochs= if it cannot"
             )
         self._guard = guard
@@ -360,7 +357,7 @@ class TaskGrantGuard:
         if not isinstance(arguments, Mapping) or not isinstance(tool, str):
             name = tool if isinstance(tool, str) else "-"
             return self._guard.check(credential, Call(name, "", resource_error="arguments"))
-        if RESERVED_ARGUMENT in arguments:
+        if CREDENTIAL_ARG in arguments:
             return self._guard.check(credential, Call(tool, "", resource_error=DETAIL_RESERVED))
         payload = dict(arguments)
         try:
@@ -398,7 +395,11 @@ class TaskGrantGuard:
             problem = grant_epoch_refusal(links, that_counts(self._epochs, listed).epoch)
             if problem is not None:
                 return Decision(
-                    False, REASON_AUTHORITY, DETAIL_EPOCH, issuer=decision.issuer, note=problem
+                    False,
+                    REASON_AUTHORITY,
+                    DETAIL_GRANT_EPOCH,
+                    issuer=decision.issuer,
+                    note=problem,
                 )
         problem = check_arguments(_entry(policy, ARGUMENTS_KEY, tool), arguments)
         if problem is not None:
@@ -490,7 +491,7 @@ class TaskGrantGuard:
         limit = rate.get("limit")
         if isinstance(limit, bool) or not isinstance(limit, int):
             return None
-        if not 0 < limit <= MAX_TOOL_CALLS:
+        if not 0 < limit <= MAX_USES:
             return None
         try:
             window = parse_duration_seconds(rate.get("window"))

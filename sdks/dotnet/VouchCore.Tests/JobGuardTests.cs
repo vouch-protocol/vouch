@@ -72,7 +72,7 @@ public sealed class JobGuardTests : IDisposable
     /// <summary>The card for a body, signed by the owner as a root grant, as JobCard signs it.</summary>
     internal static string IssueCard(AgentIdentity owner, string agentDid, string body, string storeId)
     {
-        string now = VouchAgent.Iso(DateTimeOffset.UtcNow);
+        string now = AgentIdentity.Iso(DateTimeOffset.UtcNow);
         JsonObject issued = JobTesting.Rule("job.issue", ("body", JobTesting.Obj(body)), ("cardId", JobTesting.Obj(Job.Rule("job.newIds"))["cardId"]),
             ("storeId", storeId), ("nowIso", now), ("ownerDid", owner.Did), ("agentDid", agentDid), ("target", "acme-dev"));
         return Vouch.IssueCredential(new JsonObject
@@ -149,7 +149,7 @@ public sealed class JobGuardTests : IDisposable
         Assert.Equal(new[] { "1" }, Column(store, "requests", "n"));
         JsonObject request = JobTesting.StripState(Read(store)["requests"]![0]);
         JsonNode? approval = JobTesting.Rule("approval.build", ("card", JobTesting.Obj(f.Card)), ("request", request),
-            ("now", VouchAgent.Iso(DateTimeOffset.UtcNow)), ("seconds", 300), ("seed", JobTesting.HexSeed(f.Owner)))["approval"];
+            ("now", AgentIdentity.Iso(DateTimeOffset.UtcNow)), ("seconds", 300), ("seed", JobTesting.HexSeed(f.Owner)))["approval"];
         store.Approve(1, JobTesting.Json(approval), f.Card);
         string once = f.Sign("deploy", prod);
         Assert.Equal("allowed", Family.Code(f.Tool("deploy", prod, once)));
@@ -357,7 +357,7 @@ public sealed class JobGuardTests : IDisposable
         JsonNode proof = forged["proof"]!;
         forged.Remove("proof");
         forged["credentialSubject"]!["delegationChain"]![0]!["parentCredential"] = stripped;
-        Decision no = f.Tool("crm_lookup", second, Vouch.Sign(forged.ToJsonString(), f.Agent.SeedB64,
+        Decision no = f.Tool("crm_lookup", second, Vouch.AttachProof(forged.ToJsonString(), f.Agent.SeedB64,
             JobTesting.Text(proof["verificationMethod"]), JobTesting.Text(proof["created"])));
         Assert.False(no.Allowed);
         Assert.Equal(new[] { "1" }, Column(store, "lines", "n").Take(1));

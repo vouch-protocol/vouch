@@ -9,7 +9,7 @@
 import { createPrivateKey } from 'node:crypto';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   buildProof,
@@ -102,8 +102,8 @@ describe('the code in the refusal JSON', () => {
   });
 
   async function delegated() {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
     const grant = await root.delegate({ action: 'read_file', target: 'files', resource: 'reports', to: agent.did });
     const credential = await agent.sign({
       intent: { action: 'read_file', target: 'files', resource: 'reports/q3.txt' },

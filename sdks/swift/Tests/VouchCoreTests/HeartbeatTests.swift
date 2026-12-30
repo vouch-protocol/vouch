@@ -19,9 +19,9 @@ private func parsed(_ text: String) throws -> Json {
 private func rules(_ request: Json) throws -> Json {
     do {
         return try parsed(heartbeatRules(requestJson: request.text))
-    } catch CoreError.Core(var message) {
+    } catch VouchError.Core(var message) {
         if message.hasPrefix("json error: ") { message.removeFirst("json error: ".count) }
-        throw CoreError.Core(message: message)
+        throw VouchError.Core(message: message)
     }
 }
 
@@ -289,7 +289,7 @@ final class HeartbeatVectorTests: XCTestCase {
                 default:
                     return XCTFail("\(name): unknown step \(what)")
                 }
-            } catch CoreError.Core(let message) {
+            } catch VouchError.Core(let message) {
                 result = object([("error", .bool(true)), ("message", .string(message))])
             }
             let view = try parsed(agent.string ?? "")
@@ -602,12 +602,12 @@ final class HeartbeatTests: XCTestCase {
             return refusal
         }
         XCTFail("expected a refusal")
-        throw CoreError.Core(message: "expected a refusal")
+        throw VouchError.Core(message: "expected a refusal")
     }
 
     private func assertThrows(_ words: String, _ work: () throws -> Void) {
         XCTAssertThrowsError(try work()) { error in
-            guard case CoreError.Core(let message) = error else { return XCTFail("\(error)") }
+            guard case VouchError.Core(let message) = error else { return XCTFail("\(error)") }
             XCTAssertTrue(message.contains(words), message)
         }
     }
@@ -674,7 +674,7 @@ final class HeartbeatTests: XCTestCase {
         let built = try rules(object([
             ("fn", .string("agentStep")), ("agent", start["agent"] ?? .null),
             ("event", object([
-                ("type", .string("build")), ("now", .string(VouchAgent.iso(Date()))),
+                ("type", .string("build")), ("now", .string(AgentIdentity.iso(Date()))),
                 ("commitment", .string(step.commitment)),
             ])),
         ]))
@@ -719,7 +719,7 @@ final class HeartbeatTests: XCTestCase {
         let a = try AgentIdentity.fromBackend(
             did: key.didKey, publicKey: String(key.didKey.dropFirst("did:key:".count))
         ) { input in
-            if down { throw CoreError.Core(message: "the key service is down") }
+            if down { throw VouchError.Core(message: "the key service is down") }
             return try Vouch.sign(seed: key.seed, message: input)
         }
         made.append(a)
@@ -773,7 +773,7 @@ final class HeartbeatTests: XCTestCase {
         let b = try agent()
         let seen = Seen()
         try b.startHeartbeats(to: "did:web:vitals.example.com", onProblem: seen.problem) { _ in
-            throw CoreError.Core(message: "no network here")
+            throw VouchError.Core(message: "no network here")
         }
         XCTAssertEqual(seen.problems, ["the heartbeat was not delivered: no network here"])
     }

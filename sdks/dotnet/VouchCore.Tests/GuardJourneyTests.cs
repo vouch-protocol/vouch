@@ -32,7 +32,7 @@ public class GuardJourneyTests
         Decision d = gate.Check(credential, Seven);
         Assert.True(d.Allowed, d.Reason + ": " + d.Detail);
         Assert.Equal((_agent.Did, "read", "routine"), (d.Issuer, d.RuleId, d.Tier));
-        Assert.Equal(_agent.Did, d.Passport.GetProperty("iss").GetString());
+        Assert.Equal(_agent.Did, d.Passport.GetProperty("issuer").GetString());
         d = gate.Check(credential, Seven);
         Assert.Equal(GuardReason.AlreadyUsed, d.Reason);
         Assert.False(string.IsNullOrEmpty(d.Help));

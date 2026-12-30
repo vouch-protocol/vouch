@@ -412,7 +412,7 @@ namespace attenuation {
 
 struct Options {
   // Not set: the caller anchors trust elsewhere. Set and empty: nobody.
-  std::optional<std::vector<std::string>> trusted_roots;
+  std::optional<std::vector<std::string>> trusted_root;
   std::vector<int64_t> revoked_indices;
   std::optional<int64_t> max_depth;
   std::optional<int64_t> max_cumulative_ttl_seconds;
@@ -442,10 +442,10 @@ inline Verdict validate_chain(const std::vector<std::string>& chain, const Optio
     detail::Json links = detail::Json::array();
     for (const auto& link : chain) links.push(detail::Json::parse(link));
     request.set("chain", links);
-    if (options.trusted_roots) {
+    if (options.trusted_root) {
       detail::Json roots = detail::Json::array();
-      for (const auto& root : *options.trusted_roots) roots.push(detail::Json::text(root));
-      request.set("trustedRoots", roots);
+      for (const auto& root : *options.trusted_root) roots.push(detail::Json::text(root));
+      request.set("trustedRoot", roots);
     }
     if (!options.revoked_indices.empty()) {
       detail::Json revoked = detail::Json::array();
@@ -738,7 +738,7 @@ inline std::string build_recognized_issuer(const TrustSigner& root, const std::s
 }
 
 // A recognized issuer binds an agent's DID to its attributes (a JSON object).
-inline std::string build_agent_identity(const TrustSigner& issuer, const std::string& subject_did,
+inline std::string build_agent_identity_credential(const TrustSigner& issuer, const std::string& subject_did,
                                         const std::string& attributes_json,
                                         const TrustBuildOptions& options = TrustBuildOptions()) {
   detail::Json request = detail::Json::object();
@@ -746,12 +746,6 @@ inline std::string build_agent_identity(const TrustSigner& issuer, const std::st
   request.set("subjectDid", detail::Json::text(subject_did));
   request.set("attributes", detail::Json::parse(attributes_json));
   return detail_::build(issuer, request, options);
-}
-
-inline std::string build_agent_identity_credential(const TrustSigner& issuer, const std::string& subject_did,
-                                                   const std::string& attributes_json,
-                                                   const TrustBuildOptions& options = TrustBuildOptions()) {
-  return build_agent_identity(issuer, subject_did, attributes_json, options);
 }
 
 namespace detail_ {
@@ -787,7 +781,7 @@ inline bool decide_action(const IdentityChainOptions& options, std::string* issu
   const detail::Json out = vouch::detail::ask<VouchError>(vouch_verify_decision, request);
   if (!out.at("valid").as_boolean()) return false;
   const detail::Json passport = out.at("passport");
-  *issuer = vouch::detail::member(passport, "iss").as_text_or_empty();
+  *issuer = vouch::detail::member(passport, "issuer").as_text_or_empty();
   const detail::Json& replay = out.at("replay");
   *key = replay.at("key").as_text();
   *expires_at = replay.at("expiresAt").as_number();

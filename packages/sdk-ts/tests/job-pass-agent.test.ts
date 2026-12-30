@@ -13,7 +13,7 @@ import * as readline from 'node:readline';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, Vitals, VitalsJobStore, policyFromObject, vitalsAt } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, Vitals, VitalsJobStore, policyFromObject, vitalsAt } from '../src/index';
 import {
   issueJobCard,
   jobCallResource,
@@ -29,15 +29,15 @@ import { PYTHON, mustHavePythonVitals, skipPythonVitals } from './helpers/vitals
 
 type Json = Record<string, unknown>;
 
-const running: Agent[] = [];
+const running: AgentIdentity[] = [];
 afterEach(() => {
   for (const agent of running.splice(0)) agent.stopHeartbeats();
 });
 
 async function setUp(answer: (read: Json, vitalsDid: string) => Json) {
-  const owner = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
-  const vitalsAgent = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
+  const vitalsAgent = await AgentIdentity.create(undefined, { persist: false });
   const vitals = new Vitals(vitalsAgent);
   const body = {
     title: 'Look up 20 customers',
@@ -115,8 +115,8 @@ describe('the job pass', () => {
   });
 
   it('is null with no card, or a sender that cannot ask for one', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const vitals = new Vitals(await Agent.create(undefined, { persist: false }));
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const vitals = new Vitals(await AgentIdentity.create(undefined, { persist: false }));
     await agent.startHeartbeats(vitals);
     running.push(agent);
     expect(await agent.jobPass()).toBeNull();
@@ -165,7 +165,7 @@ describe('the session proof', () => {
   });
 
   it('is null before the heartbeats start', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     expect(agent.sessionProof({})).toBeNull();
   });
 });
@@ -211,8 +211,8 @@ async function pythonVitals(owner: string): Promise<{ url: string; vitals: strin
 
 describe.skipIf(skipPythonVitals && !mustHavePythonVitals)('a TypeScript agent at a Python vitals service', { timeout: 120_000 }, () => {
   it('gets job passes, and the counter takes 20 of 100 lookups, 1 of 20 emails, then one stop', async () => {
-    const owner = await Agent.create(undefined, { persist: false });
-    const lead = await Agent.create(undefined, { persist: false });
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const lead = await AgentIdentity.create(undefined, { persist: false });
     const vitals = await pythonVitals(owner.did);
     try {
       const body = {
@@ -231,7 +231,7 @@ describe.skipIf(skipPythonVitals && !mustHavePythonVitals)('a TypeScript agent a
       })) as unknown as Json;
       const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
       // One agent here: the family's shared count is tested in Python.
-      const agents: Array<{ agent: Agent; chain: unknown }> = [{ agent: lead, chain: card }];
+      const agents: Array<{ agent: AgentIdentity; chain: unknown }> = [{ agent: lead, chain: card }];
       for (const { agent } of agents) {
         await agent.startHeartbeats(vitalsAt(vitals.url, vitals.vitals), { every: 30, card });
         running.push(agent);

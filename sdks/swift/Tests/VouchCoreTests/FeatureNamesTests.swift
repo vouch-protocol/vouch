@@ -72,12 +72,12 @@ final class FeatureNamesTests: XCTestCase {
         _ = StatusList.self
         _ = TransportManager.self
         _ = Vitals.self
+        _ = Vouch.attachProof(_:seed:verificationMethod:created:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
         _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
         _ = Vouch.help(forReason:detail:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
-        _ = Vouch.sign(_:seed:verificationMethod:created:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)
         _ = Vouch.thresholdSignShare(message:keyShareJson:noncesB64:commitmentsJson:)
         _ = Vouch.verifyDidWebvhLog(_:)
@@ -85,7 +85,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = VouchFetch.safeFetchJson(_:network:)
         _ = VouchFleet.DeviceRegistry.self
         _ = VouchMedia.signImageNative(_:seed:members:)
-        _ = VouchRobotics.mintIdentity(robotSeed:paramsJson:)
+        _ = VouchRobotics.mintRobotIdentity(robotSeed:paramsJson:)
         _ = VouchTools.signTools(_:_:options:)
         _ = compileTask(_:assignment:standing:workerDid:target:validSeconds:workerEpoch:now:compiler:)
         _ = signDual(credentialJson:ed25519Seed:mldsaSecret:mldsaPublic:ed25519Vm:mldsaVm:created:)

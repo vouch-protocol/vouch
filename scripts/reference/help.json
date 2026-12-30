@@ -1295,12 +1295,12 @@
       "area": "delegation",
       "code": "malformed_delegation"
     },
-    "root issuer <DID> is not in trusted_roots": {
+    "root issuer <DID> is not in trusted_root": {
       "help": "The chain starts with an identity that is not one of the trusted starting points. Get a chain that starts with one of them, or ask the owner to decide whether to trust this one.",
       "area": "delegation",
       "code": "untrusted_principal"
     },
-    "root issuer <DID> is not in trustedRoots": {
+    "root issuer <DID> is not in trustedRoot": {
       "help": "The chain starts with an identity that is not one of the trusted starting points. Get a chain that starts with one of them, or ask the owner to decide whether to trust this one.",
       "area": "delegation",
       "code": "untrusted_principal"
@@ -2073,20 +2073,12 @@
       "help": "A grant covers everything under its resource, and the sidecar's policy does not allow that much. Ask for a narrower grant, or ask the owner of the sidecar to decide.",
       "area": "sidecar"
     },
-    "send the lifetime once, as validSeconds or valid_seconds, not both": {
-      "help": "The lifetime was sent twice, under two names. Send it once, as validSeconds or valid_seconds.",
-      "area": "sidecar"
-    },
     "validity must be between 1 and <max> seconds; leave it out for the default of <default>": {
       "help": "The lifetime asked for is outside what this sidecar signs. Ask for a shorter lifetime, or leave it out for the default.",
       "area": "sidecar"
     },
     "reputationScore must be a whole number": {
       "help": "reputationScore is not a whole number. Send it as a whole number, or leave it out.",
-      "area": "sidecar"
-    },
-    "send the grant once, as parentCredential or parent_credential, not both": {
-      "help": "The grant was sent twice, under two names. Send it once, as parentCredential or parent_credential.",
       "area": "sidecar"
     },
     "parentCredential must be a grant (an object) or a grant chain (a list of grants, root first)": {

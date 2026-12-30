@@ -143,7 +143,7 @@ func TestChainNullFieldsAreMalformed(t *testing.T) {
 	c := deepCopy(t, cred)
 	c["credentialSubject"].(map[string]any)["delegationChain"] = nil
 	resignedLeaf := resign(t, leaf, c, func(_, _ map[string]any) {})
-	if ok, _, _ := VerifyWith(resignedLeaf, WithTrustedRoots(root.DID()), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(resignedLeaf, WithTrustedRoot(root.DID()), WithoutReplayStore()); ok {
 		t.Fatal("a null delegationChain verified")
 	}
 }
@@ -224,7 +224,7 @@ func TestChainKeysForDidKeyIssuers(t *testing.T) {
 func TestGrantPostQuantumMembers(t *testing.T) {
 	root := hybridSigner(t)
 	leaf := hybridSigner(t)
-	pqGrant, _ := root.SignHybrid(SignOptions{Intent: map[string]any{
+	pqGrant, _ := root.SignPostQuantum(SignOptions{Intent: map[string]any{
 		"action": "read", "target": "t", "resource": "https://x/a", "delegatee": leaf.DID(),
 	}, ValidSeconds: 600})
 	pqGrant["proof"].([]any)[1].(map[string]any)["proofValue"] = "u" + string(make([]byte, 0)) + "AAAA"
@@ -250,7 +250,7 @@ func TestGrantPostQuantumMembers(t *testing.T) {
 		t.Fatalf("broken ML member with its key known: %q", got)
 	}
 	// The leaf's ML-DSA key never checks a grant.
-	if ok, _, _ := VerifyWith(cred, WithTrustedRoots(root.DID()), WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(cred, WithTrustedRoot(root.DID()), WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
 		t.Fatal("a classical leaf passed with a post-quantum requirement")
 	}
 

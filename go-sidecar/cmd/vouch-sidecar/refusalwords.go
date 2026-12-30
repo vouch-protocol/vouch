@@ -28,8 +28,6 @@ var fixedRefusals = func() map[string]bool {
 		noPQWithCloudKey, noSavedPQKey, cloudDidNotSign,
 		"the request needs an intent with action, target and resource",
 		"sensitive mode signs the payload form only",
-		"send the lifetime once, as validSeconds or valid_seconds, not both",
-		"send the grant once, as parentCredential or parent_credential, not both",
 		signer.ErrInvalidValidSeconds.Error(),
 		"reputationScore must be a whole number",
 		"credentialStatus must be an object",

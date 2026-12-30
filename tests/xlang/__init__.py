@@ -198,7 +198,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
             stack.enter_context(mock.patch.dict(os.environ, {"VOUCH_TRUSTED_ROOTS": ""}))
             if "trustedKeys" in req or "requireTrustedIssuer" in req:
                 v = verifier.Verifier(
-                    trusted_roots=req.get("trustedKeys"),
+                    trusted_root=req.get("trustedKeys"),
                     clock_skew_seconds=skew,
                     replay_store=replay_store,
                     check_status=req.get("checkStatus", True),
@@ -211,7 +211,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     req["credential"],
                     public_key=req.get("publicKey"),
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
+                    trusted_root=req.get("trustedRoot"),
                     mldsa44_public_key=req.get("mldsa44PublicKey"),
                     now=now,
                     expected_resource=req.get("expectedResource"),
@@ -226,7 +226,7 @@ def _decision_py(request: Dict[str, Any], replay_store: Any = False) -> Outcome:
                     public_key=req.get("publicKey"),
                     clock_skew_seconds=skew,
                     key_resolver=key_resolver if resolved is not None else None,
-                    trusted_roots=req.get("trustedRoots"),
+                    trusted_root=req.get("trustedRoot"),
                     now=now,
                     mldsa44_public_key=req.get("mldsa44PublicKey"),
                     allow_did_resolution=True,
@@ -253,18 +253,18 @@ class _FailingStore:
     """A replay store that cannot answer (its backend is down)."""
 
     def check_and_mark_sync(self, key, expires_at, now=None):
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
 
-        raise NonceStoreError("replay store unavailable")
+        raise ReplayStoreError("replay store unavailable")
 
     async def check_and_mark(self, key, expires_at, now=None):
         return self.check_and_mark_sync(key, expires_at, now)
 
 
 def _replay_sequence_py(inp: Dict[str, Any]) -> Outcome:
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    store = _FailingStore() if inp.get("storeFails") else MemoryNonceTracker()
+    store = _FailingStore() if inp.get("storeFails") else MemoryReplayStore()
     results = []
     for r in inp["requests"]:
         got = _decision_py(r, replay_store=store)

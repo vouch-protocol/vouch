@@ -126,7 +126,7 @@ public struct Decision: Sendable {
         code = nil
         switch failure {
         case let failure as GuardFailure: note = failure.rawValue
-        case CoreError.Core(let message): note = Decision.oneLine(message)
+        case VouchError.Core(let message): note = Decision.oneLine(message)
         // Only the kind of any other error: its text may hold anything.
         default: note = String(describing: type(of: failure))
         }
@@ -349,7 +349,7 @@ public final class Guard: @unchecked Sendable {
         peerCertificate: PeerCertificate? = nil, onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() },
         log: ((String) throws -> Void)? = nil, audit: Audit? = nil,
-        jobStore: JobStore? = nil, identity: VouchAgent? = nil
+        jobStore: JobStore? = nil, identity: AgentIdentity? = nil
     ) throws {
         let standardError: (String) -> Void = { fputs($0 + "\n", stderr) }
         var sources = Guard.sources(
@@ -412,7 +412,7 @@ public final class Guard: @unchecked Sendable {
         peerCertificate: PeerCertificate? = nil, onSpan: ((String) throws -> Void)? = nil, spanPartners: [String] = [],
         clock: @escaping () throws -> Date = { Date() }, log: @escaping (String) throws -> Void = { _ in },
         audit: Audit? = nil, say: @escaping (_ level: String, _ text: String) -> Void = Guard.toStandardError,
-        jobStore: JobStore? = nil, identity: VouchAgent? = nil, denyLines: RepeatedLines? = nil
+        jobStore: JobStore? = nil, identity: AgentIdentity? = nil, denyLines: RepeatedLines? = nil
     ) throws {
         guard replayStore != nil || policy.replayStore == "memory" else {
             throw PolicyError(
@@ -734,7 +734,7 @@ public final class Guard: @unchecked Sendable {
         }
     }
 
-    /// Decide one call signed with ``VouchAgent/signCall(_:arguments:options:)``:
+    /// Decide one call signed with ``AgentIdentity/signCall(_:arguments:options:)``:
     /// `{"action", "arguments", "credential"}` as JSON text. The same decision
     /// as ``check(_:_:)``. Run the tool only when ``Decision/allowed`` is true,
     /// and with exactly the request's `arguments`: they are the ones the

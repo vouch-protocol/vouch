@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   AuditTrail,
   Guard,
   MemoryReplayStore,
@@ -78,7 +78,7 @@ afterAll(() => {
   }
 });
 
-let agent: Agent;
+let agent: AgentIdentity;
 let dir: string;
 let policyFile: string;
 let infos: string[];
@@ -115,7 +115,7 @@ beforeEach(async () => {
   warnings = [];
   vi.spyOn(console, 'info').mockImplementation((text: unknown) => void infos.push(String(text)));
   vi.spyOn(console, 'warn').mockImplementation((text: unknown) => void warnings.push(String(text)));
-  agent = await Agent.create(undefined, { persist: false });
+  agent = await AgentIdentity.create(undefined, { persist: false });
   warnings.length = 0;
   dir = newFolder();
   policyFile = path.join(dir, 'vouch-policy.json');

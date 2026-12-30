@@ -53,7 +53,7 @@ def content_hash(value: Any) -> str:
 def ed25519_key(signer: Any) -> Any:
     """The signer's local Ed25519 key, for re-signing.
 
-    The signer of an :class:`~vouch.agent.Agent` is taken, also when its
+    The signer of an :class:`~vouch.agent.AgentIdentity` is taken, also when its
     identity holds post-quantum keys: those keys stay with the identity, and a
     governed call carries the Ed25519 proof alone. The answer is the same
     before and after the Agent signs post-quantum.
@@ -66,7 +66,7 @@ def ed25519_key(signer: Any) -> Any:
     if raw is None:
         raise ValueError("signing needs a Signer that holds its Ed25519 key")
     if getattr(signer, "_no_key_of_its_own", None) is not None:
-        return raw  # an Agent's signer
+        return raw  # an AgentIdentity's signer
     pq_keys = ("_mldsa44_provider", "_slhdsa128_secret", "_mldsa44_secret")
     if any(getattr(signer, name, None) is not None for name in pq_keys):
         raise ValueError(_NO_HYBRID)

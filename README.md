@@ -142,7 +142,7 @@ Python, TypeScript, and Go are the full reference implementations. A Rust core w
 | Rust | `core/vouch-core` | The canonical crypto and decision code the bindings share |
 | Swift, JVM, .NET, C++, WebAssembly | `sdks/`, `core/wasm` | Wrappers over the Rust core |
 
-The same thing has the same name in every SDK, such as `trusted_root` in Python, `trustedRoot` in TypeScript and `WithTrustedRoot` in Go (new in 4.5.0, and in the next TypeScript release; before that they are `trusted_roots`, `trustedRoots` and `WithTrustedRoots`). Earlier names keep working. The [list of shared names](https://vouch-protocol.org/help/#shared-names) gives each one per language, and says which signatures each signing call makes.
+The same thing has the same name in every SDK, such as `trusted_root` in Python, `trustedRoot` in TypeScript and `WithTrustedRoot` in Go. The [list of names](https://vouch-protocol.org/help/#shared-names) gives each one per language, and says which signatures each signing call makes.
 
 ### Robots and embodied agents
 A robot is an agent with a body, so identity and accountability matter even more once it can cause physical harm. See [Robots](#robots-across-languages) below.
@@ -356,7 +356,7 @@ credential = signer.sign(
 print(json.dumps(credential)[:80])
 ```
 
-Or make an identity right in your code. `AgentIdentity` holds a key and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `Agent`.)
+Or make an identity right in your code. `AgentIdentity` holds a key and signs with it.
 ```python
 from vouch import AgentIdentity
 
@@ -388,7 +388,6 @@ vouch verify credential.json
 
 From Python:
 
-(new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 
 ```python
 import vouch
@@ -431,7 +430,6 @@ To cap what one call may spend, add `--max-spend 100` to the grant. Then a tool 
 
 You can also give the grant in code, and state what a call spends:
 
-(`parent_credential=` on these calls is new in 4.5.0; on 4.4.1 use `parent=`.)
 
 ```python
 import json
@@ -550,7 +548,7 @@ def pay_invoice(number: str) -> str:
 
 On the calling side, one line signs a call and sends it. `call` reads what the server says to sign for the tool, signs exactly that with a new credential, and sends it. If the server doesn't say clearly, nothing is sent:
 
-(new in 4.5.0: `AgentIdentity` and `call`; on 4.4.1 use `Agent`, and there is no `call`)
+(`call` is new in 4.5.0.)
 
 ```python
 result = await agent_id.call(session, "pay_invoice", number="42", target="payments")
@@ -856,7 +854,6 @@ Works with all major AI frameworks out-of-the-box:
 
 ### Post-Quantum Example
 
-(new in 4.5.0: `sign_post_quantum`; on 4.4.1 use `sign_hybrid`)
 
 ```python
 # Optional profile, bundled with `pip install vouch-protocol`
@@ -868,8 +865,7 @@ credential = signer.sign_post_quantum(
 # The credential's `proof` is an array of independent Data Integrity proofs
 # over the same document: eddsa-jcs-2022 and mldsa44-jcs-2024, plus
 # slhdsa128-jcs-2024 when the signer holds an SLH-DSA key.
-# Verification REQUIRES every one to validate. (`sign_hybrid` is the earlier
-# name of `sign_post_quantum`, and still works.)
+# Verification REQUIRES every one to validate.
 
 # A did:key carries only the Ed25519 key, so hand the verifier the ML-DSA-44
 # key too, and name the did:key: a did:key counts only when you pin or list

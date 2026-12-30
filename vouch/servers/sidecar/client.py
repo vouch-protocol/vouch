@@ -44,9 +44,9 @@ import time
 from typing import Any, Dict, List, Optional, Tuple, Union
 from urllib.parse import SplitResult, urlsplit
 
-from vouch._names import both_given, switch_of
 from vouch.delegation.grants import ParentCredential
 from vouch.delegation.grants import delegation_links as delegation_links
+from vouch._renamed import renamed
 
 DEFAULT_URL = "http://127.0.0.1:8877"
 TOKEN_ENV = "VOUCH_SIDECAR_TOKEN"
@@ -57,7 +57,6 @@ URL_ENV = "VOUCH_SIDECAR_URL"
 MAX_ANSWER_BYTES = 4 * 1024 * 1024
 
 #: How long a client waits for the sidecar when no time is given, in seconds.
-#: It is this very object when ``timeout`` was left out.
 _DEFAULT_TIMEOUT = 10.0
 
 #: How many characters of the sidecar's own words an error repeats.
@@ -227,28 +226,16 @@ class SidecarClient:
       timeout_seconds: seconds the whole call may take, from finding the
         sidecar's address to the end of the answer (default 10). A sidecar
         started with ``--consent`` waits for a person, so give it longer.
-        ``math.inf`` means no time limit. This is the name every Vouch
-        Protocol SDK uses.
-      timeout: the earlier name of ``timeout_seconds``, in seconds too. It
-        means the same and keeps working; None means no time limit. Give one
-        of the two.
-
-    Raises:
-      TypeError: ``timeout_seconds`` and ``timeout`` are both given.
+        ``math.inf`` or None means no time limit.
     """
 
+    @renamed(timeout="timeout_seconds")
     def __init__(
         self,
         url: Optional[str] = None,
         token: Optional[str] = None,
-        timeout: Optional[float] = _DEFAULT_TIMEOUT,
-        *,
-        timeout_seconds: Optional[float] = None,
+        timeout_seconds: Optional[float] = _DEFAULT_TIMEOUT,
     ) -> None:
-        if timeout_seconds is not None:
-            if timeout is not _DEFAULT_TIMEOUT:
-                raise TypeError(both_given("timeout_seconds", "timeout"))
-            timeout = timeout_seconds
         self.url = (url or os.environ.get(URL_ENV) or DEFAULT_URL).rstrip("/")
         #: The token came from the saved file, so it is for this machine only.
         self._from_file = False
@@ -258,9 +245,10 @@ class SidecarClient:
             token = _saved_token()
             self._from_file = token is not None
         self.token = token.strip() if token is not None else None
-        self.timeout = timeout
-        _seconds(timeout)  # a timeout that is no number of seconds is refused here
+        self.timeout_seconds = timeout_seconds
+        _seconds(timeout_seconds)  # a wait that is no number of seconds is refused here
 
+    @renamed(hybrid="post_quantum")
     def sign(
         self,
         intent: Dict[str, Any],
@@ -269,8 +257,7 @@ class SidecarClient:
         parent_credential: Optional[ParentCredential] = None,
         reputation_score: Optional[int] = None,
         credential_status: Optional[Dict[str, Any]] = None,
-        hybrid: bool = False,
-        post_quantum: Optional[bool] = None,
+        post_quantum: bool = False,
     ) -> Union[Dict[str, Any], List[Dict[str, Any]]]:
         """Ask the sidecar to sign ``intent``; returns the credential.
 
@@ -281,16 +268,12 @@ class SidecarClient:
         Without ``post_quantum`` the credential carries one signature
         (Ed25519). ``post_quantum=True`` asks for post-quantum signatures too
         (``/sign/hybrid``): a proof set, which is Ed25519 with ML-DSA-44, and
-        SLH-DSA too when the sidecar's identity holds that key. ``hybrid`` is
-        the earlier name of ``post_quantum``. It means the same and keeps
-        working. Give one of the two.
+        SLH-DSA too when the sidecar's identity holds that key.
 
         Raises:
           SidecarError: the sidecar refused (for example 403 with the reason
             an intent falls outside the grant), or could not be reached.
-          TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
         """
-        hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
         body: Dict[str, Any] = {"intent": intent}
         if valid_seconds is not None:
             body["validSeconds"] = valid_seconds
@@ -304,7 +287,7 @@ class SidecarClient:
             body["reputationScore"] = reputation_score
         if credential_status is not None:
             body["credentialStatus"] = credential_status
-        return self._call("POST", "/sign/hybrid" if hybrid else "/sign", body)
+        return self._call("POST", "/sign/hybrid" if post_quantum else "/sign", body)
 
     def sign_content(self, content: str) -> Dict[str, Any]:
         """Ask the sidecar to sign a piece of text (a sidecar started with
@@ -433,7 +416,7 @@ class SidecarClient:
         secure = at.scheme == "https"
         make = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         port = at.port if at.port is not None else (443 if secure else 80)
-        limit = _seconds(self.timeout)
+        limit = _seconds(self.timeout_seconds)
         deadline = None if limit is None else time.monotonic() + limit
         host = at.hostname or ""
         # A token over plain http to a one-word name goes only to the private

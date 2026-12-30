@@ -123,16 +123,16 @@ func TestEveryGoSigningPathWritesTheRequiredFields(t *testing.T) {
 	hybridWith := func(suites ...string) signFn {
 		return func(o SignOptions) (map[string]any, error) {
 			o.PostQuantumSuites = suites
-			return s.SignHybrid(o)
+			return s.SignPostQuantum(o)
 		}
 	}
 	paths := map[string]signFn{
-		"Sign":                 s.Sign,
-		"SignJSON":             signJSON,
-		"SignHybrid":           s.SignHybrid,
-		"SignHybrid mldsa44":   hybridWith(CryptosuiteMLDSA44Jcs2024),
-		"SignHybrid slhdsa128": hybridWith(CryptosuiteSLHDSA128Jcs2024),
-		"backend Sign":         backend.Sign,
+		"Sign":                      s.Sign,
+		"SignJSON":                  signJSON,
+		"SignPostQuantum":           s.SignPostQuantum,
+		"SignPostQuantum mldsa44":   hybridWith(CryptosuiteMLDSA44Jcs2024),
+		"SignPostQuantum slhdsa128": hybridWith(CryptosuiteSLHDSA128Jcs2024),
+		"backend Sign":              backend.Sign,
 		"Sign with AttachProofSet": func(o SignOptions) (map[string]any, error) {
 			cred, err := s.Sign(o)
 			if err != nil {
@@ -191,9 +191,9 @@ func TestEveryGoSigningPathRefusesAMalformedIntent(t *testing.T) {
 		t.Fatal(err)
 	}
 	paths := map[string]func(SignOptions) (map[string]any, error){
-		"Sign":         s.Sign,
-		"SignHybrid":   s.SignHybrid,
-		"backend Sign": backend.Sign,
+		"Sign":            s.Sign,
+		"SignPostQuantum": s.SignPostQuantum,
+		"backend Sign":    backend.Sign,
 	}
 	bad := map[string]map[string]any{
 		"empty action list":        {"action": []any{}, "target": "calendar", "resource": flatCAL},
@@ -223,14 +223,14 @@ func TestAGrantWithoutATargetVerifiesOnlyInTheGrantRole(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ok, _, reason, err := VerifyWithReason(grant, WithTrustedRoots(root.DID()), WithoutReplayStore())
+	ok, _, reason, err := VerifyWithReason(grant, WithTrustedRoot(root.DID()), WithoutReplayStore())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if ok || !strings.Contains(reason, "intent.target is missing") {
 		t.Fatalf("a grant checked as the credential presented: ok=%v reason=%q", ok, reason)
 	}
-	ok, _, reason, err = VerifyWithReason(grant, WithTrustedRoots(root.DID()), WithoutReplayStore(), WithGrantRole())
+	ok, _, reason, err = VerifyWithReason(grant, WithTrustedRoot(root.DID()), WithoutReplayStore(), WithGrantRole())
 	if err != nil || !ok {
 		t.Fatalf("a grant checked as a grant: ok=%v reason=%q err=%v", ok, reason, err)
 	}

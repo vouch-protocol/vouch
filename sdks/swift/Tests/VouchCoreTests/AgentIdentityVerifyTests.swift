@@ -3,9 +3,9 @@ import XCTest
 
 @testable import VouchCore
 
-/// What VouchAgent.load and VouchAgent.verify answer, from the cases every SDK
+/// What AgentIdentity.load and AgentIdentity.verify answer, from the cases every SDK
 /// runs (test-vectors/agent-verify/vector.json).
-final class VouchAgentVerifyTests: XCTestCase {
+final class AgentIdentityVerifyTests: XCTestCase {
     private func cases(_ name: String) throws -> [[String: Any]] {
         try XCTUnwrap(vector()[name] as? [[String: Any]])
     }
@@ -29,7 +29,7 @@ final class VouchAgentVerifyTests: XCTestCase {
                 XCTAssertFalse(try XCTUnwrap(c["loads"] as? Bool), name)
                 continue
             }
-            let agent = VouchAgent.load(
+            let agent = AgentIdentity.load(
                 did: try text(c, "did"),
                 seed: try XCTUnwrap(Data(base64Encoded: try text(c, "seedB64"))),
                 publicKey: publicKey)
@@ -37,11 +37,11 @@ final class VouchAgentVerifyTests: XCTestCase {
                 // The core does not take every DID as a trusted name, so the
                 // credential is checked under the agent's own key.
                 let signed = try agent.sign(action: "read", target: "t", resource: "r")
-                XCTAssertTrue(try VouchAgent.verifyWith(signed, publicKey: agent.publicKey), name)
+                XCTAssertTrue(try AgentIdentity.verifyWith(signed, publicKey: agent.publicKey), name)
                 continue
             }
             // load itself does not throw, so nothing it gives back signs or verifies.
-            let good = try VouchAgent.create()
+            let good = try AgentIdentity.create()
             agent.trust(did: good.did, publicKey: good.publicKey)
             let credential = try good.sign(action: "read", target: "t", resource: "r")
             let attempts: [() throws -> Any] = [
@@ -55,7 +55,7 @@ final class VouchAgentVerifyTests: XCTestCase {
             ]
             for attempt in attempts {
                 XCTAssertThrowsError(try attempt(), name) { error in
-                    guard case CoreError.Core(let message) = error else { return XCTFail("\(name): \(error)") }
+                    guard case VouchError.Core(let message) = error else { return XCTFail("\(name): \(error)") }
                     XCTAssertEqual(message, "the DID, the seed and the public key do not belong together", name)
                 }
             }
@@ -63,15 +63,15 @@ final class VouchAgentVerifyTests: XCTestCase {
     }
 
     func testTrustTakesOnlyADidAndA32ByteKey() throws {
-        let other = try VouchAgent.create()
+        let other = try AgentIdentity.create()
         for (did, key) in [("did:web:other.example", Data()), ("did:web:other.example", Data(count: 31)),
                            ("did:web:other.example", Data(count: 33)), ("", other.publicKey)] {
-            let agent = try VouchAgent.create()
+            let agent = try AgentIdentity.create()
             agent.trust(did: did, publicKey: key)
             let credential = try agent.sign(action: "read", target: "t", resource: "r")
             for attempt in [{ try agent.verify(credential) as Any }, { try agent.verify(credential, status: .byCaller) as Any }] {
                 XCTAssertThrowsError(try attempt()) { error in
-                    guard case CoreError.Core(let message) = error else { return XCTFail("\(error)") }
+                    guard case VouchError.Core(let message) = error else { return XCTFail("\(error)") }
                     XCTAssertEqual(message, "trust needs a DID and its 32-byte Ed25519 public key")
                 }
             }
@@ -79,7 +79,7 @@ final class VouchAgentVerifyTests: XCTestCase {
             let copy = agent
             XCTAssertThrowsError(try copy.verify(credential))
         }
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         agent.trust(did: "did:web:other.example", publicKey: other.publicKey)
         XCTAssertTrue(try agent.verify(try agent.sign(action: "read", target: "t", resource: "r")))
     }
@@ -88,7 +88,7 @@ final class VouchAgentVerifyTests: XCTestCase {
         let trusted = try XCTUnwrap(vector()["trusted"] as? [String: String])
         for c in try cases("status") {
             let name = try text(c, "name")
-            let agent = try VouchAgent.create()
+            let agent = try AgentIdentity.create()
             for (did, key) in trusted { agent.trust(did: did, publicKey: try XCTUnwrap(Data(base64Encoded: key))) }
             let credential = try text(c, "credential")
             let check = try text(c, "check")
@@ -107,7 +107,7 @@ final class VouchAgentVerifyTests: XCTestCase {
     func testWhichAnswersOfTheCoreAreAYes() throws {
         for c in try cases("answers") {
             let name = try text(c, "name")
-            let agent = try VouchAgent.create()
+            let agent = try AgentIdentity.create()
             let outcome = agent.accept(try text(c, "answer"))
             XCTAssertEqual(outcome.valid, c["valid"] as? Bool, name)
             if !outcome.valid {
@@ -119,11 +119,11 @@ final class VouchAgentVerifyTests: XCTestCase {
 
     func testARefusalOverTheStatusDoesNotUseUpTheCredential() throws {
         let kp = try Vouch.generateEd25519()
-        let agent = VouchAgent.load(did: kp.didKey, seed: kp.seed, publicKey: kp.publicKey)
+        let agent = AgentIdentity.load(did: kp.didKey, seed: kp.seed, publicKey: kp.publicKey)
         let credential = try Vouch.issueCredential(
             """
             {"issuer":"\(kp.didKey)","intent":{"action":"read","target":"t","resource":"r"},\
-            "now":"\(VouchAgent.iso(Date()))","validSeconds":300,\
+            "now":"\(AgentIdentity.iso(Date()))","validSeconds":300,\
             "ed25519Seed":"\(kp.seed.base64EncodedString())",\
             "credentialStatus":{"id":"https://a.example/1#7","type":"BitstringStatusListEntry",\
             "statusPurpose":"revocation","statusListIndex":"7","statusListCredential":"https://a.example/1"}}
@@ -137,7 +137,7 @@ final class VouchAgentVerifyTests: XCTestCase {
     }
 
     func testManyThreadsOneCredentialOneYes() throws {
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         let credential = try agent.sign(action: "read", target: "t", resource: "r")
         let lock = NSLock()
         var yes = 0
@@ -155,7 +155,7 @@ final class VouchAgentVerifyTests: XCTestCase {
         // second still counts as used, or is refused. The core's expiresAt is
         // validUntil plus the largest skew (120 s), and this agent allows 30 s,
         // so the credential's last second for this agent ends 90 s before it.
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         let end = Date().timeIntervalSince1970.rounded(.down) + 1
         let answer = #"{"valid":true,"reason":null,"replay":{"key":"k","expiresAt":\#(end + 90),"singleUse":true}}"#
         XCTAssertTrue(agent.accept(answer).valid)
@@ -167,11 +167,11 @@ final class VouchAgentVerifyTests: XCTestCase {
 
     func testAnIdentityThatOnlySignsIsMadeAsBefore() throws {
         // create takes any domain: the keys are its own.
-        XCTAssertEqual(try VouchAgent.create(domain: "agent.example/x").did, "did:web:agent.example/x")
+        XCTAssertEqual(try AgentIdentity.create(domain: "agent.example/x").did, "did:web:agent.example/x")
     }
 
     func testTextThatIsNotACredentialIsRefused() throws {
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         for text in ["", "null", "[]", "{", "\0", "\"},\"checkStatus\":false,\"x\":\""] {
             XCTAssertFalse(try agent.verify(text))
             let outcome = try agent.verify(text, status: .lists(["u": text]))
@@ -181,7 +181,7 @@ final class VouchAgentVerifyTests: XCTestCase {
     }
 
     func testAListThatCannotBeReadIsLeftOut() throws {
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         for odd in ["", "\0", #"{"a":"\ud800"}"#, String(repeating: "[", count: 100_000)] {
             let outcome = try agent.verify(
                 try agent.sign(action: "read", target: "t", resource: "r"), status: .lists(["u": odd]))

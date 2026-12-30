@@ -139,7 +139,7 @@ describe('the card on the wire (shared vector)', () => {
     const job = jobOf(card)!;
     expect((job.countedAt as { store: string }).store).toBe(store.storeId);
     expect((job.lines as { id: string }[]).map((l) => l.id)).toEqual(['f1', 'l1', 'l2', 'a1']);
-    expect((await owner.verify(card)).isValid).toBe(true);
+    expect((await owner.verify(card)).valid).toBe(true);
   });
 });
 
@@ -287,7 +287,7 @@ describe('AgentIdentity.jobCard', () => {
     });
     expect(shown).toContain('Your key is not locked');
     expect(jobOf(card)?.countedAt).toEqual({ store: store.storeId });
-    expect((await owner.verify(card)).isValid).toBe(true);
+    expect((await owner.verify(card)).valid).toBe(true);
   });
 
   it("never drafts past the owner's policy", async () => {

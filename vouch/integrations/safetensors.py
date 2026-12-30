@@ -230,9 +230,8 @@ def sign_safetensors(
     out_path: Optional[str] = None,
     name: Optional[str] = None,
     parent_credential: Optional[ParentCredential] = None,
-    hybrid: bool = False,
+    post_quantum: bool = False,
     valid_seconds: Optional[int] = None,
-    post_quantum: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Embed a Vouch Credential in a safetensors file's ``__metadata__``.
 
@@ -255,10 +254,7 @@ def sign_safetensors(
             (:meth:`Signer.sign_post_quantum`): the credential carries a
             proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
             signer holds that key. With False or left out, it carries one
-            signature (Ed25519). This is the name every Vouch Protocol SDK
-            uses.
-        hybrid: The earlier name of ``post_quantum``. It means the same and
-            keeps working. Give one of the two.
+            signature (Ed25519).
         valid_seconds: Optional validity window override.
 
     Returns:
@@ -267,11 +263,7 @@ def sign_safetensors(
     Raises:
         SafetensorsFormatError: the input is not a well-formed safetensors
             file, or it changed while it was being signed.
-        TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
     """
-    from vouch._names import switch_of
-
-    hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
     destination = out_path or path
     with open(path, "rb") as src:
         header, offset = _read_header(src)
@@ -281,9 +273,9 @@ def sign_safetensors(
             "target": name or "safetensors-model",
             "resource": f"{_RESOURCE_PREFIX}{digest}",
         }
-        # An Agent signs with the signer it holds.
+        # An AgentIdentity signs with the signer it holds.
         signer = getattr(signer, "signer", signer)
-        issue = signer.sign_hybrid if hybrid else signer.sign
+        issue = signer.sign_post_quantum if post_quantum else signer.sign
         credential = issue(
             intent=intent,
             parent_credential=parent_credential,
@@ -350,11 +342,10 @@ def verify_safetensors(
     public_key: Optional[Any] = None,
     *,
     expected_issuer: Optional[str] = None,
-    trusted_roots: Optional[Any] = None,
+    trusted_root: Optional[Any] = None,
     allow_did_resolution: bool = True,
     check_status: bool = True,
     replay_store: Optional[Any] = False,
-    trusted_root: Optional[Any] = None,
 ) -> VerifyOutcome:
     """Verify a signed safetensors file: who signed it, and that the whole
     file (header and tensor data) is what was signed.
@@ -368,8 +359,7 @@ def verify_safetensors(
       through its DID document);
     - ``trusted_root``: who you trust, as one DID, a list of DIDs, or a
       ``{did: key}`` map; the issuer must be one of them, or its delegation
-      chain must start at one. ``trusted_roots`` is its earlier name and
-      means the same. Give one of the two.
+      chain must start at one.
 
     When none of the three is given, the file does not verify. The artifact is checked every time it is loaded, so it is not
     remembered as a one-time presentation unless you pass a ``replay_store``.
@@ -388,13 +378,7 @@ def verify_safetensors(
         since signing, it was signed in the older format (tensor bytes
         only), or ``expected_issuer`` / ``trusted_root`` is empty or not a
         DID (or domain).
-
-    Raises:
-        TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
     """
-    from vouch._names import one_of
-
-    trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
     from vouch.integrations.mlflow import (
         REASON_NO_ANCHOR,
         _anchor_config_problem,
@@ -403,10 +387,10 @@ def verify_safetensors(
         _os_reason,
     )
 
-    problem = _anchor_config_problem(expected_issuer, trusted_roots)
+    problem = _anchor_config_problem(expected_issuer, trusted_root)
     if problem is not None:
         return VerifyOutcome(False, None, problem)
-    if not _has_anchor(public_key, expected_issuer, trusted_roots):
+    if not _has_anchor(public_key, expected_issuer, trusted_root):
         return VerifyOutcome(False, None, REASON_NO_ANCHOR)
     try:
         with open(path, "rb") as f:
@@ -433,7 +417,7 @@ def verify_safetensors(
         outcome = Verifier.verify(
             credential,
             public_key=public_key,
-            trusted_roots=trusted_roots,
+            trusted_root=trusted_root,
             allow_did_resolution=allow_did_resolution,
             check_status=check_status,
             replay_store=replay_store,
@@ -448,7 +432,7 @@ def verify_safetensors(
         return outcome
     if passport.resource != expected:
         return VerifyOutcome(False, passport, REASON_DIGEST)
-    problem = _anchor_problem(passport, public_key, expected_issuer, trusted_roots)
+    problem = _anchor_problem(passport, public_key, expected_issuer, trusted_root)
     if problem is not None:
         return VerifyOutcome(False, passport, problem)
     return VerifyOutcome(True, passport)

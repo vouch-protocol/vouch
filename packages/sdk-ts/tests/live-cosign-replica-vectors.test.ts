@@ -9,7 +9,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 
 import {
-  Agent,
+  AgentIdentity,
   Signer,
   ThresholdSigner,
   buildLiveAuthorityCosign,
@@ -49,8 +49,8 @@ function signerOf(keys: Obj): Signer {
 }
 
 /** A replica is an AgentIdentity: the same keys, as one. */
-function agentOf(keys: Obj): Agent {
-  return Agent.load(jwkOf(keys), keys.did as string);
+function agentOf(keys: Obj): AgentIdentity {
+  return AgentIdentity.load(jwkOf(keys), keys.did as string);
 }
 
 describe('live authority co-sign: the shared cases', () => {
@@ -201,7 +201,7 @@ describe('replica identity: the shared cases', () => {
   });
 
   test('the act cases: inside the grant, and the refusals', async () => {
-    const boss = await Agent.create(undefined, { persist: false });
+    const boss = await AgentIdentity.create(undefined, { persist: false });
     const { replica: copy, grant } = await issueReplicaIdentity(boss, { action: 'read', target: 'crm', resource: 'customers' });
     const under = (intent: Obj) => copy.sign({ intent: intent as never, parentCredential: grant });
     // The copy works under its grant with no parentCredential too.
@@ -209,7 +209,7 @@ describe('replica identity: the shared cases', () => {
     await expect(under({ action: 'read', target: 'crm', resource: 'customers/7' })).resolves.toBeTruthy();
     await expect(under({ action: 'read', target: 'crm', resource: 'salaries/7' })).rejects.toThrow();
     await expect(under({ action: 'delete', target: 'crm', resource: 'customers/7' })).rejects.toThrow();
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     await expect(under({ action: 'read', target: 'crm', resource: 'customers', delegatee: other.did })).rejects.toThrow();
     await expect(
       signerOf(REPLICA.other).sign({ intent: { action: 'read', target: 'crm', resource: 'customers/7' }, parentCredential: grant as VouchCredential }),

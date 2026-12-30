@@ -76,17 +76,17 @@ def issue_replica_identity(
     """
     # An Agent signs the grant as its Signer does: the parent's own word.
     own = getattr(parent, "signer", None) or parent
-    from vouch.agent import Agent, _inherited
+    from vouch.agent import AgentIdentity, _inherited
 
     if replica is None:
-        replica = Agent(persist=False)
-    elif not isinstance(replica, Agent):
+        replica = AgentIdentity(persist=False)
+    elif not isinstance(replica, AgentIdentity):
         raise TypeError("replica= takes an AgentIdentity (or leave it out for a new one)")
     if replica.did == own.did:
         raise ValueError("a replica needs a DID of its own")
     from vouch._operator_grant import signer_grant
 
-    if parent_credential is None and isinstance(parent, Agent):
+    if parent_credential is None and isinstance(parent, AgentIdentity):
         parent_credential = parent._held
     under = signer_grant(own, parent_credential)
     if under.parent is None:

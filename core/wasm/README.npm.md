@@ -40,7 +40,7 @@ import init, * as core from '@vouch-protocol-official/core-wasm';
 await init(); // fetches the .wasm next to the module
 
 const kp = JSON.parse(core.generateEd25519());
-const signed = core.sign(
+const signed = core.attachProof(
   JSON.stringify(myCredential),
   kp.seed_b64,
   kp.did_key + '#key-1',
@@ -95,16 +95,17 @@ input. Highlights:
 - `encodeEd25519Multikey(public_b64) -> string`, `decodeMultikey(mk) -> {algorithm, raw_b64}`
 - `didKeyFromEd25519(public_b64) -> string`, `ed25519FromDidKey(did) -> string`
 - `buildProof(credentialJson, seed_b64, verificationMethod, createdIso) -> proofJson`
-- `sign(...)`, `verifyProof(credentialJson, public_b64) -> bool`
+- `attachProof(credentialJson, seed_b64, verificationMethod, created) -> string`, `verifyProof(credentialJson, public_b64) -> bool`
 - `verify(credentialJson, public_b64, nowIso, clockSkewSeconds) -> {proofValid, timeValid, valid}`
+- `verifyWithKeys(credentialJson, ed25519_b64, mldsa44_b64?, nowIso, clockSkewSeconds, trustedRootJson, requirePostQuantum, slhdsa128_b64?)`: the same verdict, for every proof shape, with the trusted root a delegation chain must start from (a JSON array of DIDs, or a JSON object of DID to base64 Ed25519 key)
 - `verifyChainTimeBound(chainJson, nowIso, clockSkewSeconds) -> bool`
 - `generateMldsa44() -> {secret_b64, public_b64}`, `mldsa44Sign(...)`, `mldsa44Verify(...)`
 - `signDual(...)`, `verifyDual(...)`, `verifyProofSet(credentialJson, ed25519_b64, mldsa44_b64?, slhdsa128_b64?) -> bool`
-- `slhdsa128Generate()`, `slhdsa128PublicKey(requestJson)`, `slhdsa128Sign(requestJson)`, `slhdsa128Verify(requestJson)` (JSON in, JSON out)
+- `generateSlhdsa128()`, `slhdsa128PublicKey(requestJson)`, `slhdsa128Sign(requestJson)`, `slhdsa128Verify(requestJson)` (JSON in, JSON out)
 - `verifyStatus(credentialStatusJson, statusListCredentialJson) -> bool`
 - `statusListRules(requestJson)`: the status list rules (`keysNeeded`, `validate`, `bit`, `decode`)
 - `roboticsCall(name, requestJson)` and `roboticsCallLimited(name, requestJson, maxInputBytes, maxItems)`: every robotics check and builder, JSON in and out; the log and history checks read up to 64 MiB and 1,000,000 items by default, at most 256 MiB here
-- `verifyWithRootKeys`, `verifyDelegatedChain`, `presentedChainProblem`, `fleetRevocationCandidates` and the `recovery*` functions
+- `verifyDelegatedChain`, `presentedChainProblem`, `fleetRevocationCandidates` and the `recovery*` functions
 - `helpFor(reason, detail?) -> string | undefined`: what to do next after a refusal, in one or two plain sentences
 - `codeFor(reason, detail?) -> string | undefined`: one fixed word for a refused chain of grants or a credential used again, such as `scope_exceeds_parent`, spelled the same in every language
 - `version() -> string`

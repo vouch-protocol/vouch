@@ -127,12 +127,12 @@ class PassWorld:
     def guard(self) -> Any:
         from vouch import Guard
         from vouch.job.vitals import VitalsJobStore
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         return Guard(
             rules_for(self.owner.did),
             job_store=VitalsJobStore.of(self.url, self.card),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
         )
 

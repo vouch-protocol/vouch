@@ -1235,11 +1235,11 @@ def test_a_message_is_remembered_for_a_bounded_time(world):
 
 
 def test_a_replay_store_that_cannot_answer_drops_the_message(world):
-    from vouch.replay import NonceStoreError
+    from vouch.replay import ReplayStoreError
 
     class Down:
         def check_and_mark_sync(self, key, expires_at, now=None):
-            raise NonceStoreError("disk full")
+            raise ReplayStoreError("disk full")
 
     peer = AgentIdentity(persist=False)
     rt = guard(

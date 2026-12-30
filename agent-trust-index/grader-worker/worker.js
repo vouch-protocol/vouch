@@ -120,7 +120,7 @@ function fixIts(s) {
     );
   if (!s.pq_ready)
     fixes.push(
-      "Add an ML-DSA-44 key to your DID document (a Multikey verification method holding the 1312-byte public key, listed in assertionMethod) and sign with `sign_hybrid`, so credentials survive a future quantum break." +
+      "Add an ML-DSA-44 key to your DID document (a Multikey verification method holding the 1312-byte public key, listed in assertionMethod) and sign with `sign_post_quantum`, so credentials survive a future quantum break." +
         found(s, "pq_ready")
     );
   if (!s.has_revocation)

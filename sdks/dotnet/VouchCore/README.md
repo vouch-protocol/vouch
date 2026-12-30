@@ -12,7 +12,7 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify. The earlier composite proof is refused
 - BitstringStatusList revocation checks
-- `AgentIdentity` holds an identity, signs and verifies. It is a `VouchAgent` with a clearer name, so code that uses `VouchAgent` keeps working. Python, TypeScript, C++, Swift, .NET and Java all use the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `AgentIdentity` holds an identity, signs and verifies.
 
 ## Build
 
@@ -130,15 +130,13 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 
 ## Names shared with the other SDKs
 
-The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
+The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-(The options form, with `VerifyOptions` and `TrustedRoot`, is new in 4.5.0; on 4.4.1 pass the values by position, with `VerifyWithRoots` for trusted roots.)
-
-- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names. The positional `VerifyWithKeys`, `VerifyWithRoots` and `VerifyWithRootKeys` are the earlier forms.
+- `Vouch.VerifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `PublicKeyB64` (required), `Mldsa44PublicKeyB64`, `Slhdsa128PublicKeyB64`, `Now`, `ClockSkewSeconds`, `TrustedRoot` and `RequirePostQuantum`. C++, Java and Swift use the same option names.
 - `TrustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.VerifyDelegatedChain(credentials, options)` takes `TrustedRoot` too: a map from DID to key, or did:key DIDs, which carry their own key.
-- `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential. `Vouch.Sign` is its earlier name.
-- `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair. `Vouch.Slhdsa128Generate` is its earlier name.
+- `Vouch.AttachProof` adds one signature (Ed25519) to a finished credential.
+- `Vouch.GenerateSlhdsa128` makes an SLH-DSA key pair.
 
 ```csharp
 string answer = Vouch.VerifyWithKeys(credentialJson, new VerifyOptions
@@ -153,7 +151,7 @@ There are three signatures: Ed25519, ML-DSA-44 and SLH-DSA. `VerifyWithKeys` alw
 ## Check a credential with your agent
 
 ```csharp
-var agent = VouchAgent.Create("agent.example");
+var agent = AgentIdentity.Create("agent.example");
 agent.Trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
 
 if (agent.Verify(credentialJson))
@@ -179,7 +177,7 @@ if (agent.Verify(credentialJson))
 - **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.VerifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`VouchAgent.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.VerifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials
 
@@ -198,7 +196,7 @@ if (!outcome.Valid) Console.WriteLine(outcome.Reason);
 
 Fetch a list over https, and only from the website of an issuer you trust. `Verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
-`VouchAgent.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+`AgentIdentity.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Interop
 

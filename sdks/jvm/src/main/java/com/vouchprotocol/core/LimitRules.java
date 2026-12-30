@@ -257,15 +257,15 @@ final class LimitRules {
 
     // -- signing -----------------------------------------------------------------------
 
-    private static String signature(VouchAgent signer, Object signingInput) {
+    private static String signature(AgentIdentity signer, Object signingInput) {
         byte[] signature = signer.signBytes(Base64.getDecoder().decode((String) signingInput));
         return signature == null ? "" : Base64.getEncoder().encodeToString(signature);
     }
 
     /** {@code document} with the signer's {@code eddsa-jcs-2022} proof, made by the proof rules. */
-    static Map<String, Object> withProof(VouchAgent signer, Map<String, Object> document, Instant now) {
+    static Map<String, Object> withProof(AgentIdentity signer, Map<String, Object> document, Instant now) {
         Map<String, Object> prepared = Multikey.ask(map("op", "prepare", "document", document,
-                "verificationMethod", VouchAgent.signerMethod(signer.did()),
+                "verificationMethod", AgentIdentity.signerMethod(signer.did()),
                 "created", ProtocolTime.formatProtocolTime(now)));
         Map<String, Object> attached = Multikey.ask(map("op", "attach", "proof", prepared.get("proof"),
                 "signature", signature(signer, prepared.get("signingInput"))));
@@ -275,8 +275,8 @@ final class LimitRules {
     }
 
     /** The credential of a rule that answered {@code prepared} and {@code signingInput}. */
-    static Map<String, Object> attach(VouchAgent signer, Map<String, Object> step) {
-        Map<String, Object> answer = VouchAgent.coreRule(GuardNative.write(map("fn", "attach",
+    static Map<String, Object> attach(AgentIdentity signer, Map<String, Object> step) {
+        Map<String, Object> answer = AgentIdentity.coreRule(GuardNative.write(map("fn", "attach",
                 "prepared", step.get("prepared"), "publicKey", signer.publicKeyB64(),
                 "signature", signature(signer, step.get("signingInput")))));
         if (!(answer.get("credential") instanceof Map)) {

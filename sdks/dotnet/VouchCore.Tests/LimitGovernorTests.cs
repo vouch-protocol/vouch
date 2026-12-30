@@ -14,7 +14,7 @@ public class LimitGovernorTests
     private readonly JsonElement _v = LimitShared.Vector("governor");
     private DateTimeOffset _now;
 
-    private VouchAgent Person(string name)
+    private AgentIdentity Person(string name)
     {
         JsonElement p = _v.GetProperty("people").GetProperty(name);
         string did = p.GetProperty("did").GetString()!;
@@ -104,7 +104,7 @@ public class LimitGovernorTests
     public void ATaskFromRequestToRecord()
     {
         JsonElement c = _v.GetProperty("compile").GetProperty("request");
-        VouchAgent owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
+        AgentIdentity owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
         _now = Time(c.GetProperty("now"));
 
         var levels = new InputLevels(NewGuard(Governor.InputPolicy(owner.Did, governor.Did)), owner.Did) { WorkerDid = worker.Did };
@@ -153,7 +153,7 @@ public class LimitGovernorTests
     public void ACancelledEpochIsRefusedAtTheTool()
     {
         JsonElement c = _v.GetProperty("compile").GetProperty("request");
-        VouchAgent owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
+        AgentIdentity owner = Person("owner"), governor = Person("governor"), worker = Person("worker");
         _now = DateTimeOffset.UtcNow;
         var tool = new AuthorityEpochs($"[\"{governor.Did}\"]");
         var epochs = new IssuingEpochs(governor, Governor.PublishTo(tool), new MemoryLimitStore());
@@ -182,7 +182,7 @@ public class LimitGovernorTests
     [Fact]
     public void ACancelSurvivesARestartAndNeedsTheTools()
     {
-        VouchAgent governor = Person("governor");
+        AgentIdentity governor = Person("governor");
         string worker = Person("worker").Did;
         var tool = new AuthorityEpochs($"[\"{governor.Did}\"]");
         string file = Path.Combine(LimitShared.Folder(), "epochs.json");

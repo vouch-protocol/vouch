@@ -65,7 +65,7 @@ from vouch.profiles.robotics import (
 )
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH as _BLACKBOX_GENESIS
 from vouch.profiles.robotics.capability import scope_problems
-from vouch.replay import MemoryNonceTracker, NonceStoreError
+from vouch.replay import MemoryReplayStore, ReplayStoreError
 from vouch.verifier import DEFAULT_MAX_REPLAY_WINDOW_SECONDS, MissingMLDSA44KeyError
 from vouch.verifier import verify as verify_credential
 
@@ -406,11 +406,11 @@ class ProposedAction:
         Return the payload to republish.
 
         It holds every field the gate checked, at the top level, under its
-        snake_case name and with the value it checked. Every other key the planner
+        camelCase name (``speedMps``) and with the value it checked. Every other key the planner
         sent goes, unchanged, under one ``extra`` object.
 
         So the top level holds only checked values. A key that looks like a
-        checked field (``SPEED_MPS``, ``speed``, ``limits.speed_mps``, a
+        checked field (``SPEEDMPS``, ``speed``, ``limits.speedMps``, a
         look-alike Unicode spelling) can only ever appear inside ``extra``,
         which actuators must not read limits from. Keys starting with
         ``vouch`` (any case) are dropped: only the gate sets those.
@@ -421,7 +421,7 @@ class ProposedAction:
             if name == 'near_humans' and not self.near_humans_given:
                 continue
             if value is not None and not (name in ('action_id', 'task') and value == ''):
-                out[name] = value
+                out[_camel(name)] = value
         extra = {
             key: value
             for key, value in self.raw.items()
@@ -504,13 +504,14 @@ def parse_action(payload: Any) -> ProposedAction:
     Parse a proposed-action payload into a :class:`ProposedAction`.
 
     Accepts a JSON string (what the node receives on a ``std_msgs/String``
-    topic) or an already-decoded mapping. Each field may be spelt in
-    snake_case or camelCase, but never both at once: a payload that carries
-    ``speed_mps`` and ``speedMps`` is refused, so the value the gate checks is
-    the only one an actuator can see. An empty string is refused too, and so
-    is a number that is not finite (NaN, infinity) or a ``near_humans`` that is
-    not a JSON boolean. Keys the gate does not read are kept in ``raw`` and
-    pass through to the actuators.
+    topic) or an already-decoded mapping. Each field has one name, in
+    camelCase: ``actionId``, ``task``, ``forceN``, ``speedMps``,
+    ``nearHumans``, ``zone`` and ``timeHm``. A field sent under its old
+    snake_case name (``speed_mps``) is refused with the name to use, so the
+    value the gate checks is the only one an actuator can see. An empty string
+    is refused too, and so is a number that is not finite (NaN, infinity) or a
+    ``nearHumans`` that is not a JSON boolean. Keys the gate does not read are
+    kept in ``raw`` and pass through to the actuators.
     """
     if isinstance(payload, (bytes, bytearray)):
         payload = bytes(payload).decode('utf-8', errors='replace')
@@ -528,32 +529,30 @@ def parse_action(payload: Any) -> ProposedAction:
             f'proposed action must be a JSON object, got {type(payload).__name__}'
         )
 
+    refuse_old_field_names(payload)
+
     def _value(key: str) -> Tuple[bool, Any]:
-        camel = _camel(key)
-        if camel != key and key in payload and camel in payload:
-            raise ActionGateError(
-                f'field {key!r} is given twice, as {key!r} and {camel!r}; send one spelling'
-            )
-        name = key if key in payload else camel
+        name = _camel(key)
         if name not in payload:
             return False, None
         value = payload[name]
         if isinstance(value, str) and value.strip() == '':
-            raise ActionGateError(f'field {key!r} is an empty string')
+            raise ActionGateError(f'field {name!r} is an empty string')
         return value is not None, value
 
     def _num(key: str) -> Optional[float]:
         given, value = _value(key)
         if not given:
             return None
+        name = _camel(key)
         if isinstance(value, bool):
-            raise ActionGateError(f'field {key!r} is not a number: {value!r}')
+            raise ActionGateError(f'field {name!r} is not a number: {value!r}')
         try:
             number = float(value)
         except (TypeError, ValueError, OverflowError) as exc:
-            raise ActionGateError(f'field {key!r} is not a number: {value!r}') from exc
+            raise ActionGateError(f'field {name!r} is not a number: {value!r}') from exc
         if not math.isfinite(number):
-            raise ActionGateError(f'field {key!r} is not a finite number: {value!r}')
+            raise ActionGateError(f'field {name!r} is not a finite number: {value!r}')
         return number
 
     def _str(key: str) -> Optional[str]:
@@ -562,7 +561,7 @@ def parse_action(payload: Any) -> ProposedAction:
 
     given_near, near = _value('near_humans')
     if given_near and type(near) is not bool:
-        raise ActionGateError(f"field 'near_humans' is not true or false: {near!r}")
+        raise ActionGateError(f"field 'nearHumans' is not true or false: {near!r}")
 
     return ProposedAction(
         action_id=_str('action_id') or '',
@@ -620,6 +619,20 @@ def _camel(snake: str) -> str:
 
 
 _CAMEL_FIELDS = frozenset(_camel(name) for name in ACTION_FIELDS)
+
+
+def refuse_old_field_names(action: Dict[str, Any]) -> None:
+    """
+    Refuse an action field sent under its old snake_case name.
+
+    Each field has one name, in camelCase. ``speed_mps`` is refused with
+    ``speed_mps was renamed: use speedMps``, never read and never passed on.
+    """
+    for name in ACTION_FIELDS:
+        camel = _camel(name)
+        if camel != name and name in action:
+            raise ActionGateError(f'{name} was renamed: use {camel}')
+
 
 #: The action field each scope dimension reads. An action that leaves out a
 #: field a scope limits is refused (``field_missing``), never let through.
@@ -765,7 +778,7 @@ def sign_action_request(
     resource: str = DEFAULT_REQUEST_RESOURCE,
     valid_seconds: int = DEFAULT_REQUEST_VALID_SECONDS,
     valid_from: Optional[datetime] = None,
-    parent: Any = None,
+    parent_credential: Any = None,
 ) -> Dict[str, Any]:
     """
     Sign one proposed action as a planner, for the gate in front of ``robot_did``.
@@ -777,10 +790,11 @@ def sign_action_request(
     longer than its ``request.max_valid_seconds``.
 
     A planner the gate does not list passes the operator's grant (or grant
-    chain, root first) as ``parent``; see :func:`sign_operator_grant`.
+    chain, root first) as ``parent_credential``; see :func:`sign_operator_grant`.
     """
     if not isinstance(action, dict):
         raise ActionGateError('the action to sign must be a JSON object')
+    refuse_old_field_names(action)
     intent = {
         'action': REQUEST_ACTION,
         'target': robot_did,
@@ -791,7 +805,7 @@ def sign_action_request(
         intent=intent,
         valid_seconds=valid_seconds,
         valid_from=valid_from,
-        parent_credential=parent,
+        parent_credential=parent_credential,
     )
 
 
@@ -838,7 +852,7 @@ def sign_operator_grant(
     """
     Sign a grant, as an operator, that lets ``planner_did`` drive ``robot_did``.
 
-    The planner passes the grant as ``parent=`` to :func:`sign_action_request`.
+    The planner passes the grant as ``parent_credential=`` to :func:`sign_action_request`.
     ``physical_scope`` (same shape as the gate's scope) and ``allowed_tasks``
     narrow what the planner may ask for; they can only narrow the robot's own
     limits. Keep ``valid_seconds`` short: an offline robot cannot see a
@@ -961,10 +975,10 @@ class RequestVerifier:
         elif replay_store_path:
             try:
                 self.replay_store = FileReplayStore(replay_store_path)
-            except NonceStoreError as exc:
+            except ReplayStoreError as exc:
                 raise ActionGateError(str(exc)) from exc
         else:
-            self.replay_store = MemoryNonceTracker()
+            self.replay_store = MemoryReplayStore()
             started = now() if now is not None else datetime.now(timezone.utc)
             self.not_before = started.replace(microsecond=0)
         self.robot_scope = dict(robot_scope) if robot_scope else None
@@ -1162,7 +1176,7 @@ class RequestVerifier:
             outcome = verify_credential(
                 received if received is not None else credential,
                 allow_did_resolution=False,
-                trusted_roots=dict(self.operators),
+                trusted_root=dict(self.operators),
                 key_resolver=self._key_for,
                 mldsa44_key_resolver=self._pq_key,
                 check_status=False,

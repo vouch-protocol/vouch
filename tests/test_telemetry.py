@@ -328,7 +328,7 @@ def test_caller_chosen_text_on_spans_is_filtered(spans):
         signer.sign(
             {"action": "read", "target": TARGET, "resource": "r/1", "delegatee": "did:x:\nforged"}
         )
-    vouch.verify(json.dumps(cred), trusted_roots=[did], replay_store=False)
+    vouch.verify(json.dumps(cred), trusted_root=[did], replay_store=False)
     HeartbeatVitals(vitals_did="did:web:v.example").validate(
         {"session_id": "sess\nforged" + "B" * 300, "interval_index": 3, "subject_did": did}
     )
@@ -351,13 +351,13 @@ def test_credential_and_session_ids_on_spans_are_filtered(spans):
     did, signer = identity()
     odd_id = "urn:x:\nforged log line " + "C" * 300
     cred = signer.sign({"action": "read", "target": TARGET, "resource": "r"}, credential_id=odd_id)
-    outcome = vouch.verify(json.dumps(cred), trusted_roots=[did], replay_store=False)
+    outcome = vouch.verify(json.dumps(cred), trusted_root=[did], replay_store=False)
     assert outcome.valid, outcome.reason
     g = guard({"issuers": [did]})
     assert g.check(json.dumps(cred), Call("read", "r")).allowed
 
     plain = signer.sign({"action": "read", "target": TARGET, "resource": "r"})
-    assert vouch.verify(json.dumps(plain), trusted_roots=[did], replay_store=False).valid
+    assert vouch.verify(json.dumps(plain), trusted_root=[did], replay_store=False).valid
 
     vitals_did = "did:web:vitals.example.com"
     vitals = HeartbeatVitals(key_resolver=resolve, vitals_did=vitals_did)

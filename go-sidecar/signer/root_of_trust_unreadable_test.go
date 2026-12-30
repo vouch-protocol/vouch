@@ -15,7 +15,7 @@ func TestAnUnreadableCredentialHasAMalformedProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ident, err := BuildAgentIdentity(issuer, AgentIdentityOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}})
+	ident, err := BuildAgentIdentityCredential(issuer, BuildAgentIdentityCredentialOptions{SubjectDID: agent.DID(), Attributes: map[string]any{"owner": "Acme"}})
 	if err != nil {
 		t.Fatal(err)
 	}

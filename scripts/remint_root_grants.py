@@ -420,7 +420,7 @@ def mint_grant(signer: Any, spec: GrantSpec, post_quantum: bool, now: datetime) 
     intent = spec.intent()
     if not isinstance(intent.get("delegatee"), str) or not intent["delegatee"]:
         raise RemintError(f"the {spec.name} grant names no delegatee; refusing to sign it")
-    sign = signer.sign_hybrid if post_quantum else signer.sign
+    sign = signer.sign_post_quantum if post_quantum else signer.sign
     return sign(intent=intent, valid_seconds=GRANT_VALID_SECONDS, valid_from=now)
 
 
@@ -984,7 +984,7 @@ def dry_run(repo: str, post_quantum: bool, keep: bool = False) -> int:
         import vouch
 
         with checks.offline_resolution(stand_in):
-            elsewhere = vouch.verify(badge, trusted_roots=["other.example"], replay_store=False)
+            elsewhere = vouch.verify(badge, trusted_root=["other.example"], replay_store=False)
         if elsewhere[0]:
             raise RemintError("a badge verified with another trusted root")
         lines.append("ok  refused as it should be: the same badge with trusted root other.example")

@@ -8,7 +8,7 @@ namespace VouchProtocol.Core.Tests;
 
 /// <summary>
 /// A helper under a job card in one line, one call signed under it in one line, and the guard's
-/// matching check: <see cref="VouchAgent.Helper"/>, <see cref="VouchAgent.SignCall"/> and
+/// matching check: <see cref="AgentIdentity.Helper"/>, <see cref="AgentIdentity.SignCall"/> and
 /// <see cref="Guard.CheckCall"/>. Every rule is the core's (job.callIntent, job.readCall).
 /// </summary>
 [Collection("environment")]

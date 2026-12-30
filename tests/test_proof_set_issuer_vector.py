@@ -55,7 +55,7 @@ def test_the_low_level_checks(case):
     )
     assert got is case["valid"]
     assert H.verify_dual(given, ed25519_public_key=ED, mldsa44_public_key=ML) is case["dual"]
-    assert pq.verify_pq(given, ED, ML) is case["dual"]
+    assert pq.verify_robot_post_quantum(given, ED, ML) is case["dual"]
     assert given == case["credential"]  # nothing is changed
 
 
@@ -181,8 +181,8 @@ def test_every_grant_of_a_post_quantum_chain_is_checked_with_its_own_issuer():
     other."""
     owner, agent = _party(None, post_quantum=True), _party(None, post_quantum=True)
     call = {"action": "read", "target": "files", "resource": "reports/q3"}
-    grant = owner.sign_hybrid(dict(call, delegatee=agent.get_did()), valid_seconds=600)
-    leaf = agent.sign_hybrid(call, parent_credential=grant, valid_seconds=60)
+    grant = owner.sign_post_quantum(dict(call, delegatee=agent.get_did()), valid_seconds=600)
+    leaf = agent.sign_post_quantum(call, parent_credential=grant, valid_seconds=60)
 
     def low(credential, signer):
         return H.verify_dual(
@@ -197,7 +197,7 @@ def test_every_grant_of_a_post_quantum_chain_is_checked_with_its_own_issuer():
     outcome = Verifier.verify(
         leaf,
         mldsa44_key_resolver=known.get,
-        trusted_roots=[owner.get_did()],
+        trusted_root=[owner.get_did()],
         replay_store=False,
         require_pinned_did_key=False,
     )

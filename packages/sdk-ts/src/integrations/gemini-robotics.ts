@@ -562,7 +562,7 @@ export async function checkMotorCommand(order: unknown, opts: CheckMotorCommandO
       checkStatus: false,
       now: moment,
     });
-    valid = result.isValid === true;
+    valid = result.valid === true;
   } catch {
     valid = false;
   }
@@ -1298,7 +1298,7 @@ export class RobotTools {
       checkStatus: false,
       now: this.now(),
     });
-    return result.isValid === true;
+    return result.valid === true;
   }
 
   private amount(value: RobotAmount | undefined, args: Obj): unknown {

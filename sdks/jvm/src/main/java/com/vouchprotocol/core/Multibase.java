@@ -27,17 +27,17 @@ final class Multibase {
     /** Decode the Ed25519 public key bytes embedded in a did:key. */
     static byte[] decodeEd25519DidKey(String didKey) {
         if (didKey == null || !didKey.startsWith("did:key:")) {
-            throw new VouchAgent.VouchAgentException("not a did:key: " + didKey);
+            throw new AgentIdentity.AgentIdentityException("not a did:key: " + didKey);
         }
         String multikey = didKey.substring("did:key:".length());
         if (multikey.isEmpty() || multikey.charAt(0) != 'z') {
-            throw new VouchAgent.VouchAgentException("did:key must use base58btc (z) multibase");
+            throw new AgentIdentity.AgentIdentityException("did:key must use base58btc (z) multibase");
         }
         byte[] decoded = base58Decode(multikey.substring(1));
         if (decoded.length != 2 + ED25519_PUBLIC_KEY_LEN
                 || (decoded[0] & 0xff) != MULTICODEC_ED25519_0
                 || (decoded[1] & 0xff) != MULTICODEC_ED25519_1) {
-            throw new VouchAgent.VouchAgentException("did:key is not an Ed25519 key");
+            throw new AgentIdentity.AgentIdentityException("did:key is not an Ed25519 key");
         }
         byte[] pub = new byte[ED25519_PUBLIC_KEY_LEN];
         System.arraycopy(decoded, 2, pub, 0, ED25519_PUBLIC_KEY_LEN);
@@ -49,7 +49,7 @@ final class Multibase {
         for (int i = 0; i < s.length(); i++) {
             int digit = ALPHABET.indexOf(s.charAt(i));
             if (digit < 0) {
-                throw new VouchAgent.VouchAgentException("invalid base58 character: " + s.charAt(i));
+                throw new AgentIdentity.AgentIdentityException("invalid base58 character: " + s.charAt(i));
             }
             num = num.multiply(BASE).add(BigInteger.valueOf(digit));
         }

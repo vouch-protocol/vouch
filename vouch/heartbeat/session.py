@@ -750,7 +750,7 @@ def _is_session_key(value: Any) -> bool:
 
 
 def _agent_parts(value: Any) -> Optional[Tuple[str, Any]]:
-    """The DID and the signer of an agent (an `Agent`, or anything with both a
+    """The DID and the signer of an agent (an `AgentIdentity`, or anything with both a
     `did` and a `signer`), or None when `value` is not one."""
     if value is None or isinstance(value, str):
         return None
@@ -807,10 +807,10 @@ class HeartbeatSession:
       # new heartbeat: the vitals service answers a resent heartbeat again.
 
     Give the agent alone, `HeartbeatSession(agent)`: the session takes its
-    DID and its signer from it. `Agent.heartbeat()` does this for you.
+    DID and its signer from it. `AgentIdentity.heartbeat()` does this for you.
 
     Attributes:
-      subject_did: The agent's DID, or the agent itself (an `Agent`, or
+      subject_did: The agent's DID, or the agent itself (an `AgentIdentity`, or
         anything with a `did` and a `signer`). A signer of another DID is
         refused, unless `allow_foreign_signer` is set.
       session_id: A stable identifier for this run of the agent.

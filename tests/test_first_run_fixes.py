@@ -75,9 +75,9 @@ def _save(domain=None, password=None):
 
 def _verifies(credential, did):
     ok, passport = vouch.verify(
-        credential, trusted_roots=[did], replay_store=False, allow_did_resolution=False
+        credential, trusted_root=[did], replay_store=False, allow_did_resolution=False
     )
-    return ok and passport.iss == did
+    return ok and passport.issuer == did
 
 
 # ---------------------------------------------------------------------------
@@ -96,7 +96,7 @@ def test_only_the_passphrase_variable_is_read():
 def test_agent_saves_a_locked_file_with_the_passphrase(keystore, monkeypatch, name):
     monkeypatch.setenv("VOUCH_VAULT", "none")
     monkeypatch.setenv(name, PASSPHRASE)
-    agent = vouch.Agent()
+    agent = vouch.AgentIdentity()
     km = KeyManager()
     assert km.is_locked(agent.did)
     assert km.load_identity(agent.did, PASSPHRASE).did == agent.did
@@ -299,7 +299,7 @@ def test_onboard_did_json_verifies_what_its_sidecar_command_signs(
     assert isinstance(credential["proof"], list) == post_quantum
     _serve(monkeypatch, document)
     ok, passport = vouch.verify(credential, replay_store=False)
-    assert ok and passport.iss == WEB
+    assert ok and passport.issuer == WEB
 
 
 def test_a_did_json_with_key_2_refuses_a_classical_sidecar(keystore, tmp_path, monkeypatch, capsys):
@@ -331,7 +331,7 @@ def test_verify_agent_call_reads_a_did_key_issuer_from_the_did():
     credential = Signer.from_keypair(keys).sign(intent=INTENT)
     verdict = verify_agent_call(credential, replay_store=False)
     assert verdict.ok and verdict.identity_ok and verdict.reasons == []
-    assert verdict.passport.iss == keys.did
+    assert verdict.passport.issuer == keys.did
 
     altered = copy.deepcopy(credential)
     altered["credentialSubject"]["intent"]["action"] = "delete"

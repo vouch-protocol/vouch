@@ -47,15 +47,15 @@ class JobGuardTest {
     @BeforeEach
     void ownVouchDir() {
         // Every folder store in these tests is under a temp VOUCH_DIR, never ~/.vouch.
-        before = VouchAgent.environmentSource;
+        before = AgentIdentity.environmentSource;
         Map<String, String> env = new HashMap<>();
         env.put("VOUCH_DIR", temp.toString());
-        VouchAgent.environmentSource = none -> env;
+        AgentIdentity.environmentSource = none -> env;
     }
 
     @AfterEach
     void backToTheRealOne() {
-        VouchAgent.environmentSource = before;
+        AgentIdentity.environmentSource = before;
     }
 
     /** An owner, an agent, a card counted at {@code storeId}, and a guard with or without a job store. */
@@ -91,7 +91,7 @@ class JobGuardTest {
 
         String sign(String action, String argumentsJson) {
             return agent.sign(action, "acme-dev", Job.callResource(cardId, argumentsJson),
-                    new VouchAgent.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().parentCredential(card));
         }
 
         /** An MCP tools/call with the credential in its arguments. */
@@ -168,7 +168,7 @@ class JobGuardTest {
         Family f = new Family(store.storeId(), store);
         assertEquals("job_outside", f.code("send_email", "{\"to\":\"eve@evil.example\"}"));
         // The agent's own signer will not sign an action that is not on the card.
-        assertThrows(VouchAgent.VouchAgentException.class, () -> f.sign("delete_everything", "{}"));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> f.sign("delete_everything", "{}"));
         assertEquals(List.of(), list(read(store).get("lines")));
     }
 
@@ -403,7 +403,7 @@ class JobGuardTest {
     void anOwnerWithAnMldsa44KeySignsTheCardTheYesAndTheStopWithTwoProofs() throws Exception {
         MemoryJobStore store = new MemoryJobStore();
         Family f = new Family(store.storeId(), store, Audit.off(), (owner, agentDid) -> owner.jobCard(
-                "Look up 2 customers", new VouchAgent.JobCardOptions().to(agentDid).tools(EVERY_TOOL)
+                "Look up 2 customers", new AgentIdentity.JobCardOptions().to(agentDid).tools(EVERY_TOOL)
                         .target("acme-dev").store(store).suggest(asked -> BODY).approve((screen, body) -> true)));
         Map<String, Object> card = JsonReader.objectStrict(f.card);
         List<Object> proofs = list(card.get("proof"));
@@ -429,14 +429,14 @@ class JobGuardTest {
         Map<String, Object> stripped = new LinkedHashMap<>(card);
         stripped.put("proof", proofs.get(0));
         String second = "{\"customer_id\":\"C2\"}";
-        assertThrows(VouchAgent.VouchAgentException.class,
+        assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> f.agent.sign("crm_lookup", "acme-dev", Job.callResource(f.cardId, second),
-                        new VouchAgent.SignOptions().parentCredential(json(stripped))));
+                        new AgentIdentity.SignOptions().parentCredential(json(stripped))));
         Map<String, Object> forged =
                 map(JobVectorsTest.mutable(JsonReader.objectStrict(f.sign("crm_lookup", second))));
         Map<String, Object> proof = map(forged.remove("proof"));
         map(list(map(forged.get("credentialSubject")).get("delegationChain")).get(0)).put("parentCredential", stripped);
-        Decision no = f.tool("crm_lookup", second, Vouch.sign(json(forged), f.agent.seedB64(),
+        Decision no = f.tool("crm_lookup", second, Vouch.attachProof(json(forged), f.agent.seedB64(),
                 (String) proof.get("verificationMethod"), (String) proof.get("created")));
         assertFalse(no.allowed());
         assertEquals(1L, column(store, "lines", "n").get(0));

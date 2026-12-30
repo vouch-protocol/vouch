@@ -3,7 +3,7 @@
 1. A guard in a program with no logging set up showed refused calls and
    nothing for allowed ones. It now shows the first allowed call once.
 2. Opening a saved identity took a store and a DID kept by hand.
-   ``Agent.load()`` with no arguments now opens the one ``vouch init`` saved.
+   ``AgentIdentity.load()`` with no arguments now opens the one ``vouch init`` saved.
 3. Signing outside a grant said "Delegation violates resource-narrowing
    rule". It now says, in plain words, what was asked, what the grant covers
    and what to do, and keeps the old sentence and its code.
@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch._help import code_for, help_for, help_for_message
 from vouch.keys import IdentityError, KeyManager, generate_identity
 
@@ -172,7 +172,7 @@ def test_the_allowed_line_cannot_be_split_by_what_it_shows(tmp_path):
     assert len(lines) == 1 and lines[0].startswith("ALLOW"), done.stderr
 
 
-# -- 2. Agent.load() opens the identity vouch init saved -----------------------
+# -- 2. AgentIdentity.load() opens the identity vouch init saved -----------------------
 
 
 @pytest.fixture
@@ -198,18 +198,18 @@ def _save(km, password=None):
 
 def test_with_nothing_saved_it_says_to_run_vouch_init(keystore):
     with pytest.raises(IdentityError, match="vouch init") as caught:
-        Agent.load()
+        AgentIdentity.load()
     # The type is still a ValueError, as before.
     assert isinstance(caught.value, ValueError)
 
 
 def test_it_opens_the_only_saved_identity_and_signs_as_it(keystore):
     keys = _save(keystore)
-    agent = Agent.load()
+    agent = AgentIdentity.load()
     assert agent.did == keys.did
     credential = agent.sign(action="read", target="files", resource="reports/q3")
     ok, passport = agent.verify(credential)
-    assert ok and passport.iss == keys.did
+    assert ok and passport.issuer == keys.did
     # The raw key stays gated, as with from_store.
     with pytest.raises(PermissionError):
         agent.private_key_jwk  # noqa: B018
@@ -222,7 +222,7 @@ def test_it_signs_as_the_identity_sign_tools_uses(keystore):
     autosign.reset_default_signer()
     try:
         found = autosign.resolve_signer()
-        assert found is not None and Agent.load().did == found.did
+        assert found is not None and AgentIdentity.load().did == found.did
     finally:
         autosign.reset_default_signer()
 
@@ -230,31 +230,31 @@ def test_it_signs_as_the_identity_sign_tools_uses(keystore):
 def test_several_saved_needs_one_named(keystore, monkeypatch):
     first, second = _save(keystore), _save(keystore)
     with pytest.raises(IdentityError, match="several identities are saved"):
-        Agent.load()
-    assert Agent.load(did=second.did).did == second.did
+        AgentIdentity.load()
+    assert AgentIdentity.load(did=second.did).did == second.did
     monkeypatch.setenv("VOUCH_DID", first.did)
-    assert Agent.load().did == first.did
+    assert AgentIdentity.load().did == first.did
 
 
 def test_a_did_that_is_not_saved_is_never_swapped_for_another(keystore, monkeypatch):
     _save(keystore)
     other = generate_identity().did
     with pytest.raises(IdentityError, match="no identity is saved for"):
-        Agent.load(did=other)
+        AgentIdentity.load(did=other)
     monkeypatch.setenv("VOUCH_DID", other)
     with pytest.raises(IdentityError, match="VOUCH_DID is"):
-        Agent.load()
+        AgentIdentity.load()
 
 
 def test_a_locked_identity_needs_its_passphrase(keystore, monkeypatch):
     keys = _save(keystore, password="correct horse battery staple")
     with pytest.raises(IdentityError, match="VOUCH_KEY_PASSPHRASE"):
-        Agent.load()
+        AgentIdentity.load()
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "wrong")
     with pytest.raises(IdentityError, match="is not the passphrase"):
-        Agent.load()
+        AgentIdentity.load()
     monkeypatch.setenv("VOUCH_KEY_PASSPHRASE", "correct horse battery staple")
-    assert Agent.load().did == keys.did
+    assert AgentIdentity.load().did == keys.did
 
 
 def test_a_damaged_identity_is_refused_and_never_replaced(keystore):
@@ -263,14 +263,14 @@ def test_a_damaged_identity_is_refused_and_never_replaced(keystore):
     with open(path, "w", encoding="utf-8") as handle:
         handle.write("{not json")
     with pytest.raises(IdentityError):
-        Agent.load()
+        AgentIdentity.load()
 
 
 def test_vouch_key_wins_as_it_does_for_signing(keystore, monkeypatch, tmp_path):
     _save(keystore)
     keys = generate_identity()
     monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
-    assert Agent.load().did == keys.did
+    assert AgentIdentity.load().did == keys.did
 
 
 def test_vouch_key_uses_the_saved_post_quantum_key_as_sign_tools_does(keystore, monkeypatch):
@@ -279,7 +279,7 @@ def test_vouch_key_uses_the_saved_post_quantum_key_as_sign_tools_does(keystore, 
     keys = _save(keystore)
     # VOUCH_KEY holds the saved identity's Ed25519 key only.
     monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
-    agent = Agent.load()
+    agent = AgentIdentity.load()
     assert agent.did == keys.did and agent.signer.has_saved_mldsa44_key()
     autosign.reset_default_signer()
     try:
@@ -297,7 +297,7 @@ def test_vouch_key_of_another_identity_gets_no_saved_post_quantum_key(keystore, 
     _save(keystore)
     other = generate_identity()
     monkeypatch.setenv("VOUCH_KEY", other.private_key_jwk)
-    agent = Agent.load()
+    agent = AgentIdentity.load()
     assert agent.did == other.did and not agent.signer.has_saved_mldsa44_key()
 
 
@@ -306,7 +306,7 @@ def test_a_vouch_did_that_is_not_the_keys_did_key_is_refused(keystore, monkeypat
     monkeypatch.setenv("VOUCH_KEY", keys.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", generate_identity().did)
     with pytest.raises(IdentityError, match="VOUCH_KEY and VOUCH_DID cannot sign"):
-        Agent.load()
+        AgentIdentity.load()
 
 
 @pytest.mark.parametrize(
@@ -319,27 +319,27 @@ def test_a_vouch_did_that_is_not_the_keys_did_key_is_refused(keystore, monkeypat
 def test_a_vouch_key_with_nothing_saved_to_load_says_so(keystore, monkeypatch, value, words):
     monkeypatch.setenv("VOUCH_KEY", value)
     with pytest.raises(IdentityError, match=words):
-        Agent.load()
+        AgentIdentity.load()
 
 
 def test_the_old_way_with_a_key_still_works(keystore):
     keys = generate_identity()
-    agent = Agent.load(keys.private_key_jwk, keys.did)
+    agent = AgentIdentity.load(keys.private_key_jwk, keys.did)
     assert agent.did == keys.did and agent.private_key_jwk == keys.private_key_jwk
     with pytest.raises(TypeError, match="needs its DID"):
-        Agent.load(keys.private_key_jwk)
+        AgentIdentity.load(keys.private_key_jwk)
     with pytest.raises(TypeError, match="needs private_key_jwk"):
-        Agent.load(public_key_jwk=keys.public_key_jwk)
+        AgentIdentity.load(public_key_jwk=keys.public_key_jwk)
     with pytest.raises(ValueError, match="does not belong"):
-        Agent.load(keys.private_key_jwk, generate_identity().did)
+        AgentIdentity.load(keys.private_key_jwk, generate_identity().did)
 
 
 # -- 3. signing outside a grant says so in plain words ------------------------
 
 
 def _grant(resource="reports", action="read_file"):
-    boss = Agent(persist=False)
-    worker = Agent(persist=False)
+    boss = AgentIdentity(persist=False)
+    worker = AgentIdentity(persist=False)
     grant = boss.signer.sign(
         {"action": action, "target": "files", "resource": resource, "delegatee": worker.did},
         valid_seconds=600,

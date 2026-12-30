@@ -346,7 +346,7 @@ final class JobVectorTests: XCTestCase {
             if let error = c["error"]?.string {
                 XCTAssertThrowsError(try jobRule(fn, request), what) {
                     // The message itself: printing the error escapes its quotes.
-                    guard case CoreError.Core(let message) = $0 else { return XCTFail("\(what): \($0)") }
+                    guard case VouchError.Core(let message) = $0 else { return XCTFail("\(what): \($0)") }
                     XCTAssertTrue(message.contains(error), "\(what): \(message)")
                 }
             } else {

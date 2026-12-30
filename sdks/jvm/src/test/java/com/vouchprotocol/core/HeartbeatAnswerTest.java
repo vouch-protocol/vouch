@@ -212,7 +212,7 @@ class HeartbeatAnswerTest {
         Map<String, Object> theirs = new LinkedHashMap<>(beat(start(sid(7), "genesis")).request);
         theirs.remove("proof");
         Object resigned = JsonReader.objectStrict(
-                Vouch.sign(GuardNative.write(theirs), AGENT.seedB64(), AGENT.did() + "#second", NOW));
+                Vouch.attachProof(GuardNative.write(theirs), AGENT.seedB64(), AGENT.did() + "#second", NOW));
         Map<String, Object> out = mismatch(beat(start(sid(1), "genesis")).agent, 7, resigned);
         assertEquals("keyCopy", out.get("outcome"), out.toString());
     }

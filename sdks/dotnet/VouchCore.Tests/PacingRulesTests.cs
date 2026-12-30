@@ -47,16 +47,16 @@ public partial class PacingRulesTests
         }
 
         // A signer under the DID the case names, holding a key of the test's own.
-        internal VouchAgent? Signer(string name)
+        internal AgentIdentity? Signer(string name)
         {
             string did = Text(name);
             try
             {
-                return VouchAgent.FromBackend(did, LimitShared.Key(Key), Key.SignBytes);
+                return AgentIdentity.FromBackend(did, LimitShared.Key(Key), Key.SignBytes);
             }
             catch (VouchException)
             {
-                return Lost<VouchAgent?>(null);
+                return Lost<AgentIdentity?>(null);
             }
         }
 

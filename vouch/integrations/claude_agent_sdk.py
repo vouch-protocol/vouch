@@ -17,7 +17,7 @@ Credential, with the agent's identity, before the tool runs. Two ways in:
 
 Use one or the other for a tool, so each call is signed once.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, with no identity to sign it, or whose ``on_signed`` callback fails
 does not run: a signed tool answers Claude with the refusal as an error
@@ -89,7 +89,7 @@ def sign_tools(
     tools: Sequence[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -115,7 +115,7 @@ def sign_tools(
     """
     signing = _signing(
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -159,7 +159,7 @@ def _signed_handler(
 def signing_hook(
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -178,7 +178,7 @@ def signing_hook(
         options = ClaudeAgentOptions(
             hooks={
                 "PreToolUse": [
-                    HookMatcher(hooks=[signing_hook(parent=grant)], on_failure="block")
+                    HookMatcher(hooks=[signing_hook(parent_credential=grant)], on_failure="block")
                 ]
             },
         )
@@ -209,7 +209,7 @@ def signing_hook(
     """
     signing = _signing(
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,

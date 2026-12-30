@@ -77,7 +77,7 @@ func newPQStatusFixture(t *testing.T) *pqStatusFixture {
 // asked for.
 func (f *pqStatusFixture) signed(t *testing.T, ml, slh bool) map[string]any {
 	t.Helper()
-	opts := BuildDualProofOptions{
+	opts := BuildProofSetOptions{
 		Ed25519PrivateKey:         ed25519.NewKeyFromSeed(f.id.Seed),
 		Ed25519VerificationMethod: f.vm,
 	}

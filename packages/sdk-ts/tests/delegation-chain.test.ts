@@ -7,14 +7,14 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Agent, Verifier, codeFor, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
+import { AgentIdentity, Verifier, codeFor, enrollDevice, verifyDelegatedChain, verifyDelegationChain } from '../src';
 
 const VECTOR = path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json');
 const CASES: Array<{
   name: string;
   now: string;
   credential: Record<string, unknown>;
-  trustedRoots?: string[];
+  trustedRoot?: string[];
   expected: string | null;
 }> = JSON.parse(fs.readFileSync(VECTOR, 'utf-8')).cases;
 
@@ -39,7 +39,7 @@ describe('delegation-chain vector', () => {
   for (const c of CASES) {
     test(`chain verdict: ${c.name}`, async () => {
       expect(
-        await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoots: c.trustedRoots })
+        await verifyDelegationChain(c.credential, { now: new Date(c.now), trustedRoot: c.trustedRoot })
       ).toBe(c.expected);
     });
 
@@ -49,22 +49,22 @@ describe('delegation-chain vector', () => {
       // replay store (on by default) is turned off here.
       const r = await Verifier.verify(c.credential, issuer.slice('did:key:'.length), 30, {
         now: new Date(c.now),
-        trustedRoots: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         replayStore: false,
       });
-      expect(r.isValid).toBe(c.expected === null);
-      expect(r.code, r.error).toBe(fullCode(c));
+      expect(r.valid).toBe(c.expected === null);
+      expect(r.code, r.reason).toBe(fullCode(c));
     });
 
     test(`auto key resolution agrees: ${c.name}`, async () => {
       const r = await Verifier.verify(c.credential, undefined, 30, {
         now: new Date(c.now),
-        trustedRoots: c.trustedRoots,
+        trustedRoot: c.trustedRoot,
         allowDidResolution: false,
         replayStore: false,
       });
-      expect(r.isValid).toBe(c.expected === null);
-      expect(r.code, r.error).toBe(fullCode(c));
+      expect(r.valid).toBe(c.expected === null);
+      expect(r.code, r.reason).toBe(fullCode(c));
     });
   }
 
@@ -90,7 +90,7 @@ describe('delegation-chain vector', () => {
       for (const k of g.inflate.path.slice(0, -1)) at = at[k];
       at[g.inflate.path[g.inflate.path.length - 1]] = g.inflate.char.repeat(g.inflate.count);
       expect(
-        await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoots: base.trustedRoots })
+        await verifyDelegationChain(cred, { now: new Date(base.now), trustedRoot: base.trustedRoot })
       ).toBe(g.expected);
       expect(codeFor(g.expected)).toEqual(expect.any(String));
     });
@@ -103,7 +103,7 @@ describe('delegation-chain vector', () => {
     cases: Array<{
       name: string;
       now: string;
-      trustedRoots: string[];
+      trustedRoot: string[];
       mldsa44Keys: Record<string, string>;
       requirePostQuantum: boolean;
       credential: Record<string, unknown>;
@@ -115,7 +115,7 @@ describe('delegation-chain vector', () => {
       expect(
         await verifyDelegationChain(c.credential, {
           now: new Date(c.now),
-          trustedRoots: c.trustedRoots,
+          trustedRoot: c.trustedRoot,
           requirePostQuantum: c.requirePostQuantum,
           mldsa44KeyResolver: (did: string) => c.mldsa44Keys[did] ?? null,
         })
@@ -128,13 +128,13 @@ describe('delegation-chain vector', () => {
     expect(
       await verifyDelegationChain(valid.credential, {
         now: new Date(valid.now),
-        trustedRoots: ['did:key:z6MkNotTheRoot'],
+        trustedRoot: ['did:key:z6MkNotTheRoot'],
       })
     ).toBe('untrusted_principal');
   });
 });
 
-describe('signer and Agent refuse to widen a grant', () => {
+describe('signer and AgentIdentity refuse to widen a grant', () => {
   const cases: Array<[string, Record<string, string>]> = [
     ['action', { action: 'refund', target: 'api.bank', resource: 'https://api.bank/invoices/42' }],
     ['target', { action: 'charge', target: 'api.payroll', resource: 'https://api.bank/invoices/42' }],
@@ -142,8 +142,8 @@ describe('signer and Agent refuse to widen a grant', () => {
   ];
   for (const [dim, intent] of cases) {
     test(`widened ${dim} is refused`, async () => {
-      const principal = await Agent.create('principal.example', { persist: false });
-      const worker = await Agent.create(undefined, { persist: false });
+      const principal = await AgentIdentity.create('principal.example', { persist: false });
+      const worker = await AgentIdentity.create(undefined, { persist: false });
       const grant = await principal.delegate({
         action: 'charge',
         target: 'api.bank',
@@ -155,8 +155,8 @@ describe('signer and Agent refuse to widen a grant', () => {
   }
 
   test('an in-scope child chains and verifies against the principal', async () => {
-    const principal = await Agent.create('principal.example', { persist: false });
-    const worker = await Agent.create(undefined, { persist: false });
+    const principal = await AgentIdentity.create('principal.example', { persist: false });
+    const worker = await AgentIdentity.create(undefined, { persist: false });
     const grant = await principal.delegate({
       action: 'charge',
       target: 'api.bank',
@@ -170,7 +170,7 @@ describe('signer and Agent refuse to widen a grant', () => {
       parentCredential: grant,
     });
     expect(
-      await verifyDelegationChain(child as never, { trustedRoots: { [principal.did]: principal.publicKeyJwk } })
+      await verifyDelegationChain(child as never, { trustedRoot: { [principal.did]: principal.publicKeyJwk } })
     ).toBeNull();
   });
 });
@@ -181,8 +181,8 @@ describe('fleet narrows action and target', () => {
     ['delete', 'k8s.staging'],
   ]) {
     test(`leaf ${action} on ${target} under a deploy/k8s.staging grant is refused`, async () => {
-      const root = await Agent.create('root.example', { persist: false });
-      const device = await Agent.create(undefined, { persist: false });
+      const root = await AgentIdentity.create('root.example', { persist: false });
+      const device = await AgentIdentity.create(undefined, { persist: false });
       const grant = await enrollDevice(root, {
         deviceDid: device.did,
         action: 'deploy',
@@ -191,7 +191,7 @@ describe('fleet narrows action and target', () => {
       });
       const leaf = await device.sign({ action, target, resource: 'https://k8s.example/apps' });
       const r = await verifyDelegatedChain([grant, leaf], {
-        trustedRoots: { [root.did]: root.publicKeyJwk },
+        trustedRoot: { [root.did]: root.publicKeyJwk },
       });
       expect(r.ok).toBe(false);
       expect(r.reason).toContain('not within the granted');
@@ -238,7 +238,7 @@ describe('grant issuers are looked up from the trusted root down', () => {
     const asked: string[] = [];
     const fetched: string[] = [];
     const options = {
-      trustedRoots: { [root.did]: root.publicKeyMultikey },
+      trustedRoot: { [root.did]: root.publicKeyMultikey },
       keyResolver: (did: string) => {
         asked.push(did);
         return null;
@@ -261,8 +261,8 @@ describe('grant issuers are looked up from the trusted root down', () => {
   test('the full verifier asks for nothing below a forged grant', async () => {
     const { cred, options, asked, fetched } = await forgedFirstGrant();
     const r = await Verifier.verify(cred as any, undefined, 30, options as any);
-    expect(r.isValid).toBe(false);
-    expect(r.error).toBe('delegation_signature_invalid');
+    expect(r.valid).toBe(false);
+    expect(r.reason).toBe('delegation_signature_invalid');
     expect(asked.filter((d) => d.includes('middle.example'))).toEqual([]);
     expect(fetched).toEqual([]);
   });

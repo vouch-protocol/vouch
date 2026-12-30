@@ -124,7 +124,7 @@ async def test_helper_under_a_grant_chain_is_accepted():
     toolset = sign_tools(
         [calendar(ran)],
         signer=helper,
-        parent=helper_chain(root, agent, helper),
+        parent_credential=helper_chain(root, agent, helper),
         resource="calendar:alice/{day}",
         on_signed=seen.append,
     )
@@ -142,7 +142,7 @@ async def test_a_call_outside_the_grant_is_refused_to_the_model():
     toolset = sign_tools(
         [calendar(ran)],
         signer=agent,
-        parent=calendar_grant(root, agent),
+        parent_credential=calendar_grant(root, agent),
         resource="calendar:{user}/{day}",
     )
     answers = await run(toolset, "read_day", {"user": "bob", "day": "mon"})
@@ -155,7 +155,7 @@ async def test_a_call_over_the_amount_is_refused():
     toolset = sign_tools(
         [payer(paid)],
         signer=agent,
-        parent=spend_grant(root, agent, cap=100),
+        parent_credential=spend_grant(root, agent, cap=100),
         resource="invoices/{invoice}",
         amount="total",
     )
@@ -170,7 +170,7 @@ async def test_an_expired_grant_is_refused():
     toolset = sign_tools(
         [calendar(ran)],
         signer=agent,
-        parent=expired_grant(root, agent),
+        parent_credential=expired_grant(root, agent),
         resource="calendar:{user}/{day}",
     )
     answers = await run(toolset, "read_day", {"user": "alice", "day": "mon"})
@@ -190,7 +190,7 @@ async def test_on_refused_raise():
     toolset = sign_tools(
         [calendar(ran)],
         signer=agent,
-        parent=calendar_grant(root, agent),
+        parent_credential=calendar_grant(root, agent),
         resource="calendar:{user}/{day}",
         on_refused="raise",
     )

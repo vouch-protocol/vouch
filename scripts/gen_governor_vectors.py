@@ -518,7 +518,7 @@ def epoch_cases() -> List[Dict[str, Any]]:
 def _passport(passport: Any) -> Dict[str, Any]:
     """The passport members a level is read from, as the core guard names them."""
     return {
-        "iss": passport.iss,
+        "issuer": passport.issuer,
         "credentialId": passport.credential_id,
         "intent": passport.intent,
         "delegationChain": [

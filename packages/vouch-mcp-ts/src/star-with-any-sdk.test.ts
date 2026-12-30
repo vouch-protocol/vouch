@@ -6,7 +6,7 @@
 
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { Agent, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -41,7 +41,7 @@ it('the stand-in SDK passes a function result with a star as it is', () => {
 });
 
 it('refuses a star in a resource function result whatever the SDK gives', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const policy = policyFromObject(
     {
       version: 1,
@@ -88,7 +88,7 @@ it('refuses a star in a resource function result whatever the SDK gives', async 
 });
 
 it('refuses a star in an argument whatever the SDK fills', async () => {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const policy = policyFromObject(
     {
       version: 1,

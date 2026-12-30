@@ -154,7 +154,7 @@ export type {
 export { safeFetchJson, safeFetchBytes, SafeFetchError } from './safe-fetch';
 export type { JsonFetcher, SafeFetchOptions } from './safe-fetch';
 export { isWeakEd25519Point, isStrictEd25519Signature } from './ed25519-strict';
-export { Agent, AgentIdentity } from './agent';
+export { AgentIdentity } from './agent';
 export type { AgentCreateOptions, AgentVerifyOptions, SignedCall } from './agent';
 export { Credential } from './credential';
 // Help for refusals and errors: what to do next, in plain words. And the fixed
@@ -328,9 +328,7 @@ export type { KeyShare, GroupPublicKey, GenerateKeyResult, Round1 } from './thre
 
 export type {
   Passport,
-  VerificationResult,
   CredentialPassport,
-  CredentialVerificationResult,
   VerifyOutcome,
   SignerConfig,
   VerifierConfig,
@@ -577,8 +575,6 @@ export {
   DECOMMISSION_TYPE,
   buildOwnershipTransfer,
   verifyOwnershipTransfer,
-  buildCustodyHead,
-  verifyCustodyChain,
   buildOwnershipHead,
   verifyOwnershipChain,
   buildKeyRotation,
@@ -589,8 +585,6 @@ export {
 } from './robotics/lifecycle';
 export type {
   BuildOwnershipTransferOptions,
-  BuildCustodyHeadOptions,
-  VerifyCustodyChainOptions,
   BuildOwnershipHeadOptions,
   VerifyOwnershipChainOptions,
   BuildKeyRotationOptions,
@@ -734,11 +728,7 @@ export type {
 export {
   CLASSICAL_CRYPTOSUITE,
   PQ_CRYPTOSUITE,
-  signPq,
-  isPq,
-  verifyPq,
   verifyRobotCredential,
-  migrateToPq,
   signRobotPostQuantum,
   verifyRobotPostQuantum,
   isPostQuantum,
@@ -918,7 +908,6 @@ export {
   ACTION_ISSUE_ROBOT_IDENTITY,
   buildRootOfTrust,
   buildRecognizedIssuer,
-  buildAgentIdentity,
   buildAgentIdentityCredential,
   verifyIdentityChain,
   registerRecognizedIssuer,
@@ -927,7 +916,6 @@ export type {
   IdentityChainResult,
   BuildRootOfTrustOptions,
   BuildRecognizedIssuerOptions,
-  BuildAgentIdentityOptions,
   BuildAgentIdentityCredentialOptions,
   VerifyIdentityChainOptions,
 } from './root-of-trust';
@@ -936,14 +924,11 @@ export type {
 // recognized manufacturer, anchored to one pinned Vouch root, matching the
 // Python `vouch.robotics.root_identity` module.
 export {
-  buildRobotIdentity,
   buildRobotIdentityCredential,
   verifyRobotIdentityChain,
-  PINNED_KEYS_TWICE,
 } from './robotics/root-identity';
 export type {
   RobotIdentityChainResult,
-  BuildRobotIdentityOptions,
   BuildRobotIdentityCredentialOptions,
   VerifyRobotIdentityChainOptions,
 } from './robotics/root-identity';
@@ -1109,7 +1094,6 @@ export type { AiSdkSignOptions, AiSdkIntentField, IntentSigner } from './integra
 // dependency; this module never imports it).
 export { signMastraTools } from './integrations/mastra';
 export { signTools, type SignableTool } from './sign-tools';
-export type { MastraSignOptions } from './integrations/mastra';
 
 // Gemini Robotics-ER 2 tool calls, checked before the robot moves
 // (`@google/genai` is an optional peer dependency; this module never imports it).

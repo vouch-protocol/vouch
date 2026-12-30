@@ -84,7 +84,7 @@ class Demo:
         from vouch import Guard
         from vouch.job.vitals import VitalsJobStore
         from vouch.policy import Rules
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         from vouch.servers.vitals.server import vitals_server
 
@@ -100,7 +100,7 @@ class Demo:
         for _ in range(3):  # three servers, one count
             store = VitalsJobStore(url, vitals=self.vitals_did, store_id=self.store.store_id)
             self.guards.append(
-                Guard(rules, job_store=store, replay_store=MemoryNonceTracker(), audit=False)
+                Guard(rules, job_store=store, replay_store=MemoryReplayStore(), audit=False)
             )
         from vouch.job.family import family_code_as, view_link
 

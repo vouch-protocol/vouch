@@ -275,7 +275,7 @@ func TestVerifyWithDIDWebVHPinsRoots(t *testing.T) {
 		t.Fatal(err)
 	}
 	record, _ := NewMemoryVersionRecord(1)
-	ok, _, err := VerifyWith(cred, WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoots(root.log.did, "did:web:other.example.com"),
+	ok, _, err := VerifyWith(cred, WithPublicKey(agent.PublicKeyEd25519()), WithTrustedRoot(root.log.did, "did:web:other.example.com"),
 		WithDIDLogFetcher(root.fetch), WithDIDWebVHVersionRecord(record), WithoutReplayStore())
 	if !ok || err != nil {
 		t.Fatalf("chain: ok=%v err=%v", ok, err)

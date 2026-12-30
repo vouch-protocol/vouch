@@ -158,11 +158,11 @@ def split_identity(
     else:
         inner = getattr(keypair, "_keypair", None)
         if inner is not None and not isinstance(keypair, KeyPair):
-            # An Agent: its KeyPair is behind the export gate.
+            # An AgentIdentity: its KeyPair is behind the export gate.
             keypair = keypair.keypair
         private_jwk = getattr(keypair, "private_key_jwk", None)
         if private_jwk is None:
-            raise TypeError("split_identity needs a KeyPair, Agent, or private JWK string")
+            raise TypeError("split_identity needs a KeyPair, AgentIdentity, or private JWK string")
         did = getattr(keypair, "did", None)
         keys = list(getattr(keypair, "additional_keys", None) or [])
         others = list(getattr(keypair, "other_keys", None) or [])

@@ -45,13 +45,12 @@ public sealed class Rules
     /// <summary>A policy with no rule yet, so it allows nothing. Add rules with <see cref="Allow"/>.</summary>
     /// <param name="target">The name callers sign for. A rule without a target of its own is for this one.</param>
     /// <param name="trustedRoot">Whose grants a caller may act under: one DID or a list.</param>
-    /// <param name="trustedRoots">Another spelling of <paramref name="trustedRoot"/>. Give one of the two.</param>
     /// <param name="issuers">Who may call on their own, without a grant: one DID or a list.</param>
     /// <param name="sections">Any other part of a policy file, as the file writes it, such as <c>credential</c> or <c>checks</c>.</param>
     /// <exception cref="PolicyException">What is given is not part of a usable policy.</exception>
     /// <exception cref="ArgumentException">Something is given twice, or a rule is given here.</exception>
-    public Rules(string? target = null, DidList trustedRoot = default, DidList trustedRoots = default, DidList issuers = default, JsonObject? sections = null)
-        : this(Document(target, trustedRoot, trustedRoots, issuers, sections), null)
+    public Rules(string? target = null, DidList trustedRoot = default, DidList issuers = default, JsonObject? sections = null)
+        : this(Document(target, trustedRoot, issuers, sections), null)
     {
     }
 
@@ -62,16 +61,14 @@ public sealed class Rules
         Read(environment: false);
     }
 
-    private static string Document(string? target, DidList trustedRoot, DidList trustedRoots, DidList issuers, JsonObject? sections)
+    private static string Document(string? target, DidList trustedRoot, DidList issuers, JsonObject? sections)
     {
-        if (trustedRoot.Dids is not null && trustedRoots.Dids is not null)
-            throw new ArgumentException("name the trusted root once, as trustedRoot or trustedRoots, not both");
         JsonObject document = sections?.DeepClone().AsObject() ?? new JsonObject();
         if (document.ContainsKey("rules")) throw new ArgumentException("add rules with Allow(...), one at a time", nameof(sections));
         if (!document.ContainsKey("version")) document["version"] = 1;
         if (target is not null && !document.TryAdd("target", target))
             throw new ArgumentException("the target is given twice: as target and in sections", nameof(sections));
-        foreach ((string name, IReadOnlyList<string>? dids) in new[] { ("roots", trustedRoot.Dids ?? trustedRoots.Dids), ("issuers", issuers.Dids) })
+        foreach ((string name, IReadOnlyList<string>? dids) in new[] { ("roots", trustedRoot.Dids), ("issuers", issuers.Dids) })
         {
             if (dids is null) continue;
             var list = new JsonArray();

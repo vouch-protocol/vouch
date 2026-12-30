@@ -293,5 +293,3 @@ export function collectVerified(
   }
   return out;
 }
-
-export { isObject as isPlainObject };

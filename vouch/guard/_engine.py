@@ -1148,7 +1148,7 @@ class Guard:
                 passport.valid_from, passport.valid_until, spend, strict=True
             )
         if refusal is None:
-            refusal = self._chain_refusal(passport.iss, bool(passport.delegation_chain))
+            refusal = self._chain_refusal(passport.issuer, bool(passport.delegation_chain))
         if refusal is None:
             refusal = self._grant_lifetime_refusal(passport)
         if refusal is None:
@@ -1164,7 +1164,7 @@ class Guard:
         links = passport.delegation_chain or []
         chain = [d for link in links for d in (link.issuer, link.subject)]
         rules = p.rules.check(
-            passport.iss, call.action, target or "", call.resource, chain, any_host=any_host
+            passport.issuer, call.action, target or "", call.resource, chain, any_host=any_host
         )
         if not rules.allow:
             return _deny(rules.reason, passport=passport, issuer=printable, note=_fence_note(rules))
@@ -1175,9 +1175,9 @@ class Guard:
             "tier_name": tier,
             "tier": p.freshness.tier(tier, bool(p.heartbeat.trusted_vitals)),
             "live_pass": call.live_pass,
-            "issuer": passport.iss,
+            "issuer": passport.issuer,
             "issuer_key": (
-                verified_key if verified_key is not None else self._issuer_key(passport.iss)
+                verified_key if verified_key is not None else self._issuer_key(passport.issuer)
             ),
             "passport": passport,
             "vitals_keys": self._vitals_keys,
@@ -1218,7 +1218,7 @@ class Guard:
         }
         if problem2 is None:
             if self._last_pulse is not None:
-                seal["last_pulse"] = self._last_pulse(passport.iss)
+                seal["last_pulse"] = self._last_pulse(passport.issuer)
             problem2 = intent_refusal(**seal, now=self._now())
         if problem2 is not None:
             detail = problem2[2] if len(problem2) > 2 else None
@@ -1249,7 +1249,7 @@ class Guard:
 
             # The caller's mTLS workload must be the one the verified issuer
             # bound itself to (vouch.identity.spiffe).
-            pinned = p.trust.keys.get(passport.iss)
+            pinned = p.trust.keys.get(passport.issuer)
             # Any suite other than Ed25519, required here or on the call, is a
             # post-quantum one: an Ed25519-only binding is refused then too.
             suites = [*p.credential.require_suites, *proof_suites(credential)]
@@ -1266,11 +1266,11 @@ class Guard:
             if callable(getattr(self._spiffe, "_refusal_until", None)):
                 # The end of the binding that counted, to judge it again below.
                 problem4, binding_until = self._spiffe._refusal_until(
-                    passport.iss, call.peer_spiffe_id, clock=self._now, **binding_args
+                    passport.issuer, call.peer_spiffe_id, clock=self._now, **binding_args
                 )
             else:
                 problem4 = self._spiffe.refusal(
-                    passport.iss, call.peer_spiffe_id, now=self._now(), **binding_args
+                    passport.issuer, call.peer_spiffe_id, now=self._now(), **binding_args
                 )
             if problem4 is not None:
                 return _deny(REASON_UNTRUSTED_ISSUER, problem4, passport=passport, issuer=printable)
@@ -1670,7 +1670,7 @@ class Guard:
                 explicit_ml_key=ml_keys.get(claimed),
                 explicit_slh_key=slh_keys.get(claimed),
                 source=source,
-                trusted_roots=p.trust.chain_roots(),
+                trusted_root=p.trust.chain_roots(),
                 moment=self._now(),
                 clock=self._now,
                 skew=p.credential.clock_skew,
@@ -1734,7 +1734,7 @@ class Guard:
             ):
                 note = NOTE_ENDED
             return _with(refusal, note=note), None, None
-        if passport.iss != claimed:
+        if passport.issuer != claimed:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED), None, None
         if list_ends is not None:
             for url, end in [*ends.items(), *aged.items()]:
@@ -1809,7 +1809,7 @@ class Guard:
         return None
 
     def _mark(self, credential: Dict[str, Any], moment: datetime) -> Optional[Decision]:
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
         from vouch.verifier import replay_identity
 
         try:
@@ -1817,7 +1817,7 @@ class Guard:
                 credential, self._policy.credential.clock_skew, moment
             )
             first_use = self._store.check_and_mark_sync(key, expires_at, moment.timestamp())
-        except (NonceStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
+        except (ReplayStoreError, TypeError, ValueError, OSError, ConnectionError) as exc:
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
         except Exception as exc:  # noqa: BLE001 - a store that cannot answer refuses
             return _deny(REASON_DID_NOT_VERIFY, DETAIL_STORE_UNAVAILABLE, note=type(exc).__name__)
@@ -2112,7 +2112,7 @@ class _Recording:
         seen = None
         if passport is not None:
             found = {
-                "iss": getattr(passport, "iss", None),
+                "issuer": getattr(passport, "issuer", None),
                 "credentialId": getattr(passport, "credential_id", None),
             }
             seen = {k: v for k, v in found.items() if isinstance(v, str) and v}
@@ -2431,7 +2431,7 @@ def _span_decision(op: Any, decision: Decision, call: Call) -> None:
         passport = decision.passport
         op.set(telemetry.ATTR_RULE_ID, telemetry.showable_text(decision.rule_id or None, "<rule>"))
         if passport is not None:
-            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.iss or None, "<did>"))
+            op.set(telemetry.ATTR_DID, telemetry.showable_text(passport.issuer or None, "<did>"))
             op.set(
                 telemetry.ATTR_CREDENTIAL_ID,
                 telemetry.showable_text(passport.credential_id, "<credential>"),
@@ -2443,7 +2443,7 @@ def _registry_refusal(registry: Any, passport: Any, budget: float) -> Optional[T
     chain, within ``budget`` seconds: None, or (reason, note)."""
     from vouch.status.registry import ask_is_revoked
 
-    dids = [passport.iss]
+    dids = [passport.issuer]
     for link in passport.delegation_chain or []:
         for did in (getattr(link, "issuer", None), getattr(link, "subject", None)):
             if isinstance(did, str) and did and did not in dids:

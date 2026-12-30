@@ -768,7 +768,7 @@ def _pq_grants(tmp_path):
     k = generate_identity(post_quantum=True)
     signer = Signer.from_keypair(k)
     other = generate_identity()
-    grant = signer.sign_hybrid(
+    grant = signer.sign_post_quantum(
         {"action": "read", "target": "t", "resource": "reports", "delegatee": other.did},
         valid_seconds=3600,
     )
@@ -870,8 +870,8 @@ def test_a_three_proof_set_is_checked_on_its_ed25519_and_mldsa44_proofs(tmp_path
     )
     intent = {"action": "read", "target": "t", "resource": "reports"}
     intent["delegatee"] = generate_identity().did
-    grant = signer.sign_hybrid(
-        intent, valid_seconds=3600, suites=["mldsa44-jcs-2024", "slhdsa128-jcs-2024"]
+    grant = signer.sign_post_quantum(
+        intent, valid_seconds=3600, post_quantum_suites=["mldsa44-jcs-2024", "slhdsa128-jcs-2024"]
     )
     assert [p["cryptosuite"] for p in grant["proof"]] == [
         "eddsa-jcs-2022",

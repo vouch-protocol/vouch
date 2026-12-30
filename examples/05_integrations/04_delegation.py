@@ -10,7 +10,7 @@ widen it (Specification §9.3).
 Two calls do the whole thing:
 
     grant = vouch.delegate(action=..., target=..., resource=..., signer=principal)
-    tools = sign_tools([...], parent=grant, action=..., target=..., resource="invoices/{invoice_id}")
+    tools = sign_tools([...], parent_credential=grant, action=..., target=..., resource="invoices/{invoice_id}")
 
 Run:
     pip install vouch-protocol
@@ -60,7 +60,7 @@ def charge_invoice(invoice_id: str, amount: float) -> str:
 # the grant is not run: it raises SigningRefusedError.
 tools = sign_tools(
     [charge_invoice],
-    parent=grant,
+    parent_credential=grant,
     action="charge",
     target="api.payments.example.com",
     resource="invoices/{invoice_id}",

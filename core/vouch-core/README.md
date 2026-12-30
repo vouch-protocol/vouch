@@ -518,7 +518,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     );
     let recognized = root_of_trust::build_recognized_issuer(
         &root.seed(), &bank.did_key(), None, 3600, now, now, None, "urn:uuid:1")?;
-    let identity = root_of_trust::build_agent_identity(
+    let identity = root_of_trust::build_agent_identity_credential(
         &bank.seed(), &agent.did_key(), &json!({"owner": "Acme"}),
         3600, now, now, None, "urn:uuid:2")?;
     let result = root_of_trust::verify_identity_chain(
@@ -552,7 +552,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let now = chain[1]["validFrom"].as_str().unwrap_or_default();
     let revoked: Vec<String> = Vec::new(); // the device DIDs you cancelled
     let result = verify_delegated_chain(&chain, &FleetOptions {
-        trusted_roots: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
+        trusted_root: &roots, revoked: &revoked, now_iso: now, clock_skew_seconds: 30,
         require_action: Some("read"), require_target: None, require_resource: None,
         check_status: false, status_lists: None, max_depth: None,
     });

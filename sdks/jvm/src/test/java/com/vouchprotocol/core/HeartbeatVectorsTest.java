@@ -262,7 +262,7 @@ class HeartbeatVectorsTest {
                         boolean failed = false;
                         try {
                             host.build(s.get("now"), fresh, host.kept, false);
-                        } catch (VouchAgent.VouchAgentException e) {
+                        } catch (AgentIdentity.AgentIdentityException e) {
                             failed = true;
                         }
                         result = map("error", failed);
@@ -298,7 +298,7 @@ class HeartbeatVectorsTest {
                     default:
                         throw new AssertionError("unknown step " + what);
                 }
-            } catch (VouchAgent.VouchAgentException e) {
+            } catch (AgentIdentity.AgentIdentityException e) {
                 result = map("error", true, "message", e.getMessage());
             }
             Map<String, Object> view = JsonReader.objectStrict(host.agent);

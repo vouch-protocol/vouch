@@ -95,11 +95,11 @@ const credential = await sign(me, {
 });
 
 let result = await verify(credential, me.publicKeyJwk);
-console.log('verified:', result.isValid);
+console.log('verified:', result.valid);
 
 (credential.credentialSubject as any).intent.action = 'delete';
 result = await verify(credential, me.publicKeyJwk);
-console.log('after tampering:', result.isValid);
+console.log('after tampering:', result.valid);
 """
 
 _TS_PACKAGE = {

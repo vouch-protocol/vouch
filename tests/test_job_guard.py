@@ -245,7 +245,7 @@ def test_a_self_made_card_under_an_ordinary_grant_is_refused():
             target=TARGET,
             resource=f"job:{job.card_id}",
             signer=job.lead._signer,
-            parent=ordinary,
+            parent_credential=ordinary,
             policy=policy,
         )
     assert "job_card_misplaced" in str(caught.value)

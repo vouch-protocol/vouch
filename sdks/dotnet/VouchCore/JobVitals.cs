@@ -233,7 +233,7 @@ public sealed class VitalsJobStore : IJobStore, ISignedCallCounter
     }
 
     private JsonObject Request(string path, JsonObject body)
-        => VouchAgent.CoreRule(new JsonObject
+        => AgentIdentity.CoreRule(new JsonObject
         {
             ["fn"] = "vitalsRequest", ["url"] = _url, ["path"] = path, ["body"] = body.DeepClone(), ["token"] = _token,
         }.ToJsonString());

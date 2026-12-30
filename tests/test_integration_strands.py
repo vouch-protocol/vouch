@@ -139,7 +139,7 @@ def test_helper_under_a_grant_chain_is_accepted():
     tools = sign_tools(
         [calendar(ran)],
         signer=helper,
-        parent=helper_chain(root, agent, helper),
+        parent_credential=helper_chain(root, agent, helper),
         resource="calendar:alice/{day}",
         on_signed=seen.append,
     )
@@ -157,7 +157,7 @@ def test_a_call_outside_the_grant_is_refused_to_the_model():
     tools = sign_tools(
         [calendar(ran)],
         signer=agent,
-        parent=calendar_grant(root, agent),
+        parent_credential=calendar_grant(root, agent),
         resource="calendar:{user}/{day}",
     )
     answers = run(tools, "read_day", {"user": "bob", "day": "mon"})
@@ -170,7 +170,7 @@ def test_a_call_over_the_amount_is_refused():
     tools = sign_tools(
         [payer(paid)],
         signer=agent,
-        parent=spend_grant(root, agent, cap=100),
+        parent_credential=spend_grant(root, agent, cap=100),
         resource="invoices/{invoice}",
         amount="total",
     )
@@ -185,7 +185,7 @@ def test_an_expired_grant_is_refused():
     tools = sign_tools(
         [calendar(ran)],
         signer=agent,
-        parent=expired_grant(root, agent),
+        parent_credential=expired_grant(root, agent),
         resource="calendar:{user}/{day}",
     )
     answers = run(tools, "read_day", {"user": "alice", "day": "mon"})
@@ -205,7 +205,7 @@ def test_on_refused_raise_stops_the_tool():
     tools = sign_tools(
         [calendar(ran)],
         signer=agent,
-        parent=calendar_grant(root, agent),
+        parent_credential=calendar_grant(root, agent),
         resource="calendar:{user}/{day}",
         on_refused="raise",
     )
@@ -222,7 +222,7 @@ def test_middleware_signs_every_call_and_refuses_outside_the_grant():
     ran, seen = [], []
     middleware = signing_middleware(
         signer=agent,
-        parent=calendar_grant(root, agent),
+        parent_credential=calendar_grant(root, agent),
         resource="calendar:{user}/{day}",
         on_signed=seen.append,
     )

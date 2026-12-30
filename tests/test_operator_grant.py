@@ -1,7 +1,7 @@
 """``VOUCH_GRANT``: the operator names the grant an agent signs under.
 
 Every client that signs a call asks one helper (``vouch/_operator_grant.py``)
-at the start of the call, so the rules of a grant given in code (``parent=``)
+at the start of the call, so the rules of a grant given in code (``parent_credential=``)
 hold: what is outside it is refused and does not run.
 """
 
@@ -16,7 +16,7 @@ import time
 import pytest
 
 import vouch
-from vouch import Agent, KeyPair, Signer, _operator_grant, autosign, timefmt
+from vouch import AgentIdentity, KeyPair, Signer, _operator_grant, autosign, timefmt
 from vouch.autosign import SigningRefusedError, current_credential, reset_default_signer
 from vouch.cli import main as cli_main
 
@@ -37,8 +37,8 @@ class Process:
     """A program whose own identity is ``me``, and an owner's grant for it."""
 
     def __init__(self, monkeypatch, tmp_path):
-        self.owner = Agent(persist=False)
-        self.me = Agent(persist=False, allow_key_export=True)
+        self.owner = AgentIdentity(persist=False)
+        self.me = AgentIdentity(persist=False, allow_key_export=True)
         self.path = tmp_path / "grant.json"
         self.env = monkeypatch
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
@@ -170,7 +170,7 @@ def test_every_client_signs_under_the_operators_grant(process, run):
     assert run("read") == ["q3"]
     credential = current_credential()
     assert credential["issuer"] == process.me.did
-    # The grant's target is the default one, as under parent=.
+    # The grant's target is the default one, as under parent_credential=.
     assert credential["credentialSubject"]["intent"]["target"] == "files"
     assert [link["issuer"] for link in _links(credential)] == [process.owner.did]
 
@@ -192,7 +192,7 @@ def test_an_agent_can_be_the_signer_as_well_as_its_signer(process, monkeypatch, 
 def test_an_agent_can_be_the_signer_of_an_intent_and_of_a_grant(process):
     signed = vouch.sign_intent("read", target="files", resource="reports/q3", signer=process.me)
     assert [link["issuer"] for link in _links(signed)] == [process.owner.did]
-    helper = Agent(persist=False)
+    helper = AgentIdentity(persist=False)
     handed = vouch.delegate(
         to=helper.did, action="read", target="files", resource="reports/q3", signer=process.me
     )
@@ -245,7 +245,7 @@ def test_an_expired_grant_stops_the_call(process, run):
 
 @pytest.mark.parametrize("run", CLIENTS)
 def test_a_grant_for_another_agent_stops_the_call(process, run):
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
     process.hand(to=other.did)
     why = _refused(run, "read")
     assert other.did in why and process.me.did in why
@@ -263,9 +263,9 @@ def test_a_grant_given_in_code_comes_first(process, run):
     wider = process.owner.delegate(
         action=["read", "write"], target="files", resource="reports", to=process.me.did
     )
-    assert run("write", parent=wider) == ["q3"]
+    assert run("write", parent_credential=wider) == ["q3"]
     process.path.unlink()
-    assert run("read", parent=wider) == ["q3"]
+    assert run("read", parent_credential=wider) == ["q3"]
 
 
 def test_the_grant_is_read_again_for_each_call(process):
@@ -283,7 +283,7 @@ def test_the_grant_is_read_again_for_each_call(process):
 
 
 def test_a_grant_chain_and_a_file_with_a_byte_order_mark(process):
-    manager = Agent(persist=False)
+    manager = AgentIdentity(persist=False)
     first = process.owner.delegate(
         action="read", target="files", resource="reports", to=manager.did, valid_seconds=600
     )
@@ -311,7 +311,7 @@ def test_the_own_identity_passed_as_signer_still_uses_the_grant(process, run):
 
 
 def test_another_signer_does_not_use_it_and_the_log_says_so_once(process, caplog):
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
     with caplog.at_level(logging.WARNING, logger="vouch.autosign"):
         _run_signed("write", signer=other.signer)
         assert not _links(current_credential())
@@ -328,7 +328,7 @@ def test_no_signer_gets_round_a_grant_file_that_cannot_be_read(process, broken):
     if broken is not None:
         process.path.write_text(broken)
     named = Signer(process.me.private_key_jwk, did="did:web:agent.example.com")
-    for signer in (named, Agent(persist=False).signer):
+    for signer in (named, AgentIdentity(persist=False).signer):
         with pytest.raises(SigningRefusedError):
             _run_signed("write", signer=signer)
         with pytest.raises(ValueError):
@@ -336,7 +336,7 @@ def test_no_signer_gets_round_a_grant_file_that_cannot_be_read(process, broken):
 
 
 def test_once_the_grant_was_seen_to_be_for_another_a_broken_file_stops_only_that_one(process):
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
     assert _run_signed("write", signer=other.signer) == ["q3"]
     process.path.write_text("{")
     assert _run_signed("write", signer=other.signer) == ["q3"]
@@ -430,7 +430,7 @@ def test_the_refusal_says_what_to_write_when_a_tool_does_not_name_its_resource(
 def test_the_owners_word_to_a_governor_is_not_under_a_grant(process):
     from vouch.profiles.governor import inputs
 
-    governor, peer = "did:web:gov.example", Agent(persist=False).did
+    governor, peer = "did:web:gov.example", AgentIdentity(persist=False).did
     given = inputs.peer_grant(
         process.me.signer,
         peer_did=peer,
@@ -443,7 +443,7 @@ def test_the_owners_word_to_a_governor_is_not_under_a_grant(process):
 
 
 def test_the_agent_the_grant_names_uses_it_whoever_the_process_is(process):
-    named = Agent(persist=False)
+    named = AgentIdentity(persist=False)
     process.hand(to=named.did)
     _run_signed("read", signer=named.signer)
     assert len(_links(current_credential())) == 1
@@ -452,7 +452,7 @@ def test_the_agent_the_grant_names_uses_it_whoever_the_process_is(process):
 def test_with_no_identity_of_its_own_every_signer_uses_it(process):
     process.env.delenv("VOUCH_KEY")
     reset_default_signer()
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
     assert process.me.did in _refused(_run_signed, "read", signer=other.signer)
     assert _run_signed("read", signer=process.me.signer) == ["q3"]
 
@@ -461,7 +461,7 @@ def test_vouch_did_says_which_agent_the_process_is(process):
     process.env.delenv("VOUCH_KEY")
     process.env.setenv("VOUCH_DID", process.me.did)
     reset_default_signer()
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
     assert _run_signed("write", signer=other.signer) == ["q3"]
     process.env.setenv("VOUCH_DID", other.did)
     assert process.me.did in _refused(_run_signed, "read", signer=other.signer)
@@ -477,7 +477,7 @@ def test_a_did_web_written_two_ways_is_one_agent(process):
     _refused(_run_signed, "write", signer=signer)
 
 
-# -- Agent, sign_intent and delegate --------------------------------------------------
+# -- AgentIdentity, sign_intent and delegate --------------------------------------------------
 
 
 def test_agent_and_sign_intent_sign_under_it(process):
@@ -495,14 +495,14 @@ def test_agent_and_sign_intent_sign_under_it(process):
 
 @pytest.mark.parametrize("how", ["agent", "function"])
 def test_what_is_handed_on_is_a_chain_its_delegatee_can_use(process, how):
-    helper = Agent(persist=False)
+    helper = AgentIdentity(persist=False)
     delegate = process.me.delegate if how == "agent" else vouch.delegate
     given = {"action": "read", "target": "files", "resource": "reports/q3"}
     chain = delegate(to=helper.did, **given)
     assert [g["issuer"] for g in chain] == [process.owner.did, process.me.did]
     process.env.delenv("VOUCH_GRANT")
     credential = helper.sign(parent_credential=chain, **given)
-    assert vouch.verify(credential, trusted_roots=[process.owner.did])[0]
+    assert vouch.verify(credential, trusted_root=[process.owner.did])[0]
     process.env.setenv("VOUCH_GRANT", str(process.path))
     with pytest.raises(ValueError, match="VOUCH_GRANT names"):
         delegate(to=helper.did, **{**given, "resource": "payroll"})
@@ -510,8 +510,7 @@ def test_what_is_handed_on_is_a_chain_its_delegatee_can_use(process, how):
         delegate(**given)
     # Given in code, the caller holds the grant above it: the grant alone, as before.
     held = json.loads(process.path.read_text())
-    name = "parent_credential" if how == "agent" else "parent"
-    assert isinstance(delegate(to=helper.did, **{name: held}, **given), dict)
+    assert isinstance(delegate(to=helper.did, parent_credential=held, **given), dict)
 
 
 def test_a_langgraph_node_record_is_not_a_call_under_the_grant(process):
@@ -615,7 +614,7 @@ def test_the_parent_option_comes_first(process, capsys, tmp_path):
 
 
 def test_vouch_delegate_prints_the_whole_chain(process, capsys):
-    helper = Agent(persist=False)
+    helper = AgentIdentity(persist=False)
     given = ["delegate", "--to", helper.did, "--action", "read", "--target", "files"]
     code, out, err = _run_cli(capsys, *given, "--resource", "reports/q3")
     assert code == 0, err
@@ -632,7 +631,7 @@ def test_vouch_delegate_prints_the_whole_chain(process, capsys):
 
 
 def test_another_key_on_the_command_line_does_not_use_it(process, capsys, tmp_path):
-    other = Agent(persist=False, allow_key_export=True)
+    other = AgentIdentity(persist=False, allow_key_export=True)
     key = tmp_path / "other.jwk"
     key.write_text(other.private_key_jwk)
     os.chmod(key, 0o600)
@@ -649,7 +648,7 @@ def server(process, tmp_path):
     pytest.importorskip("mcp", reason="the MCP signer needs the MCP SDK")
     from vouch.servers import mcp_signer
 
-    helper = Agent(persist=False)
+    helper = AgentIdentity(persist=False)
     process.helper = helper
     allow = [{"action": a, "target": "files", "resource": "**"} for a in ("read", "write")]
     records = [
@@ -750,7 +749,7 @@ def test_a_grant_cannot_write_to_the_terminal_through_its_delegatee(process, cap
     one["credentialSubject"]["intent"]["delegatee"] = name
     process.path.write_text(json.dumps(grant))
     unnamed = "is for a DID with unusual characters"
-    other = Agent(persist=False)
+    other = AgentIdentity(persist=False)
     shown = [process.me.did, other.did, str(process.path)]
     with pytest.raises(_operator_grant.OperatorGrantError, match=unnamed) as said:
         _operator_grant.grant_at_start(str(process.path), process.me.did)

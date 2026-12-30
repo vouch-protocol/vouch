@@ -32,13 +32,13 @@ public enum LiveCosign {
     }
 
     private static func rules(_ request: [String: Any]) throws -> [String: Any] {
-        try rulesText(try VouchAgent.jsonText(request))
+        try rulesText(try AgentIdentity.jsonText(request))
     }
 
     private static func rulesText(_ text: String) throws -> [String: Any] {
         let answer = try VouchCore.authorityStateRules(requestJson: text)
         guard let object = try JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [String: Any] else {
-            throw CoreError.Core(message: "the core gave no answer")
+            throw VouchError.Core(message: "the core gave no answer")
         }
         return object
     }
@@ -56,24 +56,24 @@ public enum LiveCosign {
     ) throws -> String {
         var request: [String: Any] = [
             "fn": "liveCosignPrepare", "authority": authority, "authorityEpoch": epoch,
-            "status": status, "created": VouchAgent.iso(created),
+            "status": status, "created": AgentIdentity.iso(created),
         ]
         if let nonce = nonce { request["nonce"] = nonce }
         let prepared = try rules(request)
         guard let cosign = prepared["cosign"],
               let input = (prepared["signingInput"] as? String).flatMap({ Data(base64Encoded: $0) })
-        else { throw CoreError.Core(message: "the core gave nothing to sign") }
+        else { throw VouchError.Core(message: "the core gave nothing to sign") }
         let signature: Data
         do {
             signature = try sign(input)
         } catch {
-            throw CoreError.Core(message: "the signing function did not sign")
+            throw VouchError.Core(message: "the signing function did not sign")
         }
         let attached = try rules([
             "fn": "liveCosignAttach", "cosign": cosign, "signature": signature.base64EncodedString(),
         ])
-        guard let made = attached["cosign"] else { throw CoreError.Core(message: "nothing was signed") }
-        return try VouchAgent.jsonText(made)
+        guard let made = attached["cosign"] else { throw VouchError.Core(message: "nothing was signed") }
+        return try AgentIdentity.jsonText(made)
     }
 
     /// Check a live co-sign (JSON text) against the group's 32-byte Ed25519
@@ -89,7 +89,7 @@ public enum LiveCosign {
         // value, so nothing after it can join the request.
         guard (try? JSONSerialization.jsonObject(
             with: Data(cosignJson.utf8), options: [.fragmentsAllowed])) != nil,
-            let rest = try? VouchAgent.jsonText([
+            let rest = try? AgentIdentity.jsonText([
                 "fn": "verifyLiveCosign",
                 "groupPublicKey": groupPublicKey.base64EncodedString(),
                 "expectedNonce": expectedNonce, "maxAgeSeconds": maxAgeSeconds, "now": micro(now),
@@ -109,7 +109,7 @@ public enum LiveCosign {
         let micros = Int64((date.timeIntervalSince1970 * 1_000_000).rounded(.down))
         let seconds = Int64((Double(micros) / 1_000_000).rounded(.down))
         let fraction = micros - seconds * 1_000_000
-        let whole = VouchAgent.iso(Date(timeIntervalSince1970: TimeInterval(seconds)))
+        let whole = AgentIdentity.iso(Date(timeIntervalSince1970: TimeInterval(seconds)))
         return String(whole.dropLast()) + "." + String(format: "%06lld", fraction) + "Z"
     }
 }

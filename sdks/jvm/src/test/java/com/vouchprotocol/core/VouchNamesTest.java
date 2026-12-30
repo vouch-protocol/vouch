@@ -27,8 +27,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The names every Vouch Protocol SDK shares. The list is
- * test-vectors/names/names.json. The earlier names keep working and give the
- * same answer.
+ * test-vectors/names/names.json.
  */
 class VouchNamesTest {
 
@@ -100,13 +99,6 @@ class VouchNamesTest {
                     default:
                         fail("names.json has a kind this test does not know: " + kind);
                 }
-                String old = (String) entry.get("old");
-                if (old != null) {
-                    int note = old.indexOf(" (");
-                    for (String earlier : (note >= 0 ? old.substring(0, note) : old).split(",")) {
-                        assertFalse(calls(of, earlier.trim()).isEmpty(), "the earlier name " + of + "." + earlier.trim() + " still exists");
-                    }
-                }
                 listed++;
             }
         }
@@ -114,22 +106,13 @@ class VouchNamesTest {
 
         // The shared shape: verifyWithKeys(credential, options).
         assertNotNull(Vouch.class.getMethod("verifyWithKeys", String.class, VerifyOptions.class));
-        // The earlier positional forms are still there, in their order.
-        assertNotNull(Vouch.class.getMethod("verifyWithKeys", String.class, String.class, String.class, String.class,
-                long.class, String.class, boolean.class));
-        assertNotNull(Vouch.class.getMethod("verifyWithKeys", String.class, String.class, String.class, String.class,
-                String.class, long.class, String.class, boolean.class));
         // trustedRoot takes one DID, a list of DIDs, or a map from DID to key.
         assertNotNull(VerifyOptions.class.getMethod("trustedRoot", String.class));
         assertNotNull(VerifyOptions.class.getMethod("trustedRoot", java.util.Collection.class));
         assertNotNull(VerifyOptions.class.getMethod("trustedRoot", Map.class));
-        // The two spellings are on different overloads: the call that takes the
-        // options takes nothing else beside the credential.
-        for (Method m : calls("Vouch", "verifyWithKeys")) {
-            if (Arrays.asList(m.getParameterTypes()).contains(VerifyOptions.class)) {
-                assertEquals(2, m.getParameterCount());
-            }
-        }
+        // One shape: the call takes the options and nothing else beside the
+        // credential.
+        assertEquals(1, calls("Vouch", "verifyWithKeys").size());
         // The fleet check takes its trusted root by position, so it has no entry.
         for (Object r : rows) {
             if (Double.valueOf(2).equals(map(r).get("row"))) {
@@ -190,10 +173,10 @@ class VouchNamesTest {
             ChainCase one = new ChainCase();
             one.name = (String) c.get("name");
             one.credential = Json.write(c.get("credential"));
-            one.key = VouchAgent.publicKeyForIssuer((String) map(c.get("credential")).get("issuer"));
+            one.key = AgentIdentity.publicKeyForIssuer((String) map(c.get("credential")).get("issuer"));
             assertNotNull(one.key, one.name);
             one.now = (String) c.get("now");
-            for (Object root : list(c.get("trustedRoots"))) {
+            for (Object root : list(c.get("trustedRoot"))) {
                 one.roots.add((String) root);
             }
             one.expected = c.get("expected") == null;
@@ -221,7 +204,7 @@ class VouchNamesTest {
     }
 
     @Test
-    void optionsFormGivesTheSameAnswerAsEachEarlierCall() throws Exception {
+    void eachFormOfTheTrustedRootGivesOneAnswer() throws Exception {
         List<ChainCase> cases = chainCases();
         List<ChainCase> wider = chainCases("vector.json");
         assertTrue(cases.size() >= 30 && wider.size() >= 70);
@@ -230,38 +213,32 @@ class VouchNamesTest {
         int bad = 0;
         int single = 0;
         for (ChainCase c : cases) {
-            String rootsJson = Json.write(c.roots);
-            String withRoots = answer(() -> Vouch.verifyWithRoots(c.credential, c.key, c.now, 30, rootsJson));
-            assertEquals(withRoots, answer(() -> Vouch.verifyWithKeys(c.credential, c.key, null, c.now, 30, rootsJson, false)), c.name);
-            assertEquals(withRoots, answer(() -> Vouch.verifyWithKeys(c.credential, c.key, null, null, c.now, 30, rootsJson, false)), c.name);
-
+            String listed = answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(c.roots)));
             // A list of DIDs, as a list and as any other collection.
-            assertEquals(withRoots, answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(c.roots))), c.name);
-            assertEquals(withRoots,
+            assertEquals(listed,
                     answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(new HashSet<>(c.roots)))), c.name);
             // One DID is a list of one.
             if (c.roots.size() == 1) {
-                assertEquals(withRoots,
+                assertEquals(listed,
                         answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(c.roots.get(0)))), c.name);
                 single++;
             }
 
-            // A map from DID to key gives the answer of verifyWithRootKeys. A
-            // root that is not a did:key has no key in these vectors.
+            // A map from DID to key gives the same answer as the list of its
+            // DIDs. A root that is not a did:key has no key in these vectors.
             Map<String, String> keys = new LinkedHashMap<>();
             for (String root : c.roots) {
-                String key = VouchAgent.publicKeyForIssuer(root);
+                String key = AgentIdentity.publicKeyForIssuer(root);
                 if (key != null) {
                     keys.put(root, key);
                 }
             }
             if (keys.size() == c.roots.size()) {
-                assertEquals(answer(() -> Vouch.verifyWithRootKeys(c.credential, c.key, c.now, 30, keys)),
-                        answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(keys))), c.name);
+                assertEquals(listed, answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(keys))), c.name);
             }
 
             // A case the core refuses outright has no JSON answer.
-            boolean valid = !withRoots.startsWith("refused: ") && flag(withRoots, "valid");
+            boolean valid = !listed.startsWith("refused: ") && flag(listed, "valid");
             assertEquals(c.expected, valid, c.name);
             if (c.expected) {
                 good++;
@@ -277,12 +254,11 @@ class VouchNamesTest {
     void anEmptyListTrustsNobody() throws Exception {
         ChainCase c = acceptedChain();
         assertTrue(flag(Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(c.roots.get(0))), "valid"));
-        String refused = Vouch.verifyWithRoots(c.credential, c.key, c.now, 30, "[]");
+        String refused = Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(new ArrayList<>()));
         assertEquals("untrusted_principal", Json.parseObject(refused).get("chainReason"));
         assertFalse(flag(refused, "valid"));
 
         assertEquals(refused, Vouch.verifyWithKeys(c.credential, c.options()));
-        assertEquals(refused, Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(new ArrayList<>())));
         assertEquals(refused, Vouch.verifyWithKeys(c.credential, c.options().trustedRoot((String) null)));
         assertEquals(refused, Vouch.verifyWithKeys(c.credential, c.options().trustedRoot((List<String>) null)));
         assertEquals(refused, Vouch.verifyWithKeys(c.credential, c.options().trustedRoot("did:web:someone-else.example")));
@@ -297,12 +273,10 @@ class VouchNamesTest {
         List<String> odd = new ArrayList<>();
         odd.add(null);
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(odd)));
-        // Text that is not a DID is answered as the earlier call answers it,
-        // and never accepted.
+        // Text that is not the chain's root is never accepted.
         for (String oddRoot : new String[] {"", " ", "not a did", "did:web:", "example.com"}) {
-            String earlier = answer(() -> Vouch.verifyWithRoots(c.credential, c.key, c.now, 30, Json.write(Arrays.asList(oddRoot))));
-            assertEquals(earlier, answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(oddRoot))), oddRoot);
-            assertFalse(earlier.contains("\"valid\":true"), oddRoot);
+            String result = answer(() -> Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(oddRoot)));
+            assertFalse(result.contains("\"valid\":true"), oddRoot);
         }
         // A list is copied when it is set.
         List<String> roots = new ArrayList<>(c.roots);
@@ -315,7 +289,7 @@ class VouchNamesTest {
     void aMapOfKeysCannotBeMixedWithAPostQuantumOption() throws Exception {
         ChainCase c = acceptedChain();
         Map<String, String> keys = new HashMap<>();
-        keys.put(c.roots.get(0), VouchAgent.publicKeyForIssuer(c.roots.get(0)));
+        keys.put(c.roots.get(0), AgentIdentity.publicKeyForIssuer(c.roots.get(0)));
         assertTrue(flag(Vouch.verifyWithKeys(c.credential, c.options().trustedRoot(keys)), "valid"));
 
         List<VerifyOptions> mixes = Arrays.asList(
@@ -362,7 +336,7 @@ class VouchNamesTest {
                 c.options().trustedRoot(c.roots).now("2126-01-01T00:00:00Z")), "timeValid"));
 
         // With no time given, the check runs at the current time.
-        VouchAgent agent = VouchAgent.create(null);
+        AgentIdentity agent = AgentIdentity.create(null);
         String fresh = agent.sign("read", "t", "https://x/y");
         assertTrue(flag(Vouch.verifyWithKeys(fresh, new VerifyOptions().publicKeyB64(agent.publicKeyB64())), "valid"));
         String old = agent.sign("read", "t", "https://x/y", -600);
@@ -395,12 +369,10 @@ class VouchNamesTest {
         String three = Vouch.verifyWithKeys(credential,
                 new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(slhKey).now(now));
         assertTrue(flag(three, "valid"));
-        assertEquals(Vouch.verifyWithKeys(credential, ed, ml, slhKey, now, 30, "[]", false), three);
         assertTrue(flag(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml)
                 .slhdsa128PublicKeyB64(slhKey).now(now).requirePostQuantum(true)), "valid"));
         String noSlh = Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).now(now));
         assertFalse(flag(noSlh, "proofValid"));
-        assertEquals(Vouch.verifyWithKeys(credential, ed, ml, now, 30, "[]", false), noSlh);
         assertFalse(flag(Vouch.verifyWithKeys(credential,
                 new VerifyOptions().publicKeyB64(ed).slhdsa128PublicKeyB64(slhKey).now(now)), "proofValid"));
         assertFalse(flag(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).now(now)), "proofValid"));
@@ -425,7 +397,7 @@ class VouchNamesTest {
     }
 
     @Test
-    void attachProofIsSignUnderTheSharedName() throws Exception {
+    void attachProofAddsOneSignature() throws Exception {
         Map<String, Object> pair = Json.parseObject(Vouch.generateEd25519());
         String seed = (String) pair.get("seed_b64");
         String pub = (String) pair.get("public_b64");
@@ -434,9 +406,8 @@ class VouchNamesTest {
         String unsigned = VouchCredentials.build("did:web:names.example", "read", "t", "https://x/y",
                 created, "2026-12-01T10:05:00Z", "urn:uuid:1");
 
-        // One signature, Ed25519, and the same bytes as the earlier name gives.
+        // One signature, Ed25519.
         String attached = Vouch.attachProof(unsigned, seed, vm, created);
-        assertEquals(Vouch.sign(unsigned, seed, vm, created), attached);
         assertEquals(Collections.singletonList("eddsa-jcs-2022"), suitesOf(attached));
         assertEquals(Json.parseObject(Vouch.buildProof(unsigned, seed, vm, created)).get("proofValue"),
                 map(Json.parseObject(attached).get("proof")).get("proofValue"));
@@ -453,29 +424,25 @@ class VouchNamesTest {
         assertEquals(Collections.singletonList("eddsa-jcs-2022"),
                 suitesOf(Vouch.attachProof(set, seed, "did:web:pq.example#key-1", created)));
 
-        // The same refusals under both names.
         assertThrows(Vouch.VouchException.class, () -> Vouch.attachProof(unsigned, "AAAA", vm, created));
-        assertThrows(Vouch.VouchException.class, () -> Vouch.sign(unsigned, "AAAA", vm, created));
         assertThrows(Vouch.VouchException.class, () -> Vouch.attachProof("not json", seed, vm, created));
-        assertThrows(Vouch.VouchException.class, () -> Vouch.sign("not json", seed, vm, created));
     }
 
     @Test
-    void generateSlhdsa128IsSlhdsa128GenerateUnderTheSharedName() {
+    void generateSlhdsa128MakesAWorkingKeyPair() {
         Map<String, Object> made = Json.parseObject(Vouch.generateSlhdsa128());
-        Map<String, Object> earlier = Json.parseObject(Vouch.slhdsa128Generate());
-        for (Map<String, Object> keys : Arrays.asList(made, earlier)) {
+        Map<String, Object> other = Json.parseObject(Vouch.generateSlhdsa128());
+        for (Map<String, Object> keys : Arrays.asList(made, other)) {
             assertEquals(32, Base64.getDecoder().decode((String) keys.get("publicKey")).length);
             assertEquals(64, Base64.getDecoder().decode((String) keys.get("secretKey")).length);
             assertTrue(((String) keys.get("publicKeyMultibase")).startsWith("u"));
         }
-        assertEquals(made.keySet(), earlier.keySet());
         String signed = Vouch.slhdsa128Sign("{\"secretKey\":\"" + made.get("secretKey") + "\",\"message\":\"AQID\"}");
         String signature = (String) Json.parseObject(signed).get("signature");
         assertEquals("{\"valid\":true}", Vouch.slhdsa128Verify(
                 "{\"publicKey\":\"" + made.get("publicKey") + "\",\"message\":\"AQID\",\"signature\":\"" + signature + "\"}"));
         assertEquals("{\"valid\":false}", Vouch.slhdsa128Verify(
-                "{\"publicKey\":\"" + earlier.get("publicKey") + "\",\"message\":\"AQID\",\"signature\":\"" + signature + "\"}"));
+                "{\"publicKey\":\"" + other.get("publicKey") + "\",\"message\":\"AQID\",\"signature\":\"" + signature + "\"}"));
     }
 
     @Test
@@ -490,8 +457,8 @@ class VouchNamesTest {
                 credentials.add(Json.write(credential));
             }
             Map<String, String> trustedRoot = new HashMap<>();
-            for (String did : map(c.get("trustedRoots")).keySet()) {
-                trustedRoot.put(did, VouchAgent.publicKeyForIssuer(did));
+            for (String did : map(c.get("trustedRoot")).keySet()) {
+                trustedRoot.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
             assertTrue(VouchFleet.verifyDelegatedChain(credentials, trustedRoot).ok);
             // An empty map trusts nobody.
@@ -499,7 +466,7 @@ class VouchNamesTest {
             // The right DID under another key is refused.
             String did = trustedRoot.keySet().iterator().next();
             Map<String, String> wrongKey = new HashMap<>();
-            wrongKey.put(did, VouchAgent.create(null).publicKeyB64());
+            wrongKey.put(did, AgentIdentity.create(null).publicKeyB64());
             assertFalse(VouchFleet.verifyDelegatedChain(credentials, wrongKey).ok);
             return;
         }

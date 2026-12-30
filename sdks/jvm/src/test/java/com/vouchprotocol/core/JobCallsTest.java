@@ -43,15 +43,15 @@ class JobCallsTest {
 
     @BeforeEach
     void ownVouchDir() {
-        before = VouchAgent.environmentSource;
+        before = AgentIdentity.environmentSource;
         Map<String, String> env = new HashMap<>();
         env.put("VOUCH_DIR", temp.toString());
-        VouchAgent.environmentSource = none -> env;
+        AgentIdentity.environmentSource = none -> env;
     }
 
     @AfterEach
     void backToTheRealOne() {
-        VouchAgent.environmentSource = before;
+        AgentIdentity.environmentSource = before;
     }
 
     private static final class Family {
@@ -76,7 +76,7 @@ class JobCallsTest {
         }
 
         AgentIdentity helper(String... actions) {
-            return lead.helper(List.of(actions), new VouchAgent.HelperOptions().parentCredential(card));
+            return lead.helper(List.of(actions), new AgentIdentity.HelperOptions().parentCredential(card));
         }
     }
 
@@ -246,19 +246,19 @@ class JobCallsTest {
     void aHelperCannotBeWiderThanItsGrant() {
         Family f = new Family();
         AgentIdentity helper = f.helper("crm_lookup");
-        assertThrows(VouchAgent.VouchAgentException.class, () -> helper.helper(List.of("run_tests")));
-        assertThrows(VouchAgent.VouchAgentException.class, () -> helper.helper(List.of()));
-        assertThrows(VouchAgent.VouchAgentException.class, () -> helper.helper(List.of("")));
-        RuntimeException off = assertThrows(VouchAgent.VouchAgentException.class,
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of("run_tests")));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of()));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.helper(List.of("")));
+        RuntimeException off = assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> helper.signCall("run_tests", "{}"));
         assertTrue(off.getMessage().startsWith("cannot sign 'run_tests': "), off.getMessage());
-        assertThrows(VouchAgent.VouchAgentException.class, () -> helper.signCall("send_email", "{}"));
-        assertThrows(VouchAgent.VouchAgentException.class, () -> helper.signCall("crm_lookup",
-                "{\"customer_id\":\"C1\"}", new VouchAgent.SignCallOptions().target("prod")));
-        RuntimeException none = assertThrows(VouchAgent.VouchAgentException.class,
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.signCall("send_email", "{}"));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> helper.signCall("crm_lookup",
+                "{\"customer_id\":\"C1\"}", new AgentIdentity.SignCallOptions().target("prod")));
+        RuntimeException none = assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> f.owner.signCall("crm_lookup", "{}"));
         assertTrue(none.getMessage().contains("holds no job card"), none.getMessage());
-        assertThrows(VouchAgent.VouchAgentException.class, () -> f.owner.helper(List.of("crm_lookup")));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> f.owner.helper(List.of("crm_lookup")));
     }
 
     @Test
@@ -296,13 +296,13 @@ class JobCallsTest {
         assertTrue(f.guard.checkCall(f.lead.signCall("run_tests", "{}")).allowed());
         // signCall with a card given keeps it too.
         Family g = new Family();
-        g.lead.signCall("run_tests", "{}", new VouchAgent.SignCallOptions().parentCredential(g.card));
+        g.lead.signCall("run_tests", "{}", new AgentIdentity.SignCallOptions().parentCredential(g.card));
         assertTrue(g.guard.checkCall(g.lead.signCall("run_tests", "{}")).allowed());
         // A refused call keeps nothing.
         Family h = new Family();
-        assertThrows(VouchAgent.VouchAgentException.class, () -> h.lead.signCall("send_email", "{}",
-                new VouchAgent.SignCallOptions().parentCredential(h.card)));
-        assertThrows(VouchAgent.VouchAgentException.class, () -> h.lead.signCall("run_tests", "{}"));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> h.lead.signCall("send_email", "{}",
+                new AgentIdentity.SignCallOptions().parentCredential(h.card)));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> h.lead.signCall("run_tests", "{}"));
     }
 
     @Test
@@ -310,12 +310,12 @@ class JobCallsTest {
         AgentIdentity owner = AgentIdentity.create(null);
         AgentIdentity lead = AgentIdentity.create(null);
         String grant = owner.delegate(lead.did(), "crm_lookup", "acme-dev", "crm");
-        RuntimeException e = assertThrows(VouchAgent.VouchAgentException.class, () -> lead.helper(
-                List.of("crm_lookup"), new VouchAgent.HelperOptions().parentCredential(grant)));
+        RuntimeException e = assertThrows(AgentIdentity.AgentIdentityException.class, () -> lead.helper(
+                List.of("crm_lookup"), new AgentIdentity.HelperOptions().parentCredential(grant)));
         assertEquals("this agent holds no job card: the first grant of its chain is not one. "
                 + "A helper is made under a job card (vouch job, or owner.job_card(...))", e.getMessage());
         // Nothing was kept.
-        assertThrows(VouchAgent.VouchAgentException.class, () -> lead.signCall("crm_lookup", "{}"));
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> lead.signCall("crm_lookup", "{}"));
     }
 
     @Test

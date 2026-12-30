@@ -112,7 +112,7 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 		}
 		opts = append(opts, WithRequireSuites(suites...))
 	}
-	if v, ok := r["trustedRoots"]; ok {
+	if v, ok := r["trustedRoot"]; ok {
 		list, isList := v.([]any)
 		if !isList {
 			return nil, nil, false
@@ -122,7 +122,7 @@ func apiOptions(r map[string]any) ([]VerifyOption, *spyReplayStore, bool) {
 			s, _ := x.(string)
 			roots = append(roots, s)
 		}
-		opts = append(opts, WithTrustedRoots(roots...))
+		opts = append(opts, WithTrustedRoot(roots...))
 	}
 	if v, ok := r["resolvedKeys"].(map[string]any); ok {
 		keys := map[string]ed25519.PublicKey{}
@@ -249,7 +249,7 @@ func TestVerifyDecisionVectorThroughVerifyWith(t *testing.T) {
 				t.Fatalf("reason = %q, want %q", reason, wantReason)
 			}
 			if p, _ := c.Expect["passport"].(map[string]any); p != nil {
-				if passport == nil || passport.Issuer != p["iss"] || passport.Sub != p["sub"] || passport.CredentialID != p["credentialId"] {
+				if passport == nil || passport.Issuer != p["issuer"] || passport.Sub != p["sub"] || passport.CredentialID != p["credentialId"] {
 					t.Fatalf("passport %+v, want %v", passport, p)
 				}
 			}

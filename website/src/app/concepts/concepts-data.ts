@@ -503,8 +503,8 @@ Each server keeps its own short list, on its own machine:
 
 - **On your laptop:** \`vouch trust acme.com\` saves it in \`~/.vouch/policy.json\`. Only the \`vouch\` command reads this file.
 - **In a service:** the \`trust\` section of the service's own \`vouch-policy.json\`.
-- **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`, which still works). With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
-- **In another language** (new in the next release): the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of shared names](/help/#shared-names) has them all.
+- **In code:** you hand the list to \`vouch.verify\` with \`trusted_root=\`. With no list, it accepts a did:web whose domain publishes the key, and refuses a did:key nobody named. With an empty list, it trusts no one.
+- **In another language** (new in the next release): the same word, in that language's spelling. \`trustedRoot\` in TypeScript, Java and Swift, \`WithTrustedRoot\` in Go, \`trusted_root\` in C++ and \`TrustedRoot\` in .NET. Every SDK uses one name for one thing. The [list of names](/help/#shared-names) has them all.
 
 Nobody else can add to your list.
 
@@ -706,19 +706,19 @@ Save this as \`grant.py\` and run \`python grant.py\`. It needs only \`pip insta
 
 \`\`\`python
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 
-owner = Agent(persist=False)   # the one who may do the work
-helper = Agent(persist=False)  # the one it hands part of it to
+owner = AgentIdentity(persist=False)   # the one who may do the work
+helper = AgentIdentity(persist=False)  # the one it hands part of it to
 
 grant = owner.delegate(action="read", target="crm", resource="customers/42", to=helper.did)
 
 call = helper.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-result = vouch.verify(call, trusted_roots=[owner.did])
+result = vouch.verify(call, trusted_root=[owner.did])
 print("helper reads 42:", result.valid)
 
-someone_else = Agent(persist=False)
-print("a verifier that trusts someone else:", vouch.verify(call, trusted_roots=[someone_else.did]).reason)
+someone_else = AgentIdentity(persist=False)
+print("a verifier that trusts someone else:", vouch.verify(call, trusted_root=[someone_else.did]).reason)
 
 for action, resource in [("read", "customers/7"), ("delete", "customers/42")]:
     try:
@@ -823,17 +823,17 @@ Save this as \`copies.py\` and run \`python copies.py\`. It needs only \`pip ins
 import json
 
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.delegation.replica import issue_replica_identity
 
-agent = Agent(persist=False)  # the agent you run three copies of
+agent = AgentIdentity(persist=False)  # the agent you run three copies of
 copies = [issue_replica_identity(agent, action="read", target="crm", resource="customers") for _ in range(3)]
 
 
 def read(n, revoked=None):
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    result = vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    result = vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
     return "allowed" if result.valid else f"refused: {result.reason}"
 
 
@@ -846,7 +846,7 @@ try:
 except ValueError as no:
     print("copy 1 deletes:", str(no).split(". ")[0])
 
-helper = Agent(persist=False)
+helper = AgentIdentity(persist=False)
 try:
     copy.sign(intent={"action": "read", "target": "crm", "resource": "customers", "delegatee": helper.did}, parent_credential=grant)
 except ValueError as no:
@@ -1184,11 +1184,11 @@ One identity plays both the owner and the agent here, to keep it short. Save thi
 \`\`\`python
 import subprocess
 
-from vouch import Agent, Call, Guard
+from vouch import AgentIdentity, Call, Guard
 from vouch.keys.store import EncryptedFileKeyStore
 
 me = subprocess.run(["vouch", "whoami"], capture_output=True, text=True).stdout.strip()
-agent = Agent.from_store(me, EncryptedFileKeyStore())  # the identity vouch init saved
+agent = AgentIdentity.from_store(me, EncryptedFileKeyStore())  # the identity vouch init saved
 guard = Guard("vouch-policy.json")  # the server, as it starts
 credential = agent.sign(action="pay", target="bank", resource="accounts/7")
 decision = guard.check(credential, Call(action="pay", resource="accounts/7"))
@@ -1277,7 +1277,7 @@ With several identities saved, name one: \`AgentIdentity.load(did=...)\`, or set
 
 Go, Rust, C++, .NET, Java and Swift open the same identity, with the same settings (new in the next release). In Go it is \`signer.LoadAgentIdentity(signer.Config{UseSaved: true})\`.
 
-\`AgentIdentity\` is the new name for \`Agent\` (new in 4.5.0; on 4.4.1 use \`Agent\`). Both names are one class, so older code keeps working. The new name says what it does: it holds an identity and signs.
+\`AgentIdentity\` holds an identity and signs with it.
 
 ## A key that lives somewhere else
 
@@ -1449,10 +1449,10 @@ These are the guard's answers. They run only on the tiers of the policy that ask
 Save this as \`heartbeat.py\` and run \`python heartbeat.py\`. It needs only \`pip install vouch-protocol\`, release 4.5.0 or later.
 
 \`\`\`python
-from vouch import Agent, Call, Guard, Vitals
+from vouch import AgentIdentity, Call, Guard, Vitals
 
-agent = Agent(persist=False)
-vitals = Vitals(Agent(persist=False))  # the vitals service has an identity of its own
+agent = AgentIdentity(persist=False)
+vitals = Vitals(AgentIdentity(persist=False))  # the vitals service has an identity of its own
 
 # The agent sends one heartbeat. The vitals service answers with a live pass.
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
@@ -1869,11 +1869,11 @@ pip install vouch-protocol
 \`\`\`
 
 \`\`\`python
-from vouch import Agent, Guard, Policy
+from vouch import AgentIdentity, Guard, Policy
 from vouch.exceptions import Refused
 from vouch.guard import require
 
-agent = Agent(persist=False)  # the agent: a DID and its private key
+agent = AgentIdentity(persist=False)  # the agent: a DID and its private key
 
 guard = Guard(Policy.from_dict({  # the policy, written by the owner
     "version": 1,
@@ -1903,7 +1903,7 @@ def attempt(label, tool, account, credential):
 ticket = agent.sign(action="pay", target="bank", resource="accounts/7")
 attempt("1. pay 7, signed", pay, "7", ticket)
 attempt("2. no signature", pay, "7", None)
-stranger = Agent(persist=False)
+stranger = AgentIdentity(persist=False)
 attempt("3. a stranger signs", pay, "7", stranger.sign(action="pay", target="bank", resource="accounts/7"))
 attempt("4. signed for 7, sent for 8", pay, "8", agent.sign(action="pay", target="bank", resource="accounts/7"))
 attempt("5. close, not in the rules", close, "7", agent.sign(action="close", target="bank", resource="accounts/7"))
@@ -2049,9 +2049,9 @@ import json
 import subprocess
 import sys
 
-from vouch import Agent
+from vouch import AgentIdentity
 
-owner = Agent(persist=False)  # the server's owner, for this example
+owner = AgentIdentity(persist=False)  # the server's owner, for this example
 you = sys.argv[1]  # your DID, from vouch whoami
 grant = owner.delegate(action="read_customer", target="customers", resource="customers/42", to=you)
 json.dump(grant, open("grant.json", "w"))
@@ -2526,8 +2526,8 @@ The cost is size: SLH-DSA adds about 10.5 KB to a credential.
 
 ## Turning it on
 
-- **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`).
-- **TypeScript:** \`signer.signPostQuantum(...)\` (new in the next release; on 5.4.1 use \`signHybrid\`).
+- **Python:** \`signer.sign_post_quantum(...)\` in place of \`sign\`.
+- **TypeScript:** \`signer.signPostQuantum(...)\`.
 - **A new setup:** \`vouch onboard --post-quantum\`.
 - **From an identity in code:** \`agent.sign_post_quantum(action=..., target=..., resource=...)\` (new in 4.5.0). An identity with no post-quantum key gets one with \`agent.add_post_quantum_key()\`, and keeps the same DID. \`agent.add_post_quantum_key("slhdsa128-jcs-2024")\` adds the SLH-DSA key too.
 

@@ -12,7 +12,7 @@ before the tool runs:
   ``MCPServerStreamableHTTP``), so the calls the agent makes to an MCP
   server's tools are signed too.
 
-Under a grant (``parent=``) every call is signed as a link of the grant's
+Under a grant (``parent_credential=``) every call is signed as a link of the grant's
 chain. A call outside the grant, over its ``maxSpend``, under an expired
 grant, or with no identity to sign it does not run: the model gets the
 refusal as the tool's answer and the run goes on. Pass
@@ -100,7 +100,7 @@ def sign_toolset(
     toolset: AbstractToolset[Any],
     *,
     signer: Optional[Signer] = None,
-    parent: Optional[ParentCredential] = None,
+    parent_credential: Optional[ParentCredential] = None,
     action: Optional[ActionField] = None,
     target: Optional[IntentField] = None,
     resource: Optional[IntentField] = None,
@@ -130,7 +130,7 @@ def sign_toolset(
     signing = CallSigner(
         _FRAMEWORK,
         signer=signer,
-        parent=parent,
+        parent_credential=parent_credential,
         action=action,
         target=target,
         resource=resource,
@@ -158,7 +158,7 @@ def sign_tools(tools: Sequence[Any], **options: Any) -> VouchToolset:
 
     Example::
 
-        agent = Agent(model, toolsets=[sign_tools([read_day], parent=grant,
+        agent = Agent(model, toolsets=[sign_tools([read_day], parent_credential=grant,
                                                   resource="calendar:{user}/{day}")])
     """
     return sign_toolset(FunctionToolset(list(tools)), **options)

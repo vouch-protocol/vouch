@@ -139,12 +139,12 @@ final class PacingCall {
     }
 
     /** The unsigned credential the rule made, signed by {@code signer}. */
-    String signed(VouchAgent signer, Instant now) {
+    String signed(AgentIdentity signer, Instant now) {
         return Pacing.sign(signer, one("credential"), now);
     }
 
     /** The whole answer, with its member {@code unsigned} signed by {@code signer}. */
-    String signedMember(VouchAgent signer, Instant now, String unsigned, boolean mayBeNull, String... members) {
+    String signedMember(AgentIdentity signer, Instant now, String unsigned, boolean mayBeNull, String... members) {
         Map<String, Object> answer = new LinkedHashMap<>(checked(answer(), members));
         Object credential = answer.get(unsigned);
         if (credential != null) {

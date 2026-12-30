@@ -100,7 +100,7 @@ namespace name64 { using vouch::pacing::register_concern; }
 namespace name65 { using vouch::parse_protocol_time; }
 namespace name66 { using vouch::recovery_split_identity; }
 namespace name67 { using vouch::reputation::ReputationEngine; }
-namespace name68 { using vouch::robotics::mint_identity; }
+namespace name68 { using vouch::robotics::mint_robot_identity; }
 namespace name69 { using vouch::root_of_trust::verify_identity_chain; }
 namespace name70 { using vouch::safe_fetch_json; }
 namespace name71 { using vouch::sign_dual; }

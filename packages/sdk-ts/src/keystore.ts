@@ -121,7 +121,7 @@ export interface KeyStore {
   /**
    * Load a previously saved identity by DID. When the store holds none for
    * `did`, this should throw IdentityNotFoundError, so a caller can tell a
-   * missing identity from one that cannot be read. (`Agent.create` asks a
+   * missing identity from one that cannot be read. (`AgentIdentity.create` asks a
    * store of its own kind for its `list()` first, so a store that throws
    * another error for a missing identity still works there.)
    */

@@ -62,10 +62,14 @@ def _did_key_keys(n: int) -> Dict[str, Any]:
     }
 
 
-def _signer(keys: Dict[str, Any]) -> Any:
-    from vouch.agent import Agent
+def _identity(keys: Dict[str, Any]) -> Any:
+    from vouch.agent import AgentIdentity
 
-    return Agent.from_keypair(files.pair_of(keys)).signer
+    return AgentIdentity.from_keypair(files.pair_of(keys))
+
+
+def _signer(keys: Dict[str, Any]) -> Any:
+    return _identity(keys).signer
 
 
 PARENT = _did_key_keys(11)
@@ -123,7 +127,7 @@ def issue(
                 action=action,
                 target=target,
                 resource=resource,
-                replica=_signer(replica),
+                replica=_identity(replica),
                 valid_seconds=valid_seconds,
                 credential_status=credential_status,
             )
@@ -157,15 +161,31 @@ def build() -> Dict[str, Any]:
 
     under = {"parentCredential": grant}
     acts = [
-        act("replica-acts", REPLICA, dict(under, action="read", target="crm", resource="customers/7")),
-        act("wider-resource", REPLICA, dict(under, action="read", target="crm", resource="salaries/7")),
-        act("other-action", REPLICA, dict(under, action="delete", target="crm", resource="customers/7")),
+        act(
+            "replica-acts",
+            REPLICA,
+            dict(under, action="read", target="crm", resource="customers/7"),
+        ),
+        act(
+            "wider-resource",
+            REPLICA,
+            dict(under, action="read", target="crm", resource="salaries/7"),
+        ),
+        act(
+            "other-action",
+            REPLICA,
+            dict(under, action="delete", target="crm", resource="customers/7"),
+        ),
         act(
             "replica-delegates",
             REPLICA,
             dict(under, action="read", target="crm", resource="customers", delegatee=OTHER["did"]),
         ),
-        act("not-the-replica", OTHER, dict(under, action="read", target="crm", resource="customers/7")),
+        act(
+            "not-the-replica",
+            OTHER,
+            dict(under, action="read", target="crm", resource="customers/7"),
+        ),
     ]
     assert "credential" in acts[0]["expect"], acts[0]
     for refused in acts[1:]:

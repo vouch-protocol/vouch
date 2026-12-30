@@ -156,29 +156,6 @@ int main() {
          }},
         {"type|vouch|VouchError", [] { return threw([] { vouch::canonicalize("{"); }); }},
     };
-    // The earlier names keep working.
-    std::map<std::string, std::function<bool()>> earlier = {
-        {"verify_with_keys",
-         [] {
-           std::string (*old)(const std::string&, const std::string&, const std::string&, const std::string&, int64_t,
-                              const std::string&, bool, const std::string&) = &vouch::verify_with_keys;
-           return old != nullptr;
-         }},
-        {"verify_with_roots",
-         [] {
-           std::string (*old)(const std::string&, const std::string&, const std::string&, int64_t,
-                              const std::string&) = &vouch::verify_with_roots;
-           return old != nullptr;
-         }},
-        {"verify_with_root_keys",
-         [] {
-           std::string (*old)(const std::string&, const std::string&, const std::string&, int64_t,
-                              const std::string&) = &vouch::verify_with_root_keys;
-           return old != nullptr;
-         }},
-        {"slhdsa128_generate", [] { return !vouch::slhdsa128_generate().empty(); }},
-    };
-
     std::set<std::string> listed;
     size_t rows = 0;
     for (const std::string& row : elements(member(doc, "linked"))) {
@@ -191,17 +168,6 @@ int main() {
         listed.insert(key);
         auto found = known.find(key);
         check(found != known.end() && found->second(), "names.json: " + key);
-        std::string old = text_of(entry, "old");
-        const size_t note = old.find(" (");
-        if (note != std::string::npos) old = old.substr(0, note);
-        std::stringstream names(old);
-        std::string one;
-        while (std::getline(names, one, ',')) {
-          while (!one.empty() && one.front() == ' ') one.erase(0, 1);
-          if (one.empty()) continue;
-          auto before = earlier.find(one);
-          check(before != earlier.end() && before->second(), "names.json: the earlier name " + one + " still works");
-        }
       }
     }
     check(rows >= 19, "names.json holds the linked rows");
@@ -230,8 +196,8 @@ int main() {
     check(defaults["requirePostQuantum"] == "false" && !fresh.require_post_quantum, "require_post_quantum defaults to false");
   }
 
-  // The options form gives the same answer as each earlier call, on the shared
-  // chain vectors: good chains and refused ones.
+  // verify_with_keys on the shared chain vectors: good chains and refused ones,
+  // with the trusted root as a list, one DID or a map of keys.
   {
     const std::string doc = slurp(kVectors + "delegation-chain/flat.json");
     std::vector<std::string> cases = elements(member(doc, "cases"));
@@ -244,7 +210,7 @@ int main() {
       const std::string name = text_of(c, "name");
       const std::string credential = member(c, "credential");
       const std::string now = text_of(c, "now");
-      const std::string roots_json = member(c, "trustedRoots");
+      const std::string roots_json = member(c, "trustedRoot");
       const std::string key = vouch::detail::public_b64_for_did_key(text_of(credential, "issuer"));
       if (key.empty()) continue;
       std::vector<std::string> roots;
@@ -254,26 +220,21 @@ int main() {
         root_keys[unquote(raw)] = vouch::detail::public_b64_for_did_key(unquote(raw));
       }
 
-      const std::string with_roots = answer([&] { return vouch::verify_with_roots(credential, key, now, 30, roots_json); });
-      const std::string positional =
-          answer([&] { return vouch::verify_with_keys(credential, key, "", now, 30, roots_json, false); });
       vouch::VerifyOptions o;
       o.public_key_b64 = key;
       o.now = now;
       o.trusted_root = roots;
       const std::string with_options = answer([&] { return vouch::verify_with_keys(credential, o); });
-      bool agree = with_options == with_roots && with_options == positional;
+      bool agree = true;
 
-      // A map from DID to key gives the same answer as verify_with_root_keys.
+      // A map from DID to key gives the same answer as the list of its DIDs.
       // A root that is not a did:key has no key in these vectors.
       bool every_root_has_a_key = true;
       for (const auto& entry : root_keys) every_root_has_a_key = every_root_has_a_key && !entry.second.empty();
       if (every_root_has_a_key) {
         vouch::VerifyOptions m = o;
         m.trusted_root = root_keys;
-        agree = agree && answer([&] { return vouch::verify_with_keys(credential, m); }) == answer([&] {
-                  return vouch::verify_with_root_keys(credential, key, now, 30, m.trusted_root.keys_json());
-                });
+        agree = agree && answer([&] { return vouch::verify_with_keys(credential, m); }) == with_options;
       }
 
       // One DID gives the same answer as a list of one.
@@ -283,7 +244,7 @@ int main() {
         agree = agree && answer([&] { return vouch::verify_with_keys(credential, single); }) == with_options;
         one_did++;
       }
-      if (!agree) check(false, "the options form and the earlier calls agree: " + name);
+      if (!agree) check(false, "a list, one DID and a map agree: " + name);
       if (agree) same++;
 
       // A case the core refuses outright has no JSON answer.
@@ -302,7 +263,7 @@ int main() {
         bad++;
       }
     }
-    check(same == cases.size(), "every shared case gives one answer under both spellings");
+    check(same == cases.size(), "every shared case gives one answer for each form of the trusted root");
     check(good >= 10 && bad >= 60, "the shared cases hold accepted and refused chains");
     check(one_did >= 5, "one DID was checked against a list of one");
 
@@ -318,8 +279,6 @@ int main() {
     const std::string refused = vouch::verify_with_keys(good_credential, nobody);
     check(member(refused, "valid") == "false" && text_of(refused, "chainReason") == "untrusted_principal",
           "an empty list trusts nobody");
-    check(refused == vouch::verify_with_roots(good_credential, good_key, good_now, 30, "[]"),
-          "an empty list answers as the earlier call does");
     vouch::VerifyOptions unset;
     unset.public_key_b64 = good_key;
     unset.now = good_now;
@@ -334,16 +293,12 @@ int main() {
     vouch::VerifyOptions null_root = o;
     null_root.trusted_root = static_cast<const char*>(nullptr);
     check(vouch::verify_with_keys(good_credential, null_root) == refused, "a missing DID trusts nobody");
-    // Text that is not a DID is answered as the earlier call answers it, and
-    // never accepted.
+    // Text that is not the chain's root is never accepted.
     for (const char* odd : {"", " ", "not a did", "did:web:", "example.com"}) {
       vouch::VerifyOptions odd_root = o;
       odd_root.trusted_root = odd;
       const std::string with_options = answer([&] { return vouch::verify_with_keys(good_credential, odd_root); });
-      const std::string earlier = answer([&] {
-        return vouch::verify_with_roots(good_credential, good_key, good_now, 30, "[\"" + std::string(odd) + "\"]");
-      });
-      check(with_options == earlier && with_options.find("\"valid\":true") == std::string::npos,
+      check(with_options.find("\"valid\":true") == std::string::npos,
             std::string("a root that is not the chain's is never accepted: [") + odd + "]");
     }
 
@@ -371,7 +326,7 @@ int main() {
     check(threw([&] { vouch::verify_with_keys(good_credential, keyless); }, "public_key_b64 is required"),
           "the public key is required");
     vouch::VerifyOptions wrong_key = o;
-    wrong_key.public_key_b64 = vouch::Agent::create().public_key_b64();
+    wrong_key.public_key_b64 = vouch::AgentIdentity::create().public_key_b64();
     check(member(vouch::verify_with_keys(good_credential, wrong_key), "proofValid") == "false", "another key is refused");
     std::string changed = good_credential;
     const size_t at = changed.find("calendar");
@@ -414,14 +369,12 @@ int main() {
 
   // now defaults to the current time.
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     const std::string credential = agent.sign("read", "t", "https://x/y");
     vouch::VerifyOptions o;
     o.public_key_b64 = agent.public_key_b64();
     const std::string answer = vouch::verify_with_keys(credential, o);
     check(member(answer, "valid") == "true", "a fresh credential verifies with only the key given");
-    check(answer == vouch::verify_with_keys(credential, agent.public_key_b64(), "", vouch::detail::iso_now(), 30, "[]", false),
-          "the same answer as the earlier call at the current time");
   }
 
   // The three signatures, by name: Ed25519, ML-DSA-44 and SLH-DSA.
@@ -446,14 +399,10 @@ int main() {
     o.now = now;
     const std::string three = vouch::verify_with_keys(credential, o);
     check(member(three, "valid") == "true", "all three signatures verify with their keys");
-    check(three == vouch::verify_with_keys(credential, ed, ml, now, 30, "[]", false, slh_key),
-          "the same answer as the earlier call with three keys");
     vouch::VerifyOptions no_slh = o;
     no_slh.slhdsa128_public_key_b64.clear();
     check(member(vouch::verify_with_keys(credential, no_slh), "proofValid") == "false",
           "an SLH-DSA signature with no key to check it is refused");
-    check(vouch::verify_with_keys(credential, no_slh) == vouch::verify_with_keys(credential, ed, ml, now, 30, "[]", false),
-          "the same answer as the earlier call without the SLH-DSA key");
     vouch::VerifyOptions no_ml = o;
     no_ml.mldsa44_public_key_b64.clear();
     check(member(vouch::verify_with_keys(credential, no_ml), "proofValid") == "false",
@@ -467,14 +416,14 @@ int main() {
           "require_post_quantum accepts a credential that has post-quantum signatures");
 
     // attach_proof makes one signature, Ed25519, whatever keys exist.
-    vouch::Agent agent = vouch::Agent::create("names.example");
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create("names.example");
     const std::string unsigned_credential = vouch::build_credential(
         "did:web:names.example", "read", "t", "https://x/y", "2026-12-01T10:00:00Z", "2026-12-01T10:05:00Z", "urn:uuid:1");
     const std::string keys = vouch::generate_slhdsa128();
     check(text_of(keys, "publicKey").size() == 44 && text_of(keys, "secretKey").size() == 88 &&
               text_of(keys, "publicKeyMultibase").rfind("u", 0) == 0,
           "generate_slhdsa128 makes a 32-byte public key and a 64-byte secret key");
-    const std::string old_keys = vouch::slhdsa128_generate();
+    const std::string other_keys = vouch::generate_slhdsa128();
     const std::string signature = text_of(
         vouch::slhdsa128_sign("{\"secretKey\":\"" + text_of(keys, "secretKey") + "\",\"message\":\"aGVsbG8=\"}"), "signature");
     auto slh_verify = [&](const std::string& public_key) {
@@ -482,7 +431,7 @@ int main() {
                                      signature + "\"}");
     };
     check(slh_verify(text_of(keys, "publicKey")) == "{\"valid\":true}", "a key pair from generate_slhdsa128 signs and verifies");
-    check(slh_verify(text_of(old_keys, "publicKey")) == "{\"valid\":false}", "another SLH-DSA key refuses that signature");
+    check(slh_verify(text_of(other_keys, "publicKey")) == "{\"valid\":false}", "another SLH-DSA key refuses that signature");
 
     // The seed behind an identity is not readable, so sign with fresh keys.
     char* err = nullptr;

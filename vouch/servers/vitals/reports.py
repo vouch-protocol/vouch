@@ -73,7 +73,7 @@ def _recheck(
     ``digest``, else None."""
     from vouch.guard import Call, Guard
     from vouch.policy import Rules
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from vouch.servers.vitals.count import _issuer, _root_card, job_pass_refusal
 
     credential = attempt.get("credential")
@@ -122,7 +122,7 @@ def _recheck(
     dry = _Dry(counter.store_id)
     guard = Guard(
         rules,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         clock=lambda: when,
         revocation_registry=counter._revocation,
         audit=False,

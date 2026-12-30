@@ -9,7 +9,7 @@ namespace VouchProtocol.Core;
 /// Cross-device identity by per-device keys and delegation (the OSS path).
 ///
 /// The private key never travels. Each device mints its OWN key locally (see
-/// <see cref="VouchAgent.Create"/>), and the user's root identity delegates
+/// <see cref="AgentIdentity.Create"/>), and the user's root identity delegates
 /// scoped, time-bound, revocable authority to that device's DID via
 /// <see cref="EnrollDevice"/>. A device signs its own actions with its own
 /// key, chained under the root grant, and <see cref="VerifyDelegatedChain"/>
@@ -32,16 +32,16 @@ public static class VouchFleet
     /// never sees or holds the device's key.
     /// </summary>
     public static string EnrollDevice(
-        VouchAgent root, string deviceDid, string action, string target, string resource,
+        AgentIdentity root, string deviceDid, string action, string target, string resource,
         int validSeconds = DefaultValidSeconds)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
-        string validFrom = VouchAgent.Iso(now);
-        string validUntil = VouchAgent.Iso(now.AddSeconds(validSeconds));
+        string validFrom = AgentIdentity.Iso(now);
+        string validUntil = AgentIdentity.Iso(now.AddSeconds(validSeconds));
         string credentialId = "urn:uuid:" + Guid.NewGuid();
         string unsigned = VouchCredentials.Build(
             root.Did, action, target, resource, deviceDid, validFrom, validUntil, credentialId);
-        return Vouch.Sign(unsigned, root.SeedB64, VouchAgent.SignerMethod(root.Did), validFrom);
+        return Vouch.AttachProof(unsigned, root.SeedB64, AgentIdentity.SignerMethod(root.Did), validFrom);
     }
 
     /// <summary>Reports whether an identifier (a device DID or a credential id) has been revoked.</summary>
@@ -78,93 +78,31 @@ public static class VouchFleet
     /// <c>vouch.fleet.verify_delegated_chain</c>, with its refusal texts:
     /// every credential is a JSON object; every credential is bound to the
     /// credential before it (by its parentGrantDigest, or by the last link of
-    /// the delegationChain it embeds); every credential verifies (proof, window, and any embedded delegation
-    /// chain, which must start at one of trustedRoots), and its status when it
-    /// carries one; each step is authorized by the step before it (the child's
-    /// issuer is the parent's delegatee); no step is broader than the
-    /// effective capability above it on action, target, resource, rate or
-    /// policy (omitted dimensions are inherited); validity windows nest; and
-    /// the leaf meets requireAction / requireTarget / requireResource exactly.
-    /// trustedRoots maps an accepted root issuer DID to its base64 public key;
-    /// the first credential's issuer MUST appear there, and its keys resolve
-    /// later issuers before a did:key is decoded. revoked is asked about every
-    /// issuer, credential id and delegatee in the chain. Replay protection is
-    /// the caller's: mark the returned leaf in your replay store.
-    /// </summary>
-    public static ChainResult VerifyDelegatedChain(
-        IReadOnlyList<string> credentials,
-        IReadOnlyDictionary<string, string> trustedRoots,
-        RevocationCheck? revoked = null,
-        long clockSkewSeconds = DefaultClockSkewSeconds,
-        string? requireAction = null,
-        string? requireTarget = null,
-        string? requireResource = null)
-        => VerifyDelegatedChain(credentials, trustedRoots, revoked, clockSkewSeconds,
-            requireAction, requireTarget, requireResource, checkStatus: true, statusListsJson: null);
-
-    /// <summary>
-    /// <see cref="VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)"/>
-    /// with the status check spelled out. A credential (or an embedded grant)
-    /// that carries credentialStatus is checked against statusListsJson, a JSON
+    /// the delegationChain it embeds); every credential verifies (proof, window,
+    /// and any embedded delegation chain, which must start at a trusted root),
+    /// and its status when it carries one; each step is authorized by the step
+    /// before it (the child's issuer is the parent's delegatee); no step is
+    /// broader than the effective capability above it on action, target,
+    /// resource, rate or policy (omitted dimensions are inherited); validity
+    /// windows nest; and the leaf meets RequireAction / RequireTarget /
+    /// RequireResource exactly. Revoked is asked about every issuer, credential
+    /// id and delegatee in the chain. A credential (or an embedded grant) that
+    /// carries credentialStatus is checked against StatusListsJson, a JSON
     /// object of statusListCredential URL to the list fetched from it; with no
-    /// lists it is refused, as the reference refuses it offline. checkStatus
-    /// false skips the status check.
-    /// </summary>
-    public static ChainResult VerifyDelegatedChain(
-        IReadOnlyList<string> credentials,
-        IReadOnlyDictionary<string, string> trustedRoots,
-        RevocationCheck? revoked,
-        long clockSkewSeconds,
-        string? requireAction,
-        string? requireTarget,
-        string? requireResource,
-        bool checkStatus,
-        string? statusListsJson = null)
-    {
-        // The core takes revoked identifiers as a list: ask the callback about
-        // every identifier the check looks at.
-        List<string> revokedIds = revoked is null
-            ? new List<string>()
-            : Vouch.FleetRevocationCandidates(credentials).Where(id => revoked(id)).ToList();
-        using JsonDocument? lists = statusListsJson is null ? null : JsonDocument.Parse(statusListsJson);
-        var options = new Dictionary<string, object?>
-        {
-            ["nowIso"] = VouchAgent.Iso(DateTimeOffset.UtcNow),
-            ["clockSkewSeconds"] = clockSkewSeconds,
-            ["revoked"] = revokedIds,
-            ["checkStatus"] = checkStatus,
-        };
-        if (requireAction is not null) options["requireAction"] = requireAction;
-        if (requireTarget is not null) options["requireTarget"] = requireTarget;
-        if (requireResource is not null) options["requireResource"] = requireResource;
-        if (lists is not null) options["statusLists"] = lists.RootElement;
-
-        using JsonDocument verdict = JsonDocument.Parse(
-            Vouch.VerifyDelegatedChain(credentials, trustedRoots, JsonSerializer.Serialize(options)));
-        JsonElement result = verdict.RootElement;
-        VouchCredentials.Credential? leaf = result.GetProperty("leaf").ValueKind == JsonValueKind.Object
-            ? new VouchCredentials.Credential(credentials[credentials.Count - 1])
-            : null;
-        if (result.GetProperty("ok").GetBoolean())
-        {
-            return ChainResult.Success(leaf!, result.GetProperty("rootDid").GetString()!);
-        }
-        string? code = result.TryGetProperty("code", out JsonElement word) ? word.GetString() : null;
-        return ChainResult.Fail(result.GetProperty("reason").GetString()!, leaf, code);
-    }
-
-    /// <summary>
-    /// <see cref="VerifyDelegatedChain(IReadOnlyList{string}, IReadOnlyDictionary{string, string}, RevocationCheck?, long, string?, string?, string?)"/>
-    /// with named options. <see cref="VerifyDelegatedChainOptions.TrustedRoot"/>
-    /// says who may issue the first credential, under the name every Vouch
-    /// Protocol SDK shares. A map from DID to key is used exactly as the
-    /// positional <c>trustedRoots</c> is, and gives the same answer. One did:key
-    /// DID, or a list of them, also works, because a did:key carries its own
-    /// key. Any other DID given without its key, or a did:key whose key does not
-    /// read back, is refused, because a fleet root is always a key you hold:
-    /// give its key in the map. With no trusted root, or an
-    /// empty list, nobody is trusted and nothing passes. Each credential is
-    /// checked with one signature (Ed25519).
+    /// lists it is refused, as the reference refuses it offline. CheckStatus
+    /// false skips the status check. Replay protection is the caller's: mark
+    /// the returned leaf in your replay store.
+    ///
+    /// <see cref="VerifyDelegatedChainOptions.TrustedRoot"/> says who may issue
+    /// the first credential. A map from DID to base64 public key names each
+    /// accepted root issuer; the first credential's issuer must appear there,
+    /// and its keys resolve later issuers before a did:key is decoded. One
+    /// did:key DID, or a list of them, also works, because a did:key carries its
+    /// own key. Any other DID given without its key, or a did:key whose key does
+    /// not read back, is refused, because a fleet root is always a key you hold:
+    /// give its key in the map. With no trusted root, or an empty list, nobody
+    /// is trusted and nothing passes. Each credential is checked with one
+    /// signature (Ed25519).
     /// </summary>
     public static ChainResult VerifyDelegatedChain(IReadOnlyList<string> credentials, VerifyDelegatedChainOptions options)
     {
@@ -196,9 +134,52 @@ public static class VouchFleet
             }
             keys = found;
         }
-        return VerifyDelegatedChain(credentials, keys, options.Revoked, options.ClockSkewSeconds,
+        return VerifyUnderKeys(credentials, keys, options.Revoked, options.ClockSkewSeconds,
             options.RequireAction, options.RequireTarget, options.RequireResource,
             options.CheckStatus, options.StatusListsJson);
+    }
+
+    private static ChainResult VerifyUnderKeys(
+        IReadOnlyList<string> credentials,
+        IReadOnlyDictionary<string, string> keys,
+        RevocationCheck? revoked,
+        long clockSkewSeconds,
+        string? requireAction,
+        string? requireTarget,
+        string? requireResource,
+        bool checkStatus,
+        string? statusListsJson)
+    {
+        // The core takes revoked identifiers as a list: ask the callback about
+        // every identifier the check looks at.
+        List<string> revokedIds = revoked is null
+            ? new List<string>()
+            : Vouch.FleetRevocationCandidates(credentials).Where(id => revoked(id)).ToList();
+        using JsonDocument? lists = statusListsJson is null ? null : JsonDocument.Parse(statusListsJson);
+        var options = new Dictionary<string, object?>
+        {
+            ["nowIso"] = AgentIdentity.Iso(DateTimeOffset.UtcNow),
+            ["clockSkewSeconds"] = clockSkewSeconds,
+            ["revoked"] = revokedIds,
+            ["checkStatus"] = checkStatus,
+        };
+        if (requireAction is not null) options["requireAction"] = requireAction;
+        if (requireTarget is not null) options["requireTarget"] = requireTarget;
+        if (requireResource is not null) options["requireResource"] = requireResource;
+        if (lists is not null) options["statusLists"] = lists.RootElement;
+
+        using JsonDocument verdict = JsonDocument.Parse(
+            Vouch.VerifyDelegatedChain(credentials, keys, JsonSerializer.Serialize(options)));
+        JsonElement result = verdict.RootElement;
+        VouchCredentials.Credential? leaf = result.GetProperty("leaf").ValueKind == JsonValueKind.Object
+            ? new VouchCredentials.Credential(credentials[credentials.Count - 1])
+            : null;
+        if (result.GetProperty("ok").GetBoolean())
+        {
+            return ChainResult.Success(leaf!, result.GetProperty("rootDid").GetString()!);
+        }
+        string? code = result.TryGetProperty("code", out JsonElement word) ? word.GetString() : null;
+        return ChainResult.Fail(result.GetProperty("reason").GetString()!, leaf, code);
     }
 
     internal const string TrustedRootNeedsKey =

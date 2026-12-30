@@ -39,7 +39,7 @@ SEED_ENV = "VOUCH_ED25519_SEED"
 PRIVATE_KEY_ENV = "VOUCH_PRIVATE_KEY"
 DID_ENV = "VOUCH_DID"
 PASSPHRASE_ENV = "VOUCH_KEY_PASSPHRASE"
-# The same setting under the name vouch.Agent reads; PASSPHRASE_ENV wins when
+# The same setting under the name vouch.AgentIdentity reads; PASSPHRASE_ENV wins when
 # both are set.
 PASSWORD_ENV = "VOUCH_KEY_PASSWORD"
 

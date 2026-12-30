@@ -243,9 +243,13 @@ class Er2Bridge(Node):
     def _on_approval(self, msg):
         try:
             approval = json.loads(msg.data)
-            action_id = approval['credentialSubject']['actionId']
+            approves = approval['credentialSubject']['approves']
         except (ValueError, KeyError, TypeError):
             return
+        # A VouchApproval names what it approves as "action:<action id>".
+        if not isinstance(approves, str) or not approves.startswith('action:'):
+            return
+        action_id = approves.split(':', 1)[1]
         with self._arrived:
             self._approvals.setdefault(action_id, []).append(approval)
             self._arrived.notify_all()

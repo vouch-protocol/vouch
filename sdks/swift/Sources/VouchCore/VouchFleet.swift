@@ -3,11 +3,11 @@ import Foundation
 /// Cross-device identity by per-device keys and delegation (the OSS path).
 ///
 /// The private key never travels. Each device mints its OWN key locally (see
-/// ``VouchAgent/create(domain:defaultExpirySeconds:)``), and the user's root
+/// ``AgentIdentity/create(domain:defaultExpirySeconds:)``), and the user's root
 /// identity delegates scoped, time-bound, revocable authority to that
 /// device's DID via ``enrollDevice(root:deviceDid:action:target:resource:validSeconds:)``.
 /// A device signs its own actions with its own key, chained under the root
-/// grant, and ``verifyDelegatedChain(_:trustedRoots:revoked:clockSkewSeconds:requireAction:requireTarget:requireResource:)``
+/// grant, and ``verifyDelegatedChain(_:trustedRoot:revoked:clockSkewSeconds:requireAction:requireTarget:requireResource:checkStatus:statusListsJson:)``
 /// checks the whole chain. Losing a device means revoking one delegation,
 /// not rotating the whole identity, and no key is ever copied between
 /// devices.
@@ -24,18 +24,18 @@ public enum VouchFleet {
     /// parent of its own credential, chaining back to the root. The root
     /// never sees or holds the device's key.
     public static func enrollDevice(
-        root: VouchAgent, deviceDid: String, action: String, target: String, resource: String,
+        root: AgentIdentity, deviceDid: String, action: String, target: String, resource: String,
         validSeconds: Int64 = defaultValidSeconds
     ) throws -> String {
         let now = Date()
-        let validFrom = VouchAgent.iso(now)
-        let validUntil = VouchAgent.iso(now.addingTimeInterval(TimeInterval(validSeconds)))
+        let validFrom = AgentIdentity.iso(now)
+        let validUntil = AgentIdentity.iso(now.addingTimeInterval(TimeInterval(validSeconds)))
         let credentialId = "urn:uuid:\(UUID().uuidString.lowercased())"
         let unsigned = try VouchCredentials.build(
             issuerDid: root.did, action: action, target: target, resource: resource,
             delegatee: deviceDid, validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
-        return try Vouch.sign(unsigned, seed: root.seedData, verificationMethod: VouchAgent.signerMethod(root.did), created: validFrom)
+        return try Vouch.attachProof(unsigned, seed: root.seedData, verificationMethod: AgentIdentity.signerMethod(root.did), created: validFrom)
     }
 
     /// Reports whether an identifier (a device DID or a credential id) has been revoked.
@@ -69,69 +69,28 @@ public enum VouchFleet {
     /// `vouch.fleet.verify_delegated_chain`, with its refusal texts: every
     /// credential is a JSON object; every credential is bound to the
     /// credential before it (by its `parentGrantDigest`, or by the last link
-    /// of the `delegationChain` it embeds); every credential verifies (proof, window, and any embedded delegation
-    /// chain, which must start at one of trustedRoots), and its status when it
-    /// carries one; each step is authorized by the step before it (the child's
-    /// issuer is the parent's delegatee); no step is broader than the effective
-    /// capability above it on action, target, resource, rate or policy
-    /// (omitted dimensions are inherited); validity windows nest; and the leaf
-    /// meets requireAction / requireTarget / requireResource exactly.
-    /// trustedRoots maps an accepted root issuer DID to its public key; the
-    /// first credential's issuer MUST appear there, and its keys resolve later
-    /// issuers before a did:key is decoded. revoked is asked about every
-    /// issuer, credential id and delegatee in the chain. A credential (or an
-    /// embedded grant) that carries `credentialStatus` is checked against
+    /// of the `delegationChain` it embeds); every credential verifies (proof,
+    /// window, and any embedded delegation chain, which must start at a trusted
+    /// root), and its status when it carries one; each step is authorized by
+    /// the step before it (the child's issuer is the parent's delegatee); no
+    /// step is broader than the effective capability above it on action,
+    /// target, resource, rate or policy (omitted dimensions are inherited);
+    /// validity windows nest; and the leaf meets requireAction / requireTarget
+    /// / requireResource exactly. revoked is asked about every issuer,
+    /// credential id and delegatee in the chain. A credential (or an embedded
+    /// grant) that carries `credentialStatus` is checked against
     /// statusListsJson (statusListCredential URL to the list fetched from it);
     /// with no lists it is refused, as the reference refuses it offline, and
     /// checkStatus false skips the status check. Replay protection is the
     /// caller's: mark the returned leaf in your replay store.
-    public static func verifyDelegatedChain(
-        _ credentials: [String],
-        trustedRoots: [String: Data],
-        revoked: RevocationCheck? = nil,
-        clockSkewSeconds: Int64 = defaultClockSkewSeconds,
-        requireAction: String? = nil,
-        requireTarget: String? = nil,
-        requireResource: String? = nil,
-        checkStatus: Bool = true,
-        statusListsJson: String? = nil
-    ) -> ChainResult {
-        // The core takes revoked identifiers as a list: ask the callback about
-        // every identifier the check looks at.
-        let revokedIds = revoked.map { isRevoked in
-            VouchCore.fleetRevocationCandidates(credentials: credentials).filter(isRevoked)
-        } ?? []
-        let options = FleetOptions(
-            nowIso: VouchAgent.iso(Date()),
-            clockSkewSeconds: clockSkewSeconds,
-            revoked: revokedIds,
-            requireAction: requireAction,
-            requireTarget: requireTarget,
-            requireResource: requireResource,
-            checkStatus: checkStatus,
-            statusListsJson: statusListsJson
-        )
-        let result: FleetResult
-        do {
-            result = try VouchCore.verifyDelegatedChain(
-                credentials: credentials, trustedRoots: trustedRoots, options: options)
-        } catch {
-            return .fail("\(error)")
-        }
-        let leaf = result.leafJson == nil ? nil : credentials.last.map { VouchCredentials.Credential($0) }
-        if result.ok, let leaf = leaf {
-            return .success(leaf: leaf, rootDid: result.rootDid ?? "")
-        }
-        return .fail(result.reason ?? "", leaf: leaf, code: result.code)
-    }
-
-    /// `verifyDelegatedChain` with `trustedRoot`, the name every Vouch Protocol
-    /// SDK shares for who may issue the first credential. A map from DID to
-    /// key is used exactly as `trustedRoots:` is, and gives the same answer.
-    /// One did:key DID, or a list of them, also works, because a did:key
-    /// carries its own key. Any other DID given without its key, or a did:key
-    /// whose key does not read back, is refused, because a fleet root is always
-    /// a key you hold: give its key in the map. An empty
+    ///
+    /// `trustedRoot` says who may issue the first credential. A map from DID to
+    /// public key names each accepted root issuer; the first credential's
+    /// issuer MUST appear there, and its keys resolve later issuers before a
+    /// did:key is decoded. One did:key DID, or a list of them, also works,
+    /// because a did:key carries its own key. Any other DID given without its
+    /// key, or a did:key whose key does not read back, is refused, because a
+    /// fleet root is always a key you hold: give its key in the map. An empty
     /// list trusts nobody, so nothing passes. Each credential is checked with
     /// one signature (Ed25519).
     public static func verifyDelegatedChain(
@@ -149,16 +108,56 @@ public enum VouchFleet {
         if trustedRoot.keys == nil {
             // A did:key carries its own key. Nothing is fetched for any other DID.
             for did in trustedRoot.dids {
-                guard let key = VouchAgent.publicKeyForIssuer(did) else {
+                guard let key = AgentIdentity.publicKeyForIssuer(did) else {
                     return .fail(trustedRootNeedsKey)
                 }
                 keys[did] = key
             }
         }
-        return verifyDelegatedChain(
-            credentials, trustedRoots: keys, revoked: revoked, clockSkewSeconds: clockSkewSeconds,
+        return verifyUnderKeys(
+            credentials, keys: keys, revoked: revoked, clockSkewSeconds: clockSkewSeconds,
             requireAction: requireAction, requireTarget: requireTarget, requireResource: requireResource,
             checkStatus: checkStatus, statusListsJson: statusListsJson)
+    }
+
+    private static func verifyUnderKeys(
+        _ credentials: [String],
+        keys: [String: Data],
+        revoked: RevocationCheck?,
+        clockSkewSeconds: Int64,
+        requireAction: String?,
+        requireTarget: String?,
+        requireResource: String?,
+        checkStatus: Bool,
+        statusListsJson: String?
+    ) -> ChainResult {
+        // The core takes revoked identifiers as a list: ask the callback about
+        // every identifier the check looks at.
+        let revokedIds = revoked.map { isRevoked in
+            VouchCore.fleetRevocationCandidates(credentials: credentials).filter(isRevoked)
+        } ?? []
+        let options = FleetOptions(
+            nowIso: AgentIdentity.iso(Date()),
+            clockSkewSeconds: clockSkewSeconds,
+            revoked: revokedIds,
+            requireAction: requireAction,
+            requireTarget: requireTarget,
+            requireResource: requireResource,
+            checkStatus: checkStatus,
+            statusListsJson: statusListsJson
+        )
+        let result: FleetResult
+        do {
+            result = try VouchCore.verifyDelegatedChain(
+                credentials: credentials, trustedRoot: keys, options: options)
+        } catch {
+            return .fail("\(error)")
+        }
+        let leaf = result.leafJson == nil ? nil : credentials.last.map { VouchCredentials.Credential($0) }
+        if result.ok, let leaf = leaf {
+            return .success(leaf: leaf, rootDid: result.rootDid ?? "")
+        }
+        return .fail(result.reason ?? "", leaf: leaf, code: result.code)
     }
 
     static let trustedRootNeedsKey =

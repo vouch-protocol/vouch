@@ -109,7 +109,7 @@ class Service:
     def check(self, command: Dict[str, Any]) -> Dict[str, Any]:
         from vouch.guard import Call, Guard
         from vouch.policy import Rules
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         if self._guard is None:
             rules = Rules(target=TARGET, roots=[self.owner])
@@ -118,7 +118,7 @@ class Service:
             self._guard = Guard(
                 rules,
                 job_store=self.store_at_vitals(),
-                replay_store=MemoryNonceTracker(),
+                replay_store=MemoryReplayStore(),
                 audit=False,
             )
         credential = command["credential"]

@@ -69,11 +69,11 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         network: VouchNetwork = VouchNetwork()
     ) throws {
         guard vitals.hasPrefix("did:key:") else {
-            throw CoreError.Core(message: "vitals must be the vitals service's did:key")
+            throw VouchError.Core(message: "vitals must be the vitals service's did:key")
         }
-        guard !storeId.isEmpty else { throw CoreError.Core(message: "storeId must be the store the card counts at") }
+        guard !storeId.isEmpty else { throw VouchError.Core(message: "storeId must be the store the card counts at") }
         guard timeoutSeconds > 0, timeoutSeconds <= 30 else {
-            throw CoreError.Core(message: "timeout must be more than 0 and at most 30 seconds")
+            throw VouchError.Core(message: "timeout must be more than 0 and at most 30 seconds")
         }
         self.url = url
         self.vitals = vitals
@@ -82,7 +82,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         self.token = trimmed.isEmpty ? nil : token
         self.timeoutSeconds = timeoutSeconds
         self.network = network
-        if let why = try request("/count", .object([]))["refusal"]?.string { throw CoreError.Core(message: why) }
+        if let why = try request("/count", .object([]))["refusal"]?.string { throw VouchError.Core(message: why) }
     }
 
     public func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?)
@@ -146,13 +146,13 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
 
     /// The owner stops the job at the vitals service, with the owner's key.
     public func stop(_ stop: String?, card: String?, now: String?) throws {
-        throw CoreError.Core(
+        throw VouchError.Core(
             message: "stop the job at the vitals service with the owner's key: vouch revoke <card file> --vitals <url>")
     }
 
     /// The counts are at the vitals service.
     public func read() throws -> String {
-        throw CoreError.Core(
+        throw VouchError.Core(
             message: "the counts are at the vitals service; the owner reads them there: "
                 + "vouch job approve <n> --vitals <url> --card <card file>")
     }
@@ -169,11 +169,11 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
         ])
         let reply = try postOnceMore("/report", body)
         guard let signed = reply["answer"], signed.members != nil else {
-            throw CoreError.Core(message: "the vitals service said " + (reply["reasons"]?.strings?.first ?? "refused"))
+            throw VouchError.Core(message: "the vitals service said " + (reply["reasons"]?.strings?.first ?? "refused"))
         }
         let read = try verified("report", body, signed, nil, DispatchTime.now())
         guard read["answer"]?.string == "read" else {
-            throw CoreError.Core(message: "the vitals service did not say it read the report")
+            throw VouchError.Core(message: "the vitals service did not say it read the report")
         }
         var answer = [Json.Member("counted", read["counted"] ?? .null)]
         if let pause = read["pause"]?.string { answer.append(Json.Member("pause", .string(pause))) }
@@ -182,7 +182,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
 
     /// The owner approves a request at the vitals service.
     public func approve(_ n: Int, approval: String, card: String, now: String?) throws {
-        throw CoreError.Core(
+        throw VouchError.Core(
             message: "approve the request at the vitals service: vouch job approve <n> --vitals <url> --card <card file>")
     }
 
@@ -222,7 +222,7 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
                 Json.Member("now", .string(now ?? Guard.protocolTime(Date()))),
                 Json.Member("waited", .number(String(waited))),
             ])["said"]
-        guard let said = said, said.members != nil else { throw CoreError.Core(message: "the core gave no answer") }
+        guard let said = said, said.members != nil else { throw VouchError.Core(message: "the core gave no answer") }
         return said
     }
 
@@ -248,10 +248,10 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
 
     private func post(_ path: String, _ body: Json) throws -> Json {
         let at = try request(path, body)
-        if let why = at["refusal"]?.string { throw CoreError.Core(message: why) }
+        if let why = at["refusal"]?.string { throw VouchError.Core(message: why) }
         guard let host = at["host"]?.string, case .number(let port)? = at["port"], let portNumber = Int(port),
             let bytes = at["bytesB64"]?.string.flatMap({ Data(base64Encoded: $0) })
-        else { throw CoreError.Core(message: "the core gave an answer that cannot be read") }
+        else { throw VouchError.Core(message: "the core gave an answer that cannot be read") }
         var secure = false
         if case .bool(let tls)? = at["tls"] { secure = tls }
         let text: String
@@ -261,12 +261,12 @@ public final class VitalsJobStore: JobStore, SignedCallCounter {
             text = try network.exchange(found, portNumber, host, secure: secure, request: bytes, kind: "vitals",
                                         deadline: deadline)
         } catch let error as SafeFetchError where error.status != 0 {
-            throw CoreError.Core(message: error.message)  // an answer this client does not read, such as a redirect
+            throw VouchError.Core(message: error.message)  // an answer this client does not read, such as a redirect
         } catch {
             throw NoReply(description: "the vitals service could not be reached: \(error)")
         }
         let reply = try JsonReader.read(text)
-        guard reply.members != nil else { throw CoreError.Core(message: "the vitals service's answer is not a JSON object") }
+        guard reply.members != nil else { throw VouchError.Core(message: "the vitals service's answer is not a JSON object") }
         return reply
     }
 }

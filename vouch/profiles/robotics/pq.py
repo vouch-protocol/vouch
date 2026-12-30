@@ -8,14 +8,14 @@ once a quantum computer arrives. This module makes the post-quantum proof set
 `proof` array) the recommended default for robot credentials, so they stay
 unforgeable across the robot's whole service life. The earlier composite
 proof (`hybrid-eddsa-mldsa44-jcs-2026`) is refused by every verifier as of
-4.0; issue such credentials again as a proof set (`migrate_to_pq`).
+4.0; issue such credentials again as a proof set (`migrate_to_post_quantum`).
 
-  - sign_pq: attach a post-quantum proof set to a robot credential.
+  - sign_robot_post_quantum: attach a post-quantum proof set to a robot credential.
   - verify_robot_credential: verify a robot credential whether it carries a
     classical or a post-quantum proof, auto-detected from the proof, so a fleet
     can move to PQ gradually without breaking the classical credentials already
     in the field.
-  - migrate_to_pq: re-sign a fielded robot's classical credential under PQ.
+  - migrate_to_post_quantum: re-sign a fielded robot's classical credential under PQ.
 
 This is the open layer: post-quantum signing, backward-compatible verification,
 and a software re-signing migration path. Managed PQ key custody and fleet-wide
@@ -48,7 +48,7 @@ POST_QUANTUM_CRYPTOSUITE = data_integrity_hybrid.CRYPTOSUITE_MLDSA44
 
 
 def _mldsa44_secret(signer: Any) -> bytes:
-    # public_key_mldsa44() makes the ML-DSA-44 key ready. An Agent's signer
+    # public_key_mldsa44() makes the ML-DSA-44 key ready. An AgentIdentity's signer
     # whose identity holds none says how to add one.
     try:
         signer.public_key_mldsa44()
@@ -76,7 +76,7 @@ def _coerce_mldsa44_public(public_key: Any) -> bytes:
     raise RoboticsError("ML-DSA-44 public key must be raw bytes or a Multikey string")
 
 
-def sign_pq(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
+def sign_robot_post_quantum(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     """
     Attach a post-quantum proof set (a classical Ed25519 proof plus an
     ML-DSA-44 proof) to a pre-built robot `credential`. Any existing proof is
@@ -101,7 +101,7 @@ def _is_mldsa44_proof(proof: Any) -> bool:
     )
 
 
-def is_pq(credential: Dict[str, Any]) -> bool:
+def is_post_quantum(credential: Dict[str, Any]) -> bool:
     """Return True if `credential` carries a post-quantum proof: a proof set
     (an array) holding an ML-DSA-44 proof. One proof object is never
     post-quantum: the earlier composite proof is refused by every verifier."""
@@ -111,7 +111,7 @@ def is_pq(credential: Dict[str, Any]) -> bool:
     return False
 
 
-def verify_pq(
+def verify_robot_post_quantum(
     credential: Dict[str, Any],
     ed25519_public_key: Any,
     mldsa44_public_key: Any,
@@ -190,7 +190,7 @@ def verify_robot_credential(
     """
     if not isinstance(credential, dict):
         return False
-    if is_pq(credential):
+    if is_post_quantum(credential):
         if mldsa44_public_key is None:
             return False
         issuer = issuer_id(credential.get("issuer"))
@@ -214,7 +214,9 @@ def verify_robot_credential(
         if ed_key is None:
             return False
         try:
-            return verify_pq(credential, ed_key, _pick_for_issuer(mldsa44_public_key, issuer))
+            return verify_robot_post_quantum(
+                credential, ed_key, _pick_for_issuer(mldsa44_public_key, issuer)
+            )
         except Exception:  # noqa: BLE001 - malformed input is a plain failure
             return False
     # Supplying an ML-DSA-44 key means the caller requires the post-quantum
@@ -235,43 +237,20 @@ def verify_robot_credential(
     return res.ok
 
 
-def migrate_to_pq(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
+def migrate_to_post_quantum(credential: Dict[str, Any], signer: Any) -> Dict[str, Any]:
     """
     Re-sign a fielded robot's classical `credential` under the post-quantum
     proof set, preserving its body. The signer holds the robot's current key.
     """
-    return sign_pq(credential, signer)
-
-
-# The names every Vouch Protocol SDK shares for a robot credential's
-# post-quantum signatures. Each is the same function under a second name:
-# both give the same answer. sign_robot_post_quantum always makes two
-# signatures (Ed25519 and ML-DSA-44) on a credential you already built. It is
-# a different call from Signer.sign_hybrid, which makes a new credential.
-
-#: :func:`sign_pq` by its shared name (``signRobotPostQuantum``).
-sign_robot_post_quantum = sign_pq
-
-#: :func:`verify_pq` by its shared name (``verifyRobotPostQuantum``).
-verify_robot_post_quantum = verify_pq
-
-#: :func:`is_pq` by its shared name (``isPostQuantum``).
-is_post_quantum = is_pq
-
-#: :func:`migrate_to_pq` by its shared name (``migrateToPostQuantum``).
-migrate_to_post_quantum = migrate_to_pq
+    return sign_robot_post_quantum(credential, signer)
 
 
 __all__ = [
     "CLASSICAL_CRYPTOSUITE",
     "POST_QUANTUM_CRYPTOSUITE",
-    "sign_pq",
-    "is_pq",
-    "verify_pq",
-    "verify_robot_credential",
-    "migrate_to_pq",
     "sign_robot_post_quantum",
-    "verify_robot_post_quantum",
     "is_post_quantum",
+    "verify_robot_post_quantum",
+    "verify_robot_credential",
     "migrate_to_post_quantum",
 ]

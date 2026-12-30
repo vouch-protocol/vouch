@@ -102,11 +102,11 @@ inline std::string new_session_uuid() {
 }
 
 struct HeartbeatAccess {
-  static std::string multikey(const Agent& agent) {
+  static std::string multikey(const AgentIdentity& agent) {
     return vouch::multikey::encode_ed25519_public(base64_bytes(agent.public_b64_));
   }
   // The Ed25519 signature (base64) of the bytes (base64) a rule hands back.
-  static std::string sign(const Agent& agent, const std::string& input) {
+  static std::string sign(const AgentIdentity& agent, const std::string& input) {
     if (agent.backend_) return agent.backend_(input);
     char* err = nullptr;
     return take(vouch_ed25519_sign(cstr(agent.seed_b64_), cstr(input), &err), err);
@@ -199,7 +199,7 @@ class HeartbeatSession {
  public:
   // to: the vitals service's DID, or the DIDs of several (a quorum). follow:
   // the session this one follows, when it is known.
-  HeartbeatSession(const Agent& agent, const std::vector<std::string>& to,
+  HeartbeatSession(const AgentIdentity& agent, const std::vector<std::string>& to,
                    const std::string& follow = std::string())
       : agent_(agent) {
     detail::Json start = detail::Json::object();
@@ -216,7 +216,7 @@ class HeartbeatSession {
     }
     state_ = detail::heartbeat_rules(start).at("agent").as_text();
   }
-  HeartbeatSession(const Agent& agent, const std::string& to, const std::string& follow = std::string())
+  HeartbeatSession(const AgentIdentity& agent, const std::string& to, const std::string& follow = std::string())
       : HeartbeatSession(agent, std::vector<std::string>{to}, follow) {}
 
   std::string session_id() const {
@@ -304,7 +304,7 @@ class HeartbeatSession {
 
  private:
   friend struct detail::HeartbeatAccess;
-  friend class Agent;
+  friend class AgentIdentity;
   friend struct detail::HeartbeatBeats;
 
   struct Read {
@@ -358,7 +358,7 @@ class HeartbeatSession {
     return done.at("request").dump();
   }
 
-  Agent agent_;
+  AgentIdentity agent_;
   std::string state_;
   CanaryChain chain_;
   mutable std::mutex mutex_;
@@ -377,8 +377,8 @@ class Vitals {
     std::string settings = "{}";
   };
 
-  explicit Vitals(const Agent& identity) : Vitals(identity, Options()) {}
-  Vitals(const Agent& identity, const Options& options) {
+  explicit Vitals(const AgentIdentity& identity) : Vitals(identity, Options()) {}
+  Vitals(const AgentIdentity& identity, const Options& options) {
     detail::Json settings = detail::Json::parse(options.settings, detail::kHeartbeatDepth);
     for (const char* own : {"did", "ownKey", "refuseOwn", "verificationMethod"}) {
       if (settings.find(own) != nullptr) {
@@ -502,8 +502,8 @@ class Vitals {
   friend struct detail::HeartbeatBeats;
 
   struct Held {
-    Held(const Agent& identity, std::string state) : identity(identity), state(std::move(state)) {}
-    Agent identity;
+    Held(const AgentIdentity& identity, std::string state) : identity(identity), state(std::move(state)) {}
+    AgentIdentity identity;
     std::string state;
     std::mutex mutex;
   };
@@ -574,7 +574,7 @@ struct HeartbeatBeats {
     return *all;
   }
 
-  static std::shared_ptr<HeartbeatBeats> of(const Agent& agent, const std::vector<std::string>& to) {
+  static std::shared_ptr<HeartbeatBeats> of(const AgentIdentity& agent, const std::vector<std::string>& to) {
     Table& all = table();
     std::lock_guard<std::mutex> lock(all.mutex);
     auto found = all.by_did.find(agent.did());
@@ -644,7 +644,7 @@ struct HeartbeatBeats {
     }
   }
 
-  static void start(const Agent& agent, const std::string& did, Send send, double every,
+  static void start(const AgentIdentity& agent, const std::string& did, Send send, double every,
                     OnProblem on_problem) {
     detail::check_every(every);
     std::shared_ptr<HeartbeatBeats> beats = of(agent, {did});
@@ -713,11 +713,11 @@ struct HeartbeatBeats {
 
 }  // namespace detail
 
-inline std::string Agent::heartbeat(const std::string& to, bool retry) const {
+inline std::string AgentIdentity::heartbeat(const std::string& to, bool retry) const {
   return heartbeat_to({to}, retry);
 }
 
-inline std::string Agent::heartbeat_to(const std::vector<std::string>& to, bool retry) const {
+inline std::string AgentIdentity::heartbeat_to(const std::vector<std::string>& to, bool retry) const {
   std::shared_ptr<detail::HeartbeatBeats> beats = detail::HeartbeatBeats::of(*this, to);
   {
     std::lock_guard<std::mutex> lock(beats->mutex);
@@ -730,7 +730,7 @@ inline std::string Agent::heartbeat_to(const std::vector<std::string>& to, bool 
   return retry ? beats->session->retry() : beats->session->build();
 }
 
-inline void Agent::start_heartbeats(const Vitals& vitals, double every,
+inline void AgentIdentity::start_heartbeats(const Vitals& vitals, double every,
                                     std::function<void(const std::string&)> on_problem) const {
   const Vitals service = vitals;
   detail::HeartbeatBeats::start(
@@ -738,16 +738,16 @@ inline void Agent::start_heartbeats(const Vitals& vitals, double every,
       std::move(on_problem));
 }
 
-inline void Agent::start_heartbeats(const std::string& did,
+inline void AgentIdentity::start_heartbeats(const std::string& did,
                                     std::function<std::string(const std::string&)> send, double every,
                                     std::function<void(const std::string&)> on_problem) const {
   if (!send) throw VouchError("start_heartbeats needs a function that sends");
   detail::HeartbeatBeats::start(*this, did, std::move(send), every, std::move(on_problem));
 }
 
-inline void Agent::stop_heartbeats() const { detail::HeartbeatBeats::stop(did_); }
+inline void AgentIdentity::stop_heartbeats() const { detail::HeartbeatBeats::stop(did_); }
 
-inline std::string Agent::live_pass() const {
+inline std::string AgentIdentity::live_pass() const {
   std::shared_ptr<detail::HeartbeatBeats> beats = detail::HeartbeatBeats::find(did_);
   if (!beats) return std::string();
   std::string pass;

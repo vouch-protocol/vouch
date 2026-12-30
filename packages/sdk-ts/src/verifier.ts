@@ -42,7 +42,6 @@ import {
 import { parseKeyJson } from './key-json';
 import { nestingTooDeep, parsePyJson } from './pycompat';
 import { MemoryReplayStore, replayExpiryMs, type ReplayStore } from './replay';
-import { trustedRootOf } from './names';
 import type { JsonFetcher } from './safe-fetch';
 import {
   MAX_DOCUMENT_VALUES,
@@ -67,8 +66,15 @@ import {
   telemetryEnabled,
 } from './telemetry';
 import { codeFor, helpFor } from './help';
-import type { CredentialPassport, CredentialVerificationResult, JWKKey, VerifierConfig } from './types';
+import type { CredentialPassport, VerifyOutcome, JWKKey, VerifierConfig } from './types';
 import type { DelegationLink, Intent, VouchCredential } from './vc';
+import {
+  detectRenamedFields,
+  ISSUER_RENAMED,
+  refuseRenamed,
+  RESULT_RENAMED,
+  TRUSTED_ROOT_RENAMED,
+} from './renamed';
 
 /** A public key in any form `Verifier.verify` accepts. */
 export type PublicKeyInput = crypto.KeyObject | string | Record<string, unknown>;
@@ -169,12 +175,6 @@ export interface VerifyOptions {
    * The same name in every Vouch Protocol SDK.
    */
   trustedRoot?: TrustedRoot;
-  /**
-   * The earlier name of `trustedRoot`: a list of DIDs or a `{did: key}` map.
-   * It keeps working and means the same. Give one of the two names, never
-   * both.
-   */
-  trustedRoots?: Record<string, PublicKeyInput> | string[];
   /** Evaluation time (default: now). A Date, or a protocol-time string with an offset. */
   now?: Date | string;
   /**
@@ -497,40 +497,8 @@ export async function rememberOnce(
   return markOnce(store, replay, credential, Number(nowNs / 1_000_000n), ended);
 }
 
-/**
- * Give a result its shared names, the same in every Vouch Protocol SDK:
- * `valid` reads `isValid` and `reason` reads `error`, so the two names of a
- * field never differ. They are not listed when the result is printed or
- * copied, so its JSON form stays as it was.
- */
-function withSharedNames(out: CredentialVerificationResult): CredentialVerificationResult {
-  Object.defineProperties(out, {
-    valid: {
-      get(this: CredentialVerificationResult): boolean {
-        return this.isValid;
-      },
-      set(this: CredentialVerificationResult, value: boolean) {
-        this.isValid = value;
-      },
-      enumerable: false,
-      configurable: true,
-    },
-    reason: {
-      get(this: CredentialVerificationResult): string | undefined {
-        return this.error;
-      },
-      set(this: CredentialVerificationResult, value: string | undefined) {
-        this.error = value;
-      },
-      enumerable: false,
-      configurable: true,
-    },
-  });
-  return out;
-}
-
-function refuse(error: string, answer?: unknown): CredentialVerificationResult {
-  const out: CredentialVerificationResult = withSharedNames({ isValid: false, passport: null, error });
+function refuse(error: string, answer?: unknown): VerifyOutcome {
+  const out: VerifyOutcome = detectRenamedFields({ valid: false, passport: null, reason: error }, RESULT_RENAMED);
   // A budget refusal names the limit reached ("size" or "depth").
   const { limit, cause, revokedEntry, windowTime } = (answer && typeof answer === 'object' ? answer : {}) as {
     limit?: unknown;
@@ -970,12 +938,12 @@ function issuerDid(credential: Obj): string | null {
 export function rootMapEntries(roots: unknown): Array<[string, PublicKeyInput]> | null {
   if (typeof roots === 'string') return null;
   if (typeof roots !== 'object' || roots === null) {
-    throw new TypeError('trustedRoots must be a {did: key} map or a list of DIDs');
+    throw new TypeError('trustedRoot must be a {did: key} map or a list of DIDs');
   }
   if (roots instanceof Map) {
     const pairs: Array<[string, PublicKeyInput]> = [];
     for (const [did, key] of roots) {
-      if (typeof did !== 'string') throw new TypeError('trustedRoots keys must be DIDs (strings)');
+      if (typeof did !== 'string') throw new TypeError('trustedRoot keys must be DIDs (strings)');
       pairs.push([did, key as PublicKeyInput]);
     }
     return pairs;
@@ -1004,7 +972,7 @@ export function resolveRoots(roots: TrustedRoot | undefined | null): [Map<string
   }
   const dids: string[] = [];
   for (const did of typeof roots === 'string' ? [roots] : (roots as Iterable<unknown>)) {
-    if (typeof did !== 'string') throw new TypeError('trustedRoots must be a list of DIDs (strings)');
+    if (typeof did !== 'string') throw new TypeError('trustedRoot must be a list of DIDs (strings)');
     dids.push(normalizeRoot(did));
   }
   return [new Map(), dids];
@@ -1033,15 +1001,15 @@ export interface StructureOnlyOptions {
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
  * const result = await Verifier.verify(credential, agent.publicKeyJwk);
- * console.log(result.isValid, result.passport?.iss === agent.did); // true true
+ * console.log(result.valid, result.passport?.issuer === agent.did); // true true
  * ```
  */
 export class Verifier {
-  private trustedRootsRaw: Map<string, crypto.KeyObject>;
+  private trustedKeys: Map<string, crypto.KeyObject>;
   /** Trusted starting points the config named without a key: each key is found from its DID. */
   private readonly trustedRootDids: string[] = [];
   /** True when the config named a trusted root, even as an empty list or map: that trusts no starting point. */
-  private readonly trustedRootsGiven: boolean;
+  private readonly rootGiven: boolean;
   private clockSkew: number;
   /** This verifier's did:webvh version record setting (undefined: the default record). */
   private readonly didWebvhRecord: VersionRecord | boolean | undefined;
@@ -1056,8 +1024,6 @@ export class Verifier {
    *   short for their did:web) to their public keys. The keys of a map are
    *   used for those issuers. A DID given without a key may start a chain,
    *   and its key is found from the DID. An empty list or map trusts nobody.
-   * @param config.trustedRoots The earlier name of `trustedRoot`, for the
-   *   map. It keeps working. Giving both names is refused.
    * @param config.clockSkewSeconds 0 to 120 (default 30).
    * @param config.didWebvhRecord The record of the highest version seen of
    *   each did:webvh issuer: by default {@link DEFAULT_WEBVH_RECORD}, or your
@@ -1067,31 +1033,28 @@ export class Verifier {
    *   instead of the built-in HTTPS fetch (a local copy, your own cache). The
    *   log is checked in full either way.
    * @throws ProtocolTimeError the clock skew is outside 0 to 120 seconds.
-   * @throws TypeError `didWebvhRecord` or `fetchDidLog` is not usable, or
-   *   `trustedRoot` and `trustedRoots` are both given.
+   * @throws TypeError `didWebvhRecord` or `fetchDidLog` is not usable.
    */
   constructor(config: VerifierConfig = {}) {
-    const named = trustedRootOf(config);
-    this.trustedRootsRaw = new Map();
-    this.trustedRootsGiven = named !== undefined && named !== null;
+    refuseRenamed(config, TRUSTED_ROOT_RENAMED);
+    const root = config.trustedRoot;
+    this.trustedKeys = new Map();
+    this.rootGiven = root !== undefined && root !== null;
     this.clockSkew = checkClockSkew(config.clockSkewSeconds ?? 30);
     webvhRecord(config.didWebvhRecord); // a bad choice fails here, not per credential
     this.didWebvhRecord = config.didWebvhRecord ?? undefined;
     this.fetchDidLog = logFetcher(config.fetchDidLog);
     this.replayStore = new MemoryReplayStore();
 
-    const root = config.trustedRoot;
-    // Under the shared name a value is read as resolveRoots reads it: a map
-    // (a Map too), or a list (a Set too). The earlier name takes the map
-    // alone, as before.
+    // A value is read as resolveRoots reads it: a map (a Map too), or a list
+    // (a Set too).
     const pairs = root !== undefined && root !== null ? rootMapEntries(root) : undefined;
     if (pairs === null) {
       // One DID or a list names starting points only: each key is found
       // from its DID.
       this.trustedRootDids.push(...(resolveRoots(root as TrustedRoot)[1] ?? []));
-    } else if (named) {
-      // A map also gives the keys, read the same way under both names.
-      for (const [did, key] of pairs ?? Object.entries(named)) {
+    } else if (pairs) {
+      for (const [did, key] of pairs) {
         this.addTrustedRoot(did, key as string | JWKKey | Record<string, unknown>);
       }
     }
@@ -1102,7 +1065,7 @@ export class Verifier {
     const jwk = typeof publicKey === 'string' ? parseKeyJson(publicKey) : publicKey;
     const key = coerceEd25519PublicKey(jwk as Record<string, unknown>);
     if (!key) throw new Error('Invalid trusted root key: not a usable Ed25519 public key');
-    this.trustedRootsRaw.set(normalizeRoot(did), key);
+    this.trustedKeys.set(normalizeRoot(did), key);
   }
 
   /**
@@ -1115,7 +1078,7 @@ export class Verifier {
   static checkStructureOnly(
     credential: VouchCredential | Record<string, unknown> | string,
     opts: StructureOnlyOptions = {}
-  ): CredentialVerificationResult {
+  ): VerifyOutcome {
     const nowNs = resolveNowNs(opts.now);
     const skew = checkClockSkew(opts.clockSkewSeconds ?? 30);
     const cred = parseCredential(credential);
@@ -1132,7 +1095,7 @@ export class Verifier {
     } catch {
       problem = 'the credential is malformed';
     }
-    return problem === null ? withSharedNames({ isValid: true, passport: null }) : refuse(problem);
+    return problem === null ? detectRenamedFields({ valid: true, passport: null }, RESULT_RENAMED) : refuse(problem);
   }
 
   /**
@@ -1169,14 +1132,13 @@ export class Verifier {
    * @param clockSkewSeconds Allowed clock drift, 0 to 120 (default 30).
    * @throws ProtocolTimeError `now` or the skew is not acceptable.
    * @throws TypeError / TrustedRootError `trustedRoot` is malformed.
-   * @throws TypeError `trustedRoot` and `trustedRoots` are both given.
    */
   static async verify(
     credential: VouchCredential | Record<string, unknown> | string,
     publicKey?: PublicKeyInput,
     clockSkewSeconds: number = 30,
     options: VerifyOptions = {}
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     return verifyOnClock(credential, publicKey, clockSkewSeconds, options);
   }
 
@@ -1185,18 +1147,15 @@ export class Verifier {
    * verifier's trusted roots, did:key, or the issuer's did:web or did:webvh
    * document, using the verificationMethod each proof names.
    *
-   * The chain's trusted starting points are `options.trustedRoot` (or
-   * `options.trustedRoots`, its earlier name), else this verifier's trusted
-   * roots. The proofs are checked as {@link Verifier.verify} checks them:
+   * The chain's trusted starting points are `options.trustedRoot`, else this
+   * verifier's trusted roots. The proofs are checked as {@link Verifier.verify} checks them:
    * the Ed25519 proof always, and the ML-DSA-44 and SLH-DSA proofs when the
    * credential carries them or a key for them is known.
-   *
-   * @throws TypeError `trustedRoot` and `trustedRoots` are both given.
    */
   async checkVouchCredential(
     credential: VouchCredential | Record<string, unknown> | string,
     options: VerifyOptions = {}
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     return this.checkKeepingListEnds(credential, options);
   }
 
@@ -1209,12 +1168,13 @@ export class Verifier {
     credential: VouchCredential | Record<string, unknown> | string,
     options: VerifyOptions = {},
     listEnds?: Map<string, bigint>
-  ): Promise<CredentialVerificationResult> {
+  ): Promise<VerifyOutcome> {
     // Checked first, before the credential is read.
-    let roots: TrustedRoot | null | undefined = trustedRootOf(options);
+    refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+    let roots: TrustedRoot | null | undefined = options.trustedRoot;
     const nowNs = resolveNowNs(options.now);
-    if (roots === undefined && (this.trustedRootsGiven || this.trustedRootsRaw.size > 0)) {
-      roots = [...new Set([...this.trustedRootsRaw.keys(), ...this.trustedRootDids])];
+    if (roots === undefined && (this.rootGiven || this.trustedKeys.size > 0)) {
+      roots = [...new Set([...this.trustedKeys.keys(), ...this.trustedRootDids])];
     }
     const choice = options.didWebvhRecord ?? this.didWebvhRecord;
     const webvh: WebvhSettings = {
@@ -1226,7 +1186,7 @@ export class Verifier {
       explicitKey: undefined,
       options,
       source: new KeySource(
-        this.trustedRootsRaw,
+        this.trustedKeys,
         options.keyResolver,
         options.mldsa44KeyResolver,
         options.allowDidResolution ?? true,
@@ -1237,7 +1197,7 @@ export class Verifier {
       ),
       budget,
       replayStore: chooseReplayStore(options.replayStore, this.replayStore),
-      trustedRoots: roots,
+      trustedRoot: roots,
       nowNs,
       skew: this.clockSkew,
       listEnds,
@@ -1261,7 +1221,8 @@ function staticContext(
   listEnds?: Map<string, bigint>
 ): VerifyContext {
   // Checked first, before the credential is read.
-  const trustedRoots = trustedRootOf(options);
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  const trustedRoot = options.trustedRoot;
   const nowNs = clock ? clock() : resolveNowNs(options.now);
   const skew = checkClockSkew(clockSkewSeconds);
   const webvh: WebvhSettings = {
@@ -1284,7 +1245,7 @@ function staticContext(
     ),
     budget,
     replayStore: chooseReplayStore(options.replayStore, MODULE_REPLAY_STORE),
-    trustedRoots,
+    trustedRoot,
     nowNs,
     clock,
     skew,
@@ -1303,7 +1264,7 @@ export async function verifyOnClock(
   options: VerifyOptions,
   clock?: () => bigint,
   listEnds?: Map<string, bigint>
-): Promise<CredentialVerificationResult> {
+): Promise<VerifyOutcome> {
   return verifyCredential(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
 }
 
@@ -1320,7 +1281,7 @@ export async function verifyWithoutSpan(
   options: VerifyOptions,
   clock?: () => bigint,
   listEnds?: Map<string, bigint>
-): Promise<CredentialVerificationResult> {
+): Promise<VerifyOutcome> {
   return verifyCredentialCore(credential, staticContext(publicKey, clockSkewSeconds, options, clock, listEnds));
 }
 
@@ -1330,7 +1291,7 @@ interface VerifyContext {
   source: KeySource;
   budget: FetchBudget;
   replayStore: ReplayStore | false;
-  trustedRoots: TrustedRoot | null | undefined;
+  trustedRoot: TrustedRoot | null | undefined;
   nowNs: bigint;
   /** Where every date in the check is read, when the caller gave a clock. */
   clock?: () => bigint;
@@ -1452,14 +1413,14 @@ export const REASON_UNPINNED_DID_KEY =
  * on: the decision and its fixed reason; the issuer, action, credential id and
  * proof suite only when valid.
  */
-async function verifyCredential(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
+async function verifyCredential(credential: unknown, ctx: VerifyContext): Promise<VerifyOutcome> {
   if (!telemetryEnabled()) return verifyCredentialCore(credential, ctx);
   return observe('vouch.verify', 'verify', {}, async (op) => {
     const result = await verifyCredentialCore(credential, ctx);
-    op.decision(result.isValid, result.error);
-    const passport = result.isValid ? result.passport : null;
+    op.decision(result.valid, result.reason);
+    const passport = result.valid ? result.passport : null;
     if (passport) {
-      op.set(ATTR_DID, showableText(passport.iss || undefined, '<did>'));
+      op.set(ATTR_DID, showableText(passport.issuer || undefined, '<did>'));
       op.set(ATTR_ACTION, showableAction(passport.action));
       op.set(ATTR_CREDENTIAL_ID, showableText(passport.credentialId, '<credential>'));
       op.set(ATTR_PROOF, proofSuite(passport.rawCredential));
@@ -1468,7 +1429,7 @@ async function verifyCredential(credential: unknown, ctx: VerifyContext): Promis
   });
 }
 
-async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<CredentialVerificationResult> {
+async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Promise<VerifyOutcome> {
   const { options, source, nowNs, skew } = ctx;
   // Finding keys and lists takes time, so each decision after one, and the mark
   // in the replay store, reads the time again from the clock. When the caller
@@ -1495,7 +1456,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
   if (maxWindow !== undefined && (typeof maxWindow !== 'number' || !Number.isInteger(maxWindow) || maxWindow < 1)) {
     throw new TypeError('maxReplayWindowSeconds must be a positive whole number of seconds');
   }
-  const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoots);
+  const [rootKeys, rootDids] = resolveRoots(ctx.trustedRoot);
   for (const [did, key] of rootKeys) if (!source.trusted.has(did)) source.trusted.set(did, key);
   await source.pinRoots(rootDids);
 
@@ -1511,7 +1472,7 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     maxReplayWindowSeconds: maxWindow ?? DEFAULT_MAX_REPLAY_WINDOW_SECONDS,
   };
   if (rootDids !== null) {
-    request.trustedRoots = rootDids;
+    request.trustedRoot = rootDids;
     if (options.chainRequiredOutsideRoots === false) request.chainRequiredOutsideRoots = false;
   }
   if (options.expectedResource !== undefined) request.expectedResource = options.expectedResource;
@@ -1624,18 +1585,21 @@ async function verifyCredentialCore(credential: unknown, ctx: VerifyContext): Pr
     });
     if (refusal !== null) return refuse(refusal);
   }
-  return withSharedNames({
-    isValid: true,
-    passport: toPassport(decision.passport!, cred),
-    issuerKey: decision.issuerKey ?? undefined,
-  });
+  return detectRenamedFields(
+    {
+      valid: true,
+      passport: toPassport(decision.passport!, cred),
+      issuerKey: decision.issuerKey ?? undefined,
+    },
+    RESULT_RENAMED
+  );
 }
 
 /** The core's passport, with the SDK's convenience fields. */
 function toPassport(p: Obj, cred: Obj): CredentialPassport {
   const intent = p.intent as Intent;
   const until = Date.parse(p.validUntil as string);
-  const issuer = p.iss as string;
+  const issuer = p.issuer as string;
   const chain = ((p.delegationChain as Obj[]) ?? []).map(
     (link) =>
       ({
@@ -1647,9 +1611,8 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
         parentProofValue: link.parentProofValue,
       }) as unknown as DelegationLink
   );
-  return {
+  const passport: CredentialPassport = {
     sub: p.sub as string,
-    iss: issuer,
     issuer,
     validFrom: p.validFrom as string,
     validUntil: p.validUntil as string,
@@ -1664,6 +1627,7 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
     rawCredential: cred as unknown as VouchCredential,
     ...(typeof p.parentGrantDigest === 'string' ? { parentGrantDigest: p.parentGrantDigest } : {}),
   };
+  return detectRenamedFields(passport, ISSUER_RENAMED);
 }
 
 // ---------------------------------------------------------------------------
@@ -1691,7 +1655,7 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  * document publishes it.
  *
  * The answer reads the same under both of its names: `valid` and `reason`
- * (the same in every Vouch Protocol SDK), or `isValid` and `error`.
+ * (the same in every Vouch Protocol SDK).
  *
  * @example
  * ```ts
@@ -1702,14 +1666,14 @@ function toPassport(p: Obj, cred: Obj): CredentialPassport {
  *   intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' },
  * });
  * const result = await verify(credential, agent.publicKeyJwk);
- * console.log(result.isValid); // true
+ * console.log(result.valid); // true
  * ```
  */
 export async function verify(
   credential: VouchCredential | Record<string, unknown> | string,
   publicKey?: PublicKeyInput,
   opts?: { clockSkewSeconds?: number } & VerifyOptions
-): Promise<CredentialVerificationResult> {
+): Promise<VerifyOutcome> {
   const { clockSkewSeconds, ...rest } = opts ?? {};
   return Verifier.verify(credential, publicKey, clockSkewSeconds ?? 30, rest);
 }
@@ -1750,8 +1714,7 @@ export function parentProofBinding(grant: Obj): string {
  * - the chain is a list of links, encoded no larger than 1 MiB (and no longer
  *   than `maxDepth` links when given; there is no fixed depth limit)
  *   -> verifier_budget_exceeded
- * - trusted starting points are known: `trustedRoot` (or `trustedRoots`, its
- *   earlier name) -> untrusted_principal
+ * - trusted starting points are known: `trustedRoot` -> untrusted_principal
  * - every link names an issuer and a subject, each link's issuer is the
  *   previous link's subject, the last subject is the credential's issuer
  *   -> delegation_subject_issuer_mismatch, and the first issuer is a trusted
@@ -1780,14 +1743,14 @@ export function parentProofBinding(grant: Obj): string {
  * assertionMethod key the grant's proof names. Revocation is not checked here; the full verifier
  * checks a grant's credentialStatus with the credential's.
  *
- * @throws TypeError `trustedRoot` and `trustedRoots` are both given.
  */
 export async function verifyDelegationChain(
   credential: Obj | string,
   options: VerifyOptions & { clockSkewSeconds?: number } = {}
 ): Promise<string | null> {
   // Checked first, before the credential is read.
-  const trustedRoots = trustedRootOf(options);
+  refuseRenamed(options, TRUSTED_ROOT_RENAMED);
+  const trustedRoot = options.trustedRoot;
   const nowNs = resolveNowNs(options.now);
   const skew = checkClockSkew(options.clockSkewSeconds ?? 30);
   const webvh: WebvhSettings = {
@@ -1797,7 +1760,7 @@ export async function verifyDelegationChain(
   const parsed = parseCredential(credential);
   const cred = parsed ? plainJson(parsed, typeof credential === 'string') : null;
   if (!cred) return 'malformed_delegation';
-  const [rootKeys, rootDids] = resolveRoots(trustedRoots);
+  const [rootKeys, rootDids] = resolveRoots(trustedRoot);
   const request: Obj = {
     // Text goes to the core as that text, which reads every number exactly.
     credential: typeof credential === 'string' ? credential : cred,
@@ -1805,7 +1768,7 @@ export async function verifyDelegationChain(
     clockSkewSeconds: skew,
     requirePostQuantum: options.requirePostQuantum === true,
   };
-  if (rootDids !== null) request.trustedRoots = rootDids;
+  if (rootDids !== null) request.trustedRoot = rootDids;
   if (options.maxDepth !== undefined) request.maxDepth = options.maxDepth;
   const run = (linksOnly: boolean): string | null => {
     const answer = ask<{ reason: string | null }>(core().verifyDelegationChainRequest, { ...request, linksOnly });

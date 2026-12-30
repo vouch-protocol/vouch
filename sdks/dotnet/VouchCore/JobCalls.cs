@@ -5,7 +5,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What <see cref="VouchAgent.Helper"/> can also say.</summary>
+/// <summary>What <see cref="AgentIdentity.Helper"/> can also say.</summary>
 public sealed class HelperOptions
 {
     /// <summary>
@@ -16,7 +16,7 @@ public sealed class HelperOptions
     public string? ParentCredential { get; init; }
 }
 
-/// <summary>What <see cref="VouchAgent.SignCall"/> can also say.</summary>
+/// <summary>What <see cref="AgentIdentity.SignCall"/> can also say.</summary>
 public sealed class SignCallOptions
 {
     /// <summary>The guard's target. Left out, it is the card's.</summary>
@@ -60,7 +60,7 @@ public sealed class CheckCallOptions
     public bool PeerRead { get; init; }
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
     private const string NoCard = "this agent holds no job card. Give the card the owner signed for it once, as "
         + "ParentCredential, or run it under: vouch job";
@@ -103,7 +103,7 @@ public partial class VouchAgent
             ["delegatee"] = made.Did,
         };
         string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), false);
-        ((VouchAgent)made)._held = GrantChain(chain, ParseGrant(grant));
+        ((AgentIdentity)made)._held = GrantChain(chain, ParseGrant(grant));
         Keep(chain, options?.ParentCredential);
         return made;
     }

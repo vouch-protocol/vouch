@@ -17,33 +17,33 @@ import java.util.Map;
  */
 public final class HeartbeatSession {
 
-    private final VouchAgent identity;
+    private final AgentIdentity identity;
     private String state;
     private CanaryChain chain = new CanaryChain();
 
     /** A session for the vitals service whose DID is {@code to}. */
-    public HeartbeatSession(VouchAgent identity, String to) {
+    public HeartbeatSession(AgentIdentity identity, String to) {
         this(identity, to, null, true);
     }
 
     /** A session for the DIDs of several vitals services (a quorum). */
-    public HeartbeatSession(VouchAgent identity, List<String> to) {
+    public HeartbeatSession(AgentIdentity identity, List<String> to) {
         this(identity, to, null, true);
     }
 
     /** A session that follows the session {@code follow}. */
-    public HeartbeatSession(VouchAgent identity, String to, String follow) {
+    public HeartbeatSession(AgentIdentity identity, String to, String follow) {
         this(identity, to, follow, true);
     }
 
     /** A quorum session that follows the session {@code follow}. */
-    public HeartbeatSession(VouchAgent identity, List<String> to, String follow) {
+    public HeartbeatSession(AgentIdentity identity, List<String> to, String follow) {
         this(identity, to, follow, true);
     }
 
     // to: a DID, or a list of DIDs; the core judges it. The flag only sets this
     // constructor apart from the public ones.
-    HeartbeatSession(VouchAgent identity, Object to, String follow, boolean own) {
+    HeartbeatSession(AgentIdentity identity, Object to, String follow, boolean own) {
         this.identity = identity;
         Map<String, Object> start = TrustNative.map(
                 "fn", "agentStart", "did", identity.did(), "publicKey", Heartbeats.multikey(identity),
@@ -98,7 +98,7 @@ public final class HeartbeatSession {
 
     private String finish(Map<String, Object> out) {
         if (!(out.get("sign") instanceof Map)) {
-            throw new VouchAgent.VouchAgentException("no heartbeat waits for a signature");
+            throw new AgentIdentity.AgentIdentityException("no heartbeat waits for a signature");
         }
         String signature = Heartbeats.sign(identity, JsonReader.member(out.get("sign"), "signingInput"));
         Map<String, Object> done = Heartbeats.ask("fn", "agentStep", "agent", out.get("agent"),

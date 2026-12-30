@@ -17,7 +17,7 @@ from vouch import _corecall
 RESOURCE_PREFIX = "job:"
 #: The argument name a guard adapter uses for the credential; never part of a
 #: call's arguments.
-RESERVED_ARGUMENT = "credential"
+CREDENTIAL_ARG = "credential"
 
 
 def rule(name: str, **request: Any) -> Any:

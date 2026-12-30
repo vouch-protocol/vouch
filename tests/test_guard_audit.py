@@ -22,7 +22,7 @@ from vouch._corecall import call as core_call
 from vouch.exceptions import PolicyError
 from vouch.guard import Call, Guard
 from vouch.policy import Policy, load_policy
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 ROOT = Path(__file__).resolve().parents[1]
 VECTOR = json.loads((ROOT / "test-vectors" / "guard-audit" / "vector.json").read_text("utf-8"))
@@ -46,7 +46,7 @@ def _guard(did, *, audit=None, **sections):
     sections.setdefault("checks", {"revocation": False})
     return Guard(
         policy({"issuers": [did]}, [allow_all()], **sections),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         audit=audit,
     )
 
@@ -114,7 +114,7 @@ def test_the_trail_is_next_to_the_policy_file_the_link_leads_to(here):
     (real / "vouch-policy.json").write_text(json.dumps(document))
     os.chmod(real / "vouch-policy.json", 0o600)
     (here / "vouch-policy.json").symlink_to(real / "vouch-policy.json")
-    guard = Guard(load_policy(str(here / "vouch-policy.json")), replay_store=MemoryNonceTracker())
+    guard = Guard(load_policy(str(here / "vouch-policy.json")), replay_store=MemoryReplayStore())
     assert guard.audit_path == str(real / TRAIL)
     guard.check(_signed(signer), Call("read_events", "calendar/work"))
     assert len(_entries(real / TRAIL)) == 1
@@ -181,7 +181,7 @@ def test_audit_false_records_nothing(here):
     did, signer = identity()
     off = Guard(
         policy({"issuers": [did]}, [allow_all()], checks={"revocation": False}, audit=False),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     assert off.audit_path is None
     off.check(_signed(signer), Call("read_events", "calendar/work"))
@@ -204,7 +204,7 @@ def test_a_file_named_in_the_policy_or_in_code(here):
             checks={"revocation": False},
             audit={"file": str(here / "other.jsonl")},
         ),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     assert in_policy.audit_path == str(here / "other.jsonl")
     # The code wins over the policy.
@@ -272,7 +272,7 @@ def test_a_named_file_that_cannot_be_written_stops_the_start(here):
                     checks={"revocation": False},
                     audit={"file": str(locked / "audit.jsonl")},
                 ),
-                replay_store=MemoryNonceTracker(),
+                replay_store=MemoryReplayStore(),
             )
     finally:
         os.chmod(locked, 0o700)
@@ -366,7 +366,7 @@ def _write_many(folder, did, seed, count):
 
     guard = Guard(
         policy({"issuers": [did]}, [allow_all()], checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     for n in range(count):
         guard.check("", Call("read_events", f"calendar/{seed}/{n}"))
@@ -464,7 +464,7 @@ def test_an_http_refusal_before_the_guard_is_asked_is_recorded(here, caplog):
 
     @api.post("/charge")
     async def charge(passport=Depends(route_guard())):  # noqa: B008
-        return {"iss": passport.iss}
+        return {"iss": passport.issuer}
 
     secret = "4111-1111-1111-1111"
     with caplog.at_level(logging.INFO, logger="vouch.guard"):

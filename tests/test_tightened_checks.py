@@ -63,7 +63,7 @@ def test_every_shipped_signer_writes_the_required_fields():
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did))
     action = agent.sign(intent=INTENT, parent_credential=grant)
     k = vouch.generate_identity(post_quantum=True)
-    hybrid = vouch.Signer.from_keypair(k).sign_hybrid(INTENT)
+    hybrid = vouch.Signer.from_keypair(k).sign_post_quantum(INTENT)
     for cred in (grant, action, hybrid):
         assert VOUCH_CONTEXT_V1 in cred["@context"]
         assert cred["credentialSubject"]["id"].startswith("did:")
@@ -71,10 +71,10 @@ def test_every_shipped_signer_writes_the_required_fields():
         assert intent["action"] and intent["target"]
         for proof in _proofs(cred):
             assert proof["created"]
-    assert vouch.verify(action, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(action, trusted_root=[root.did], replay_store=False).valid
     assert vouch.verify(
         hybrid,
-        trusted_roots=[k.did],
+        trusted_root=[k.did],
         mldsa44_public_key=k.mldsa44_keypair()[0],
         replay_store=False,
     ).valid
@@ -109,12 +109,12 @@ def test_a_chain_that_comes_back_to_a_signer_is_refused():
     with pytest.raises(ValueError, match="delegation_cycle"):
         a.sign(intent=INTENT, parent_credential=[g1, g2, g3])
     leaf = _hand_signed(a, INTENT, _raw_links([g1, g2, g3], INTENT), g3)
-    outcome = vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)
+    outcome = vouch.verify(leaf, trusted_root=[root.did], replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "delegation_cycle"
     # The same delegate without the loop verifies.
     straight = b.sign(intent=INTENT, parent_credential=[g1, g2])
-    assert vouch.verify(straight, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(straight, trusted_root=[root.did], replay_store=False).valid
 
 
 def _hand_signed(signer: vouch.Signer, intent, links, parent):
@@ -183,7 +183,7 @@ def test_a_grant_to_its_own_issuer_is_refused_when_verified():
     a = _signer()
     grant = _hand_grant(a, dict(INTENT, delegatee=a.did))
     for as_grant in (True, False):
-        outcome = vouch.verify(grant, trusted_roots=[a.did], as_grant=as_grant, replay_store=False)
+        outcome = vouch.verify(grant, trusted_root=[a.did], as_grant=as_grant, replay_store=False)
         assert outcome.valid is False
         assert outcome.reason == "delegation_cycle"
 
@@ -201,7 +201,7 @@ def test_a_grant_back_to_the_root_at_the_end_of_an_embedded_chain_is_refused():
     g1 = root.sign(intent=dict(INTENT, delegatee=a.did))
     back = dict(INTENT, delegatee=root.did)
     g2 = _hand_signed(a, back, chain_links([g1], back), g1)
-    outcome = vouch.verify(g2, trusted_roots=[root.did], as_grant=True, replay_store=False)
+    outcome = vouch.verify(g2, trusted_root=[root.did], as_grant=True, replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "delegation_cycle"
 
@@ -244,9 +244,9 @@ def test_a_spend_outside_the_cap_is_refused(amount):
     cap = 2**53
     grant = root.sign(intent=dict(INTENT, delegatee=agent.did, policy={"maxSpend": cap}))
     within = agent.sign(intent=dict(INTENT, amount=cap), parent_credential=grant)
-    assert vouch.verify(within, trusted_roots=[root.did], replay_store=False).valid
+    assert vouch.verify(within, trusted_root=[root.did], replay_store=False).valid
     outside = _resigned(agent, within, amount=amount)
-    outcome = vouch.verify(outside, trusted_roots=[root.did], replay_store=False)
+    outcome = vouch.verify(outside, trusted_root=[root.did], replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "scope_exceeds_parent:policy"
 
@@ -261,12 +261,12 @@ def test_require_suites_applies_to_the_credential_itself():
     cred = signer.sign(intent=INTENT)
     outcome = vouch.verify(
         cred,
-        trusted_roots=[signer.did],
+        trusted_root=[signer.did],
         require_suites=["eddsa-jcs-2022", SLHDSA128],
         replay_store=False,
     )
     assert outcome.valid is False
-    assert vouch.verify(cred, trusted_roots=[signer.did], replay_store=False).valid
+    assert vouch.verify(cred, trusted_root=[signer.did], replay_store=False).valid
 
 
 def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
@@ -280,9 +280,9 @@ def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
     )
     lst = StatusList(status_list_id=STATUS_URL)
     idx = lst.allocate_index()
-    cred = signer.sign_hybrid(
+    cred = signer.sign_post_quantum(
         INTENT,
-        suites=[MLDSA44, SLHDSA128],
+        post_quantum_suites=[MLDSA44, SLHDSA128],
         credential_status=build_status_list_entry(
             status_list_credential=STATUS_URL, status_list_index=idx
         ),
@@ -290,13 +290,13 @@ def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
     unsigned = status_list_module.build_status_list_credential(
         issuer_did=signer.did, status_list=lst
     )
-    ml_only = signer.attach_hybrid_proof(unsigned, suites=[MLDSA44])
-    both = signer.attach_hybrid_proof(unsigned, suites=[MLDSA44, SLHDSA128])
+    ml_only = signer.attach_proof_set(unsigned, suites=[MLDSA44])
+    both = signer.attach_proof_set(unsigned, suites=[MLDSA44, SLHDSA128])
 
     def run(listed):
         return vouch.verify(
             cred,
-            trusted_roots=[signer.did],
+            trusted_root=[signer.did],
             mldsa44_public_key=k.mldsa44_keypair()[0],
             slhdsa128_public_key=slh[0],
             require_suites=["eddsa-jcs-2022", SLHDSA128],
@@ -317,9 +317,9 @@ def _slh_listed():
     signer = vouch.Signer(private_key=k.private_key_jwk, did=k.did, slhdsa128_keypair=slh)
     lst = StatusList(status_list_id=STATUS_URL)
     idx = lst.allocate_index()
-    cred = signer.sign_hybrid(
+    cred = signer.sign_post_quantum(
         INTENT,
-        suites=[SLHDSA128],
+        post_quantum_suites=[SLHDSA128],
         credential_status=build_status_list_entry(
             status_list_credential=STATUS_URL, status_list_index=idx
         ),
@@ -327,7 +327,7 @@ def _slh_listed():
     unsigned = status_list_module.build_status_list_credential(
         issuer_did=signer.did, status_list=lst
     )
-    good = signer.attach_hybrid_proof(unsigned, suites=[SLHDSA128])
+    good = signer.attach_proof_set(unsigned, suites=[SLHDSA128])
     bad = json.loads(json.dumps(good))
     slh_proof = next(p for p in bad["proof"] if p["cryptosuite"] == SLHDSA128)
     value = slh_proof["proofValue"]
@@ -436,7 +436,7 @@ def _published_pq_root(monkeypatch):
     )
     lst = StatusList(status_list_id=STATUS_URL)
     idx = lst.allocate_index()
-    grant = root.sign_hybrid(
+    grant = root.sign_post_quantum(
         dict(INTENT, delegatee=agent.did),
         credential_status=build_status_list_entry(
             status_list_credential=STATUS_URL, status_list_index=idx
@@ -451,7 +451,7 @@ def test_a_grant_issuers_published_post_quantum_key_is_required_on_its_lists(mon
 
     def run(listed):
         return vouch.verify(
-            leaf, trusted_roots=[root.did], status_fetch=lambda url: listed, replay_store=False
+            leaf, trusted_root=[root.did], status_fetch=lambda url: listed, replay_store=False
         )
 
     assert run(root.sign_status_list(lst, post_quantum=True)).valid
@@ -467,7 +467,7 @@ def _pinned_run(root, leaf):
 
     def run(listed):
         return vouch.verify(
-            leaf, trusted_roots=roots, status_fetch=lambda url: listed, replay_store=False
+            leaf, trusted_root=roots, status_fetch=lambda url: listed, replay_store=False
         )
 
     return run
@@ -497,7 +497,7 @@ def test_an_empty_trusted_root_list_trusts_no_starting_point():
     cred = signer.sign(intent=INTENT)
     key = signer.get_public_key_jwk()
     assert vouch.verify(cred, key, replay_store=False).valid
-    outcome = vouch.verify(cred, key, trusted_roots=[], replay_store=False)
+    outcome = vouch.verify(cred, key, trusted_root=[], replay_store=False)
     assert outcome.valid is False
     assert outcome.reason == "delegation_chain_required"
 
@@ -512,7 +512,7 @@ def test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_poin
         )
 
     assert check(vouch.Verifier()).valid
-    outcome = check(vouch.Verifier(trusted_roots={}))
+    outcome = check(vouch.Verifier(trusted_root={}))
     assert outcome.valid is False
     assert outcome.reason == "delegation_chain_required"
 
@@ -521,9 +521,9 @@ def test_a_verifier_built_with_an_empty_trusted_root_map_trusts_no_starting_poin
 def test_a_trusted_root_map_with_an_unreadable_key_is_refused_when_built(bad):
     signer = _signer()
     with pytest.raises(ValueError):
-        vouch.Verifier(trusted_roots={signer.did: bad})
+        vouch.Verifier(trusted_root={signer.did: bad})
     # A good map with the same root still builds and trusts that root.
-    good = vouch.Verifier(trusted_roots={signer.did: signer.get_public_key_jwk()})
+    good = vouch.Verifier(trusted_root={signer.did: signer.get_public_key_jwk()})
     cred = signer.sign(intent=INTENT)
     assert good.check_vouch_credential(cred, replay_store=False).valid
 
@@ -613,8 +613,8 @@ def test_credential_text_with_a_repeated_key_is_refused():
     text = json.dumps(signer.sign(intent=INTENT))
     doubled = text.replace('"action": "read"', '"action": "write", "action": "read"', 1)
     assert doubled != text
-    assert vouch.verify(text, trusted_roots=[signer.did], replay_store=False).valid
-    assert vouch.verify(doubled, trusted_roots=[signer.did], replay_store=False).valid is False
+    assert vouch.verify(text, trusted_root=[signer.did], replay_store=False).valid
+    assert vouch.verify(doubled, trusted_root=[signer.did], replay_store=False).valid is False
 
 
 @pytest.mark.parametrize("flag", ["true", 1, None])
@@ -782,11 +782,11 @@ def test_a_pinned_grant_issuer_still_needs_the_post_quantum_proof_it_publishes(m
     roots = {root.did: root.get_public_key_multikey()}
     classical = root.sign(intent=dict(INTENT, delegatee=agent.did))
     leaf = agent.sign(intent=INTENT, parent_credential=classical)
-    outcome = vouch.verify(leaf, trusted_roots=roots, replay_store=False)
+    outcome = vouch.verify(leaf, trusted_root=roots, replay_store=False)
     assert outcome.valid is False
-    hybrid = root.sign_hybrid(dict(INTENT, delegatee=agent.did))
+    hybrid = root.sign_post_quantum(dict(INTENT, delegatee=agent.did))
     leaf = agent.sign(intent=INTENT, parent_credential=hybrid)
-    assert vouch.verify(leaf, trusted_roots=roots, replay_store=False).valid
+    assert vouch.verify(leaf, trusted_root=roots, replay_store=False).valid
 
 
 def test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes(monkeypatch):
@@ -795,7 +795,7 @@ def test_a_pinned_issuer_still_needs_the_post_quantum_proof_it_publishes(monkeyp
     classical = root.sign(intent=INTENT)
     outcome = vouch.verify(classical, key, replay_store=False)
     assert outcome.valid is False
-    hybrid = root.sign_hybrid(INTENT)
+    hybrid = root.sign_post_quantum(INTENT)
     assert vouch.verify(hybrid, key, replay_store=False).valid
 
 

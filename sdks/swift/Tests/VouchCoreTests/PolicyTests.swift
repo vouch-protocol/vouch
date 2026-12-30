@@ -301,7 +301,6 @@ final class PolicyTests: XCTestCase {
         let did = try AgentIdentity.create().did
         let one = try Rules(target: "crm", trustedRoot: did)
         XCTAssertEqual(one.json, try Rules(target: "crm", trustedRoot: [did]).json)
-        XCTAssertEqual(one.json, try Rules(target: "crm", trustedRoots: [did]).json)
         XCTAssertEqual(try JsonReader.read(one.policy().json)["trust"]?["roots"]?.strings, [did])
     }
 

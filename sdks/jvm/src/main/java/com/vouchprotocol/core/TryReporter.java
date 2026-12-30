@@ -55,7 +55,7 @@ final class TryReporter {
         }
     }
 
-    private final VouchAgent identity;
+    private final AgentIdentity identity;
     private final ReportTaker store;
     private final Clock clock;
     private final Object lock = new Object();
@@ -68,7 +68,7 @@ final class TryReporter {
     private Thread worker;
 
     /** {@code clock} dates each report: the guard passes its own clock. */
-    TryReporter(VouchAgent identity, ReportTaker store, Clock clock) {
+    TryReporter(AgentIdentity identity, ReportTaker store, Clock clock) {
         this.identity = identity;
         this.store = store;
         this.clock = clock;

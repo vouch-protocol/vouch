@@ -142,7 +142,7 @@ function passportOf(p: Obj | undefined): Obj | null {
   if (!p) return null;
   return {
     sub: p.sub,
-    iss: p.iss,
+    issuer: p.issuer,
     validFrom: p.validFrom,
     validUntil: p.validUntil,
     credentialId: p.credentialId,

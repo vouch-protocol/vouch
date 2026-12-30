@@ -3,8 +3,7 @@ import XCTest
 @testable import VouchCore
 
 /// The names every Vouch Protocol SDK shares. The list is
-/// test-vectors/names/names.json. The earlier names keep working and give the
-/// same answer.
+/// test-vectors/names/names.json.
 final class VouchNamesTests: XCTestCase {
     private func resource(_ name: String) throws -> [String: Any] {
         let url = try XCTUnwrap(Bundle.module.url(forResource: name, withExtension: "json"), name)
@@ -60,27 +59,7 @@ final class VouchNamesTests: XCTestCase {
             _ = Vouch.attachProof(_:seed:verificationMethod:created:)
             return true
         },
-        "type||VouchError": { VouchError.Core(message: "x") == CoreError.Core(message: "x") },
-    ]
-
-    /// The earlier spelling of each of them. It keeps working.
-    private let earlier: [String: () -> Bool] = [
-        "Vouch.verifyWithKeys|trustedRoots": {
-            _ = Vouch.verifyWithKeys(_:ed25519PublicKey:mldsa44PublicKey:slhdsa128PublicKey:now:clockSkewSeconds:trustedRoots:requirePostQuantum:)
-            return true
-        },
-        "Vouch.verify|trustedRoots": {
-            _ = Vouch.verify(_:publicKey:now:clockSkewSeconds:trustedRoots:)
-            return true
-        },
-        "VouchFleet.verifyDelegatedChain|trustedRoots": {
-            !VouchFleet.verifyDelegatedChain([], trustedRoots: [:]).ok
-        },
-        "Vouch|sign": {
-            _ = Vouch.sign(_:seed:verificationMethod:created:)
-            return true
-        },
-        "|CoreError": { CoreError.Core(message: "x") == VouchError.Core(message: "x") },
+        "type||VouchError": { VouchError.Core(message: "x") != VouchError.Core(message: "y") },
     ]
 
     func testEveryNameInTheSharedListExists() throws {
@@ -94,9 +73,6 @@ final class VouchNamesTests: XCTestCase {
                 let key = "\(try XCTUnwrap(entry["kind"] as? String))|\(of)|\(name)"
                 listed.insert(key)
                 XCTAssertEqual(known[key]?(), true, "names.json lists \(key)")
-                if let old = entry["old"] as? String {
-                    XCTAssertEqual(earlier["\(of)|\(old)"]?(), true, "the earlier name \(of) \(old) still works")
-                }
             }
         }
         XCTAssertEqual(listed, Set(known.keys), "this test and names.json list the same Swift names")
@@ -120,14 +96,14 @@ final class VouchNamesTests: XCTestCase {
 
         // Only the key given: no post-quantum key, the current time, 30
         // seconds, nobody trusted, no post-quantum signature asked for.
-        let agent = try VouchAgent.create()
+        let agent = try AgentIdentity.create()
         let fresh = try agent.sign(action: "read", target: "t", resource: "https://x/y")
-        let now = VouchAgent.iso(Date())
+        let now = AgentIdentity.iso(Date())
         XCTAssertEqual(
             try Vouch.verifyWithKeys(fresh, publicKey: agent.publicKey),
             try Vouch.verifyWithKeys(
-                fresh, ed25519PublicKey: agent.publicKey, mldsa44PublicKey: nil, slhdsa128PublicKey: nil, now: now,
-                clockSkewSeconds: 30, trustedRoots: [], requirePostQuantum: false))
+                fresh, publicKey: agent.publicKey, now: now, clockSkewSeconds: 30, trustedRoot: [],
+                requirePostQuantum: false))
         XCTAssertTrue(try Vouch.verifyWithKeys(fresh, publicKey: agent.publicKey).valid)
         let old = try agent.sign(action: "read", target: "t", resource: "https://x/y", validSeconds: -600)
         XCTAssertFalse(try Vouch.verifyWithKeys(old, publicKey: agent.publicKey).timeValid)
@@ -152,9 +128,9 @@ final class VouchNamesTests: XCTestCase {
                 ChainCase(
                     name: c["name"] as! String,
                     credential: try jsonText(credential),
-                    key: try XCTUnwrap(VouchAgent.publicKeyForIssuer(credential["issuer"] as? String)),
+                    key: try XCTUnwrap(AgentIdentity.publicKeyForIssuer(credential["issuer"] as? String)),
                     now: c["now"] as! String,
-                    roots: c["trustedRoots"] as! [String],
+                    roots: c["trustedRoot"] as! [String],
                     expected: c["expected"] is NSNull))
         }
         return cases
@@ -164,46 +140,38 @@ final class VouchNamesTests: XCTestCase {
         try XCTUnwrap(try chainCases().first { $0.expected && $0.roots.count == 1 })
     }
 
-    func testTrustedRootGivesTheSameAnswerAsEachEarlierCall() throws {
+    func testEachFormOfTheTrustedRootGivesOneAnswer() throws {
         let cases = try chainCases()
         XCTAssertGreaterThanOrEqual(cases.count, 30)
         var good = 0, bad = 0, single = 0
         for c in cases {
-            let withRoots = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoots: c.roots)
-            let positional = try Vouch.verifyWithKeys(
-                c.credential, ed25519PublicKey: c.key, now: c.now, trustedRoots: c.roots)
-            XCTAssertEqual(positional, withRoots, c.name)
-
-            // A list of DIDs under the shared name, in verify and in verifyWithKeys.
-            XCTAssertEqual(
-                try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots)),
-                withRoots, c.name)
+            // A list of DIDs, in verify and in verifyWithKeys.
+            let listed = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots))
             XCTAssertEqual(
                 try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots)),
-                withRoots, c.name)
+                listed, c.name)
             // One DID is a list of one.
             if c.roots.count == 1 {
                 XCTAssertEqual(
                     try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots[0])),
-                    withRoots, c.name)
+                    listed, c.name)
                 XCTAssertEqual(
                     try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: "\(c.roots[0])"),
-                    withRoots, c.name)
+                    listed, c.name)
                 single += 1
             }
 
-            // A map from DID to key gives the answer of verifyWithRootKeys.
+            // A map from DID to key gives the same answer as the list of its DIDs.
             var keys: [String: Data] = [:]
-            for root in c.roots { keys[root] = try XCTUnwrap(VouchAgent.publicKeyForIssuer(root)) }
-            let withRootKeys = try Vouch.verifyWithRootKeys(c.credential, publicKey: c.key, now: c.now, rootKeys: keys)
+            for root in c.roots { keys[root] = try XCTUnwrap(AgentIdentity.publicKeyForIssuer(root)) }
             XCTAssertEqual(
                 try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys)),
-                withRootKeys, c.name)
+                listed, c.name)
             XCTAssertEqual(
                 try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys)),
-                withRootKeys, c.name)
+                listed, c.name)
 
-            XCTAssertEqual(withRoots.valid, c.expected, c.name)
+            XCTAssertEqual(listed.valid, c.expected, c.name)
             if c.expected { good += 1 } else { bad += 1 }
         }
         XCTAssertTrue(good >= 5 && bad >= 5, "\(good) accepted and \(bad) refused")
@@ -212,7 +180,7 @@ final class VouchNamesTests: XCTestCase {
 
     func testTrustedRootReadsADidAListAndAMapAsWritten() throws {
         let c = try acceptedChain()
-        let key = try XCTUnwrap(VouchAgent.publicKeyForIssuer(c.roots[0]))
+        let key = try XCTUnwrap(AgentIdentity.publicKeyForIssuer(c.roots[0]))
         XCTAssertEqual(TrustedRoot("did:web:a.example"), "did:web:a.example")
         XCTAssertEqual(TrustedRoot(["did:web:a.example", "did:web:b.example"]), ["did:web:a.example", "did:web:b.example"])
         XCTAssertEqual(TrustedRoot(["did:web:a.example": key]), ["did:web:a.example": key])
@@ -226,7 +194,7 @@ final class VouchNamesTests: XCTestCase {
     func testAnEmptyListTrustsNobody() throws {
         let c = try acceptedChain()
         XCTAssertTrue(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots[0])).valid)
-        let refused = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoots: [])
+        let refused = try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: [])
         XCTAssertFalse(refused.valid)
         XCTAssertEqual(refused.chainReason, "untrusted_principal")
 
@@ -239,24 +207,22 @@ final class VouchNamesTests: XCTestCase {
             refused)
         XCTAssertFalse(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: [:]).valid)
         XCTAssertFalse(try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: [:]).valid)
-        // Text that is not a DID is answered as the earlier call answers it,
-        // and never accepted.
+        // Text that is not the chain's root is never accepted.
         for odd in ["", " ", "not a did", "did:web:", "example.com"] {
-            let earlier = answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoots: [odd]) }
+            let checked = answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd)) }
             XCTAssertEqual(
                 answer { try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd)) },
-                earlier, odd)
-            XCTAssertEqual(
-                answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(odd)) },
-                earlier, odd)
-            XCTAssertFalse(earlier.contains("valid: true"), odd)
-            XCTAssertNotEqual(earlier, answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoots: c.roots) })
+                checked, odd)
+            XCTAssertFalse(checked.contains("valid: true"), odd)
+            XCTAssertNotEqual(
+                checked,
+                answer { try Vouch.verify(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(c.roots)) })
         }
     }
 
     func testAMapOfKeysCannotBeMixedWithAPostQuantumOption() throws {
         let c = try acceptedChain()
-        let keys = [c.roots[0]: try XCTUnwrap(VouchAgent.publicKeyForIssuer(c.roots[0]))]
+        let keys = [c.roots[0]: try XCTUnwrap(AgentIdentity.publicKeyForIssuer(c.roots[0]))]
         XCTAssertTrue(try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: TrustedRoot(keys)).valid)
 
         let mixes: [() throws -> VerifyResult] = [
@@ -285,13 +251,11 @@ final class VouchNamesTests: XCTestCase {
         XCTAssertNotEqual(changed, c.credential)
         XCTAssertFalse(try Vouch.verifyWithKeys(changed, publicKey: c.key, now: c.now, trustedRoot: root).proofValid)
         XCTAssertThrowsError(try Vouch.verifyWithKeys("not json", publicKey: c.key, now: c.now))
-        // A key of the wrong length checks nothing out, as in the earlier call.
+        // A key of the wrong length checks nothing out.
         for short in [Data(), Data([1, 2, 3])] {
             let answer = try Vouch.verifyWithKeys(c.credential, publicKey: short, now: c.now, trustedRoot: root)
             XCTAssertFalse(answer.proofValid)
             XCTAssertFalse(answer.valid)
-            XCTAssertEqual(
-                answer, try Vouch.verifyWithKeys(c.credential, ed25519PublicKey: short, now: c.now, trustedRoots: c.roots))
         }
 
         let answer = try Vouch.verifyWithKeys(c.credential, publicKey: c.key, now: c.now, trustedRoot: root)
@@ -339,16 +303,12 @@ final class VouchNamesTests: XCTestCase {
         // Ed25519, ML-DSA-44 and SLH-DSA: every signature present needs its key.
         let three = try Vouch.verifyWithKeys(credential, publicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: slhKey, now: now)
         XCTAssertTrue(three.valid)
-        XCTAssertEqual(
-            try Vouch.verifyWithKeys(credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: slhKey, now: now),
-            three)
         XCTAssertTrue(
             try Vouch.verifyWithKeys(
                 credential, publicKey: ed, mldsa44PublicKey: ml, slhdsa128PublicKey: slhKey, now: now, requirePostQuantum: true
             ).valid)
         let noSlh = try Vouch.verifyWithKeys(credential, publicKey: ed, mldsa44PublicKey: ml, now: now)
         XCTAssertFalse(noSlh.proofValid)
-        XCTAssertEqual(try Vouch.verifyWithKeys(credential, ed25519PublicKey: ed, mldsa44PublicKey: ml, now: now), noSlh)
         XCTAssertFalse(try Vouch.verifyWithKeys(credential, publicKey: ed, slhdsa128PublicKey: slhKey, now: now).proofValid)
         XCTAssertFalse(try Vouch.verifyWithKeys(credential, publicKey: ed, now: now).proofValid)
         XCTAssertFalse(
@@ -379,11 +339,10 @@ final class VouchNamesTests: XCTestCase {
         }
     }
 
-    func testAttachProofIsSignUnderTheSharedName() throws {
+    func testAttachProofAddsOneSignature() throws {
         let pair = try Vouch.generateEd25519()
-        // One signature, Ed25519, and the same bytes as the earlier name gives.
+        // One signature, Ed25519.
         let attached = try Vouch.attachProof(unsigned, seed: pair.seed, verificationMethod: vm, created: created)
-        XCTAssertEqual(attached, try Vouch.sign(unsigned, seed: pair.seed, verificationMethod: vm, created: created))
         XCTAssertEqual(try suites(of: attached), ["eddsa-jcs-2022"])
         XCTAssertTrue(try Vouch.verifyProof(attached, publicKey: pair.publicKey))
 
@@ -399,18 +358,13 @@ final class VouchNamesTests: XCTestCase {
             try suites(of: try Vouch.attachProof(set, seed: pair.seed, verificationMethod: "did:web:pq.example#key-1", created: created)),
             ["eddsa-jcs-2022"])
 
-        // The same refusals under both names.
         XCTAssertThrowsError(try Vouch.attachProof(unsigned, seed: Data([1, 2, 3]), verificationMethod: vm, created: created))
-        XCTAssertThrowsError(try Vouch.sign(unsigned, seed: Data([1, 2, 3]), verificationMethod: vm, created: created))
         XCTAssertThrowsError(try Vouch.attachProof("not json", seed: pair.seed, verificationMethod: vm, created: created))
-        XCTAssertThrowsError(try Vouch.sign("not json", seed: pair.seed, verificationMethod: vm, created: created))
     }
 
     func testVouchErrorIsTheErrorTheCoreThrows() throws {
-        XCTAssertTrue(VouchError.self == CoreError.self)
         XCTAssertThrowsError(try Vouch.canonicalize("{")) { error in
             XCTAssertTrue(error is VouchError)
-            XCTAssertTrue(error is CoreError)
             XCTAssertNotNil((error as? VouchError)?.help)
         }
         XCTAssertEqual(VouchError.Core(message: "Delegation refused: the parent grant has expired").code, "outside_validity_window")
@@ -433,8 +387,8 @@ final class VouchNamesTests: XCTestCase {
         var cases: [FleetCase] = []
         for c in try resource("flat")["fleet"] as! [[String: Any]] {
             var keys: [String: Data] = [:]
-            for did in (c["trustedRoots"] as! [String: Any]).keys {
-                keys[did] = try XCTUnwrap(VouchAgent.publicKeyForIssuer(did))
+            for did in (c["trustedRoot"] as! [String: Any]).keys {
+                keys[did] = try XCTUnwrap(AgentIdentity.publicKeyForIssuer(did))
             }
             cases.append(
                 FleetCase(
@@ -446,44 +400,31 @@ final class VouchNamesTests: XCTestCase {
         return cases
     }
 
-    func testTheFleetTrustedRootGivesTheSameAnswerAsTrustedRoots() throws {
+    func testEachFormOfTheFleetTrustedRootGivesOneAnswer() throws {
         let cases = try fleetCases()
         XCTAssertGreaterThanOrEqual(cases.count, 12)
         var good = 0, bad = 0
         for c in cases {
-            let earlier = VouchFleet.verifyDelegatedChain(c.credentials, trustedRoots: c.keys)
-            XCTAssertEqual(earlier.ok, c.expected, c.name)
-            if earlier.ok { good += 1 } else { bad += 1 }
+            let mapped = VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(c.keys))
+            XCTAssertEqual(mapped.ok, c.expected, c.name)
+            if mapped.ok { good += 1 } else { bad += 1 }
 
-            // The map, under the shared name.
-            XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(c.keys))), outcome(earlier), c.name)
             // did:key roots carry their keys, so their DIDs are enough.
             XCTAssertEqual(
                 outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(Array(c.keys.keys)))),
-                outcome(earlier), c.name)
+                outcome(mapped), c.name)
             if c.keys.count == 1, let did = c.keys.keys.first {
-                XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(did))), outcome(earlier), c.name)
+                XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(did))), outcome(mapped), c.name)
             }
 
-            // Every other option is passed on as the earlier call takes it.
-            XCTAssertEqual(
-                outcome(
-                    VouchFleet.verifyDelegatedChain(
-                        c.credentials, trustedRoot: TrustedRoot(c.keys), revoked: { _ in true }, clockSkewSeconds: 0,
-                        requireAction: "write", requireTarget: "t", requireResource: "r", checkStatus: false)),
-                outcome(
-                    VouchFleet.verifyDelegatedChain(
-                        c.credentials, trustedRoots: c.keys, revoked: { _ in true }, clockSkewSeconds: 0,
-                        requireAction: "write", requireTarget: "t", requireResource: "r", checkStatus: false)),
-                c.name)
-            XCTAssertEqual(
-                outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(c.keys), requireAction: "write")),
-                outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoots: c.keys, requireAction: "write")),
-                c.name)
-            XCTAssertEqual(
-                outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(c.keys), statusListsJson: "{}")),
-                outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoots: c.keys, statusListsJson: "{}")),
-                c.name)
+            // The other options reach the check.
+            if mapped.ok {
+                let root = TrustedRoot(c.keys)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, revoked: { _ in true }).ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireAction: "no-such-action").ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireTarget: "no-such-target").ok, c.name)
+                XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: root, requireResource: "no-such-resource").ok, c.name)
+            }
         }
         XCTAssertTrue(good >= 3 && bad >= 5, "\(good) accepted and \(bad) refused")
     }
@@ -494,14 +435,14 @@ final class VouchNamesTests: XCTestCase {
         XCTAssertTrue(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(root)).ok)
         XCTAssertTrue(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [root: c.keys[root]!]).ok)
 
-        let nobody = outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoots: [:]))
+        let nobody = outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot([String: Data]())))
         XCTAssertTrue(nobody.hasPrefix("false|"))
         XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [])), nobody)
         XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [:])), nobody)
         XCTAssertEqual(outcome(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot([String]()))), nobody)
 
         // Another root is not trusted, with its key or without.
-        let stranger = try VouchAgent.create()
+        let stranger = try AgentIdentity.create()
         XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: TrustedRoot(stranger.did)).ok)
         XCTAssertFalse(VouchFleet.verifyDelegatedChain(c.credentials, trustedRoot: [stranger.did: stranger.publicKey]).ok)
         // The right DID under another key is refused.

@@ -14,6 +14,7 @@
 #ifndef VOUCH_GUARD_HPP
 #define VOUCH_GUARD_HPP
 
+#include <initializer_list>
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -715,9 +716,15 @@ class Rules {
   }
 
   // Who may start a chain of grants: one DID, or a list of them.
-  [[nodiscard]] Rules trusted_root(const std::string& did) const { return trusted_roots({did}); }
-  [[nodiscard]] Rules trusted_roots(const std::vector<std::string>& dids) const {
-    return trust("roots", dids, "name the trusted root once, as trusted_root or trusted_roots, not both");
+  [[nodiscard]] Rules trusted_root(const std::string& did) const {
+    return trusted_root(std::vector<std::string>{did});
+  }
+  [[nodiscard]] Rules trusted_root(const std::vector<std::string>& dids) const {
+    return trust("roots", dids, "name the trusted root once");
+  }
+  // For a braced list such as trusted_root({"did:web:a.example", "did:web:b.example"}).
+  [[nodiscard]] Rules trusted_root(std::initializer_list<std::string> dids) const {
+    return trusted_root(std::vector<std::string>(dids));
   }
   // Who may call without a grant.
   [[nodiscard]] Rules issuers(const std::vector<std::string>& dids) const {
@@ -1529,7 +1536,7 @@ struct GuardOptions {
   // watchedBy. Each call it refuses as outside such a card is reported in the
   // background: the answer never waits for it, and never changes. The job
   // store must then be a job::VitalsJobStore.
-  std::shared_ptr<const Agent> identity;
+  std::shared_ptr<const AgentIdentity> identity;
 };
 
 // -- stopping an agent from code (new in 4.5.0) -------------------------------------
@@ -1642,8 +1649,8 @@ inline Json script_request(const std::string& policy_file, const std::string& ca
 namespace detail {
 // The seed a guard signs its reports of tries with.
 struct ReportAccess {
-  static bool holds_key(const Agent& agent) { return !agent.backend_ && !agent.seed_b64_.empty(); }
-  static std::string seed_hex(const Agent& agent) { return job::detail::seed_hex(agent.seed_b64_); }
+  static bool holds_key(const AgentIdentity& agent) { return !agent.backend_ && !agent.seed_b64_.empty(); }
+  static std::string seed_hex(const AgentIdentity& agent) { return job::detail::seed_hex(agent.seed_b64_); }
 };
 }  // namespace detail
 
@@ -1666,7 +1673,7 @@ class TryReporter {
 
   // `clock` dates each report: the guard passes its own clock (empty is the
   // computer's clock).
-  TryReporter(std::shared_ptr<const Agent> identity, std::shared_ptr<job::JobStore> store, job::ReportTaker* taker,
+  TryReporter(std::shared_ptr<const AgentIdentity> identity, std::shared_ptr<job::JobStore> store, job::ReportTaker* taker,
               std::function<std::chrono::system_clock::time_point()> clock = nullptr)
       : identity_(std::move(identity)), store_(std::move(store)), taker_(taker), clock_(std::move(clock)) {}
   TryReporter(const TryReporter&) = delete;
@@ -1817,7 +1824,7 @@ class TryReporter {
     done_++;
   }
 
-  std::shared_ptr<const Agent> identity_;
+  std::shared_ptr<const AgentIdentity> identity_;
   std::shared_ptr<job::JobStore> store_;  // keeps taker_ alive
   job::ReportTaker* taker_;
   std::function<std::chrono::system_clock::time_point()> clock_;
@@ -2415,7 +2422,7 @@ class Guard {
       if (!decision.passport_.empty()) {
         const Json verified = Json::parse(decision.passport_);
         passport = Json::object();
-        for (const char* name : {"iss", "credentialId"}) {
+        for (const char* name : {"issuer", "credentialId"}) {
           const Json* member = verified.find(name);
           passport.set(name, member != nullptr ? *member : Json());
         }

@@ -55,24 +55,8 @@ public enum Vouch {
 
     /// Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a
     /// finished credential, and return the credential JSON with that `proof`
-    /// on it. A proof that was already there is replaced. Every Vouch Protocol
-    /// SDK that has this call names it `attachProof`.
-    /// `sign(_:seed:verificationMethod:created:)` is the earlier name for the
-    /// same call.
+    /// on it. A proof that was already there is replaced.
     public static func attachProof(
-        _ credentialJson: String,
-        seed: Data,
-        verificationMethod: String,
-        created: String
-    ) throws -> String {
-        try sign(credentialJson, seed: seed, verificationMethod: verificationMethod, created: created)
-    }
-
-    /// Sign a finished credential with one signature (Ed25519, the
-    /// eddsa-jcs-2022 cryptosuite), returning the credential JSON with a
-    /// `proof` attached. `attachProof` is the same call under the name every
-    /// SDK shares.
-    public static func sign(
         _ credentialJson: String,
         seed: Data,
         verificationMethod: String,
@@ -91,79 +75,48 @@ public enum Vouch {
     }
 
     /// Verify the proof, the validity window and the delegation chain.
-    /// `clockSkewSeconds` tolerates drift (0 to 120). A credential that carries
-    /// a delegation chain needs `trustedRoots`: the root DIDs the chain must
-    /// start from, for example `["did:web:yourcompany.com"]`; with none given
-    /// such a credential is refused. credentialStatus is not checked here (call
-    /// `checkCredentialStatus`), and replay protection is the caller's (see
-    /// `replayKey`).
+    /// `clockSkewSeconds` tolerates drift (0 to 120). `trustedRoot` says who
+    /// may start a chain of grants: one DID, a list of DIDs, or a map from DID
+    /// to Ed25519 public key, for example
+    /// `"did:web:yourcompany.com"`. With none, or an empty list, a credential
+    /// that carries a chain is refused. The keys of a map are the fleet's
+    /// trusted roots: they also resolve chain grants whose issuer is not a
+    /// did:key, and every DID in the map is a trusted root (for grant issuers
+    /// that are not trusted roots, use `verifyCredentialRequest` with
+    /// `grantKeys`). This call checks one signature (Ed25519): a credential
+    /// that carries a proof set needs `verifyWithKeys`. credentialStatus is
+    /// not checked here (call `checkCredentialStatus`), and replay protection
+    /// is the caller's (see `replayKey`).
     public static func verify(
         _ credentialJson: String,
         publicKey: Data,
         now: String,
         clockSkewSeconds: Int64 = 30,
-        trustedRoots: [String]? = nil
+        trustedRoot: TrustedRoot? = nil
     ) throws -> VerifyResult {
-        if let roots = trustedRoots {
-            return try VouchCore.verifyWithRoots(
+        guard let root = trustedRoot else {
+            return try VouchCore.verify(
+                credentialJson: credentialJson,
+                publicKey: publicKey,
+                nowIso: now,
+                clockSkewSeconds: clockSkewSeconds
+            )
+        }
+        if let rootKeys = root.keys {
+            return try VouchCore.verifyWithRootKeys(
                 credentialJson: credentialJson,
                 publicKey: publicKey,
                 nowIso: now,
                 clockSkewSeconds: clockSkewSeconds,
-                trustedRoots: roots
+                rootKeys: rootKeys
             )
         }
-        return try VouchCore.verify(
-            credentialJson: credentialJson,
-            publicKey: publicKey,
-            nowIso: now,
-            clockSkewSeconds: clockSkewSeconds
-        )
-    }
-
-    /// `verify` with `trustedRoot`, the name every Vouch Protocol SDK shares
-    /// for who may start a chain of grants: one DID, a list of DIDs, or a map
-    /// from DID to key. A list gives the same answer as `trustedRoots:` does,
-    /// and a map the same answer as `verifyWithRootKeys`. An empty list trusts
-    /// nobody. This call checks one signature (Ed25519): a credential that
-    /// carries a proof set needs `verifyWithKeys`.
-    public static func verify(
-        _ credentialJson: String,
-        publicKey: Data,
-        now: String,
-        clockSkewSeconds: Int64 = 30,
-        trustedRoot: TrustedRoot
-    ) throws -> VerifyResult {
-        if let rootKeys = trustedRoot.keys {
-            return try verifyWithRootKeys(
-                credentialJson, publicKey: publicKey, now: now, clockSkewSeconds: clockSkewSeconds,
-                rootKeys: rootKeys)
-        }
-        return try verify(
-            credentialJson, publicKey: publicKey, now: now, clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: trustedRoot.dids)
-    }
-
-    /// `verify` with roots the way a fleet verifier checks each presented
-    /// credential: `rootKeys` is the fleet's trusted roots, root DID to its
-    /// Ed25519 public key. Its DIDs are the trusted starting points an embedded
-    /// delegation chain must begin from, and its keys resolve chain grants
-    /// whose issuer is not a did:key. Every key here also makes its DID a
-    /// trusted root: for grant issuers that are not trusted roots, use
-    /// `verifyCredentialRequest` (`grantKeys`).
-    public static func verifyWithRootKeys(
-        _ credentialJson: String,
-        publicKey: Data,
-        now: String,
-        clockSkewSeconds: Int64 = 30,
-        rootKeys: [String: Data]
-    ) throws -> VerifyResult {
-        try VouchCore.verifyWithRootKeys(
+        return try VouchCore.verifyWithRoots(
             credentialJson: credentialJson,
             publicKey: publicKey,
             nowIso: now,
             clockSkewSeconds: clockSkewSeconds,
-            rootKeys: rootKeys
+            trustedRoot: root.dids
         )
     }
 
@@ -180,8 +133,7 @@ public enum Vouch {
     /// post-quantum key or `requirePostQuantum`: for that, use
     /// `verifyCredentialRequest` with `grantKeys`. Status is not checked here
     /// (see `checkCredentialStatus`) and used credentials are not remembered
-    /// (see `replayKey`). The form with `ed25519PublicKey:` and
-    /// `trustedRoots:` is the earlier one and gives the same answer.
+    /// (see `replayKey`).
     public static func verifyWithKeys(
         _ credentialJson: String,
         publicKey: Data,
@@ -192,55 +144,29 @@ public enum Vouch {
         trustedRoot: TrustedRoot? = nil,
         requirePostQuantum: Bool = false
     ) throws -> VerifyResult {
-        let at = now ?? VouchAgent.iso(Date())
+        let at = now ?? AgentIdentity.iso(Date())
         if let rootKeys = trustedRoot?.keys {
             if mldsa44PublicKey != nil || slhdsa128PublicKey != nil || requirePostQuantum {
                 throw VouchError.Core(
-                    message: "a trusted root given as a map of keys cannot be used with mldsa44PublicKey, slhdsa128PublicKey or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys"
+                    message: "a trusted root given as a map of keys cannot be used with mldsa44PublicKey, slhdsa128PublicKey or requirePostQuantum: use verifyCredentialRequest, with the roots in trustedRoot and their keys in grantKeys"
                 )
             }
-            return try verifyWithRootKeys(
-                credentialJson, publicKey: publicKey, now: at, clockSkewSeconds: clockSkewSeconds,
-                rootKeys: rootKeys)
+            return try VouchCore.verifyWithRootKeys(
+                credentialJson: credentialJson,
+                publicKey: publicKey,
+                nowIso: at,
+                clockSkewSeconds: clockSkewSeconds,
+                rootKeys: rootKeys
+            )
         }
-        return try verifyWithKeys(
-            credentialJson,
+        return try VouchCore.verifyWithKeys(
+            credentialJson: credentialJson,
             ed25519PublicKey: publicKey,
             mldsa44PublicKey: mldsa44PublicKey,
             slhdsa128PublicKey: slhdsa128PublicKey,
-            now: at,
+            nowIso: at,
             clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: trustedRoot?.dids ?? [],
-            requirePostQuantum: requirePostQuantum
-        )
-    }
-
-    /// The earlier form of `verifyWithKeys(_:publicKey:...)`. It verifies one
-    /// Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519 with
-    /// ML-DSA-44, SLH-DSA, or both.
-    /// Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key for the proofs
-    /// the set carries: a supplied key means that suite's proof is required,
-    /// and a set member with no key is refused. The earlier composite proof
-    /// is refused. `requirePostQuantum` also requires a post-quantum proof of
-    /// every grant. Status and replay are the caller's.
-    public static func verifyWithKeys(
-        _ credentialJson: String,
-        ed25519PublicKey: Data,
-        mldsa44PublicKey: Data? = nil,
-        slhdsa128PublicKey: Data? = nil,
-        now: String,
-        clockSkewSeconds: Int64 = 30,
-        trustedRoots: [String] = [],
-        requirePostQuantum: Bool = false
-    ) throws -> VerifyResult {
-        try VouchCore.verifyWithKeys(
-            credentialJson: credentialJson,
-            ed25519PublicKey: ed25519PublicKey,
-            mldsa44PublicKey: mldsa44PublicKey,
-            slhdsa128PublicKey: slhdsa128PublicKey,
-            nowIso: now,
-            clockSkewSeconds: clockSkewSeconds,
-            trustedRoots: trustedRoots,
+            trustedRoot: trustedRoot?.dids ?? [],
             requirePostQuantum: requirePostQuantum
         )
     }
@@ -297,7 +223,7 @@ public enum Vouch {
     /// request that keeps a delegation chain's grant keys apart from its
     /// trusted roots: `{"credential", "publicKey"` (base64 Ed25519),
     /// `"mldsa44PublicKey"` (optional; giving it requires the post-quantum
-    /// proof), `"now", "clockSkewSeconds", "trustedRoots",
+    /// proof), `"now", "clockSkewSeconds", "trustedRoot",
     /// "requirePostQuantum", "grantKeys"` (DID to base64 key: resolves a
     /// grant signature, never makes a trusted root), `"grantMldsa44Keys",
     /// "grantLogs" or "grantLogsB64"` (DID to a did:webvh grant issuer's
@@ -535,7 +461,7 @@ public enum Vouch {
     }
 }
 
-extension CoreError {
+extension VouchError {
     /// What to do next, in one or two plain sentences: a general line when the
     /// message has no help of its own. Fixed text from the core's table. The
     /// error and its message are unchanged.

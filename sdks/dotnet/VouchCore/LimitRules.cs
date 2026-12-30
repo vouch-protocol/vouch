@@ -264,18 +264,18 @@ internal static class LimitRules
 
     internal static string? Amount(decimal? amount) => amount?.ToString(CultureInfo.InvariantCulture);
 
-    private static string Signature(VouchAgent signer, JsonNode? signingInput)
+    private static string Signature(AgentIdentity signer, JsonNode? signingInput)
         => Convert.ToBase64String(signer.SignBytes(Convert.FromBase64String(Text(signingInput))));
 
     /// <summary>The document with the signer's eddsa-jcs-2022 proof, made by the proof rules.</summary>
-    internal static JsonObject WithProof(VouchAgent signer, JsonObject document, DateTimeOffset now)
+    internal static JsonObject WithProof(AgentIdentity signer, JsonObject document, DateTimeOffset now)
     {
         JsonObject prepared = Proof(new JsonObject
         {
             ["op"] = "prepare",
             ["document"] = document.DeepClone(),
-            ["verificationMethod"] = VouchAgent.SignerMethod(signer.Did),
-            ["created"] = VouchAgent.Iso(now),
+            ["verificationMethod"] = AgentIdentity.SignerMethod(signer.Did),
+            ["created"] = AgentIdentity.Iso(now),
         });
         JsonObject attached = Proof(new JsonObject
         {
@@ -295,9 +295,9 @@ internal static class LimitRules
     }
 
     /// <summary>The credential of a rule that answered "prepared" and "signingInput".</summary>
-    internal static JsonObject Attach(VouchAgent signer, JsonObject step)
+    internal static JsonObject Attach(AgentIdentity signer, JsonObject step)
     {
-        JsonObject answer = VouchAgent.IdentityRule(new JsonObject
+        JsonObject answer = AgentIdentity.IdentityRule(new JsonObject
         {
             ["fn"] = "attach",
             ["prepared"] = step["prepared"]?.DeepClone(),
@@ -308,7 +308,7 @@ internal static class LimitRules
     }
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
     internal static JsonObject IdentityRule(JsonObject request) => Rules(request);
 }

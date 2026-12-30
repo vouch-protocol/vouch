@@ -43,7 +43,7 @@ final class Heartbeats {
             Pointer said = err.getValue();
             String message = said == null ? "unknown error" : NativeText.read(said);
             if (said != null) Holder.LIB.vouch_string_free(said);
-            throw new VouchAgent.VouchAgentException(message.replaceFirst("^json error: ", ""));
+            throw new AgentIdentity.AgentIdentityException(message.replaceFirst("^json error: ", ""));
         }
         String text = NativeText.read(result);
         Holder.LIB.vouch_string_free(result);
@@ -87,20 +87,20 @@ final class Heartbeats {
         return "urn:uuid:" + UUID.randomUUID();
     }
 
-    static String multikey(VouchAgent identity) {
+    static String multikey(AgentIdentity identity) {
         String key = identity.publicKeyB64().replace('-', '+').replace('_', '/');
         return Multikey.encodeEd25519Public(Base64.getDecoder().decode(key));
     }
 
     /** The signature, in base64, of the bytes a rule hands back to sign. */
-    static String sign(VouchAgent identity, Object signingInput) {
+    static String sign(AgentIdentity identity, Object signingInput) {
         byte[] input = Base64.getDecoder().decode((String) signingInput);
         return Base64.getEncoder().encodeToString(identity.signBytes(input));
     }
 
     static void checkEvery(double every) {
         if (!(every > 0) || Double.isInfinite(every)) {
-            throw new VouchAgent.VouchAgentException("every must be a number of seconds above 0");
+            throw new AgentIdentity.AgentIdentityException("every must be a number of seconds above 0");
         }
     }
 
@@ -124,7 +124,7 @@ final class Heartbeats {
     private static final Map<String, Beats> BEATS = new HashMap<>();
     private static final Map<String, String> ENDED = new HashMap<>();
 
-    private static Beats beatsFor(VouchAgent agent, Object to) {
+    private static Beats beatsFor(AgentIdentity agent, Object to) {
         Beats beats = BEATS.get(agent.did());
         if (beats != null) {
             beats.session.check(to);
@@ -135,26 +135,26 @@ final class Heartbeats {
         return beats;
     }
 
-    static String heartbeat(VouchAgent agent, Object to, boolean retry) {
+    static String heartbeat(AgentIdentity agent, Object to, boolean retry) {
         Beats beats;
         synchronized (BEATS) {
             beats = beatsFor(agent, to);
             if (beats.onTimer) {
-                throw new VouchAgent.VouchAgentException("This agent's heartbeats run on a timer. "
+                throw new AgentIdentity.AgentIdentityException("This agent's heartbeats run on a timer. "
                         + "Read agent.livePass(), or call agent.stopHeartbeats() first.");
             }
         }
         return retry ? beats.session.retry() : beats.session.build();
     }
 
-    static void start(VouchAgent agent, String did, Function<String, String> send, double every,
+    static void start(AgentIdentity agent, String did, Function<String, String> send, double every,
             Consumer<String> onProblem) {
         checkEvery(every);
         Beats beats;
         synchronized (BEATS) {
             beats = beatsFor(agent, did);
             if (beats.onTimer) {
-                throw new VouchAgent.VouchAgentException("This agent's heartbeats already run on a timer");
+                throw new AgentIdentity.AgentIdentityException("This agent's heartbeats already run on a timer");
             }
             beats.onTimer = true;
         }
@@ -222,7 +222,7 @@ final class Heartbeats {
         return "the answer carries no live pass";
     }
 
-    static void stop(VouchAgent agent) {
+    static void stop(AgentIdentity agent) {
         Beats beats;
         ScheduledExecutorService timer;
         boolean ownThread;
@@ -248,7 +248,7 @@ final class Heartbeats {
         }
     }
 
-    static String livePass(VouchAgent agent) {
+    static String livePass(AgentIdentity agent) {
         Beats beats;
         synchronized (BEATS) {
             beats = BEATS.get(agent.did());

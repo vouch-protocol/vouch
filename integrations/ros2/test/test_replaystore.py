@@ -25,17 +25,17 @@ import sys
 import time
 
 import pytest
-from vouch.replay import NonceStoreError
+from vouch.replay import ReplayStoreError
 from vouch_ros2 import replaystore
 from vouch_ros2.replaystore import FileReplayStore
 
 _OPEN_IN_ANOTHER_PROCESS = """
 import sys
-from vouch.replay import NonceStoreError
+from vouch.replay import ReplayStoreError
 from vouch_ros2.replaystore import FileReplayStore
 try:
     FileReplayStore(sys.argv[1]).close()
-except NonceStoreError:
+except ReplayStoreError:
     sys.exit(3)
 """
 
@@ -56,7 +56,7 @@ def test_a_second_store_on_the_same_file_is_refused(tmp_path):
     path = str(tmp_path / 'replay.jsonl')
     first = FileReplayStore(path)
     try:
-        with pytest.raises(NonceStoreError, match='in use'):
+        with pytest.raises(ReplayStoreError, match='in use'):
             FileReplayStore(path)
         assert _open_elsewhere(path) == 3
     finally:

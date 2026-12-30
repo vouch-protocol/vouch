@@ -269,7 +269,7 @@ public final class VitalsJobStore implements JobStore, SignedCallCounter, Report
     }
 
     private Map<String, Object> request(String path, Object body) {
-        return VouchAgent.coreRule(GuardNative.write(VouchCalls.request("fn", "vitalsRequest", "url", url, "path", path,
+        return AgentIdentity.coreRule(GuardNative.write(VouchCalls.request("fn", "vitalsRequest", "url", url, "path", path,
                 "body", body, "token", token)));
     }
 

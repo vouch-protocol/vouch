@@ -5,7 +5,7 @@ namespace VouchProtocol.Core;
 /// <summary>
 /// Who looks up whether a credential was cancelled. An issuer cancels one in
 /// its status list, a signed file on its website, and the credential names that
-/// file. <see cref="VouchAgent.Verify(string)"/> does not fetch it, so it refuses
+/// file. <see cref="AgentIdentity.Verify(string)"/> does not fetch it, so it refuses
 /// such a credential (<c>status_unavailable</c>) unless the call says one of
 /// these.
 /// </summary>

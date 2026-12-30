@@ -169,7 +169,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
     func testFullSurfaceEntryPointsMatchPython() throws {
         XCTAssertEqual(try VouchRobotics.configHash(configJson: "{\"b\":1,\"a\":[2,\"x\"]}"),
                        "uu7jnZnVYqG02Itr8xA6oRgXRg1qHsG7kfqitrEi-jXo")
-        XCTAssertFalse(try VouchRobotics.isPq(credentialJson: "{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"))
+        XCTAssertFalse(try VouchRobotics.isPostQuantum(credentialJson: "{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"))
     }
 
     private static let seeded: [String: (Data, String) throws -> String] = [
@@ -189,11 +189,11 @@ final class VouchRoboticsVectorTests: XCTestCase {
         "build_key_continuity_predelegation": { try VouchRobotics.buildKeyContinuityPredelegation(seed: $0, paramsJson: $1) },
         "build_continuity_approval": { try VouchRobotics.buildContinuityApproval(seed: $0, paramsJson: $1) },
         "bind_credential_to_bundle": { try VouchRobotics.bindCredentialToBundle(seed: $0, paramsJson: $1) },
-        "build_custody_transfer": { try VouchRobotics.buildCustodyTransfer(seed: $0, paramsJson: $1) },
+        "build_custody_transfer": { try VouchRobotics.buildBundleCustodyTransfer(seed: $0, paramsJson: $1) },
         "build_revocation_accumulator_root": { try VouchRobotics.buildRevocationAccumulatorRoot(seed: $0, paramsJson: $1) },
         "build_conditional_revocation": { try VouchRobotics.buildConditionalRevocation(seed: $0, paramsJson: $1) },
         "build_revocation_renewal": { try VouchRobotics.buildRevocationRenewal(seed: $0, paramsJson: $1) },
-        "build_robot_identity": { try VouchRobotics.buildRobotIdentity(seed: $0, paramsJson: $1) },
+        "build_robot_identity": { try VouchRobotics.buildRobotIdentityCredential(seed: $0, paramsJson: $1) },
     ]
     private static let unseeded: [String: (String) throws -> String] = [
         "verify_freshness_token": { try VouchRobotics.verifyFreshnessToken(paramsJson: $0) },
@@ -240,8 +240,8 @@ final class VouchRoboticsVectorTests: XCTestCase {
         "preserves_or_narrows": { try VouchRobotics.preservesOrNarrows(paramsJson: $0) },
         "verify_key_continuity": { try VouchRobotics.verifyKeyContinuity(paramsJson: $0) },
         "verify_bundle_trust": { try VouchRobotics.verifyBundleTrust(paramsJson: $0) },
-        "verify_custody_transfer": { try VouchRobotics.verifyCustodyTransfer(paramsJson: $0) },
-        "custody_chain_ok": { try VouchRobotics.custodyChainOk(paramsJson: $0) },
+        "verify_custody_transfer": { try VouchRobotics.verifyBundleCustodyTransfer(paramsJson: $0) },
+        "custody_chain_ok": { try VouchRobotics.bundleCustodyChainOk(paramsJson: $0) },
         "sparse_merkle_root": { try VouchRobotics.sparseMerkleRoot(paramsJson: $0) },
         "build_non_revocation_proof": { try VouchRobotics.buildNonRevocationProof(paramsJson: $0) },
         "verify_non_revocation_proof": { try VouchRobotics.verifyNonRevocationProof(paramsJson: $0) },
@@ -329,7 +329,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
                              "claimedPosition": c["claimedPosition"], "toleranceM": c["toleranceM"],
                              "targetDid": c["targetDid"], "trustedIssuers": trusted, "now": now])))])
         case "bundle_custody":
-            return .obj(["ok": try VJ.parse(VouchRobotics.custodyChainOk(paramsJson: p(["transfers": c["transfers"],
+            return .obj(["ok": try VJ.parse(VouchRobotics.bundleCustodyChainOk(paramsJson: p(["transfers": c["transfers"],
                 "publicKeys": c["keys"], "bundleId": c["bundleId"], "originator": c["originator"],
                 "trustedIssuers": trusted, "now": now])))])
         case "physical_quorum":
@@ -340,7 +340,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
             return try VJ.parse(VouchRobotics.verifyHandoffChain(paramsJson: p(["handoffs": c["handoffs"], "publicKeys": c["keys"],
                 "taskId": c["taskId"], "originActor": c["originActor"], "requireRelease": c["requireRelease"], "now": now])))
         case "ownership_chain":
-            return try VJ.parse(VouchRobotics.verifyCustodyChain(paramsJson: p(["transfers": c["transfers"], "publicKeys": c["keys"],
+            return try VJ.parse(VouchRobotics.verifyOwnershipChain(paramsJson: p(["transfers": c["transfers"], "publicKeys": c["keys"],
                 "robotDid": c["robotDid"], "originOwner": c["originOwner"], "custodyHead": c["custodyHead"],
                 "historyOnly": c["historyOnly"], "now": now])))
         case "key_rotation":
@@ -361,7 +361,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
             let r: String
             switch c["fn"]?.string ?? "" {
             case "killswitch":
-                r = try VouchRobotics.verifyKillswitch(credentialJson: cred, publicKey: Data(), trustedAuthoritiesJson: t,
+                r = try VouchRobotics.verifyKillswitchCredential(credentialJson: cred, publicKey: Data(), trustedAuthoritiesJson: t,
                     issuerDid: nil, nowIso: n)
             case "decommission":
                 r = try VouchRobotics.verifyDecommission(credentialJson: cred, publicKey: Data(), trustedAuthoritiesJson: t,
@@ -370,7 +370,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
                 r = try VouchRobotics.verifyAccessGrant(credentialJson: p(["grant": c["credential"], "trustedOperators": trusted,
                     "now": now]), operatorPublicKey: Data())
             case "lease" where t == nil:
-                r = try VouchRobotics.verifyLease(credentialJson: cred, publicKey: Data(), nowIso: n, parentScopeJson: nil,
+                r = try VouchRobotics.verifyDelegationLease(credentialJson: cred, publicKey: Data(), nowIso: n, parentScopeJson: nil,
                     issuerDid: nil, expectedRobot: c["robotDid"]!.string!)
             default:
                 return nil
@@ -378,7 +378,7 @@ final class VouchRoboticsVectorTests: XCTestCase {
             return .obj(["ok": .bool(r != "null")])
         case "blackbox_open":
             do {
-                let payload = try VJ.parse(VouchRobotics.blackboxOpen(entryJson: c["entry"]!.text, key: b64url(c["aesKeyB64Url"]!.string!)))
+                let payload = try VJ.parse(VouchRobotics.blackboxOpenEntry(entryJson: c["entry"]!.text, key: b64url(c["aesKeyB64Url"]!.string!)))
                 return .obj(["opens": .bool(true), "payload": payload])
             } catch {
                 return .obj(["opens": .bool(false)])

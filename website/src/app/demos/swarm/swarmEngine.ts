@@ -559,7 +559,7 @@ export function call(swarm: Swarm, who: Member, action: string, args: Json, what
   // 1. The signature and the chain back to the owner.
   const verified = JSON.parse(
     core.verifyDecision(
-      JSON.stringify({ credential, now: clock.now(), clockSkewSeconds: SKEW_SECONDS, checkStatus: false, trustedRoots: [swarm.owner.did_key] }),
+      JSON.stringify({ credential, now: clock.now(), clockSkewSeconds: SKEW_SECONDS, checkStatus: false, trustedRoot: [swarm.owner.did_key] }),
     ),
   ) as { valid: boolean; reason: string | null };
   if (!verified.valid) return { who: who.name, what, allowed: false, code: 'did_not_verify', words: verified.reason ?? 'refused' };

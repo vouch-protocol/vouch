@@ -28,7 +28,7 @@ INTENT = {"action": "read", "target": "ledger", "resource": "https://bank.exampl
 def pq():
     ident = generate_identity(domain="pq-agent.example.com")
     signer = Signer(private_key=ident.private_key_jwk, did=ident.did)
-    cred = signer.sign_hybrid(intent=INTENT, valid_seconds=300)
+    cred = signer.sign_post_quantum(intent=INTENT, valid_seconds=300)
     assert isinstance(cred["proof"], list)
     return signer, cred
 

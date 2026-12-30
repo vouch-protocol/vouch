@@ -58,7 +58,7 @@ class VouchRoboticsBindingTest {
                         "targetDid", c.get("targetDid"), "trustedIssuers", trusted, "now", now)))));
             }
             case "bundle_custody":
-                return m("ok", Json.parse(VouchRobotics.custodyChainOk(Json.write(m(
+                return m("ok", Json.parse(VouchRobotics.bundleCustodyChainOk(Json.write(m(
                     "transfers", c.get("transfers"), "publicKeys", c.get("keys"), "bundleId", c.get("bundleId"),
                     "originator", c.get("originator"), "trustedIssuers", trusted, "now", now)))));
             case "physical_quorum":
@@ -71,7 +71,7 @@ class VouchRoboticsBindingTest {
                     "handoffs", c.get("handoffs"), "publicKeys", c.get("keys"), "taskId", c.get("taskId"),
                     "originActor", c.get("originActor"), "requireRelease", c.get("requireRelease"), "now", now))));
             case "ownership_chain":
-                return (Map<String, Object>) Json.parse(VouchRobotics.verifyCustodyChain(Json.write(m(
+                return (Map<String, Object>) Json.parse(VouchRobotics.verifyOwnershipChain(Json.write(m(
                     "transfers", c.get("transfers"), "publicKeys", c.get("keys"), "robotDid", c.get("robotDid"),
                     "originOwner", c.get("originOwner"), "custodyHead", c.get("custodyHead"),
                     "historyOnly", c.get("historyOnly"), "now", now))));
@@ -100,7 +100,7 @@ class VouchRoboticsBindingTest {
         String out;
         switch ((String) c.get("fn")) {
             case "killswitch":
-                out = VouchRobotics.verifyKillswitch(cred, "", t, null, now);
+                out = VouchRobotics.verifyKillswitchCredential(cred, "", t, null, now);
                 break;
             case "decommission":
                 out = VouchRobotics.verifyDecommission(cred, "", t, null, now);
@@ -111,7 +111,7 @@ class VouchRoboticsBindingTest {
                 break;
             case "lease":
                 if (trusted != null) return null; // the wrapper call takes no trusted list
-                out = VouchRobotics.verifyLease(cred, "", now, null, null, robot);
+                out = VouchRobotics.verifyDelegationLease(cred, "", now, null, null, robot);
                 break;
             case "conformance_attestation":
                 if (trusted != null) return null;

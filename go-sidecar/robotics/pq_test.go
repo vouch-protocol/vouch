@@ -13,8 +13,8 @@ func TestVerifyPqInteropVector(t *testing.T) {
 	cred := v["pq_robot_identity_credential"].(map[string]any)
 	mlMultikey := v["robot_mldsa44_public_multikey"].(string)
 
-	if !IsPq(cred) {
-		t.Fatal("expected the pinned PQ credential to report IsPq true")
+	if !IsPostQuantum(cred) {
+		t.Fatal("expected the pinned PQ credential to report IsPostQuantum true")
 	}
 	ok := VerifyRobotCredential(cred, kd(cred, pub), VerifyRobotCredentialOptions{Mldsa44PublicKey: mlMultikey})
 	if !ok {
@@ -31,12 +31,12 @@ func TestSignPqRoundTrip(t *testing.T) {
 		"validFrom":         "2026-01-01T00:00:00Z",
 		"credentialSubject": map[string]any{"id": s.DID(), "make": "Acme"},
 	}
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsPq(signed) {
-		t.Fatal("SignPq output should report IsPq true")
+	if !IsPostQuantum(signed) {
+		t.Fatal("SignRobotPostQuantum output should report IsPostQuantum true")
 	}
 
 	mlMultikey, err := s.PublicKeyMLDSA44Multikey()
@@ -45,8 +45,8 @@ func TestSignPqRoundTrip(t *testing.T) {
 	}
 
 	// Verify with a Multikey string.
-	if !VerifyPq(signed, s.PublicKeyEd25519(), mlMultikey) {
-		t.Fatal("round-trip VerifyPq (multikey) failed")
+	if !VerifyRobotPostQuantum(signed, s.PublicKeyEd25519(), mlMultikey) {
+		t.Fatal("round-trip VerifyRobotPostQuantum (multikey) failed")
 	}
 	// Verify with the raw ML-DSA-44 public key too.
 	if !VerifyRobotCredential(signed, kd(signed, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}) {
@@ -67,17 +67,17 @@ func TestSignPqStripsExistingProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if IsPq(classical) {
-		t.Fatal("classical credential should not report IsPq")
+	if IsPostQuantum(classical) {
+		t.Fatal("classical credential should not report IsPostQuantum")
 	}
-	signed, err := SignPq(classical, s)
+	signed, err := SignRobotPostQuantum(classical, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsPq(signed) {
+	if !IsPostQuantum(signed) {
 		t.Fatal("re-signed credential should be hybrid")
 	}
-	if !VerifyPq(signed, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()) {
+	if !VerifyRobotPostQuantum(signed, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()) {
 		t.Fatal("re-signed credential should verify")
 	}
 }
@@ -91,13 +91,13 @@ func TestVerifyPqTamperedRejected(t *testing.T) {
 		"validFrom":         "2026-01-01T00:00:00Z",
 		"credentialSubject": map[string]any{"id": s.DID(), "make": "Acme"},
 	}
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Tamper with the body after signing.
 	signed["credentialSubject"].(map[string]any)["make"] = "Evil Corp"
-	if VerifyPq(signed, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()) {
+	if VerifyRobotPostQuantum(signed, s.PublicKeyEd25519(), s.PublicKeyMLDSA44()) {
 		t.Fatal("expected a tampered hybrid credential to fail verification")
 	}
 }
@@ -112,16 +112,16 @@ func TestVerifyPqWrongKeyRejected(t *testing.T) {
 		"validFrom":         "2026-01-01T00:00:00Z",
 		"credentialSubject": map[string]any{"id": s.DID()},
 	}
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Wrong Ed25519 key.
-	if VerifyPq(signed, other.PublicKeyEd25519(), s.PublicKeyMLDSA44()) {
+	if VerifyRobotPostQuantum(signed, other.PublicKeyEd25519(), s.PublicKeyMLDSA44()) {
 		t.Fatal("expected the wrong Ed25519 key to fail verification")
 	}
 	// Wrong ML-DSA-44 key.
-	if VerifyPq(signed, s.PublicKeyEd25519(), other.PublicKeyMLDSA44()) {
+	if VerifyRobotPostQuantum(signed, s.PublicKeyEd25519(), other.PublicKeyMLDSA44()) {
 		t.Fatal("expected the wrong ML-DSA-44 key to fail verification")
 	}
 }
@@ -155,7 +155,7 @@ func TestHybridWithoutKeyRejected(t *testing.T) {
 		"validFrom":         "2026-01-01T00:00:00Z",
 		"credentialSubject": map[string]any{"id": s.DID()},
 	}
-	signed, err := SignPq(cred, s)
+	signed, err := SignRobotPostQuantum(cred, s)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,11 +178,11 @@ func TestMigrateToPq(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	migrated, err := MigrateToPq(classical, s)
+	migrated, err := MigrateToPostQuantum(classical, s)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !IsPq(migrated) {
+	if !IsPostQuantum(migrated) {
 		t.Fatal("migrated credential should be hybrid")
 	}
 	if !VerifyRobotCredential(migrated, kd(migrated, s.PublicKeyEd25519()), VerifyRobotCredentialOptions{Mldsa44PublicKey: s.PublicKeyMLDSA44()}) {

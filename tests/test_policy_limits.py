@@ -96,9 +96,9 @@ def test_spend_within_cap_is_allowed(capped):
         intent={"action": "read", "target": "calendar", "resource": CAL, "amount": 15},
         parent_credential=b_chain,
     )
-    assert verify_delegation_chain(leaf, trusted_roots=[root.did]) is None
+    assert verify_delegation_chain(leaf, trusted_root=[root.did]) is None
     assert (
-        Verifier.verify(leaf, public_key=b.get_public_key_multikey(), trusted_roots=[root.did])[0]
+        Verifier.verify(leaf, public_key=b.get_public_key_multikey(), trusted_root=[root.did])[0]
         is True
     )
 
@@ -124,7 +124,7 @@ def test_spend_over_cap_is_refused_by_verifier(capped):
         intent={"action": "read", "target": "calendar", "resource": CAL, "amount": 30},
         delegation_chain=links,
     )
-    assert verify_delegation_chain(over, trusted_roots=[root.did]) == "scope_exceeds_parent:policy"
+    assert verify_delegation_chain(over, trusted_root=[root.did]) == "scope_exceeds_parent:policy"
 
 
 def test_spend_cap_cannot_be_raised_by_a_sub_grant(capped):

@@ -32,7 +32,7 @@ public class VouchTests
         var pub = kp.RootElement.GetProperty("public_b64").GetString()!;
         Assert.StartsWith("did:key:z6Mk", kp.RootElement.GetProperty("did_key").GetString());
 
-        var signed = Vouch.Sign(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        var signed = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         Assert.True(Vouch.VerifyProof(signed, pub));
 
         using var ok = JsonDocument.Parse(Vouch.Verify(signed, pub, "2026-04-26T10:02:00Z"));
@@ -158,7 +158,7 @@ public class VouchTests
 
         // The recovered seed is the original: sign with it and verify against
         // the original public key.
-        string signed = Vouch.Sign(Cred, recoveredSeed, didKey + "#key-1", "2026-04-26T10:00:00Z");
+        string signed = Vouch.AttachProof(Cred, recoveredSeed, didKey + "#key-1", "2026-04-26T10:00:00Z");
         Assert.True(Vouch.VerifyProof(signed, pub));
     }
 
@@ -239,27 +239,26 @@ public class VouchTests
     private static JsonElement Parse(string json) => JsonDocument.Parse(json, VectorReading).RootElement.Clone();
 
     [Fact]
-    public void VerifyWithRootsNamesTheChainsStartingPoint()
+    public void ATrustedRootNamesTheChainsStartingPoint()
     {
         var (seed, pub) = NewKey();
         const string now = "2026-04-26T10:02:00Z";
-        var plain = Vouch.Sign(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
-        var ok = Parse(Vouch.VerifyWithRoots(plain, pub, now, "[]"));
+        var plain = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        var ok = Parse(Vouch.VerifyWithKeys(plain, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = Array.Empty<string>() }));
         Assert.True(ok.GetProperty("valid").GetBoolean());
         Assert.True(ok.GetProperty("chainValid").GetBoolean());
 
-        var chained = Vouch.Sign(Chained, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        var chained = Vouch.AttachProof(Chained, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         var noRoots = Parse(Vouch.Verify(chained, pub, now));
         Assert.False(noRoots.GetProperty("chainValid").GetBoolean());
         Assert.Contains("pass trusted roots", noRoots.GetProperty("chainReason").GetString());
         Assert.Equal("untrusted_principal",
-            Parse(Vouch.VerifyWithRoots(chained, pub, now, "[\"did:web:other\"]")).GetProperty("chainReason").GetString());
+            Parse(Vouch.VerifyWithKeys(chained, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = "did:web:other" })).GetProperty("chainReason").GetString());
         Assert.Equal("untrusted_principal",
-            Parse(Vouch.VerifyWithRoots(chained, pub, now, "[]")).GetProperty("chainReason").GetString());
+            Parse(Vouch.VerifyWithKeys(chained, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = Array.Empty<string>() })).GetProperty("chainReason").GetString());
         // A bare domain means its did:web.
         Assert.Equal("delegation_link_unsigned",
-            Parse(Vouch.VerifyWithRoots(chained, pub, now, "[\"root\"]")).GetProperty("chainReason").GetString());
-        Assert.Throws<VouchException>(() => Vouch.VerifyWithRoots(plain, pub, now, "{}"));
+            Parse(Vouch.VerifyWithKeys(chained, new VerifyOptions { PublicKeyB64 = pub, Now = now, TrustedRoot = "root" })).GetProperty("chainReason").GetString());
         Assert.Throws<VouchException>(() => Vouch.Verify(plain, pub, now, 121));
     }
 
@@ -276,22 +275,22 @@ public class VouchTests
         var now = vec.GetProperty("now").GetString()!;
         Assert.False(vec.GetProperty("expected").GetProperty("valid").GetBoolean());
         Assert.Equal("a proof uses an unsupported cryptosuite", vec.GetProperty("expected").GetProperty("reason").GetString());
-        var withBoth = Parse(Vouch.VerifyWithKeys(composite, ed, ml, now));
+        var withBoth = Parse(Vouch.VerifyWithKeys(composite, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Now = now }));
         Assert.False(withBoth.GetProperty("proofValid").GetBoolean());
         Assert.True(withBoth.GetProperty("timeValid").GetBoolean());
         Assert.False(withBoth.GetProperty("valid").GetBoolean());
-        Assert.False(Parse(Vouch.VerifyWithKeys(composite, ed, null, now)).GetProperty("proofValid").GetBoolean());
+        Assert.False(Parse(Vouch.VerifyWithKeys(composite, new VerifyOptions { PublicKeyB64 = ed, Now = now })).GetProperty("proofValid").GetBoolean());
         // The proof set calls read arrays only.
         Assert.Throws<VouchException>(() => Vouch.VerifyDual(composite, ed, ml));
         Assert.Throws<VouchException>(() => Vouch.VerifyProofSet(composite, ed, ml, null));
 
         var (seed, pub) = NewKey();
-        var signed = Vouch.Sign(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
-        Assert.True(Parse(Vouch.VerifyWithKeys(signed, pub, null, now)).GetProperty("valid").GetBoolean());
-        Assert.False(Parse(Vouch.VerifyWithKeys(signed, pub, null, now, "[]", true)).GetProperty("proofValid").GetBoolean());
+        var signed = Vouch.AttachProof(Cred, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        Assert.True(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Now = now })).GetProperty("valid").GetBoolean());
+        Assert.False(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Now = now, RequirePostQuantum = true })).GetProperty("proofValid").GetBoolean());
         // A supplied ML-DSA-44 key means post-quantum is required; it must be 1312 bytes.
-        Assert.False(Parse(Vouch.VerifyWithKeys(signed, pub, ml, now)).GetProperty("proofValid").GetBoolean());
-        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(signed, pub, pub, now));
+        Assert.False(Parse(Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Mldsa44PublicKeyB64 = ml, Now = now })).GetProperty("proofValid").GetBoolean());
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(signed, new VerifyOptions { PublicKeyB64 = pub, Mldsa44PublicKeyB64 = pub, Now = now }));
     }
 
     [Fact]
@@ -330,7 +329,7 @@ public class VouchTests
         Assert.Throws<VouchException>(() => Vouch.Slhdsa128Sign(Convert.ToBase64String(spliced), message));
 
         // A fresh key pair.
-        var fresh = Parse(Vouch.Slhdsa128Generate());
+        var fresh = Parse(Vouch.GenerateSlhdsa128());
         Assert.Equal(32, Convert.FromBase64String(fresh.GetProperty("publicKey").GetString()!).Length);
         Assert.Equal(64, Convert.FromBase64String(fresh.GetProperty("secretKey").GetString()!).Length);
         Assert.StartsWith("u", fresh.GetProperty("publicKeyMultibase").GetString());
@@ -396,13 +395,13 @@ public class VouchTests
         Assert.False(Vouch.VerifyDual(credential, ed, ml));
         Assert.False(Vouch.VerifyProofSet(credential, ed, ml, other));
 
-        // The positional verifier takes the SLH-DSA key too. A set member with
+        // The full verifier takes the SLH-DSA key too. A set member with
         // no key is refused, and so is another key.
         var now = vec.GetProperty("now").GetString()!;
-        Assert.Contains("\"valid\":true", Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: slhKey));
-        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, ed, ml, now));
-        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: other));
-        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(credential, ed, ml, now, slhdsaPublicB64: ed + "AA"));
+        Assert.Contains("\"valid\":true", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Slhdsa128PublicKeyB64 = slhKey, Now = now }));
+        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Now = now }));
+        Assert.Contains("\"proofValid\":false", Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Slhdsa128PublicKeyB64 = other, Now = now }));
+        Assert.Throws<VouchException>(() => Vouch.VerifyWithKeys(credential, new VerifyOptions { PublicKeyB64 = ed, Mldsa44PublicKeyB64 = ml, Slhdsa128PublicKeyB64 = ed + "AA", Now = now }));
 
         // Every case's credential, checked as a set with all three keys, agrees
         // with the vector wherever the verdict depends on the proofs alone.

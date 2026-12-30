@@ -1067,7 +1067,7 @@ def test_a_pin_holds_however_the_did_is_written(own, written):
 @pytest.mark.parametrize("asked_by", ["the pin", "the policy", "both, for one key"])
 def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by):
     """One who has the Ed25519 key alone is not the issuer."""
-    from vouch.profiles.robotics import migrate_to_pq
+    from vouch.profiles.robotics import migrate_to_post_quantum
     from vouch.profiles.robotics.capability import build_physical_scope_credential
     from vouch.status.authority import sign_authority_state
 
@@ -1089,7 +1089,7 @@ def test_the_tools_ask_for_the_post_quantum_proof_the_policy_wants(own, asked_by
         )
         state = sign_authority_state(by, 7, subject_did=robot)
         if both:
-            scope, state = migrate_to_pq(scope, by), migrate_to_pq(state, by)
+            scope, state = migrate_to_post_quantum(scope, by), migrate_to_post_quantum(state, by)
         text = json.dumps(scope)
         return [
             notary.robot_verify_credential(text, key, given, issuer_did=boss.did),

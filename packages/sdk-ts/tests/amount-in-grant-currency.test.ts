@@ -4,7 +4,7 @@
  * (tests/test_amount_in_grant_currency.py is the reference).
  */
 
-import { Agent, grantChain, verifyDelegationChain } from '../src';
+import { AgentIdentity, grantChain, verifyDelegationChain } from '../src';
 
 const BANK = 'https://bank.example/accounts/7';
 const PAY = { action: 'pay', target: 'bank', resource: BANK };
@@ -12,14 +12,14 @@ const PAY = { action: 'pay', target: 'bank', resource: BANK };
 type Obj = Record<string, unknown>;
 
 async function inRupees() {
-  const root = await Agent.create(undefined, { persist: false });
-  const a = await Agent.create(undefined, { persist: false });
-  const b = await Agent.create(undefined, { persist: false });
+  const root = await AgentIdentity.create(undefined, { persist: false });
+  const a = await AgentIdentity.create(undefined, { persist: false });
+  const b = await AgentIdentity.create(undefined, { persist: false });
   const rootGrant = await root.sign({
     intent: { ...PAY, delegatee: a.did, policy: { maxSpend: 5000, currency: 'INR' } },
     validSeconds: 3600,
   } as never);
-  const verdict = (c: unknown) => verifyDelegationChain(c as never, { trustedRoots: [root.did] });
+  const verdict = (c: unknown) => verifyDelegationChain(c as never, { trustedRoot: [root.did] });
   return { a, b, rootGrant, verdict };
 }
 

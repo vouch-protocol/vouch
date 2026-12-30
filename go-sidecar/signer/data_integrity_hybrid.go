@@ -158,11 +158,12 @@ func SLHDSA128Verify(public, message, signature []byte) bool {
 	return core.Into(answer, &got) == nil && got.Valid
 }
 
-// BuildDualProofOptions configures BuildDualProof and SignDual. The same type
-// under the name BuildProofSetOptions configures BuildProofSet and
-// SignProofSet. The Ed25519 key always signs; the ML-DSA-44 key and the
-// SLH-DSA key each add their own signature.
-type BuildDualProofOptions struct {
+// BuildProofSetOptions holds the keys and the key names of a proof set, for
+// BuildProofSet, SignProofSet, BuildDualProof and SignDual. The Ed25519 key is
+// required and always signs. MLDSA44PrivateKey adds the ML-DSA-44 signature
+// and SLHDSA128SecretKey adds the SLH-DSA signature; a proof set needs at
+// least one of those two.
+type BuildProofSetOptions struct {
 	Ed25519PrivateKey ed25519.PrivateKey
 	// MLDSA44PrivateKey adds an mldsa44-jcs-2024 proof.
 	MLDSA44PrivateKey *mldsa44.PrivateKey
@@ -186,22 +187,12 @@ type BuildDualProofOptions struct {
 	Created      time.Time
 }
 
-// BuildProofSetOptions configures BuildProofSet and SignProofSet: the keys
-// and the key names of a proof set. It is BuildDualProofOptions under the
-// name every Vouch Protocol SDK uses: one type, two names, so a value of
-// either goes to any of these calls.
-//
-// The Ed25519 key is required and always signs. MLDSA44PrivateKey adds the
-// ML-DSA-44 signature and SLHDSA128SecretKey adds the SLH-DSA signature; a
-// proof set needs at least one of those two.
-type BuildProofSetOptions = BuildDualProofOptions
-
 // BuildDualProof builds the two-proof set for a credential: an eddsa-jcs-2022
 // proof and an mldsa44-jcs-2024 proof, each over the same unsecured document
 // with its own proof configuration. The caller attaches the returned slice as
 // the credential's "proof", or uses SignDual. With an SLH-DSA key in opts the
 // set gets a third proof (BuildProofSet).
-func BuildDualProof(credential map[string]any, opts BuildDualProofOptions) ([]any, error) {
+func BuildDualProof(credential map[string]any, opts BuildProofSetOptions) ([]any, error) {
 	if opts.MLDSA44PrivateKey == nil {
 		return nil, errors.New("MLDSA44PrivateKey is required")
 	}
@@ -293,7 +284,7 @@ func BuildProofSet(credential map[string]any, opts BuildProofSetOptions) ([]any,
 
 // SignDual builds the two-proof set and returns the credential with "proof"
 // set to it. Any existing proof on the input is replaced.
-func SignDual(credential map[string]any, opts BuildDualProofOptions) (map[string]any, error) {
+func SignDual(credential map[string]any, opts BuildProofSetOptions) (map[string]any, error) {
 	proof, err := BuildDualProof(credential, opts)
 	if err != nil {
 		return nil, err

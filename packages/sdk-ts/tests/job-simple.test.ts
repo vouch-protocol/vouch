@@ -15,7 +15,7 @@ import * as path from 'path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, policyFromObject } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject } from '../src/index';
 import { mintedInMemoryCount, sayMinted } from '../src/agent';
 import { attachSignature, prepareProof } from '../src/data-integrity';
 import { REPLICA_OF, chainLinks, grantDigest } from '../src/grant-chain';
@@ -34,7 +34,7 @@ const REPLICA_WORDS = 'a copy of an agent cannot hand this on: ask the agent it 
 
 type Obj = Record<string, unknown>;
 
-function policyFor(owner: Agent) {
+function policyFor(owner: AgentIdentity) {
   return policyFromObject(
     {
       version: 1,
@@ -53,8 +53,8 @@ function policyFor(owner: Agent) {
 }
 
 async function job(opts: { log?: boolean } = {}) {
-  const owner = await Agent.create(undefined, { persist: false });
-  const lead = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const lead = await AgentIdentity.create(undefined, { persist: false });
   const store = new MemoryJobStore();
   const card = await owner.jobCard(PROMPT, { to: lead.did, tools: TOOLS, target: TARGET, store, approve: () => true });
   const guard = new Guard(policyFor(owner), {
@@ -78,7 +78,7 @@ afterEach(() => {
 describe('one line each: helper, signCall, checkCall', () => {
   it("Ram's story: one lead, twenty helpers, one card", async () => {
     const { lead, card, guard, store } = await job();
-    const helpers: Agent[] = [];
+    const helpers: AgentIdentity[] = [];
     for (let i = 0; i < 20; i += 1) {
       helpers.push(await lead.helper({ actions: ['look_up_customer', 'send_email'], parentCredential: card }));
     }
@@ -140,7 +140,7 @@ describe('one line each: helper, signCall, checkCall', () => {
   });
 
   it('an agent with no card signs no call', async () => {
-    const lead = await Agent.create(undefined, { persist: false });
+    const lead = await AgentIdentity.create(undefined, { persist: false });
     await expect(lead.signCall('look_up_customer', { customer_id: 'C1' })).rejects.toThrow(/holds no job card/);
     await expect(lead.helper({ actions: ['look_up_customer'] })).rejects.toThrow(/holds no job card/);
   });
@@ -226,8 +226,8 @@ describe('one line each: helper, signCall, checkCall', () => {
 
   it('a card from someone the guard does not trust is refused', async () => {
     const { guard } = await job();
-    const stranger = await Agent.create(undefined, { persist: false });
-    const lead = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
+    const lead = await AgentIdentity.create(undefined, { persist: false });
     const fake = await stranger.jobCard(PROMPT, {
       to: lead.did,
       tools: TOOLS,
@@ -246,10 +246,10 @@ describe('fewer log lines', () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const before = mintedInMemoryCount();
-    const helpers: Agent[] = [];
+    const helpers: AgentIdentity[] = [];
     for (let i = 0; i < 20; i += 1) helpers.push(await lead.helper({ actions: ['send_email'], parentCredential: card }));
     // One email to Asha is allowed; one helper then asks eight times.
-    for (const h of [helpers[0], ...Array(8).fill(helpers[1])] as Agent[]) {
+    for (const h of [helpers[0], ...Array(8).fill(helpers[1])] as AgentIdentity[]) {
       await guard.checkCall(await h.signCall('send_email', { to: 'asha@acme.com', body: 'x' }));
     }
     expect(mintedInMemoryCount()).toBe(before + 20);
@@ -323,7 +323,7 @@ describe('a replica is an AgentIdentity, and the replica rule names its words', 
   it('under a card, a replica helper counts with the family, and a copy of a copy is refused', async () => {
     const { lead, card, guard, store } = await job();
     const { replica, grant } = await issueReplicaIdentity(lead, { parentCredential: card });
-    expect(replica).toBeInstanceOf(Agent);
+    expect(replica).toBeInstanceOf(AgentIdentity);
     expect(Array.isArray(grant)).toBe(true);
     const helper = await replica.helper({ actions: ['look_up_customer'] });
     expect((await guard.checkCall(await helper.signCall('look_up_customer', { customer_id: 'C1' }))).allowed).toBe(true);
@@ -338,7 +338,7 @@ describe('a replica is an AgentIdentity, and the replica rule names its words', 
 
     // Made by hand anyway (an SDK without the rule): the guard names why.
     const held = (grant as VouchCredential[]).slice();
-    const copy = await Agent.create(undefined, { persist: false });
+    const copy = await AgentIdentity.create(undefined, { persist: false });
     const loose = (await replica.signer.sign({
       intent: {
         action: ['look_up_customer'],
@@ -367,22 +367,22 @@ describe('a replica is an AgentIdentity, and the replica rule names its words', 
   });
 
   it('without a card, a replica still hands nothing on', async () => {
-    const parent = await Agent.create(undefined, { persist: false });
+    const parent = await AgentIdentity.create(undefined, { persist: false });
     const { replica, grant } = await issueReplicaIdentity(parent, {
       action: 'read',
       target: 'inbox',
       resource: 'https://mail.example/inbox',
     });
-    expect(replica).toBeInstanceOf(Agent);
+    expect(replica).toBeInstanceOf(AgentIdentity);
     expect(replica.did).not.toBe(parent.did);
     expect(Array.isArray(grant)).toBe(false);
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     await expect(
       replica.delegate({ to: other.did, action: 'read', target: 'inbox', resource: 'https://mail.example/inbox' }),
     ).rejects.toThrow(/replica_chain_too_long/);
     // The replica works under its grant with no parentCredential.
     const call = await replica.sign({ action: 'read', target: 'inbox', resource: 'https://mail.example/inbox/1' });
-    expect((await replica.verify(call, { trustedRoots: [parent.did] })).isValid).toBe(true);
+    expect((await replica.verify(call, { trustedRoot: [parent.did] })).valid).toBe(true);
     await expect(
       issueReplicaIdentity(parent, { action: 'read', target: 'i', resource: 'r', replica: 'x' as never }),
     ).rejects.toThrow(TypeError);

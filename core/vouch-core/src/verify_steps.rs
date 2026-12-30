@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value};
 use crate::authority_state::parse_json_no_duplicates;
 use base64::Engine as _;
 
-use crate::decision::{self, key_entry_from_json, trusted_roots_from_json, KeyEntry};
+use crate::decision::{self, key_entry_from_json, trusted_root_from_json, KeyEntry};
 use crate::did_web::{normalize_root, py_space};
 use crate::did_webvh::LogClock;
 use crate::error::Result;
@@ -37,14 +37,13 @@ use crate::pq::MLDSA44_PUBLIC_LEN;
 use crate::slh::SLHDSA128_PUBLIC_LEN;
 use crate::time::{clock_skew_from_json, parse_protocol_time_ns};
 
-const MEMBERS: [&str; 15] = [
+const MEMBERS: [&str; 14] = [
     "fn",
     "credential",
     "now",
     "own",
     "trusted",
     "trustedRoot",
-    "trustedRoots",
     "checkStatus",
     "requirePostQuantum",
     "requireSuites",
@@ -415,19 +414,18 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     }
 
     // The trusted roots: the ones named, else this identity and the trusted.
-    let named_roots = match (m.get("trustedRoot"), m.get("trustedRoots")) {
-        (Some(_), Some(_)) => return Err(bad("give trustedRoot or trustedRoots, not both")),
-        (Some(Value::Null), _) | (_, Some(Value::Null)) => {
+    let named_roots = match m.get("trustedRoot") {
+        Some(Value::Null) => {
             return Err(bad(
                 "trustedRoot must not be null: leave it out for the default",
             ))
         }
-        (Some(v), None) | (None, Some(v)) => Some(root_keys_as_multikeys(v)?),
-        (None, None) => None,
+        Some(v) => Some(root_keys_as_multikeys(v)?),
+        None => None,
     };
     let roots = match &named_roots {
-        Some(v) => trusted_roots_from_json(v)?.unwrap_or_default(),
-        None => decision::TrustedRoots {
+        Some(v) => trusted_root_from_json(v)?.unwrap_or_default(),
+        None => decision::TrustedRoot {
             dids: own
                 .iter()
                 .map(|o| o.did.clone())
@@ -586,8 +584,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     // With roots named, a credential without a chain is taken only from a
     // root, as in the reference.
     match named_roots {
-        Some(v) => verify["trustedRoots"] = v,
-        None if !roots.dids.is_empty() => verify["trustedRoots"] = json!(roots.dids),
+        Some(v) => verify["trustedRoot"] = v,
+        None if !roots.dids.is_empty() => verify["trustedRoot"] = json!(roots.dids),
         None => {}
     }
     if let Some(own) = &own {
@@ -725,8 +723,8 @@ pub(crate) fn verify_step_json(request: &Value) -> Result<Value> {
     let passport = answer["passport"].take();
     let replay = answer["replay"].take();
     let verified = answer["valid"] == Value::Bool(true)
-        && passport["iss"].as_str().is_some()
-        && passport["iss"].as_str() == claimed.as_deref()
+        && passport["issuer"].as_str().is_some()
+        && passport["issuer"].as_str() == claimed.as_deref()
         && replay["key"].as_str().is_some_and(|k| !k.is_empty())
         && replay["expiresAt"].as_f64().is_some_and(f64::is_finite);
     if !verified {

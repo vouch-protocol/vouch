@@ -1,9 +1,6 @@
 """
 The ``AgentIdentity`` wrapper: one object that holds an identity and signs/verifies.
 
-``AgentIdentity`` and ``Agent`` are two names for the same class. ``Agent`` is
-the older name and keeps working everywhere, with no warning.
-
 The minimal flow mints keys, builds a Signer from two unpacked fields, then
 carries the public key around separately to verify. ``AgentIdentity`` collapses that
 into a single object you pass around::
@@ -46,7 +43,6 @@ from typing import (
     Union,
 )
 
-from vouch._names import one_of
 from vouch._operator_grant import NOT_SIGNED, NoCredentialError, signer_grant
 from vouch.keys import (
     MLDSA44,
@@ -68,6 +64,7 @@ from vouch.verifier import (
     VerifyOutcome,
     verify,
 )
+from vouch._renamed import renamed
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +83,7 @@ _HELD_ELSEWHERE = (
 )
 
 
-class Agent:
+class AgentIdentity:
     """An agent identity bundled with its signer.
 
     Construct it to mint a fresh identity. ``AgentIdentity.load()`` opens the identity
@@ -104,11 +101,11 @@ class Agent:
     :mod:`vouch.keys.store`.
 
     The private key is not handed back by default. ``private_key_jwk`` and
-    ``keypair`` raise unless the Agent was created with ``allow_key_export=True``,
+    ``keypair`` raise unless the identity was created with ``allow_key_export=True``,
     so an end user does not accidentally pass the raw key around. Signing always
     works regardless, through :meth:`sign`.
 
-    Post-quantum proofs (``agent.signer.sign_hybrid``) are made with the
+    Post-quantum proofs (``agent.signer.sign_post_quantum``) are made with the
     ML-DSA-44 key the identity holds, so verifiers that know the identity can
     check them. A new identity holds one from the start, and it is saved with
     the identity. An identity loaded without one says how to get one.
@@ -121,9 +118,6 @@ class Agent:
     :meth:`from_backend` makes an identity whose Ed25519 key is held
     elsewhere, such as a cloud key service: you give a function that signs.
 
-    ``AgentIdentity`` is another name for this class: ``AgentIdentity is Agent``.
-    Use either one.
-
     Example:
       ```python
       from vouch import AgentIdentity
@@ -131,7 +125,7 @@ class Agent:
       agent = AgentIdentity(persist=False)  # a did:key identity, kept in memory only
       credential = agent.sign(action="read", target="reports-api", resource="reports/q3")
       ok, passport = agent.verify(credential)
-      print(ok, passport.iss == agent.did)  # True True
+      print(ok, passport.issuer == agent.did)  # True True
       ```
     """
 
@@ -174,14 +168,14 @@ class Agent:
                 location = resolved.save(keypair)
                 self._store = resolved
                 logger.info(
-                    "vouch.Agent saved identity %s to %s. You can also save it "
+                    "vouch.AgentIdentity saved identity %s to %s. You can also save it "
                     "elsewhere (the CLI or another SDK) from the same keys.",
                     keypair.did,
                     location,
                 )
             except Exception as e:  # never let a storage failure break minting
                 logger.warning(
-                    "vouch.Agent could not persist identity %s (%s); it is held "
+                    "vouch.AgentIdentity could not persist identity %s (%s); it is held "
                     "in memory only. Call agent.save(...) to store it.",
                     keypair.did,
                     e,
@@ -209,7 +203,7 @@ class Agent:
         public_key_jwk: Optional[str] = None,
         default_expiry_seconds: int = 300,
         allow_key_export: Optional[bool] = None,
-    ) -> "Agent":
+    ) -> "AgentIdentity":
         """Open an existing identity (no new identity is minted).
 
         With no key, it opens the identity this computer saved, the one
@@ -272,7 +266,7 @@ class Agent:
     @classmethod
     def _saved(
         cls, did: Optional[str], default_expiry_seconds: int, allow_key_export: bool
-    ) -> "Agent":
+    ) -> "AgentIdentity":
         """The identity this computer saved (see :meth:`load`).
 
         Raises:
@@ -364,10 +358,10 @@ class Agent:
         *,
         default_expiry_seconds: int = 300,
         allow_key_export: bool = True,
-    ) -> "Agent":
-        """Build an Agent from an existing :class:`~vouch.keys.KeyPair`."""
+    ) -> "AgentIdentity":
+        """Build an AgentIdentity from an existing :class:`~vouch.keys.KeyPair`."""
         if not keypair.did:
-            raise ValueError("Agent.from_keypair requires a keypair with a DID")
+            raise ValueError("AgentIdentity.from_keypair requires a keypair with a DID")
         agent = cls.__new__(cls)
         agent._keypair = keypair
         agent._allow_key_export = allow_key_export
@@ -399,11 +393,11 @@ class Agent:
         *,
         default_expiry_seconds: int = 300,
         allow_key_export: bool = False,
-    ) -> "Agent":
+    ) -> "AgentIdentity":
         """Load a previously persisted identity from a :class:`KeyStore`.
 
         The raw key stays gated by default (``allow_key_export=False``): the
-        Agent can sign, but does not hand the key back.
+        AgentIdentity can sign, but does not hand the key back.
 
         Raises:
           IdentityError: the store gave back the identity of another DID.
@@ -427,7 +421,7 @@ class Agent:
         sign: Callable[[bytes], bytes],
         *,
         default_expiry_seconds: int = 300,
-    ) -> "Agent":
+    ) -> "AgentIdentity":
         """An identity whose Ed25519 key is held elsewhere and never comes here:
         a cloud key service, a hardware key, another process.
 
@@ -485,7 +479,7 @@ class Agent:
     def private_key_jwk(self) -> str:
         """The raw private key. Gated: requires ``allow_key_export=True``.
 
-        The whole point of an Agent is that signing happens through it without
+        The whole point of an AgentIdentity is that signing happens through it without
         the caller touching the key. Reading the raw key is an explicit,
         opt-in action so it does not leak by accident.
         """
@@ -507,9 +501,9 @@ class Agent:
             )
         if not self._allow_key_export:
             raise PermissionError(
-                f"Access to {what} is disabled for this Agent. The private key is "
-                "meant to stay inside the Agent and sign on your behalf. If you "
-                "really need the raw key, create the Agent with allow_key_export=True."
+                f"Access to {what} is disabled for this AgentIdentity. The private key is "
+                "meant to stay inside the AgentIdentity and sign on your behalf. If you "
+                "really need the raw key, create the AgentIdentity with allow_key_export=True."
             )
 
     @property
@@ -519,6 +513,7 @@ class Agent:
 
     # -- signing --------------------------------------------------------------
 
+    @renamed(parent="parent_credential")
     def sign(
         self,
         intent: Optional[Dict[str, Any]] = None,
@@ -748,7 +743,7 @@ class Agent:
         *,
         actions: Sequence[str],
         parent_credential: Optional[ParentCredential] = None,
-    ) -> "Agent":
+    ) -> "AgentIdentity":
         """Make a helper: a new identity, kept in memory, with a grant from
         this agent for ``actions`` under the job card this agent holds::
 
@@ -777,7 +772,7 @@ class Agent:
                 "this agent holds no job card: the first grant of its chain is not one. "
                 "A helper is made under a job card (vouch job, or owner.job_card(...))"
             )
-        made = Agent(persist=False)
+        made = AgentIdentity(persist=False)
         from vouch.delegation.grants import grant_chain
 
         grant = self.delegate(to=made.did, action=list(actions), parent_credential=chain)
@@ -1075,7 +1070,7 @@ class Agent:
             raise IdentityError(
                 f"the identity saved for {self.did} is not the one held here: it has "
                 "another key, or keys were added or removed since it was opened. Nothing "
-                "was changed. Open it again with Agent.from_store"
+                "was changed. Open it again with AgentIdentity.from_store"
             )
 
     # -- heartbeats -----------------------------------------------------------
@@ -1231,13 +1226,13 @@ class Agent:
 
     # -- verification ---------------------------------------------------------
 
+    @renamed(trusted_roots="trusted_root")
     def verify(
         self,
         credential: Any,
         *,
         public_key: Optional[Any] = None,
         allow_did_resolution: bool = True,
-        trusted_roots: Optional[Any] = None,
         mldsa44_public_key: Optional[Union[bytes, str]] = None,
         slhdsa128_public_key: Optional[Union[bytes, str]] = None,
         require_post_quantum: bool = False,
@@ -1249,9 +1244,7 @@ class Agent:
         A credential that carries a delegation chain needs to know who you
         trust to start it: ``trusted_root``, which is one DID, a list of
         DIDs, or a ``{did: key}`` map (from the policy's ``trust.roots``,
-        say). ``trusted_roots`` is its earlier name and means the same. Give
-        one of the two: both in one call is a ``TypeError``. An empty list
-        trusts nobody.
+        say). An empty list trusts nobody.
 
         If it was issued by this agent (issuer matches :attr:`did`), it is
         verified offline against this agent's own public key, and a
@@ -1276,11 +1269,7 @@ class Agent:
             without a post-quantum proof.
           require_suites: the proofs the credential must carry, by name
             (``eddsa-jcs-2022``, ``mldsa44-jcs-2024``, ``slhdsa128-jcs-2024``).
-
-        Raises:
-          TypeError: ``trusted_root`` and ``trusted_roots`` are both given.
         """
-        trusted_roots = one_of("trusted_root", trusted_root, "trusted_roots", trusted_roots)
         given: Dict[str, Any] = {
             name: key
             for name, key in (
@@ -1296,7 +1285,7 @@ class Agent:
                     credential,
                     public_key=self.public_key_jwk,
                     allow_did_resolution=allow_did_resolution,
-                    trusted_roots=trusted_roots,
+                    trusted_root=trusted_root,
                     **{**self._own_keys_for(credential), **given},
                     **required,
                 )
@@ -1304,7 +1293,7 @@ class Agent:
                 credential,
                 public_key=public_key,
                 allow_did_resolution=allow_did_resolution,
-                trusted_roots=trusted_roots,
+                trusted_root=trusted_root,
                 **(self._own_grant_keys(credential) if public_key is None else {}),
                 **given,
                 **required,
@@ -1445,11 +1434,11 @@ class Agent:
             store = EncryptedFileKeyStore(key_dir=key_dir, password=password)
         location = store.save(self._keypair)
         self._store = store
-        logger.info("vouch.Agent saved identity %s to %s.", self.did, location)
+        logger.info("vouch.AgentIdentity saved identity %s to %s.", self.did, location)
         return location
 
     def __repr__(self) -> str:
-        return f"Agent(did={self.did!r})"
+        return f"AgentIdentity(did={self.did!r})"
 
 
 _minted_lock = threading.Lock()
@@ -1533,14 +1522,14 @@ def _check_amount_without_cap(intent: Dict[str, Any], under: Any) -> None:
 
 def _no_post_quantum_key(did: str, store: Optional[KeyStore], suite: Optional[str] = None) -> str:
     """Why an identity cannot sign post-quantum, and what to do. Both ways to
-    sign post-quantum (sign_post_quantum and signer.sign_hybrid) give these
+    sign post-quantum (sign_post_quantum and signer.sign_post_quantum) give these
     words. ``suite`` names the one key missing, when only that one is."""
     what, call = "post-quantum", "agent.add_post_quantum_key()"
     if suite == _SLH_DSA:
         what, call = SLHDSA128, f'agent.add_post_quantum_key("{_SLH_DSA}")'
     elif suite == _ML_DSA:
         what = MLDSA44
-    new = "A new identity made with Agent() holds one from the start"
+    new = "A new identity made with AgentIdentity() holds one from the start"
     if store is None:
         add = (
             f"Add one with {call}, then save the identity with agent.save() so the "
@@ -1615,9 +1604,4 @@ def _public_jwk_from_private(private_key_jwk: str) -> str:
     return key.export_public()
 
 
-#: Another name for :class:`Agent`, and the clearer one: it holds an identity
-#: and signs with it. It is the same class, not a copy, so ``isinstance``,
-#: saved keys and every method and argument are the same under both names.
-AgentIdentity = Agent
-
-__all__ = ["Agent", "AgentIdentity"]
+__all__ = ["AgentIdentity"]

@@ -4,7 +4,7 @@ Generate the issuance vector (test-vectors/issuance/vector.json).
 Each case is one issuance request, in the JSON shape the Rust core's issuer
 reads (core/vouch-core/src/issuance.rs), and what the Python reference
 ``vouch.signer.Signer`` gives for it with the clock fixed at the request's
-``now``: the signed credential (``Signer.sign``, or ``Signer.sign_hybrid``
+``now``: the signed credential (``Signer.sign``, or ``Signer.sign_post_quantum``
 for ``postQuantum``), or the refusal text it raises.
 
 The eddsa-jcs-2022 proof is deterministic, so a credential signed with one
@@ -116,7 +116,7 @@ def issue(request: Dict[str, Any]) -> Dict[str, Any]:
                 _rule_4_0_did(req["issuer"])
             signer = Signer(private_key=jwk, did=req["issuer"], mldsa44_keypair=ml)
             _rule_4_0_valid_seconds(req.get("validSeconds"))
-            fn = signer.sign_hybrid if req.get("postQuantum") else signer.sign
+            fn = signer.sign_post_quantum if req.get("postQuantum") else signer.sign
             valid_from = req.get("validFrom")
             credential = fn(
                 req.get("intent"),
@@ -557,7 +557,7 @@ def main() -> None:
     vector = {
         "description": (
             "Credential issuance: for each request, the credential the Python reference "
-            "vouch.signer.Signer signs (sign, or sign_hybrid for postQuantum) with its clock "
+            "vouch.signer.Signer signs (sign, or sign_post_quantum for postQuantum) with its clock "
             "fixed at now, or the refusal it raises. One eddsa-jcs-2022 proof is compared byte "
             "for byte; for a post-quantum proof set, the ML-DSA-44 proofValue is randomized, so "
             "it is verified instead of compared. parentChecks holds, for every request with a "

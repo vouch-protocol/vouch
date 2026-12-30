@@ -90,7 +90,7 @@ fn a_yes_says_who_and_by_which_rule() {
     assert!(decision.allowed, "{decision:?}");
     assert_eq!(decision.issuer.as_deref(), Some(boss.did()));
     assert_eq!(decision.rule_id.as_deref(), Some("readers"));
-    assert_eq!(decision.passport.unwrap()["iss"], boss.did());
+    assert_eq!(decision.passport.unwrap()["issuer"], boss.did());
     assert!(decision.reason.is_none() && decision.help.is_none());
 }
 

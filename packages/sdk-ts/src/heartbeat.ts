@@ -562,7 +562,7 @@ async function beat(beats: Beats, target: HeartbeatTarget, did: string): Promise
   return 'the answer carries no live pass';
 }
 
-/** See `Agent.heartbeat`. */
+/** See `AgentIdentity.heartbeat`. */
 export async function heartbeat(
   identity: HeartbeatIdentity,
   opts: { to: string | string[]; retry?: boolean },
@@ -576,7 +576,7 @@ export async function heartbeat(
   return opts.retry ? beats.session.retry() : beats.session.build();
 }
 
-/** See `Agent.startHeartbeats`. */
+/** See `AgentIdentity.startHeartbeats`. */
 export async function startHeartbeats(
   identity: HeartbeatIdentity,
   target: HeartbeatTarget,
@@ -630,7 +630,7 @@ export async function startHeartbeats(
   schedule();
 }
 
-/** See `Agent.stopHeartbeats`. */
+/** See `AgentIdentity.stopHeartbeats`. */
 export function stopHeartbeats(identity: HeartbeatIdentity): void {
   const beats = beatsByDid.get(identity.did);
   if (!beats) return;
@@ -653,7 +653,7 @@ export function stopHeartbeats(identity: HeartbeatIdentity): void {
   }
 }
 
-/** See `Agent.livePass`. */
+/** See `AgentIdentity.livePass`. */
 export function livePassOf(identity: HeartbeatIdentity): Json | null {
   const latest = beatsByDid.get(identity.did)?.livePass;
   if (!latest) return null;

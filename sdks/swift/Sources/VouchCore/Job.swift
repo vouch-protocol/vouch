@@ -31,30 +31,30 @@ public enum Job {
     /// Run the core's job rule `fn` (such as `"job.check"`) on `requestJson`, a
     /// JSON object of the rule's members. Gives the core's answer as JSON.
     ///
-    /// - Throws: ``CoreError`` when the core refused the request; the message
+    /// - Throws: ``VouchError`` when the core refused the request; the message
     ///   says why.
     public static func rule(_ fn: String, _ requestJson: String = "{}") throws -> String {
         let given: Json
         do {
             given = try JsonReader.read(requestJson)
         } catch {
-            throw CoreError.Core(message: "the request is not JSON")
+            throw VouchError.Core(message: "the request is not JSON")
         }
-        guard let members = given.members else { throw CoreError.Core(message: "the request must be a JSON object") }
+        guard let members = given.members else { throw VouchError.Core(message: "the request must be a JSON object") }
         return try ask(fn, members.filter { !$0.name.utf8.elementsEqual("fn".utf8) }).text
     }
 
     /// The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the
     /// hex being SHA-256 of the JCS of the call's arguments (a JSON object).
     ///
-    /// - Throws: ``CoreError`` when the arguments hold the reserved name
+    /// - Throws: ``VouchError`` when the arguments hold the reserved name
     ///   `credential`, or a number JSON cannot carry exactly.
     public static func callResource(cardId: String, arguments: String) throws -> String {
         let read: Json
         do {
             read = try JsonReader.read(arguments)
         } catch {
-            throw CoreError.Core(message: "the arguments are not JSON")
+            throw VouchError.Core(message: "the arguments are not JSON")
         }
         return try callResource(cardId, read)
     }
@@ -62,7 +62,7 @@ public enum Job {
     static func callResource(_ cardId: String, _ arguments: Json) throws -> String {
         let answer = try ask(
             "job.callResource", [Json.Member("cardId", .string(cardId)), Json.Member("arguments", arguments)])
-        guard let resource = answer["resource"]?.string else { throw CoreError.Core(message: "the core gave no resource") }
+        guard let resource = answer["resource"]?.string else { throw VouchError.Core(message: "the core gave no resource") }
         return resource
     }
 
@@ -81,7 +81,7 @@ public enum Job {
     /// for: `{"vitals","cardDigest","cardUntil"}` as JSON, or nil when the call
     /// needs no job pass. `credential` is the signed call credential, as JSON.
     ///
-    /// - Throws: ``CoreError`` when the core refused the request.
+    /// - Throws: ``VouchError`` when the core refused the request.
     public static func passContext(_ credential: String) throws -> String? {
         let answer = try ask("job.passContext", [Json.Member("credential", try object(credential, "the credential"))])
         guard let job = answer["job"], !job.isNull else { return nil }
@@ -93,28 +93,28 @@ public enum Job {
     /// `_meta` member ``sessionProofMetaKey`` in MCP, or in `Call`'s
     /// `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).
     ///
-    /// - Throws: ``CoreError`` when the seed is not 32 bytes, or the core
+    /// - Throws: ``VouchError`` when the seed is not 32 bytes, or the core
     ///   refused the request.
     public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil) throws -> String {
         let answer = try buildSessionProof(try object(call, "the call"), sessionSeed, created ?? now())
-        guard let proof = answer["sessionProof"] else { throw CoreError.Core(message: "the core gave no session proof") }
+        guard let proof = answer["sessionProof"] else { throw VouchError.Core(message: "the core gave no session proof") }
         return proof.text
     }
 
     /// The session key (an Ed25519 Multikey) of a 32-byte session seed. The
     /// vitals service names it in each job pass it signs for the agent.
     ///
-    /// - Throws: ``CoreError`` when the seed is not 32 bytes.
+    /// - Throws: ``VouchError`` when the seed is not 32 bytes.
     public static func sessionKeyOf(_ sessionSeed: Data) throws -> String {
         let answer = try buildSessionProof(.object([]), sessionSeed, "1970-01-01T00:00:00Z")
-        guard let key = answer["sessionKey"]?.string else { throw CoreError.Core(message: "the core gave no session key") }
+        guard let key = answer["sessionKey"]?.string else { throw VouchError.Core(message: "the core gave no session key") }
         return key
     }
 
     /// Why `proof` is not the session key's proof of `call` at `now` (nil: now),
     /// or nil when it holds.
     ///
-    /// - Throws: ``CoreError`` when the core refused the request.
+    /// - Throws: ``VouchError`` when the core refused the request.
     public static func sessionProofProblem(
         _ proof: String, call: String, sessionKey: String, now: String? = nil
     ) throws -> String? {
@@ -129,7 +129,7 @@ public enum Job {
     }
 
     private static func buildSessionProof(_ call: Json, _ seed: Data, _ created: String) throws -> Json {
-        guard seed.count == 32 else { throw CoreError.Core(message: "the session seed must be 32 bytes") }
+        guard seed.count == 32 else { throw VouchError.Core(message: "the session seed must be 32 bytes") }
         let hex = seed.map { String(format: "%02x", $0) }.joined()
         return try ask(
             "job.sessionProofBuild",
@@ -144,8 +144,8 @@ public enum Job {
         let text: String
         do {
             text = try VouchCore.jobRules(requestJson: Json.object([Json.Member("fn", .string(fn))] + members).text)
-        } catch CoreError.Core(let message) {
-            throw CoreError.Core(message: plain(message))
+        } catch VouchError.Core(let message) {
+            throw VouchError.Core(message: plain(message))
         }
         return try JsonReader.read(text)
     }
@@ -163,7 +163,7 @@ public enum Job {
     static func newIds() throws -> (cardId: String, storeId: String) {
         let ids = try ask("job.newIds", [])
         guard let card = ids["cardId"]?.string, let store = ids["storeId"]?.string else {
-            throw CoreError.Core(message: "the core gave no ids")
+            throw VouchError.Core(message: "the core gave no ids")
         }
         return (card, store)
     }
@@ -187,7 +187,7 @@ public enum Job {
     /// JSON text read as an object, for a store.
     static func object(_ text: String, _ what: String) throws -> Json {
         guard let read = try? JsonReader.read(text), read.members != nil else {
-            throw CoreError.Core(message: "\(what) must be a JSON object")
+            throw VouchError.Core(message: "\(what) must be a JSON object")
         }
         return read
     }
@@ -331,7 +331,7 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
         var stored: [Json.Member] = []
         if case .array(let takes)? = check["takes"] {
             for take in takes {
-                guard let keyHex = take["keyHex"]?.string else { throw CoreError.Core(message: "a take has no keyHex") }
+                guard let keyHex = take["keyHex"]?.string else { throw VouchError.Core(message: "a take has no keyHex") }
                 let line = lines[Array(keyHex.utf8)]?.line ?? Line()
                 var entry = [Json.Member("n", line.n), Json.Member("total", line.total)]
                 if let digest = take["valueDigest"], !digest.isNull {
@@ -349,7 +349,7 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
                 Json.Member("request", request), Json.Member("approval", approval),
                 Json.Member("stopped", .bool(stoppedFor(check))), Json.Member("now", .string(now ?? Job.now())),
             ])
-        guard let answer = step["answer"]?.string else { throw CoreError.Core(message: "the core gave no answer") }
+        guard let answer = step["answer"]?.string else { throw VouchError.Core(message: "the core gave no answer") }
         var out = [Json.Member("answer", .string(answer))]
         if let full = step["full"] { out.append(Json.Member("full", full)) }
         if answer == "allowed" {
@@ -361,7 +361,7 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
             if case .array(let writes)? = step["writes"] {
                 for write in writes {
                     guard let keyHex = write["keyHex"]?.string, let n = write["n"], let total = write["total"] else {
-                        throw CoreError.Core(message: "the core gave a write it cannot keep")
+                        throw VouchError.Core(message: "the core gave a write it cannot keep")
                     }
                     var line = lines[Array(keyHex.utf8)]?.line ?? Line()
                     line.n = n
@@ -383,7 +383,7 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
                         Json.Member("requestKey", .string(String(decoding: key, as: UTF8.self))),
                         Json.Member("n", .number(String(n))), Json.Member("boot", .string(boot)),
                     ])
-                guard let id = asked["requestId"]?.string else { throw CoreError.Core(message: "the core gave no request id") }
+                guard let id = asked["requestId"]?.string else { throw VouchError.Core(message: "the core gave no request id") }
                 requestId = id
             } else {
                 requestId = try Job.newIds().cardId
@@ -421,7 +421,7 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
                 ])
             // A signed stop ends the card it was signed for, and no other.
             guard let digest = checked["cardDigest"]?.string else {
-                throw CoreError.Core(message: "the core named no card for this stop")
+                throw VouchError.Core(message: "the core named no card for this stop")
             }
             lock.lock()
             stoppedCards.insert(digest)
@@ -465,9 +465,9 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
         let when = now ?? Job.now()
         lock.lock()
         defer { lock.unlock() }
-        guard n >= 1, n <= requests.count else { throw CoreError.Core(message: "there is no request \(n)") }
+        guard n >= 1, n <= requests.count else { throw VouchError.Core(message: "there is no request \(n)") }
         let request = requests[n - 1]
-        if stoppedFor(request) { throw CoreError.Core(message: "this job was stopped, so nothing can be approved") }
+        if stoppedFor(request) { throw VouchError.Core(message: "this job was stopped, so nothing can be approved") }
         func verify(_ approval: Json) throws {
             _ = try Job.ask(
                 "approval.verify",
@@ -478,10 +478,10 @@ public final class MemoryJobStore: JobStore, @unchecked Sendable {
         }
         try verify(approval)
         let id = MemoryJobStore.key(request["requestId"])
-        if used.contains(id) { throw CoreError.Core(message: "request \(n) was approved and used already") }
+        if used.contains(id) { throw VouchError.Core(message: "request \(n) was approved and used already") }
         if let kept = approvals[id] {
             // One that ran out gives its place to the new yes.
-            if (try? verify(kept)) != nil { throw CoreError.Core(message: "request \(n) is approved already") }
+            if (try? verify(kept)) != nil { throw VouchError.Core(message: "request \(n) is approved already") }
         }
         approvals[id] = approval
     }
@@ -504,7 +504,7 @@ public final class FileJobStore: JobStore, @unchecked Sendable {
     ///     (default `~/.vouch/jobs/<storeId>`).
     ///   - create: make the store. Without it, a store that is not there refuses
     ///     every job call.
-    /// - Throws: ``CoreError`` when the store cannot be made.
+    /// - Throws: ``VouchError`` when the store cannot be made.
     public init(storeId: String, folder: String? = nil, create: Bool = false) throws {
         self.storeId = storeId
         let path = folder ?? URL(fileURLWithPath: Job.jobsFolder()).appendingPathComponent(storeId).path
@@ -526,7 +526,7 @@ public final class FileJobStore: JobStore, @unchecked Sendable {
     private func counted(_ fn: String, _ members: [Json.Member]) -> String {
         do {
             return try Job.ask(fn, here + members).text
-        } catch CoreError.Core(let message) {
+        } catch VouchError.Core(let message) {
             return Json.object([Json.Member("answer", .string("unavailable")), Json.Member("why", .string(message))]).text
         } catch {
             let why = String(describing: type(of: error))
@@ -581,7 +581,7 @@ public final class FileJobStore: JobStore, @unchecked Sendable {
     }
 }
 
-/// What ``VouchAgent/jobCard(_:to:tools:target:options:)`` can also say.
+/// What ``AgentIdentity/jobCard(_:to:tools:target:options:)`` can also say.
 public struct JobCardOptions {
     /// Where the card's calls are counted. Give the guard the same one as
     /// `jobStore`. Nil: a new ``FileJobStore`` under `$VOUCH_DIR/jobs`
@@ -623,7 +623,7 @@ public struct JobCardOptions {
     }
 }
 
-public extension VouchAgent {
+public extension AgentIdentity {
     /// Sign a job card for the agent `to`, with this identity as the owner: one
     /// grant for a whole job, which the agent and every helper it makes work
     /// under, with one set of limits counted in one place. For owners who run a
@@ -644,23 +644,23 @@ public extension VouchAgent {
     ///     options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
     /// ```
     ///
-    /// - Throws: ``CoreError`` when there is no `approve`, the owner said no, or
+    /// - Throws: ``VouchError`` when there is no `approve`, the owner said no, or
     ///   the card is not one the core takes.
     public func jobCard(
         _ prompt: String, to: String, tools: String, target: String, options: JobCardOptions = JobCardOptions()
     ) throws -> String {
         guard let approve = options.approve else {
-            throw CoreError.Core(
+            throw VouchError.Core(
                 message: "nobody can say yes to this job card here. Pass approve (a function that shows the card "
                     + "and returns true on yes), or run: vouch job")
         }
         guard case .array(let toolList)? = try? JsonReader.read(tools) else {
-            throw CoreError.Core(message: "tools must be a JSON list")
+            throw VouchError.Core(message: "tools must be a JSON list")
         }
         var request = [Json.Member("prompt", .string(prompt)), Json.Member("tools", .array(toolList))]
         if let contacts = options.contacts {
             guard let list = try? JsonReader.read(contacts) else {
-                throw CoreError.Core(message: "contacts must be a JSON list")
+                throw VouchError.Core(message: "contacts must be a JSON list")
             }
             request.append(Json.Member("contacts", list))
         }
@@ -678,7 +678,7 @@ public extension VouchAgent {
         } else {
             body = try Job.ask("job.suggest", request)["body"] ?? .null
         }
-        guard body.members != nil else { throw CoreError.Core(message: "the core gave no card") }
+        guard body.members != nil else { throw VouchError.Core(message: "the core gave no card") }
         if let endsIn = options.endsIn { body = body.with("endsIn", .number(String(endsIn))) }
         var labels: [Json.Member] = []
         for tool in toolList {
@@ -693,9 +693,9 @@ public extension VouchAgent {
                 Json.Member("body", body), Json.Member("agentDid", .string(to)), Json.Member("labels", .object(labels)),
                 Json.Member("fence", .string("off")), Json.Member("keyLocked", .bool(options.keyLocked)),
             ])
-        guard let screen = shown["text"]?.string else { throw CoreError.Core(message: "the core gave no screen") }
+        guard let screen = shown["text"]?.string else { throw VouchError.Core(message: "the core gave no screen") }
         guard try approve(screen, body.text) == true else {
-            throw CoreError.Core(message: "the owner said no, so no job card was signed")
+            throw VouchError.Core(message: "the owner said no, so no job card was signed")
         }
         let store: JobStore = try options.store ?? FileJobStore(storeId: Job.newIds().storeId, create: true)
         let now = Job.now()
@@ -708,14 +708,14 @@ public extension VouchAgent {
         // The card names the owner's ML-DSA-44 key, so its yeses and stops need both proofs.
         if let own = ownMldsa44() {
             guard let raw = Data(base64Encoded: own.publicKey) else {
-                throw CoreError.Core(message: "the ML-DSA-44 public key cannot be read")
+                throw VouchError.Core(message: "the ML-DSA-44 public key cannot be read")
             }
             issue.append(Json.Member("mldsa44PublicKey", .string(try Multikey.encodeMldsa44Public(raw))))
         }
         let issued = try Job.ask("job.issue", issue)
         guard let intent = issued["intent"], let validFrom = issued["validFrom"]?.string,
             let validSeconds = issued["validSeconds"]
-        else { throw CoreError.Core(message: "the core gave no card to sign") }
+        else { throw VouchError.Core(message: "the core gave no card to sign") }
         let card = try signRoot(intent: intent, now: now, validFrom: validFrom, validSeconds: validSeconds)
         // A folder store keeps its card beside its counts, for vouch job.
         try (store as? FileJobStore)?.keepCard(card)
@@ -729,7 +729,7 @@ public extension VouchAgent {
     /// lasts until the card ends; any other lasts `seconds` (nil: 300, at most
     /// 900). Returns the approval, as JSON.
     ///
-    /// - Throws: ``CoreError`` when this identity is not the card's owner, or
+    /// - Throws: ``VouchError`` when this identity is not the card's owner, or
     ///   its key is held elsewhere.
     public func signJobApproval(card: String, request: String, seconds: Int? = nil) throws -> String {
         var ask = [
@@ -740,7 +740,7 @@ public extension VouchAgent {
         if let seconds = seconds { ask.append(Json.Member("seconds", .number(String(seconds)))) }
         if let own = ownMldsa44() { ask.append(Json.Member("mldsa44SecretKey", .string(own.secret))) }
         guard let approval = try Job.ask("approval.build", ask)["approval"] else {
-            throw CoreError.Core(message: "the core gave no approval")
+            throw VouchError.Core(message: "the core gave no approval")
         }
         return approval.text
     }
@@ -750,7 +750,7 @@ public extension VouchAgent {
     /// the card), for the card's whole window. It stops that one card. Returns
     /// the stop, as JSON.
     ///
-    /// - Throws: ``CoreError`` when this identity is not the card's owner, or
+    /// - Throws: ``VouchError`` when this identity is not the card's owner, or
     ///   its key is held elsewhere.
     public func signJobStop(card: String) throws -> String {
         var ask = [
@@ -758,7 +758,7 @@ public extension VouchAgent {
         ]
         if let own = ownMldsa44() { ask.append(Json.Member("mldsa44SecretKey", .string(own.secret))) }
         let made = try Job.ask("job.stopBuild", ask)
-        guard let stop = made["stop"] else { throw CoreError.Core(message: "the core gave no stop") }
+        guard let stop = made["stop"] else { throw VouchError.Core(message: "the core gave no stop") }
         return stop.text
     }
 }

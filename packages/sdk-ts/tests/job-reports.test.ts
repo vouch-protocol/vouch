@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, policyFromObject } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject } from '../src/index';
 import { TryReporter, type TakesReports } from '../src/guard/reports';
 import { issueJobCard, jobCallResource, jobRule, newJobIds } from '../src/job';
 
@@ -16,8 +16,8 @@ const TARGET = 'acme-dev';
 const VITALS = 'did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
 
 async function job(watchers: string[]) {
-  const owner = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const body = {
     title: 'Fix the login bug',
     endsIn: 3600,
@@ -47,7 +47,7 @@ const OFF = { path: '/srv/payroll/salaries.csv' };
 
 describe('a guard reports tries under a card that names it', () => {
   it('signs a report the vitals service can check, of tries only', async () => {
-    const guard = await Agent.create(undefined, { persist: false });
+    const guard = await AgentIdentity.create(undefined, { persist: false });
     const { agent, digest, sign } = await job([guard.did]);
     const inbox = new Inbox();
     const reporter = new TryReporter(guard, inbox);
@@ -67,14 +67,14 @@ describe('a guard reports tries under a card that names it', () => {
     expect(said).toMatchObject({ kind: 'guard', by: guard.did, job: digest, member: agent.did });
     expect(said.tries).toEqual([{ credential: off, arguments: OFF }]);
     // Another guard's name does not check out.
-    const other = await Agent.create(undefined, { persist: false });
+    const other = await AgentIdentity.create(undefined, { persist: false });
     expect(() =>
       jobRule('job.reportVerify', { report: inbox.got[0], now: String(inbox.got[0].validFrom), watchedBy: [other.did] }),
     ).toThrow();
   });
 
   it('dates each report by the clock it is given', async () => {
-    const guard = await Agent.create(undefined, { persist: false });
+    const guard = await AgentIdentity.create(undefined, { persist: false });
     const { sign } = await job([guard.did]);
     const inbox = new Inbox();
     const later = new Date(Date.now() + 7 * 60_000);
@@ -87,8 +87,8 @@ describe('a guard reports tries under a card that names it', () => {
   });
 
   it('sends nothing for a card that does not name it', async () => {
-    const guard = await Agent.create(undefined, { persist: false });
-    const stranger = await Agent.create(undefined, { persist: false });
+    const guard = await AgentIdentity.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const { sign } = await job([stranger.did]);
     const inbox = new Inbox();
     const reporter = new TryReporter(guard, inbox);
@@ -98,7 +98,7 @@ describe('a guard reports tries under a card that names it', () => {
   });
 
   it('keeps a report it could not send, and sends it with the next try, each call once', async () => {
-    const guard = await Agent.create(undefined, { persist: false });
+    const guard = await AgentIdentity.create(undefined, { persist: false });
     const { sign } = await job([guard.did]);
     const inbox = new Inbox();
     const reporter = new TryReporter(guard, inbox);
@@ -119,7 +119,7 @@ describe('a guard reports tries under a card that names it', () => {
   });
 
   it('needs a did:key identity and a store that takes reports', async () => {
-    const guard = await Agent.create(undefined, { persist: false });
+    const guard = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       { version: 1, target: TARGET, trust: { roots: [guard.did] }, rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }], audit: false },
       { env: {} },
@@ -128,7 +128,7 @@ describe('a guard reports tries under a card that names it', () => {
   });
 
   it('a guard whose report cannot be sent still answers at once', async () => {
-    const watcher = await Agent.create(undefined, { persist: false });
+    const watcher = await AgentIdentity.create(undefined, { persist: false });
     const { owner, sign } = await job([watcher.did]);
     const inbox = new Inbox();
     inbox.down = true;

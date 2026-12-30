@@ -393,7 +393,7 @@ int main(int, char** argv) {
   answered.insert("pacing.restraint.newSampleSeed");
 
   // A signed record from a real signer carries a proof.
-  const vouch::Agent agent = vouch::Agent::create();
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Json review = Json::parse(vouch::pacing::human_review(agent, "uArtifact"));
   CHECK(review.at("issuer").as_text() == agent.did());
   CHECK(review.at("proof").at("cryptosuite").as_text() == "eddsa-jcs-2022");

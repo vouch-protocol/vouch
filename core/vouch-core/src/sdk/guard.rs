@@ -1487,7 +1487,7 @@ mod tests {
     }
 
     fn yes() -> Value {
-        json!({"allowed": true, "log": "ALLOW", "passport": {"iss": "did:web:a.example"}})
+        json!({"allowed": true, "log": "ALLOW", "passport": {"issuer": "did:web:a.example"}})
     }
 
     fn no(reason: &str) -> Value {

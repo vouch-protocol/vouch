@@ -19,7 +19,7 @@ import { McpServer as SdkOne } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as MemoryTwo } from '@modelcontextprotocol/server';
 import {
-  Agent,
+  AgentIdentity,
   FileJobStore,
   Guard,
   MemoryJobStore,
@@ -151,8 +151,8 @@ const callTool = (client: Any, name: string, args: Obj, credential: unknown) =>
 
 /** An owner, an agent and a card counted at `store`, with a way to sign calls under it. */
 async function job(store: JobStore, body: Obj = BODY) {
-  const owner = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const card = await issueJobCard(owner, agent.did, body as never, { storeId: store.storeId, target: TARGET });
   const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
   const sign = (action: string, args: Obj, under: unknown = card) =>

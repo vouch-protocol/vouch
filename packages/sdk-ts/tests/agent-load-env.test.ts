@@ -34,7 +34,7 @@ describe('AgentIdentity.load() with no arguments', () => {
     expect(agent.did).toBe(didKeyFor(jwk));
     expect(() => agent.privateKeyJwk()).toThrow();
     const signed = await agent.sign({ action: 'read', target: 't', resource: 'r' });
-    expect((await agent.verify(signed)).isValid).toBe(true);
+    expect((await agent.verify(signed)).valid).toBe(true);
   });
 
   it('opens a key file VOUCH_KEY names, as the DID the file names', async () => {

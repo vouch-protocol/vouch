@@ -12,7 +12,7 @@
  * This is the same reporter as the Python `vouch.guard._reports.TryReporter`.
  */
 
-import type { Agent } from '../agent';
+import type { AgentIdentity } from '../agent';
 import { attachSignature, prepareProof } from '../data-integrity';
 import { jobRule, jobTime } from '../job';
 import type { Signer } from '../signer';
@@ -61,7 +61,7 @@ export class TryReporter {
   private readonly clock: () => Date;
 
   /** `clock` dates each report; the guard passes its own clock. */
-  constructor(identity: Agent | Signer, store: TakesReports, clock: () => Date = () => new Date()) {
+  constructor(identity: AgentIdentity | Signer, store: TakesReports, clock: () => Date = () => new Date()) {
     const signer: Signer = 'signer' in identity ? identity.signer : identity;
     const did = signer.getDid();
     if (typeof did !== 'string' || !did.startsWith('did:key:')) {

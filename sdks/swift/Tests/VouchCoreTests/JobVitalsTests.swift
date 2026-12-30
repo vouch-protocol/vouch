@@ -113,7 +113,7 @@ final class JobVitalsTests: XCTestCase {
                     return try JsonReader.read(text)
                 }
                 let more = output.fileHandleForReading.availableData
-                if more.isEmpty { throw CoreError.Core(message: "the Python vitals service said nothing") }
+                if more.isEmpty { throw VouchError.Core(message: "the Python vitals service said nothing") }
                 buffer.append(more)
             }
         }

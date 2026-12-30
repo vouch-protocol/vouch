@@ -20,7 +20,7 @@ from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
 from vouch.job import MemoryJobStore  # noqa: E402
 from vouch.job.vitals import VitalsJobStore  # noqa: E402
 from vouch.policy import Rules  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 from vouch.servers.vitals.count import VitalsCounter  # noqa: E402
 from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
@@ -67,7 +67,7 @@ def world(tmp_path, monkeypatch):
         guard = Guard(
             rules,
             job_store=VitalsJobStore.of(url, card),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
         )
         try:

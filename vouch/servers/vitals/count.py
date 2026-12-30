@@ -404,7 +404,7 @@ class VitalsCounter:
         pauses_file: Optional[str] = None,
         pause_after: Optional[int] = PAUSE_AFTER,
     ) -> None:
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
         from vouch.servers.vitals.pauses import JobPauses
 
         if getattr(store, "counts_signed_calls", False):
@@ -430,7 +430,7 @@ class VitalsCounter:
         self._tries_lock = threading.Lock()
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._held = held or (lambda: True)
-        self._replay = replay_store if replay_store is not None else MemoryNonceTracker()
+        self._replay = replay_store if replay_store is not None else MemoryReplayStore()
         self._revocation = revocation
         self._guards: "OrderedDict[str, Any]" = OrderedDict()
         self._guards_lock = threading.Lock()

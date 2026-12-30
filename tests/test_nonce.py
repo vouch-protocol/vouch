@@ -6,7 +6,7 @@ import pytest
 import asyncio
 import time
 
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 
 class TestMemoryNonceTrackerBasic:
@@ -28,7 +28,7 @@ class TestMemoryNonceTrackerBasic:
     @pytest.mark.asyncio
     async def test_expired_nonce_not_used(self):
         """Expired nonce returns False."""
-        tracker = MemoryNonceTracker()
+        tracker = MemoryReplayStore()
 
         # Mark as used with expiry in the past
         await tracker.mark_used("jti-expired", int(time.time()) - 10)
@@ -43,16 +43,16 @@ class TestMemoryNonceTrackerCapacity:
     @pytest.mark.asyncio
     async def test_full_store_refuses_instead_of_evicting_live_entries(self):
         """At capacity, live entries are kept and new ones are refused."""
-        from vouch.replay import NonceStoreFullError
+        from vouch.replay import ReplayStoreFullError
 
-        tracker = MemoryNonceTracker(max_size=3)
+        tracker = MemoryReplayStore(max_size=3)
         future = int(time.time()) + 300
 
         await tracker.mark_used("jti-1", future)
         await tracker.mark_used("jti-2", future)
         await tracker.mark_used("jti-3", future)
 
-        with pytest.raises(NonceStoreFullError):
+        with pytest.raises(ReplayStoreFullError):
             await tracker.mark_used("jti-4", future)
 
         assert await tracker.is_used("jti-1") is True  # still remembered
@@ -60,7 +60,7 @@ class TestMemoryNonceTrackerCapacity:
 
     @pytest.mark.asyncio
     async def test_full_store_makes_room_from_expired_entries(self):
-        tracker = MemoryNonceTracker(max_size=2)
+        tracker = MemoryReplayStore(max_size=2)
         now = time.time()
         await tracker.mark_used("old", now + 0.05)
         await tracker.mark_used("live", now + 300)
@@ -76,7 +76,7 @@ class TestMemoryNonceTrackerCleanup:
     @pytest.mark.asyncio
     async def test_cleanup_expired(self):
         """cleanup_expired() removes expired entries."""
-        tracker = MemoryNonceTracker()
+        tracker = MemoryReplayStore()
         now = int(time.time())
 
         await tracker.mark_used("jti-expired", now - 200)  # Ended more than the keep time ago
@@ -94,7 +94,7 @@ class TestMemoryNonceTrackerStats:
     @pytest.mark.asyncio
     async def test_stats_tracking(self):
         """Tracker maintains statistics."""
-        tracker = MemoryNonceTracker()
+        tracker = MemoryReplayStore()
         future = int(time.time()) + 300
 
         await tracker.mark_used("jti-1", future)
@@ -112,7 +112,7 @@ class TestNonceTrackerConcurrency:
     @pytest.mark.asyncio
     async def test_concurrent_access(self):
         """Tracker handles concurrent access safely."""
-        tracker = MemoryNonceTracker()
+        tracker = MemoryReplayStore()
         future = int(time.time()) + 300
 
         async def mark_and_check(jti: str):

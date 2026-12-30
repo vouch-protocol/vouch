@@ -92,7 +92,7 @@ def test_typescript_keys_sign_credentials_that_verify(tmp_path, name, which, loc
 
     keys, identity = _load(tmp_path, name, which, locked)
     signer = Signer.from_keypair(keys)
-    credential = signer.sign_hybrid(INTENT)
+    credential = signer.sign_post_quantum(INTENT)
 
     ed_public = multikey.decode(signer.get_public_key_multikey())[1]
     pq_public = multikey.decode(_current_mldsa44_multikey(identity["mldsa44_public_key"]))[1]

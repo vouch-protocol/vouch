@@ -33,7 +33,7 @@ from mcp import ClientSession, StdioServerParameters  # noqa: E402
 from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared import exceptions as _exceptions  # noqa: E402
 
-from vouch import Agent, _operator_grant, autosign, timefmt  # noqa: E402
+from vouch import AgentIdentity, _operator_grant, autosign, timefmt  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
@@ -116,10 +116,10 @@ class Place:
         caller = os.environ.get("PYTHONPATH", "")
         monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in (str(ROOT), caller) if p))
         # The key itself is in the environment, so no test reads a real home.
-        self.me = Agent(persist=False, allow_key_export=True)
+        self.me = AgentIdentity(persist=False, allow_key_export=True)
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
         monkeypatch.setenv("VOUCH_DID", self.me.did)
-        self.owner = Agent(persist=False)
+        self.owner = AgentIdentity(persist=False)
         self.grant = folder / "grant.json"
         self.hand()
         monkeypatch.setenv("VOUCH_GRANT", str(self.grant))
@@ -519,7 +519,7 @@ def test_a_key_that_is_never_saved_is_no_ones_connection(place, run, monkeypatch
 
 
 def test_a_grant_that_cannot_be_used_stops_the_set_up(place, run):
-    place.hand(to=Agent(persist=False).did)
+    place.hand(to=AgentIdentity(persist=False).did)
     code, _, err = run("--save", *place.command)
     assert code == 1 and "is for did:key:" in err
     place.grant.write_text("{")
@@ -533,7 +533,7 @@ def test_the_screen_says_when_the_grant_ends(place, run):
     said = f"Under the grant {place.grant}. It ends {until[:16].replace('T', ' ')} UTC\n"
     assert said in run("--save", *place.command)[1]
     # With a grant that was passed on, the first one that ends.
-    helper = Agent(persist=False)
+    helper = AgentIdentity(persist=False)
     short = {"action": "buy", "target": "files", "resource": "reports", "to": helper.did}
     first = place.owner.delegate(**short, valid_seconds=600)
     second = helper.delegate(

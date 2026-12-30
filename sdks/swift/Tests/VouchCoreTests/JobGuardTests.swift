@@ -124,7 +124,7 @@ final class JobGuardTests: XCTestCase {
         link["parentCredential"] = .obj(stripped)
         subject["delegationChain"] = .arr([.obj(link)])
         forged["credentialSubject"] = .obj(subject)
-        let signed = try Vouch.sign(
+        let signed = try Vouch.attachProof(
             VJ.obj(forged).text, seed: job.agent.seedData,
             verificationMethod: try XCTUnwrap(proof["verificationMethod"]?.string),
             created: try XCTUnwrap(proof["created"]?.string))
@@ -206,8 +206,8 @@ final class JobGuardTests: XCTestCase {
         let unsigned = Json.object((honest.members ?? []).filter { $0.name != "proof" }).text
         let changed = unsigned.replacingOccurrences(of: #""max":2"#, with: #""max":3"#)
         XCTAssertNotEqual(changed, unsigned)
-        let forged = try Vouch.sign(
-            changed, seed: job.agent.seedData, verificationMethod: VouchAgent.signerMethod(job.agent.did),
+        let forged = try Vouch.attachProof(
+            changed, seed: job.agent.seedData, verificationMethod: AgentIdentity.signerMethod(job.agent.did),
             created: try XCTUnwrap(honest["proof"]?["created"]?.string))
         let decision = try job.check("crm_lookup", arguments, forged)
         XCTAssertFalse(decision.allowed)

@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace VouchProtocol.Core;
 
-/// <summary>What <see cref="VouchAgent.IssueReplica"/> can also say.</summary>
+/// <summary>What <see cref="AgentIdentity.IssueReplica"/> can also say.</summary>
 public sealed class ReplicaOptions
 {
     /// <summary>The replica's identity. Left out, a fresh did:key identity is made.</summary>
@@ -17,7 +17,7 @@ public sealed class ReplicaOptions
     public string? CredentialStatus { get; init; }
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
     /// <summary>How long a replica grant lasts when nothing is said: one day.</summary>
     public const int DefaultReplicaSeconds = 86400;
@@ -106,7 +106,7 @@ public partial class VouchAgent
         AgentIdentity replica = options.Replica ?? AgentIdentity.Create();
         string grant = ReplicaGrant(replica.Did, action, target, resource,
             options.ValidSeconds ?? DefaultReplicaSeconds, options.CredentialStatus);
-        ((VouchAgent)replica)._held = ParseGrant(grant) switch
+        ((AgentIdentity)replica)._held = ParseGrant(grant) switch
         {
             JsonArray chain => chain,
             JsonNode one => new JsonArray(one),

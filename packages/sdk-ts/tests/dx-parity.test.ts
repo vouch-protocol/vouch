@@ -1,6 +1,6 @@
 /**
  * Tests for the developer-experience and secure key-custody surface ported from
- * the Python SDK: Agent, top-level sign/verify, named-argument intent,
+ * the Python SDK: AgentIdentity, top-level sign/verify, named-argument intent,
  * Signer.fromKeypair / fromBackend, the sign callback, did:key resolution, the
  * Credential wrapper and key stores (the guards are in guard-engine.test.ts).
  */
@@ -8,7 +8,7 @@
 import * as crypto from 'crypto';
 
 import {
-  Agent,
+  AgentIdentity,
   Credential,
   EncryptedFileKeyStore,
   MemoryKeyStore,
@@ -52,8 +52,8 @@ describe('named-argument intent and fromKeypair', () => {
       resource: 'https://files/x',
     });
     expect(byNamed.credentialSubject.intent).toEqual(byObject.credentialSubject.intent);
-    const { isValid } = await Verifier.verify(byNamed, keys.publicKeyJwk);
-    expect(isValid).toBe(true);
+    const { valid } = await Verifier.verify(byNamed, keys.publicKeyJwk);
+    expect(valid).toBe(true);
   });
 
   test('named fields override the intent object', async () => {
@@ -81,8 +81,8 @@ describe('top-level sign and verify', () => {
   test('sign then verify with an explicit key', async () => {
     const keys = await generateIdentity('agent.example');
     const signed = await sign(keys, INTENT);
-    const { isValid, passport } = await verify(signed, keys.publicKeyJwk);
-    expect(isValid).toBe(true);
+    const { valid, passport } = await verify(signed, keys.publicKeyJwk);
+    expect(valid).toBe(true);
     expect(passport?.action).toBe('read');
     expect(passport?.resource).toBe('https://files/x');
   });
@@ -91,58 +91,58 @@ describe('top-level sign and verify', () => {
     const keys = await generateIdentity('agent.example');
     const other = await generateIdentity('other.example');
     const signed = await sign(keys, INTENT);
-    const { isValid } = await verify(signed, other.publicKeyJwk);
-    expect(isValid).toBe(false);
+    const { valid } = await verify(signed, other.publicKeyJwk);
+    expect(valid).toBe(false);
   });
 });
 
 // ---------------------------------------------------------------------------
-// Agent
+// AgentIdentity
 // ---------------------------------------------------------------------------
 
-describe('Agent', () => {
+describe('AgentIdentity', () => {
   test('mint did:web, sign, self-verify', async () => {
-    const agent = await Agent.create('agent.example', { persist: false });
+    const agent = await AgentIdentity.create('agent.example', { persist: false });
     expect(agent.did).toBe('did:web:agent.example');
     const signed = await agent.sign(INTENT);
-    const { isValid, passport } = await agent.verify(signed);
-    expect(isValid).toBe(true);
+    const { valid, passport } = await agent.verify(signed);
+    expect(valid).toBe(true);
     expect(passport?.issuer).toBe(agent.did);
   });
 
   test('mint did:key and verify offline through verify()', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     expect(agent.did.startsWith('did:key:')).toBe(true);
     const signed = await agent.sign(INTENT);
     // Anyone can make a did:key, so verify() wants it pinned or listed.
-    expect((await verify(signed)).isValid).toBe(false);
-    const { isValid, passport } = await verify(signed, undefined, { trustedRoots: [agent.did] });
-    expect(isValid).toBe(true);
+    expect((await verify(signed)).valid).toBe(false);
+    const { valid, passport } = await verify(signed, undefined, { trustedRoot: [agent.did] });
+    expect(valid).toBe(true);
     expect(passport?.issuer).toBe(agent.did);
   });
 
   test('load roundtrip', async () => {
-    const agent = await Agent.create('agent.example', {
+    const agent = await AgentIdentity.create('agent.example', {
       persist: false,
       allowKeyExport: true,
     });
     const signed = await agent.sign(INTENT);
-    const reloaded = Agent.load(agent.privateKeyJwk(), agent.did);
+    const reloaded = AgentIdentity.load(agent.privateKeyJwk(), agent.did);
     expect(reloaded.did).toBe(agent.did);
-    const { isValid } = await reloaded.verify(signed);
-    expect(isValid).toBe(true);
+    const { valid } = await reloaded.verify(signed);
+    expect(valid).toBe(true);
   });
 
   test('private key is gated by default and signing still works', async () => {
-    const agent = await Agent.create('agent.example', { persist: false });
+    const agent = await AgentIdentity.create('agent.example', { persist: false });
     expect(() => agent.privateKeyJwk()).toThrow();
     const signed = await agent.sign(INTENT);
-    const { isValid } = await agent.verify(signed);
-    expect(isValid).toBe(true);
+    const { valid } = await agent.verify(signed);
+    expect(valid).toBe(true);
   });
 
   test('private key with explicit consent', async () => {
-    const agent = await Agent.create('agent.example', {
+    const agent = await AgentIdentity.create('agent.example', {
       persist: false,
       allowKeyExport: true,
     });
@@ -151,18 +151,18 @@ describe('Agent', () => {
 
   test('persists to a given store and reloads', async () => {
     const store = new MemoryKeyStore();
-    const agent = await Agent.create('agent.example', { store });
+    const agent = await AgentIdentity.create('agent.example', { store });
     expect(await store.list()).toEqual([agent.did]);
-    const reloaded = await Agent.fromStore(agent.did, store);
+    const reloaded = await AgentIdentity.fromStore(agent.did, store);
     const signed = await reloaded.sign(INTENT);
-    const { isValid } = await reloaded.verify(signed);
-    expect(isValid).toBe(true);
+    const { valid } = await reloaded.verify(signed);
+    expect(valid).toBe(true);
     expect(() => reloaded.privateKeyJwk()).toThrow();
   });
 
   test('delegate and chain', async () => {
-    const principal = await Agent.create('principal.example', { persist: false });
-    const worker = await Agent.create('worker.example', { persist: false });
+    const principal = await AgentIdentity.create('principal.example', { persist: false });
+    const worker = await AgentIdentity.create('worker.example', { persist: false });
     // A grant names its delegatee; only that agent can chain under it.
     const grant = await principal.delegate({
       action: 'charge',
@@ -199,8 +199,8 @@ describe('backend signing', () => {
     });
     (cred as Record<string, unknown>).proof = proof;
     expect(calls).toBe(1);
-    const { isValid } = await Verifier.verify(cred, keys.publicKeyJwk);
-    expect(isValid).toBe(true);
+    const { valid } = await Verifier.verify(cred, keys.publicKeyJwk);
+    expect(valid).toBe(true);
   });
 
   test('Signer.fromBackend signs without holding the key', async () => {
@@ -210,8 +210,8 @@ describe('backend signing', () => {
       new Uint8Array(crypto.sign(null, Buffer.from(digest), raw))
     );
     const cred = await signer.sign({ intent: INTENT });
-    const { isValid, passport } = await Verifier.verify(cred, keys.publicKeyJwk);
-    expect(isValid).toBe(true);
+    const { valid, passport } = await Verifier.verify(cred, keys.publicKeyJwk);
+    expect(valid).toBe(true);
     expect(passport?.issuer).toBe(keys.did);
   });
 
@@ -223,7 +223,7 @@ describe('backend signing', () => {
     );
     await expect(signer.sign({ action: 'x' })).rejects.toThrow();
     await expect(
-      signer.signHybrid({ action: 'a', target: 'b', resource: 'c' })
+      signer.signPostQuantum({ action: 'a', target: 'b', resource: 'c' })
     ).rejects.toThrow();
   });
 });
@@ -242,8 +242,8 @@ describe('Credential wrapper', () => {
     expect(c.resource).toBe('https://files/x');
     expect(c.issuer).toBe(keys.did);
     expect(c.isExpired).toBe(false);
-    const { isValid } = await c.verify(keys.publicKeyJwk);
-    expect(isValid).toBe(true);
+    const { valid } = await c.verify(keys.publicKeyJwk);
+    expect(valid).toBe(true);
     expect(JSON.parse(c.toJsonString())).toEqual(signed);
   });
 

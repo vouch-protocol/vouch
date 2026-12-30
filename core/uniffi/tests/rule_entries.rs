@@ -9,10 +9,10 @@ use std::ffi::{c_char, CStr, CString};
 use std::ptr;
 
 use serde_json::{json, Value};
-use vouch_core_uniffi::{self as uniffi_side, c_api as c, CoreError};
+use vouch_core_uniffi::{self as uniffi_side, c_api as c, VouchError};
 
 type CRule = extern "C" fn(*const c_char, *mut *mut c_char) -> *mut c_char;
-type UniffiRule = fn(String) -> Result<String, CoreError>;
+type UniffiRule = fn(String) -> Result<String, VouchError>;
 
 /// Every entry, by name.
 const ENTRIES: &[(&str, CRule, UniffiRule)] = &[

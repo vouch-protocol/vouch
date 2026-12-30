@@ -154,7 +154,6 @@ did:key identities, with nothing hosted.
 3. `verify_delegated_chain` then refuses every chain issued by, or delegated
    to, a revoked device.
 
-(new in 4.5.0: `AgentIdentity` and `trusted_root=`; on 4.4.1 use `Agent` and `trusted_roots=`)
 
 ```python
 from vouch import AgentIdentity
@@ -187,7 +186,7 @@ result = phone_charges(42)
 print(result.ok, result.reason)   # False, and the reason names the revoked device
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working.
+`AgentIdentity` holds an identity and signs with it.
 
 **One credential.** It works like this:
 

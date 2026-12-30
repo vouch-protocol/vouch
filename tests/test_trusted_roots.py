@@ -121,7 +121,7 @@ def test_a_library_verifier_never_reads_the_environment_or_the_personal_policy(m
     assert refused == (False, None)
     assert refused.reason == REASON_UNTRUSTED_START.replace("<root DID>", root.did)
     # The same credential is checked several times, so replay protection is off.
-    assert vouch.verify(leaf, trusted_roots=[root.did], replay_store=False)[0] is True
+    assert vouch.verify(leaf, trusted_root=[root.did], replay_store=False)[0] is True
     change_root(root.did, add=True)
     monkeypatch.setenv("VOUCH_TRUSTED_ROOTS", root.did)
     assert vouch.verify(leaf, replay_store=False)[0] is False
@@ -140,7 +140,7 @@ def test_a_bare_domain_root_with_its_key():
     root = Signer(private_key=kp.private_key_jwk, did=kp.did)
     _, leaf = _chained(root)
     ok, passport = vouch.verify(
-        leaf, trusted_roots={"yourcompany.example": root.get_public_key_multikey()}
+        leaf, trusted_root={"yourcompany.example": root.get_public_key_multikey()}
     )
     assert ok is True
     assert passport.delegation_chain[0].issuer == "did:web:yourcompany.example"

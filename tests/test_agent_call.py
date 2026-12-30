@@ -23,13 +23,13 @@ pytest.importorskip("mcp")
 import mcp.types as types  # noqa: E402
 from _mcp_kit import V2, Context, SdkServer, connect, is_error  # noqa: E402
 
-from vouch import Agent  # noqa: E402
+from vouch import AgentIdentity  # noqa: E402
 from vouch.exceptions import CallNotSent  # noqa: E402
 from vouch.guard import Guard  # noqa: E402
 from vouch.guard.mcp import FastMCP, guard_server  # noqa: E402
 from vouch.keys import generate_identity  # noqa: E402
 from vouch.policy import Policy  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 
 TARGET = "crm"
 META = "com.vouch-protocol/credential"
@@ -43,8 +43,8 @@ def _no_grant(monkeypatch):
     monkeypatch.delenv("VOUCH_GRANT", raising=False)
 
 
-def new_agent() -> Agent:
-    return Agent.from_keypair(generate_identity(), allow_key_export=False)
+def new_agent() -> AgentIdentity:
+    return AgentIdentity.from_keypair(generate_identity(), allow_key_export=False)
 
 
 def guard_for(trust: Dict[str, Any], resource: str = "**") -> Guard:
@@ -55,7 +55,7 @@ def guard_for(trust: Dict[str, Any], resource: str = "**") -> Guard:
         "checks": {"revocation": False},
         "rules": [{"did": "*", "allow": [{"action": "*", "resource": resource}]}],
     }
-    return Guard(Policy.from_dict(document, env={}), replay_store=MemoryNonceTracker())
+    return Guard(Policy.from_dict(document, env={}), replay_store=MemoryReplayStore())
 
 
 def crm_server(trust: Dict[str, Any]):

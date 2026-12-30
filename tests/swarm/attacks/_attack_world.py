@@ -218,13 +218,13 @@ class World:
         """A guard on a server of its own: its own replay store, counting at
         this world's vitals service."""
         from vouch import Guard
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         guard = Guard(
             rules_for(self.owner.did),
             job_store=store if store is not None else self.job_store(),
             clock=clock,
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
         )
         self.guards.append(guard)
@@ -348,7 +348,7 @@ class VitalsCardWorld:
         from vouch import Guard
         from vouch.job import MemoryJobStore
         from vouch.job._rules import issue_card
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         self.now = datetime.now(timezone.utc).replace(microsecond=0)
         self.owner = identity()
@@ -368,7 +368,7 @@ class VitalsCardWorld:
             rules_for(self.owner.did),
             job_store=self.store,
             clock=lambda: self.now,
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
         )
 

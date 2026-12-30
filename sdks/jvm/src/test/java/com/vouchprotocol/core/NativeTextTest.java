@@ -40,13 +40,13 @@ class NativeTextTest {
 
     @Test
     void verifyWithRefusesAZeroCharacter() {
-        VouchAgent agent = VouchAgent.create("agent.example");
+        AgentIdentity agent = AgentIdentity.create("agent.example");
         String signed = agent.sign("read", "t", "https://x/y");
         String pub = agent.publicKeyB64();
-        refused("zero character", () -> VouchAgent.verifyWith(signed + TAIL, pub));
-        refused("zero character", () -> VouchAgent.verifyWith(signed, pub + TAIL));
+        refused("zero character", () -> AgentIdentity.verifyWith(signed + TAIL, pub));
+        refused("zero character", () -> AgentIdentity.verifyWith(signed, pub + TAIL));
         assertFalse(agent.verify(signed + TAIL));
-        assertTrue(VouchAgent.verifyWith(signed, pub));
+        assertTrue(AgentIdentity.verifyWith(signed, pub));
     }
 
     @Test

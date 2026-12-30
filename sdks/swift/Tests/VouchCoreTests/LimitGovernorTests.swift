@@ -89,14 +89,14 @@ final class LimitGovernorTests: XCTestCase {
 
     // MARK: The shared cases through the wrappers
 
-    private func person(_ name: String) throws -> VouchAgent {
+    private func person(_ name: String) throws -> AgentIdentity {
         var seed = Data()
         var hex = Substring(word(vector["people"]?[name]?["seed"]))
         while !hex.isEmpty {
             seed.append(try XCTUnwrap(UInt8(hex.prefix(2), radix: 16)))
             hex = hex.dropFirst(2)
         }
-        return try VouchAgent.load(did: did(name), seed: seed, publicKey: try Vouch.ed25519(fromDidKey: did(name)))
+        return try AgentIdentity.load(did: did(name), seed: seed, publicKey: try Vouch.ed25519(fromDidKey: did(name)))
     }
 
     private func time(_ value: Json?) throws -> Date {
@@ -220,16 +220,16 @@ final class LimitGovernorTests: XCTestCase {
     // MARK: The whole path through the wrappers
 
     private struct Cast {
-        let owner: VouchAgent
-        let governor: VouchAgent
-        let worker: VouchAgent
-        let peer: VouchAgent
+        let owner: AgentIdentity
+        let governor: AgentIdentity
+        let worker: AgentIdentity
+        let peer: AgentIdentity
 
         init() throws {
-            owner = try VouchAgent.create()
-            governor = try VouchAgent.create()
-            worker = try VouchAgent.create()
-            peer = try VouchAgent.create()
+            owner = try AgentIdentity.create()
+            governor = try AgentIdentity.create()
+            worker = try AgentIdentity.create()
+            peer = try AgentIdentity.create()
         }
 
         func standing() throws -> String {
@@ -370,7 +370,7 @@ final class LimitGovernorTests: XCTestCase {
 
     func testAPublishThatIsNotTakenIsRefused() throws {
         let cast = try Cast()
-        let other = try VouchAgent.create()
+        let other = try AgentIdentity.create()
         // The tools trust another key.
         let tool = try AuthorityEpochs(trusted: [other.did])
         let wrong = IssuingEpochs(cast.governor, publish: try publishTo([tool]), store: MemoryLimitStore())

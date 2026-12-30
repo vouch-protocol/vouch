@@ -110,7 +110,7 @@ def test_init_webvh_then_sign_and_verify(home):
         return log
 
     ok, passport = vouch.verify(credential, replay_store=False, did_log_fetcher=fetch)
-    assert ok is True and passport.iss == did
+    assert ok is True and passport.issuer == did
     assert asked == ["https://example.com/.well-known/did.jsonl"]
 
 

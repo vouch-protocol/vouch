@@ -28,6 +28,7 @@ import {
   encodeEd25519Public,
   grantChain,
   grantDigest,
+  helpFor,
   presentedChainProblem,
   verify,
   verifyDelegatedChain,
@@ -134,7 +135,7 @@ function roots(...ps: Party[]): Record<string, string> {
 
 async function fleet(creds: Iterable<unknown>, trusted: Record<string, string>) {
   return verifyDelegatedChain(creds as Iterable<Obj>, {
-    trustedRoots: trusted,
+    trustedRoot: trusted,
     allowDidResolution: false,
     replayStore: false,
   });
@@ -143,17 +144,17 @@ async function fleet(creds: Iterable<unknown>, trusted: Record<string, string>) 
 /** The reason each verifier gives (null when it accepts). */
 async function everyPath(cred: unknown, holder: Party, trusted: string[]): Promise<Record<string, string | null>> {
   const c = cred as Obj;
-  const opts = { trustedRoots: trusted, replayStore: false as const };
+  const opts = { trustedRoot: trusted, replayStore: false as const };
   const out: Record<string, string | null> = {};
-  out.verifyDelegationChain = await verifyDelegationChain(c, { trustedRoots: trusted });
+  out.verifyDelegationChain = await verifyDelegationChain(c, { trustedRoot: trusted });
   const explicit = await Verifier.verify(c, holder.multikey, 30, opts);
-  out['Verifier.verify'] = explicit.isValid ? null : explicit.error ?? '?';
+  out['Verifier.verify'] = explicit.valid ? null : explicit.reason ?? '?';
   const instance = await new Verifier().checkVouchCredential(c, { ...opts, allowDidResolution: false });
-  out.checkVouchCredential = instance.isValid ? null : instance.error ?? '?';
+  out.checkVouchCredential = instance.valid ? null : instance.reason ?? '?';
   const module = await verify(c, undefined, opts);
-  out.verify = module.isValid ? null : module.error ?? '?';
+  out.verify = module.valid ? null : module.reason ?? '?';
   const shape = Verifier.checkStructureOnly(c);
-  out.checkStructureOnly = shape.isValid ? null : shape.error ?? '?';
+  out.checkStructureOnly = shape.valid ? null : shape.reason ?? '?';
   return out;
 }
 
@@ -223,8 +224,8 @@ describe("the verified credential's own binding fields", () => {
     expect(rootPassport.parentGrantDigest).toBeUndefined();
     expect('parentGrantDigest' in rootPassport).toBe(false);
     const leaf = await sign(p.b, ci(), { parentCredential: grantChain(g1, g2) });
-    const leafOutcome = await verify(leaf, undefined, { trustedRoots: [p.root.did], replayStore: false });
-    expect(leafOutcome.isValid, leafOutcome.error).toBe(true);
+    const leafOutcome = await verify(leaf, undefined, { trustedRoot: [p.root.did], replayStore: false });
+    expect(leafOutcome.valid, leafOutcome.reason).toBe(true);
     expect(leafOutcome.passport!.parentGrantDigest).toBeUndefined();
   });
 
@@ -401,13 +402,15 @@ describe('fleet chains with embedded chains', () => {
     const noLookup = new Proxy(
       {},
       {
-        get() {
+        get(_, name) {
+          // Telling a map from a list reads the iterator, which looks up no key.
+          if (typeof name === 'symbol') return undefined;
           throw new Error('a credential was verified or a key looked up');
         },
         has() {
           throw new Error('a credential was verified or a key looked up');
         },
-        ownKeys() {
+        getOwnPropertyDescriptor() {
           throw new Error('a credential was verified or a key looked up');
         },
       }
@@ -463,7 +466,7 @@ describe('what the signer checks before it signs under a grant chain', () => {
     const g3 = await sign(p.b, gi(p.c.did), { parentCredential: grantChain(g1, g2) });
     const handoff = grantChain(grantChain(g1, g2), g3 as unknown as Obj);
     const leaf = await sign(p.c, ci(), { parentCredential: handoff, validSeconds: 86400 });
-    expect(await verifyDelegationChain(leaf as unknown as Obj, { trustedRoots: [p.root.did] })).toBeNull();
+    expect(await verifyDelegationChain(leaf as unknown as Obj, { trustedRoot: [p.root.did] })).toBeNull();
   });
 
   const lies: Array<[string, string]> = [
@@ -533,7 +536,7 @@ describe('what the signer checks before it signs under a grant chain', () => {
     const signed = await resign(p.root, grant);
     const cred = await sign(p.a, ci(), { parentCredential: signed, validSeconds: 60 });
     expect((subjectOf(cred).delegationChain as Obj[])[0].issuer).toBe(p.root.did);
-    expect(await verifyDelegationChain(cred as unknown as Obj, { trustedRoots: [p.root.did] })).toBeNull();
+    expect(await verifyDelegationChain(cred as unknown as Obj, { trustedRoot: [p.root.did] })).toBeNull();
   });
 
   for (const issuer of [42, { id: 5 }, { name: 'Root' }, ['did:key:z']]) {
@@ -650,26 +653,26 @@ describe('fleet chains: the issuer and the keys', () => {
     // reads no issuer list, so the proof check fails).
     expect((await fleet([listed], roots(p.root))).reason).toBe('credential 0 failed verification');
     const other = await withIssuer(p.root, g1, ['did:web:other.example', p.root.did]);
-    expect((await fleet([other], roots(p.root))).reason).toBe(
-      'root issuer did:web:other.example is not in trustedRoots'
-    );
+    const refused = await fleet([other], roots(p.root));
+    expect(refused.reason).toBe('root issuer did:web:other.example is not in trustedRoot');
+    expect(helpFor(refused.reason)).toMatch(/not one of the trusted starting points/);
   });
 
   for (const name of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
     test(`an inherited property name is not a trusted root (${name})`, async () => {
       const grant = (await sign(p.root, gi(p.a.did), { validSeconds: 600 })) as unknown as Obj;
       grant.issuer = name;
-      expect((await fleet([grant], roots(p.root))).reason).toBe(`root issuer ${name} is not in trustedRoots`);
+      expect((await fleet([grant], roots(p.root))).reason).toBe(`root issuer ${name} is not in trustedRoot`);
       grant.issuer = { id: name };
-      expect((await fleet([grant], roots(p.root))).reason).toBe(`root issuer ${name} is not in trustedRoots`);
+      expect((await fleet([grant], roots(p.root))).reason).toBe(`root issuer ${name} is not in trustedRoot`);
     });
   }
 
   test('a proof set from an issuer with a pinned key needs an ML-DSA-44 key', async () => {
     const trusted = roots(p.root, p.a);
-    const pqRoot = (await p.root.signer.signHybrid({ intent: gi(p.a.did) as never })) as unknown as Obj;
+    const pqRoot = (await p.root.signer.signPostQuantum({ intent: gi(p.a.did) as never })) as unknown as Obj;
     expect((await fleet([pqRoot], trusted)).reason).toBe('credential 0 needs an ML-DSA-44 key');
-    const pqSub = (await p.a.signer.signHybrid({
+    const pqSub = (await p.a.signer.signPostQuantum({
       intent: gi(p.b.did) as never,
       parentCredential: g1,
     })) as unknown as Obj;
@@ -843,7 +846,7 @@ describe('the grant chain helpers', () => {
       ).rejects.toThrow(new Error(PLAIN_JSON));
       // The post-quantum signer refuses it the same way.
       await expect(
-        p.a.signer.signHybrid({ intent: gi(p.b.did) as never, parentCredential: badRoot })
+        p.a.signer.signPostQuantum({ intent: gi(p.b.did) as never, parentCredential: badRoot })
       ).rejects.toThrow(new Error(PLAIN_JSON));
     });
   }

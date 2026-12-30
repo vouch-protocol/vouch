@@ -22,7 +22,17 @@ import org.junit.jupiter.api.Test;
  */
 class VouchRoboticsEdgeTest {
 
+    // Core operations the SDK calls by a fuller name.
+    private static final Map<String, String> METHODS = Map.of(
+        "build_robot_identity", "buildRobotIdentityCredential",
+        "build_custody_transfer", "buildBundleCustodyTransfer",
+        "verify_custody_transfer", "verifyBundleCustodyTransfer",
+        "custody_chain_ok", "bundleCustodyChainOk");
+
     private static String camel(String s) {
+        if (METHODS.containsKey(s)) {
+            return METHODS.get(s);
+        }
         StringBuilder b = new StringBuilder();
         boolean up = false;
         for (char ch : s.toCharArray()) {

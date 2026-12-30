@@ -671,8 +671,8 @@ static std::string refused(const vouch::Vitals& v, const std::string& heartbeat)
 
 static void sdk_and_attacks() {
   {
-    vouch::Agent agent = vouch::Agent::create();
-    vouch::Vitals v(vouch::Agent::create());
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+    vouch::Vitals v(vouch::AgentIdentity::create());
     const std::string hb = agent.heartbeat(v.did());
     check(has(v.check(hb), "LivePass"), "a heartbeat gives a live pass");
     check(has(refused(v, hb), "replay") || !refused(v, hb).empty(), "a replayed heartbeat is refused");
@@ -686,8 +686,8 @@ static void sdk_and_attacks() {
     agent.stop_heartbeats();
   }
   {
-    vouch::Agent agent = vouch::Agent::create(), stranger = vouch::Agent::create();
-    vouch::Vitals v(vouch::Agent::create()), elsewhere(vouch::Agent::create());
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create(), stranger = vouch::AgentIdentity::create();
+    vouch::Vitals v(vouch::AgentIdentity::create()), elsewhere(vouch::AgentIdentity::create());
     const std::string hb = agent.heartbeat(v.did());
     check(!refused(v, edited(hb, "interval_index", Json::integer(3))).empty(), "a changed heartbeat");
     check(!refused(v, edited(hb, "subject_did", str(stranger.did()))).empty(), "another agent's name");
@@ -696,7 +696,7 @@ static void sdk_and_attacks() {
     agent.stop_heartbeats();
   }
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     vouch::Vitals self(agent);
     check(throws([&] { agent.heartbeat(agent.did()); }, "itself") ||
               throws([&] { agent.heartbeat(agent.did()); }, "own"),
@@ -713,8 +713,8 @@ static void sdk_and_attacks() {
           "a service's identity settings cannot be given");
   }
   {
-    vouch::Agent agent = vouch::Agent::create();
-    vouch::Vitals v(vouch::Agent::create());
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+    vouch::Vitals v(vouch::AgentIdentity::create());
     vouch::HeartbeatSession session(agent, v.did());
     session.record_action("submit_claim:HC-001");
     session.record_api_call("https://api.example.com/orders", 120, "urn:x");
@@ -729,11 +729,11 @@ static void sdk_and_attacks() {
     check(refused(v, session.retry()).empty() || session.interval_index() == 3, "a retry keeps the interval");
   }
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     vouch::Vitals::Options quick;
     quick.every = 0.2;
     quick.settings = "{\"maxMissed\": 1}";
-    vouch::Vitals v(vouch::Agent::create(), quick);
+    vouch::Vitals v(vouch::AgentIdentity::create(), quick);
     vouch::HeartbeatSession session(agent, v.did());
     check(refused(v, session.build()).empty(), "a first heartbeat");
     std::this_thread::sleep_for(Ms(2500));
@@ -743,7 +743,7 @@ static void sdk_and_attacks() {
   {
     const Keys k = keys_of("agent-1");
     std::atomic<bool> broken{true};
-    vouch::Agent agent = vouch::Agent::from_backend(k.did, k.multikey, [&](const std::string& input) {
+    vouch::AgentIdentity agent = vouch::AgentIdentity::from_backend(k.did, k.multikey, [&](const std::string& input) {
       if (broken) throw vouch::VouchError("the key service is down");
       return sign_b64(k.seed, input);
     });
@@ -777,8 +777,8 @@ static void sdk_and_attacks() {
           "a signature by another key is refused");
   }
   {
-    vouch::Agent agent = vouch::Agent::create();
-    vouch::Vitals v(vouch::Agent::create());
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
+    vouch::Vitals v(vouch::AgentIdentity::create());
     std::vector<std::string> said;
     agent.start_heartbeats(v, 60);
     check(has(agent.live_pass(), "LivePass"), "the timer keeps a live pass");
@@ -790,7 +790,7 @@ static void sdk_and_attacks() {
   }
   // Against a sender of our own: the session id and interval of each heartbeat.
   const auto beats_against = [](const std::string& given, int& problems) {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     std::mutex mutex;
     std::vector<std::pair<std::string, std::string>> seen;
     std::atomic<int> told{0};
@@ -830,7 +830,7 @@ static void sdk_and_attacks() {
     check(same(beats_against(given, problems)), std::string("an odd answer stops nothing: ") + given);
   }
   {
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     agent.start_heartbeats(
         "did:web:vitals.example.com",
         [](const std::string&) -> std::string { return "{\"ok\": true, \"livePass\": {\"id\": \"p\", \"validUntil\": \"2999-01-01T00:00:00Z\"}}"; },
@@ -845,7 +845,7 @@ static void sdk_and_attacks() {
   {
     // A handler that stops the heartbeats, on the first beat (the caller's
     // thread) and on a later one (the timer's thread), ends them at once.
-    vouch::Agent agent = vouch::Agent::create();
+    vouch::AgentIdentity agent = vouch::AgentIdentity::create();
     std::atomic<int> sent{0};
     agent.start_heartbeats(
         "did:web:vitals.example.com",

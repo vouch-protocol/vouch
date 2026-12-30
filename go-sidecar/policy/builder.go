@@ -71,11 +71,6 @@ func WithTrustedRoot(dids ...string) RulesOption {
 	return func(s *rulesSettings) { name(&s.root, dids) }
 }
 
-// WithTrustedRoots is another name for WithTrustedRoot. Use one of the two.
-func WithTrustedRoots(dids ...string) RulesOption {
-	return func(s *rulesSettings) { name(&s.roots, dids) }
-}
-
 // WithIssuers names who may call on their own, with no grant (the policy's
 // trust.issuers).
 func WithIssuers(dids ...string) RulesOption {
@@ -162,12 +157,6 @@ func NewRules(opts ...RulesOption) *Rules {
 		if opt != nil {
 			opt(s)
 		}
-	}
-	if s.root != nil && s.roots != nil {
-		s.refuse("name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both")
-	}
-	if s.root == nil {
-		s.root = s.roots
 	}
 	for key, dids := range map[string]*[]string{"roots": s.root, "issuers": s.issuers} {
 		if dids != nil {

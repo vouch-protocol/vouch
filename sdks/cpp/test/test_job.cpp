@@ -375,11 +375,11 @@ static void post_quantum_vector() {
 // -- the guard ----------------------------------------------------------------------
 
 // A new identity, and its seed for a test that plays a dishonest agent.
-static vouch::Agent new_agent(std::string* seed = nullptr) {
+static vouch::AgentIdentity new_agent(std::string* seed = nullptr) {
   char* err = nullptr;
   const std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
   if (seed != nullptr) *seed = vouch::detail::json_string(kp, "seed_b64");
-  return vouch::Agent::load(vouch::detail::json_string(kp, "did_key"), vouch::detail::json_string(kp, "seed_b64"),
+  return vouch::AgentIdentity::load(vouch::detail::json_string(kp, "did_key"), vouch::detail::json_string(kp, "seed_b64"),
                             vouch::detail::json_string(kp, "public_b64"));
 }
 
@@ -389,9 +389,9 @@ static const char* kTools =
 static const char* kPrompt = "Look up 2 customers, run the tests, deploy, and email asha@acme.com when done";
 
 struct Family {
-  vouch::Agent owner = new_agent();
+  vouch::AgentIdentity owner = new_agent();
   std::string agent_seed;
-  vouch::Agent agent = new_agent(&agent_seed);
+  vouch::AgentIdentity agent = new_agent(&agent_seed);
   std::shared_ptr<vouch::job::MemoryJobStore> store = std::make_shared<vouch::job::MemoryJobStore>();
   std::string card, card_id;
   std::unique_ptr<vouch::Guard> guard;
@@ -592,8 +592,8 @@ static void guard_last_check_refusal_uses_no_slot() {
 }
 
 static void a_job_card_draft_never_goes_past_the_owners_policy() {
-  const vouch::Agent owner = new_agent();
-  const vouch::Agent agent = new_agent();
+  const vouch::AgentIdentity owner = new_agent();
+  const vouch::AgentIdentity agent = new_agent();
   vouch::JobCardOptions options;
   options.to = agent.did();
   options.tools_json = R"([{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}])";
@@ -622,8 +622,8 @@ static void a_job_card_draft_never_goes_past_the_owners_policy() {
 }
 
 static void job_card_signs_only_on_a_yes() {
-  const vouch::Agent owner = new_agent();
-  const vouch::Agent agent = new_agent();
+  const vouch::AgentIdentity owner = new_agent();
+  const vouch::AgentIdentity agent = new_agent();
   vouch::JobCardOptions options;
   options.to = agent.did();
   options.tools_json = kTools;
@@ -665,7 +665,7 @@ static void post_quantum_owner_signs_twice() {
   Family f;
   check(suites(f.card) == "eddsa-jcs-2022", "an Ed25519 owner signs one proof");
   // An owner who holds an ML-DSA-44 key too.
-  f.owner = vouch::Agent::create();
+  f.owner = vouch::AgentIdentity::create();
   vouch::JobCardOptions options;
   options.to = f.agent.did();
   options.tools_json = kTools;
@@ -746,8 +746,8 @@ static void post_quantum_owner_signs_twice() {
 // With no store, a card is counted in a new folder store, kept beside its
 // counts, and a guard with no store of its own finds it there.
 static void job_card_without_a_store_uses_the_folder() {
-  vouch::Agent owner = new_agent();
-  vouch::Agent agent = new_agent();
+  vouch::AgentIdentity owner = new_agent();
+  vouch::AgentIdentity agent = new_agent();
   vouch::JobCardOptions options;
   options.to = agent.did();
   options.tools_json = kTools;
@@ -965,7 +965,7 @@ static void helper_signs_calls_the_guard_checks() {
 // guard whose policy needs a live session.
 static void check_call_takes_the_live_pass() {
   Family f;
-  const vouch::Agent vitals = new_agent();
+  const vouch::AgentIdentity vitals = new_agent();
   Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
     "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
     "freshness": {"tiers": {"routine": {"requireSession": true}}}})");

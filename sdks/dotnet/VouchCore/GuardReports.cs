@@ -32,7 +32,7 @@ internal sealed class TryReporter
 
     private sealed record Send((string Job, string Member) Key, JsonObject Card);
 
-    private readonly VouchAgent _identity;
+    private readonly AgentIdentity _identity;
     private readonly VitalsJobStore _store;
     private readonly Action<string> _log;
     private readonly Func<DateTimeOffset> _clock;
@@ -46,7 +46,7 @@ internal sealed class TryReporter
     private int _done;
 
     /// <summary><paramref name="clock"/> dates each report: the guard passes its own clock.</summary>
-    internal TryReporter(VouchAgent identity, IJobStore? store, Action<string> log, Func<DateTimeOffset> clock)
+    internal TryReporter(AgentIdentity identity, IJobStore? store, Action<string> log, Func<DateTimeOffset> clock)
     {
         if (!identity.HoldsKey || !identity.Did.StartsWith("did:key:", StringComparison.Ordinal))
             throw new PolicyException("a guard's identity is a did:key with an Ed25519 key it holds");

@@ -1056,14 +1056,14 @@ def sign(
         intent["amount"] = spends
     try:
         if grant is not None:
-            credential = (signer.sign_hybrid if post_quantum else signer.sign)(
+            credential = (signer.sign_post_quantum if post_quantum else signer.sign)(
                 intent,
                 valid_seconds=valid_seconds,
                 parent_credential=grant,
                 key_resolver=_policy().trust.keys.get,
             )
         elif post_quantum:
-            credential = signer.sign_hybrid(intent, valid_seconds=valid_seconds)
+            credential = signer.sign_post_quantum(intent, valid_seconds=valid_seconds)
         elif requested is not None or valid_seconds != getattr(signer, "default_expiry", 300):
             # The caller chose how long this credential lasts, or the limit
             # is shorter than the default.
@@ -1227,7 +1227,7 @@ def verify(
         return f"REJECTED: signature, validity window, or schema check failed.{note}"
 
     intent = getattr(passport, "intent", {}) or {}
-    issuer = getattr(passport, "iss", None) or getattr(passport, "sub", "(unknown)")
+    issuer = getattr(passport, "issuer", None) or getattr(passport, "sub", "(unknown)")
     mismatch = _intent_mismatch(intent, expected)
     if mismatch is not None:
         return mismatch + note
@@ -1886,7 +1886,7 @@ def _with_status(credential: Dict[str, Any], *, start: Optional[str], budget: fl
         check_status=True,
         status_fetch=_status_fetch,
         fetch_budget_seconds=max(0.0, budget),
-        trusted_roots=None if start is None else [start, _claimed_issuer(credential)],
+        trusted_root=None if start is None else [start, _claimed_issuer(credential)],
         did_webvh_record=None if start is None else _Unpinned(),
         # Reading the status does not use the credential up.
         replay_store=False,
@@ -2624,7 +2624,7 @@ def delegate(
             signer=signer,
             valid_seconds=valid_seconds,
             reputation_score=reputation_score,
-            parent=parent_value,
+            parent_credential=parent_value,
             max_spend=max_spend,
         )
         if grant is None:

@@ -5,7 +5,7 @@ import logging
 
 import pytest
 
-from vouch import Agent, Call, Guard, PolicyError
+from vouch import AgentIdentity, Call, Guard, PolicyError
 from vouch.heartbeat.vitals import Vitals
 from vouch.policy import Policy
 
@@ -35,7 +35,7 @@ def _pay(guard, agent, **call):
 
 @pytest.fixture
 def two():
-    return Agent(persist=False), Vitals(Agent(persist=False))
+    return AgentIdentity(persist=False), Vitals(AgentIdentity(persist=False))
 
 
 @pytest.mark.parametrize("tier", TIERS)

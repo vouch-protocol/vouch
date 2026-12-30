@@ -43,7 +43,7 @@ class VouchTest {
         String kp = Vouch.generateEd25519();
         String seed = field(kp, "seed_b64");
         String pub = field(kp, "public_b64");
-        String signed = Vouch.sign(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        String signed = Vouch.attachProof(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         assertTrue(Vouch.verifyProof(signed, pub));
         assertTrue(Vouch.verify(signed, pub, "2026-04-26T10:02:00Z", 30).contains("\"valid\":true"));
         assertFalse(Vouch.verify(signed, pub, "2026-04-26T11:00:00Z", 30).contains("\"valid\":true"));
@@ -146,7 +146,7 @@ class VouchTest {
         // The recovered seed is the original: sign with it and verify against
         // the original public key.
         String pub = field(kp, "public_b64");
-        String signed = Vouch.sign(CRED, field(recovered, "seed"), didKey + "#key-1", "2026-04-26T10:00:00Z");
+        String signed = Vouch.attachProof(CRED, field(recovered, "seed"), didKey + "#key-1", "2026-04-26T10:00:00Z");
         assertTrue(Vouch.verifyProof(signed, pub));
     }
 
@@ -262,29 +262,28 @@ class VouchTest {
             + "\"intent\":{\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/y\"},\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\"}]}}";
 
     @Test
-    void verifyWithRootsNamesTheChainsStartingPoint() {
+    void aTrustedRootNamesTheChainsStartingPoint() {
         String kp = Vouch.generateEd25519();
         String seed = field(kp, "seed_b64");
         String pub = field(kp, "public_b64");
         String now = "2026-04-26T10:02:00Z";
         // No chain: no roots needed.
-        String plain = Vouch.sign(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
-        String r = Vouch.verifyWithRoots(plain, pub, now, 30, "[]");
+        String plain = Vouch.attachProof(CRED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        String r = Vouch.verifyWithKeys(plain, new VerifyOptions().publicKeyB64(pub).now(now));
         assertTrue(r.contains("\"valid\":true") && r.contains("\"chainValid\":true"), r);
         // A chain with no roots named, an untrusted start, then a trusted one
         // whose link carries no signed grant.
-        String chained = Vouch.sign(CHAINED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        String chained = Vouch.attachProof(CHAINED, seed, "did:web:a#key-1", "2026-04-26T10:00:00Z");
         assertTrue(Vouch.verify(chained, pub, now, 30).contains("pass trusted roots"));
-        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[\"did:web:other\"]")
+        assertTrue(Vouch.verifyWithKeys(chained, new VerifyOptions().publicKeyB64(pub).now(now).trustedRoot("did:web:other"))
                 .contains("\"chainReason\":\"untrusted_principal\""));
-        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[]")
+        assertTrue(Vouch.verifyWithKeys(chained, new VerifyOptions().publicKeyB64(pub).now(now))
                 .contains("\"chainReason\":\"untrusted_principal\""));
         // A bare domain means its did:web, so "root" is did:web:root.
-        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[\"root\"]")
+        assertTrue(Vouch.verifyWithKeys(chained, new VerifyOptions().publicKeyB64(pub).now(now).trustedRoot("root"))
                 .contains("\"chainReason\":\"delegation_link_unsigned\""));
-        assertTrue(Vouch.verifyWithRoots(chained, pub, now, 30, "[\"did:web:root\"]")
+        assertTrue(Vouch.verifyWithKeys(chained, new VerifyOptions().publicKeyB64(pub).now(now).trustedRoot("did:web:root"))
                 .contains("\"chainReason\":\"delegation_link_unsigned\""));
-        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithRoots(plain, pub, now, 30, "{}"));
         assertThrows(Vouch.VouchException.class, () -> Vouch.verify(plain, pub, now, 121));
     }
 
@@ -325,7 +324,7 @@ class VouchTest {
         assertThrows(Vouch.VouchException.class, () -> Vouch.slhdsa128PublicKey(bad));
 
         // A fresh key pair.
-        String fresh = Vouch.slhdsa128Generate();
+        String fresh = Vouch.generateSlhdsa128();
         assertEquals(32, java.util.Base64.getDecoder().decode(field(fresh, "publicKey")).length);
         assertEquals(64, java.util.Base64.getDecoder().decode(field(fresh, "secretKey")).length);
         assertTrue(field(fresh, "publicKeyMultibase").startsWith("u"));
@@ -391,10 +390,10 @@ class VouchTest {
         // The positional verifier takes the SLH-DSA key too. A set member with
         // no key is refused, and so is another key.
         String now = field(all, "now");
-        assertTrue(Vouch.verifyWithKeys(credential, ed, ml, slhKey, now, 30, "[]", false).contains("\"valid\":true"));
-        assertTrue(Vouch.verifyWithKeys(credential, ed, ml, now, 30, "[]", false).contains("\"proofValid\":false"));
-        assertTrue(Vouch.verifyWithKeys(credential, ed, ml, other, now, 30, "[]", false).contains("\"proofValid\":false"));
-        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(credential, ed, ml, ml, now, 30, "[]", false));
+        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(slhKey).now(now)).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).now(now)).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(other).now(now)).contains("\"proofValid\":false"));
+        assertThrows(Vouch.VouchException.class, () -> Vouch.verifyWithKeys(credential, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).slhdsa128PublicKeyB64(ml).now(now)));
 
         // The set cases: an array that is not a proof set is refused, whatever
         // its good members say (a member of another suite, the composite
@@ -439,24 +438,24 @@ class VouchTest {
         // proof object is an eddsa-jcs-2022 proof or it is refused.
         String now = field(vec, "now");
         assertTrue(extractObject(vec, vec.indexOf("\"expected\"")).contains("a proof uses an unsupported cryptosuite"));
-        String withBoth = Vouch.verifyWithKeys(composite, ed, ml, now, 30, "[]", false);
+        String withBoth = Vouch.verifyWithKeys(composite, new VerifyOptions().publicKeyB64(ed).mldsa44PublicKeyB64(ml).now(now));
         assertTrue(withBoth.contains("\"proofValid\":false"), withBoth);
         assertTrue(withBoth.contains("\"timeValid\":true"), withBoth);
         assertTrue(withBoth.contains("\"valid\":false"), withBoth);
-        assertTrue(Vouch.verifyWithKeys(composite, ed, null, now, 30, "[]", false).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(composite, new VerifyOptions().publicKeyB64(ed).now(now)).contains("\"proofValid\":false"));
         // The proof set calls read arrays only.
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyDual(composite, ed, ml));
         assertThrows(Vouch.VouchException.class, () -> Vouch.verifyProofSet(composite, ed, ml, null));
         // A single classical proof: fine alone, refused once post-quantum is required.
         String kp = Vouch.generateEd25519();
-        String signed = Vouch.sign(CRED, field(kp, "seed_b64"), "did:web:a#key-1", "2026-04-26T10:00:00Z");
+        String signed = Vouch.attachProof(CRED, field(kp, "seed_b64"), "did:web:a#key-1", "2026-04-26T10:00:00Z");
         String pub = field(kp, "public_b64");
-        assertTrue(Vouch.verifyWithKeys(signed, pub, null, now, 30, "[]", false).contains("\"valid\":true"));
-        assertTrue(Vouch.verifyWithKeys(signed, pub, null, now, 30, "[]", true).contains("\"proofValid\":false"));
-        assertTrue(Vouch.verifyWithKeys(signed, pub, ml, now, 30, "[]", false).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).now(now)).contains("\"valid\":true"));
+        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).now(now).requirePostQuantum(true)).contains("\"proofValid\":false"));
+        assertTrue(Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).mldsa44PublicKeyB64(ml).now(now)).contains("\"proofValid\":false"));
         // An ML-DSA-44 key that is not 1312 bytes is refused.
         assertThrows(Vouch.VouchException.class,
-                () -> Vouch.verifyWithKeys(signed, pub, pub, now, 30, "[]", false));
+                () -> Vouch.verifyWithKeys(signed, new VerifyOptions().publicKeyB64(pub).mldsa44PublicKeyB64(pub).now(now)));
     }
 
     @Test
@@ -527,13 +526,13 @@ class VouchTest {
         String log = Files.readString(Path.of("../../test-vectors/did-webvh/example.jsonl"));
         String leaf = Vouch.generateEd25519();
         String leafDid = field(leaf, "did_key");
-        String grant = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
+        String grant = Vouch.attachProof("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + EXAMPLE_DID + "\","
                 + "\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
                 + "\"credentialSubject\":{\"id\":\"" + EXAMPLE_DID + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
                 + "\"action\":\"read\",\"target\":\"t\",\"resource\":\"https://x/a\",\"delegatee\":\"" + leafDid + "\"}}}",
                 SEED_100, EXAMPLE_DID + "#key-1", "2026-04-26T09:00:00Z");
-        String cred = Vouch.sign("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
+        String cred = Vouch.attachProof("{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
                 + "\"type\":[\"VerifiableCredential\",\"VouchCredential\"],\"issuer\":\"" + leafDid + "\","
                 + "\"validFrom\":\"2026-04-26T10:00:00Z\",\"validUntil\":\"2026-04-26T10:05:00Z\","
                 + "\"credentialSubject\":{\"id\":\"" + leafDid + "\",\"vouchVersion\":\"1.0\",\"intent\":{"
@@ -548,22 +547,22 @@ class VouchTest {
                 + "\",\"now\":\"2026-04-26T10:01:00Z\",\"clockSkewSeconds\":30";
 
         // The root's key comes from its verified log, and its version is reported.
-        String ok = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+        String ok = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"],"
                 + "\"grantLogs\":{\"" + EXAMPLE_DID + "\":" + VouchCredentials.str(log) + "}}");
         assertTrue(ok.contains("\"valid\":true"), ok);
         assertTrue(ok.contains("\"grantVersionIds\":{\"" + EXAMPLE_DID + "\":\"1-QmUni12HE8NGkk9eSmijWiRnJKQqRh7A3mCQQanpKCa6hq\"}"), ok);
         // No log: no key.
-        String none = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"]}");
+        String none = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"]}");
         assertTrue(none.contains("\"chainReason\":\"delegation_issuer_key_unresolved\""), none);
         // A grant key resolves the signature but never makes a trusted root.
-        String untrusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[],"
+        String untrusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[],"
                 + "\"grantKeys\":{\"" + EXAMPLE_DID + "\":\"" + PUBLIC_100 + "\"}}");
         assertTrue(untrusted.contains("\"chainReason\":\"untrusted_principal\""), untrusted);
-        String trusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+        String trusted = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"],"
                 + "\"grantKeys\":{\"" + EXAMPLE_DID + "\":\"" + PUBLIC_100 + "\"}}");
         assertTrue(trusted.contains("\"valid\":true"), trusted);
         // A fixed log clock before the log's first entry refuses the log.
-        String fixed = Vouch.verifyCredentialRequest(base + ",\"trustedRoots\":[\"" + EXAMPLE_DID + "\"],"
+        String fixed = Vouch.verifyCredentialRequest(base + ",\"trustedRoot\":[\"" + EXAMPLE_DID + "\"],"
                 + "\"grantLogs\":{\"" + EXAMPLE_DID + "\":" + VouchCredentials.str(log) + "},\"logNow\":\"2025-06-01T00:00:00Z\"}");
         assertTrue(fixed.contains("a versionTime is more than five minutes in the future"), fixed);
         assertThrows(RuntimeException.class, () -> Vouch.verifyCredentialRequest("{}"));

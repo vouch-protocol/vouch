@@ -49,7 +49,7 @@ func TestAKeyWhoseFirstByteIsABraceVerifies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	signed, err := SignPq(map[string]any{
+	signed, err := SignRobotPostQuantum(map[string]any{
 		"@context":          []any{vcContextV2, vouchContextV1},
 		"type":              []any{"VerifiableCredential", RobotIdentityType},
 		"issuer":            did,

@@ -120,7 +120,7 @@ def test_post_quantum_credential_needs_both_proofs_checked(temp_keystore, no_net
     pytest.importorskip("pqcrypto.sign.ml_dsa_44")
     keys = stored_identity()
     signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
-    credential = signer.sign_hybrid(intent=INTENT)
+    credential = signer.sign_post_quantum(intent=INTENT)
     assert isinstance(credential["proof"], list)
 
     assert run_verify(credential) == 1
@@ -210,7 +210,7 @@ def test_json_output(temp_keystore, no_network, capsys):
     assert run_verify(credential, as_json=True) == 0
     result = json.loads(capsys.readouterr().out)
     assert result["valid"] is True
-    assert result["iss"] == keys.did
+    assert result["issuer"] == keys.did
     assert result["intent"]["action"] == "read.file"
     assert result["key_source"] == "your local keystore"
 
@@ -218,7 +218,7 @@ def test_json_output(temp_keystore, no_network, capsys):
     refused = json.loads(capsys.readouterr().out)
     assert refused["valid"] is False
     assert refused["reason"] == "the signature does not verify"
-    assert refused["iss"] == keys.did
+    assert refused["issuer"] == keys.did
 
 
 @pytest.mark.parametrize("token", ["not json", "[]", '"a string"', "{}", '{"issuer": 7}'])

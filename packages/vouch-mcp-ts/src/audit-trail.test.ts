@@ -12,7 +12,7 @@ import * as path from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer as BaseMcpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { Agent, AuditTrail, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, AuditTrail, Guard, MemoryReplayStore, callResource, policyFromObject } from '@vouch-protocol-official/sdk';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -43,7 +43,7 @@ function lines(file: string): Record<string, any>[] {
     .map((line) => JSON.parse(line));
 }
 
-async function served(agent: Agent, trail: string) {
+async function served(agent: AgentIdentity, trail: string) {
   const policy = policyFromObject(
     {
       version: 1,
@@ -76,7 +76,7 @@ describe('the audit trail of a guarded MCP server', () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mcp-audit-')));
     folders.push(dir);
     const trail = path.join(dir, 'audit.jsonl');
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const client = await served(agent, trail);
 
     const pay = { card: '4111-SECRET-CARD', amount: 10 };
@@ -129,7 +129,7 @@ describe('the audit trail of a guarded MCP server', () => {
 
   /** A server whose tool `login` takes a `credential` argument of its own, guarded with a guard you built. */
   async function ownArgument(audit: unknown) {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const policy = policyFromObject(
       {
         version: 1,

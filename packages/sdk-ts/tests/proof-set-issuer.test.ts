@@ -21,7 +21,7 @@ import {
 import { core } from '../src/core';
 import { proofBoundToIssuer } from '../src/data-integrity';
 import { verifyProofPortable } from '../src/data-integrity-portable';
-import { verifyPq } from '../src/robotics/pq';
+import { verifyRobotPostQuantum } from '../src/robotics/pq';
 
 type Obj = Record<string, unknown>;
 interface SetCase {
@@ -61,7 +61,7 @@ describe('a proof set speaks for the issuer it names', () => {
       const slhKey = has('slhdsa128-jcs-2024') ? slh : undefined;
       expect(verifyProofSet(c.credential, ed, { mldsa44PublicKey: mlKey, slhdsa128PublicKey: slhKey })).toBe(c.valid);
       expect(verifyDualProof(c.credential, ed, ml)).toBe(c.dual);
-      expect(verifyPq(c.credential, ed, ml)).toBe(c.dual);
+      expect(verifyRobotPostQuantum(c.credential, ed, ml)).toBe(c.dual);
 
       // The core's own calls, which a browser uses, give the same answer.
       const text = JSON.stringify(c.credential);
@@ -75,7 +75,7 @@ describe('a proof set speaks for the issuer it names', () => {
         ...(mlKey ? { mldsa44PublicKey: VECTOR.mldsa44PublicKey as string } : {}),
         ...(slhKey ? { slhdsa128PublicKey: VECTOR.slhdsa128PublicKey as string } : {}),
       });
-      expect(full.isValid, full.error).toBe(c.valid);
+      expect(full.valid, full.reason).toBe(c.valid);
     });
   }
 });

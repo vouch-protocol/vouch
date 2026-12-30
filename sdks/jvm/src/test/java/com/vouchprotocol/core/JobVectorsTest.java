@@ -271,10 +271,10 @@ class JobVectorsTest {
 
     @Test
     void theDefaultFolderIsUnderVouchDir() {
-        java.util.function.Function<Void, Map<String, String>> before = VouchAgent.environmentSource;
+        java.util.function.Function<Void, Map<String, String>> before = AgentIdentity.environmentSource;
         Map<String, String> env = new HashMap<>();
         env.put("VOUCH_DIR", temp.toString());
-        VouchAgent.environmentSource = none -> env;
+        AgentIdentity.environmentSource = none -> env;
         try {
             assertEquals(temp.resolve("jobs").resolve("st_x").toAbsolutePath().toString(),
                     new FileJobStore("st_x").folder());
@@ -283,7 +283,7 @@ class JobVectorsTest {
             assertEquals(temp.resolve("home").resolve(".vouch").resolve("jobs").resolve("st_x").toString(),
                     new FileJobStore("st_x").folder());
         } finally {
-            VouchAgent.environmentSource = before;
+            AgentIdentity.environmentSource = before;
         }
     }
 
@@ -540,7 +540,7 @@ class JobVectorsTest {
         AgentIdentity owner = AgentIdentity.create(null);
         AgentIdentity agent = AgentIdentity.create(null);
         String[] body = {null};
-        owner.jobCard("Compare sales and salaries this year", new VouchAgent.JobCardOptions().to(agent.did())
+        owner.jobCard("Compare sales and salaries this year", new AgentIdentity.JobCardOptions().to(agent.did())
                 .tools(CEILING_TOOLS).target("acme").store(new MemoryJobStore()).policy(CEILING)
                 .approve((screen, b) -> {
                     body[0] = b;
@@ -548,7 +548,7 @@ class JobVectorsTest {
                 }));
         assertEquals(Map.of("read_sales", "free", "read_salaries", "ask"), groups(body[0]));
         // Adversarial: a policy that does not load is refused, not ignored.
-        assertThrows(RuntimeException.class, () -> owner.jobCard("Compare sales", new VouchAgent.JobCardOptions()
+        assertThrows(RuntimeException.class, () -> owner.jobCard("Compare sales", new AgentIdentity.JobCardOptions()
                 .to(agent.did()).tools(CEILING_TOOLS).target("acme").store(new MemoryJobStore())
                 .policy("{\"version\":9}").approve((screen, b) -> true)));
     }
@@ -558,12 +558,12 @@ class JobVectorsTest {
         AgentIdentity owner = AgentIdentity.create(null);
         AgentIdentity agent = AgentIdentity.create(null);
         MemoryJobStore store = new MemoryJobStore();
-        java.util.function.Supplier<VouchAgent.JobCardOptions> base = () -> new VouchAgent.JobCardOptions()
+        java.util.function.Supplier<AgentIdentity.JobCardOptions> base = () -> new AgentIdentity.JobCardOptions()
                 .to(agent.did()).tools(TOOLS).target("acme-dev").store(store);
-        VouchAgent.VouchAgentException nobody = assertThrows(VouchAgent.VouchAgentException.class,
+        AgentIdentity.AgentIdentityException nobody = assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> owner.jobCard("Look up 20 customers", base.get()));
         assertTrue(nobody.getMessage().contains("run: vouch job"), nobody.getMessage());
-        VouchAgent.VouchAgentException no = assertThrows(VouchAgent.VouchAgentException.class,
+        AgentIdentity.AgentIdentityException no = assertThrows(AgentIdentity.AgentIdentityException.class,
                 () -> owner.jobCard("Look up 20 customers", base.get().approve((screen, body) -> false)));
         assertTrue(no.getMessage().contains("said no"), no.getMessage());
         String[] shown = {null, null};
@@ -586,7 +586,7 @@ class JobVectorsTest {
         AgentIdentity owner = AgentIdentity.create(null);
         AgentIdentity agent = AgentIdentity.create(null);
         String[] asked = {null};
-        String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions().to(agent.did())
+        String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions().to(agent.did())
                 .tools(TOOLS).target("acme-dev").store(new MemoryJobStore()).endsIn(600)
                 .suggest(request -> {
                     asked[0] = request;
@@ -608,20 +608,20 @@ class JobVectorsTest {
     @Test
     void jobCardKeepsTheCardInAFolderStoreItIsGiven() throws Exception {
         FileJobStore store = new FileJobStore((String) Job.newIds().get("storeId"), temp.resolve("given").toString(), true);
-        String card = AgentIdentity.create(null).jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+        String card = AgentIdentity.create(null).jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
                 .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").store(store).approve((s, b) -> true));
         assertEquals(card, Files.readString(temp.resolve("given").resolve("card.json")));
     }
 
     @Test
     void jobCardWithoutAStoreMakesAFolderAndKeepsTheCardThere() {
-        java.util.function.Function<Void, Map<String, String>> before = VouchAgent.environmentSource;
+        java.util.function.Function<Void, Map<String, String>> before = AgentIdentity.environmentSource;
         Map<String, String> env = new HashMap<>();
         env.put("VOUCH_DIR", temp.toString());
-        VouchAgent.environmentSource = none -> env;
+        AgentIdentity.environmentSource = none -> env;
         try {
             AgentIdentity owner = AgentIdentity.create(null);
-            String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+            String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
                     .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").approve((s, b) -> true));
             Map<String, Object> job = map(map(map(map(JsonReader.objectStrict(card).get("credentialSubject"))
                     .get("intent")).get("policy")).get("job"));
@@ -630,7 +630,7 @@ class JobVectorsTest {
             assertTrue(Files.isRegularFile(folder.resolve("card.json")));
             assertEquals(false, JsonReader.objectStrict(new FileJobStore(storeId).read()).get("stopped"));
         } finally {
-            VouchAgent.environmentSource = before;
+            AgentIdentity.environmentSource = before;
         }
     }
 
@@ -640,14 +640,14 @@ class JobVectorsTest {
         byte[] seed = Base64.getDecoder().decode(local.seedB64());
         AgentIdentity held = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
                 in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(Base64.getEncoder().encodeToString(seed), Base64.getEncoder().encodeToString(in))));
-        String card = held.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+        String card = held.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
                 .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").store(new MemoryJobStore())
                 .approve((s, b) -> true));
         assertTrue(local.verify(card));
         AgentIdentity wrong = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
                 in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(AgentIdentity.create(null).seedB64(), Base64.getEncoder().encodeToString(in))));
-        assertThrows(VouchAgent.VouchAgentException.class, () -> wrong.jobCard("Look up 20 customers",
-                new VouchAgent.JobCardOptions().to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev")
+        assertThrows(AgentIdentity.AgentIdentityException.class, () -> wrong.jobCard("Look up 20 customers",
+                new AgentIdentity.JobCardOptions().to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev")
                         .store(new MemoryJobStore()).approve((s, b) -> true)));
     }
 

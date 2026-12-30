@@ -30,7 +30,7 @@ def _quiet_logs():
     logging.disable(logging.NOTSET)
 
 
-ACT = {"action_id": "a1", "task": "pick", "speed_mps": 0.1}
+ACT = {"actionId": "a1", "task": "pick", "speedMps": 0.1}
 
 
 def _parties():
@@ -79,7 +79,7 @@ def test_a_member_named_twice_is_refused(first):
     rk, rs, pk, ps = _parties()
     gate = _gate(rk, rs, g.RequestVerifier(trusted_planners={pk.did: ""}, robot_did=rk.did))
     text = json.dumps(g.sign_action_request(ps, robot_did=rk.did, action=ACT))
-    doubled = text.replace('"speed_mps": 0.1', f'"speed_mps": {first}, "speed_mps": 0.1')
+    doubled = text.replace('"speedMps": 0.1', f'"speedMps": {first}, "speedMps": 0.1')
     assert doubled != text
     assert gate.evaluate(doubled).allowed is False
 
@@ -106,7 +106,7 @@ def test_a_planners_post_quantum_key_is_required_and_checked():
     }
     # No ML-DSA-44 key configured: a hybrid request gets the fixed reason.
     plain = _gate(rk, rs, g.RequestVerifier(trusted_planners={pqk.did: ""}, robot_did=rk.did))
-    d = plain.evaluate(json.dumps(pqs.sign_hybrid(intent=intent, valid_seconds=30)))
+    d = plain.evaluate(json.dumps(pqs.sign_post_quantum(intent=intent, valid_seconds=30)))
     assert d.allowed is False and d.reasons == [g.REQUEST_NO_PQ_KEY]
     # With the key: the proof set verifies, a corrupted or stripped one does not.
     keys = {pqk.did: pqk.mldsa44_keypair()[0]}
@@ -118,14 +118,16 @@ def test_a_planners_post_quantum_key_is_required_and_checked():
         return _gate(rk, rs, v)
 
     assert (
-        fresh_gate().evaluate(json.dumps(pqs.sign_hybrid(intent=intent, valid_seconds=30))).allowed
+        fresh_gate()
+        .evaluate(json.dumps(pqs.sign_post_quantum(intent=intent, valid_seconds=30)))
+        .allowed
     )
-    bad = pqs.sign_hybrid(intent=intent, valid_seconds=30)
+    bad = pqs.sign_post_quantum(intent=intent, valid_seconds=30)
     for p in bad["proof"]:
         if p["cryptosuite"] != "eddsa-jcs-2022":
             p["proofValue"] = p["proofValue"][:-8] + "AAAAAAAA"
     assert fresh_gate().evaluate(json.dumps(bad)).allowed is False
-    stripped = pqs.sign_hybrid(intent=intent, valid_seconds=30)
+    stripped = pqs.sign_post_quantum(intent=intent, valid_seconds=30)
     stripped["proof"] = [p for p in stripped["proof"] if p["cryptosuite"] == "eddsa-jcs-2022"][0]
     assert fresh_gate().evaluate(json.dumps(stripped)).allowed is False
 

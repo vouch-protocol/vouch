@@ -1718,7 +1718,7 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_decision(RustBuffer request_j
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_DELEGATED_CHAIN
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_DELEGATED_CHAIN
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(RustBuffer credentials, RustBuffer trusted_roots, RustBuffer options, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(RustBuffer credentials, RustBuffer trusted_root, RustBuffer options, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_DELEGATION_CHAIN_REQUEST
@@ -1773,7 +1773,7 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(RustBuffer
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_KEYS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_KEYS
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_keys(RustBuffer credential_json, RustBuffer ed25519_public_key, RustBuffer mldsa44_public_key, RustBuffer slhdsa128_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_keys(RustBuffer credential_json, RustBuffer ed25519_public_key, RustBuffer mldsa44_public_key, RustBuffer slhdsa128_public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_root, int8_t require_post_quantum, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOT_KEYS
@@ -1783,7 +1783,7 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(RustBuffer cre
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERIFY_WITH_ROOTS
-RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credential_json, RustBuffer public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_roots, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_vouch_core_uniffi_fn_func_verify_with_roots(RustBuffer credential_json, RustBuffer public_key, RustBuffer now_iso, int64_t clock_skew_seconds, RustBuffer trusted_root, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_VERSION

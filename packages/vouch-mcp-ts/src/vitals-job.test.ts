@@ -11,7 +11,7 @@ import { InMemoryTransport as MemoryOne } from '@modelcontextprotocol/sdk/inMemo
 import { Client as ClientTwo } from '@modelcontextprotocol/client';
 import { InMemoryTransport as MemoryTwo } from '@modelcontextprotocol/server';
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   VitalsJobStore,
@@ -99,8 +99,8 @@ afterEach(async () => {
 });
 
 async function job() {
-  const owner = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   running = await startPythonVitals(owner.did);
   const vitals = running;
   const card = await issueJobCard(owner, agent.did, BODY as never, { storeId: vitals.storeId, target: TARGET });

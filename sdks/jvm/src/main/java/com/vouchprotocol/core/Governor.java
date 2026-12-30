@@ -73,7 +73,7 @@ public final class Governor {
         return hashed(content, "resource");
     }
 
-    private static String signedRequest(String kind, VouchAgent signer, Instant now, Map<String, Object> members,
+    private static String signedRequest(String kind, AgentIdentity signer, Instant now, Map<String, Object> members,
             String... nameAndJson) {
         Map<String, Object> request = LimitRules.request("fn", "governor.request", "kind", kind,
                 "did", signer.did(), "now", LimitRules.time(now == null ? Instant.now() : now));
@@ -88,14 +88,14 @@ public final class Governor {
      * @param content the request: text, a map or a list
      * @param now the time, or null for now
      */
-    public static String signOwnerRequest(VouchAgent owner, Object content, String governorDid, long validSeconds,
+    public static String signOwnerRequest(AgentIdentity owner, Object content, String governorDid, long validSeconds,
             Instant now) {
         return signedRequest("ownerRequest", owner, now,
                 LimitRules.request("content", content, "governor", governorDid, "validSeconds", validSeconds));
     }
 
     /** The owner's grant that lets a peer speak to the governor in these scopes. */
-    public static String peerGrant(VouchAgent owner, String peerDid, List<String> scopes, String governorDid,
+    public static String peerGrant(AgentIdentity owner, String peerDid, List<String> scopes, String governorDid,
             long validSeconds, Instant now) {
         return signedRequest("peerGrant", owner, now, LimitRules.request("peer", peerDid, "scopes", scopes,
                 "governor", governorDid, "validSeconds", validSeconds));
@@ -107,7 +107,7 @@ public final class Governor {
      * @param anchors a JSON array of what the message rests on
      * @param grant the grant from {@link #peerGrant}, or null
      */
-    public static String signPeerMessage(VouchAgent peer, Object content, String scope, String governorDid,
+    public static String signPeerMessage(AgentIdentity peer, Object content, String scope, String governorDid,
             String anchors, String grant, long validSeconds, Instant now) {
         return signedRequest("peerMessage", peer, now, LimitRules.request("content", content, "scope", scope,
                 "governor", governorDid, "validSeconds", validSeconds, "grant", grant),
@@ -171,7 +171,7 @@ public final class Governor {
     }
 
     /** Check a task policy against the levels of its request, and sign a grant for each tool. */
-    public static TaskPlan compileTask(VouchAgent governor, TaskRequest task) {
+    public static TaskPlan compileTask(AgentIdentity governor, TaskRequest task) {
         Object standing = JsonReader.parseStrict(task.standing);
         Map<String, Object> request = LimitRules.request("fn", "governor.compile", "standing", task.standing,
                 "governor", governor.did(), "worker", task.workerDid, "target", task.target,
@@ -249,7 +249,7 @@ public final class Governor {
      * @param anchors a JSON array of why
      * @param options the rest, or null
      */
-    public static GovernedCall signGovernedCall(VouchAgent worker, String grant, String tool, String arguments,
+    public static GovernedCall signGovernedCall(AgentIdentity worker, String grant, String tool, String arguments,
             String target, String anchors, CallOptions options) {
         CallOptions o = options == null ? new CallOptions() : options;
         Instant now = o.now == null ? Instant.now() : o.now;
@@ -404,7 +404,7 @@ public final class Governor {
     }
 
     /** The record with the governor's proof. */
-    public static String signDecisionRecord(String record, VouchAgent governor) {
+    public static String signDecisionRecord(String record, AgentIdentity governor) {
         Map<String, Object> read = JsonReader.objectStrict(record);
         if (read.containsKey("proof")) {
             throw new IllegalArgumentException("the record is signed already");

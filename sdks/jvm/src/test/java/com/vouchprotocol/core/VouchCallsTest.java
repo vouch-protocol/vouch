@@ -104,7 +104,7 @@ class VouchCallsTest {
     void callMatchesTheSharedVectors() throws IOException {
         Map<String, Object> vector = GuardTest.vectors("mcp-call/vector.json");
         String did = (String) vector.get("agent");
-        VouchAgent agent = VouchAgent.load(did, (String) vector.get("agentSeed"), publicKey(did));
+        AgentIdentity agent = AgentIdentity.load(did, (String) vector.get("agentSeed"), publicKey(did));
         int ran = 0;
         for (Object c : (List<Object>) vector.get("cases")) {
             Map<String, Object> one = (Map<String, Object>) c;
@@ -156,8 +156,8 @@ class VouchCallsTest {
     @SuppressWarnings("unchecked")
     @Test
     void callSignsEachRoundAndStopsOutsideTheGrant() {
-        VouchAgent boss = VouchAgent.create((String) null);
-        VouchAgent agent = VouchAgent.create((String) null);
+        AgentIdentity boss = AgentIdentity.create((String) null);
+        AgentIdentity agent = AgentIdentity.create((String) null);
         String grant = boss.delegate(agent.did(), "read", "crm", "customers");
         List<Object>[] pages = new List[] {(List<Object>) JsonReader.parseStrict(PAGES)};
         List<McpSession.ToolRequest> sent = new ArrayList<>();
@@ -180,7 +180,7 @@ class VouchCallsTest {
     @SuppressWarnings("unchecked")
     @Test
     void signToolsRunsOnlyWhatIsSigned() {
-        VouchAgent agent = VouchAgent.create((String) null);
+        AgentIdentity agent = AgentIdentity.create((String) null);
         List<String> ran = new ArrayList<>();
         Map<String, BiFunction<String, String, String>> tools = new LinkedHashMap<>();
         tools.put("pay", (arguments, credential) -> {
@@ -205,7 +205,7 @@ class VouchCallsTest {
     @SuppressWarnings("unchecked")
     @Test
     void signToolsMatchesThePythonVector() throws IOException {
-        VouchAgent agent = VouchAgent.create((String) null);
+        AgentIdentity agent = AgentIdentity.create((String) null);
         for (Object each : (List<Object>) GuardTest.vectors("sign-tools/vector.json").get("cases")) {
             Map<String, Object> one = (Map<String, Object>) each;
             String name = (String) one.get("name");

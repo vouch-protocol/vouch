@@ -270,7 +270,7 @@ async def require_vouch(request: Request):
     if len(token) > MAX_TOKEN_BYTES:
         raise HTTPException(413, "Vouch-Credential too large")
     ok, passport = vouch.verify(token, public_key=ISSUER_PUBLIC_KEY, allow_did_resolution=False)
-    if not ok or passport is None or passport.iss != ISSUER_DID:
+    if not ok or passport is None or passport.issuer != ISSUER_DID:
         raise HTTPException(401, "Invalid Vouch-Credential")
     if passport.action not in ALLOWED_ACTIONS:
         raise HTTPException(403, f"The policy does not allow action {passport.action!r}")
@@ -282,7 +282,7 @@ app = FastAPI()
 
 @app.post("/example")
 async def example(passport=Depends(require_vouch)):
-    return {"agent": passport.iss, "action": passport.action}`,
+    return {"agent": passport.issuer, "action": passport.action}`,
     eta: '10 minutes',
   },
   {
@@ -451,8 +451,8 @@ action = worker.sign(
     action="submit_claim", target="claim:HC-001", resource="orders/HC-001",
     parent_credential=chain,
 )
-ok, passport = vouch.verify(action, trusted_roots=[company.did])
-print(ok, passport.iss == worker.did)   # True True`,
+ok, passport = vouch.verify(action, trusted_root=[company.did])
+print(ok, passport.issuer == worker.did)   # True True`,
     eta: '10 minutes',
     afterWizard: true,
   },

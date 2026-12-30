@@ -231,7 +231,7 @@ final class TrustTests: XCTestCase {
         let agent = try RootOfTrust.generateDidKeyIdentity()
         XCTAssertTrue(try RootOfTrust.buildRootOfTrust(rootKey, name: "Test root").contains("proof"))
         let rec = try RootOfTrust.buildRecognizedIssuer(rootKey, issuerDid: issuer.did)
-        let id = try RootOfTrust.buildAgentIdentity(
+        let id = try RootOfTrust.buildAgentIdentityCredential(
             issuer, subjectDid: agent.did, attributesJson: "{\"owner\":\"Acme\"}")
         var options = RootOfTrust.ChainOptions()
         options.actionCredential = try agent.sign(action: "read", target: "crm", resource: "customers/1")
@@ -252,9 +252,9 @@ final class TrustTests: XCTestCase {
         none.validSeconds = 0
         XCTAssertThrowsError(try RootOfTrust.buildRecognizedIssuer(rootKey, issuerDid: issuer.did, options: none))
         XCTAssertThrowsError(
-            try RootOfTrust.buildAgentIdentity(issuer, subjectDid: issuer.did, attributesJson: "{\"a\":1}"))
+            try RootOfTrust.buildAgentIdentityCredential(issuer, subjectDid: issuer.did, attributesJson: "{\"a\":1}"))
         XCTAssertThrowsError(
-            try RootOfTrust.buildAgentIdentity(issuer, subjectDid: agent.did, attributesJson: "{}"))
+            try RootOfTrust.buildAgentIdentityCredential(issuer, subjectDid: agent.did, attributesJson: "{}"))
     }
 
     func testTheRulesAloneAnswerAndRefuse() throws {

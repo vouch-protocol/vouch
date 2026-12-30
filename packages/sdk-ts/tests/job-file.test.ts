@@ -14,7 +14,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, policyFromObject, requireGuard } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject, requireGuard } from '../src/index';
 import { checkJobCall, issueJobCard, jobAnswer, jobCallResource, jobRule, newJobIds, type JobCheck, type JobRequest } from '../src/job';
 import { FileJobStore, jobsFolder } from '../src/job-file';
 
@@ -180,8 +180,8 @@ describe('the folder is the one every language counts in', { timeout: SLOW }, ()
 
 describe('a guard in Node counts in the folder store by default', { timeout: SLOW }, () => {
   async function family(body: Record<string, unknown>) {
-    const owner = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const store = new FileJobStore(newJobIds().storeId, { create: true });
     const card = await issueJobCard(owner, agent.did, body as never, { storeId: store.storeId, target: 'acme-dev' });
     const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);

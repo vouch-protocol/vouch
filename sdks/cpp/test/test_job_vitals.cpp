@@ -111,10 +111,10 @@ class PythonVitals {
   fs::path home_;
 };
 
-static vouch::Agent new_agent() {
+static vouch::AgentIdentity new_agent() {
   char* err = nullptr;
   const std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
-  return vouch::Agent::load(vouch::detail::json_string(kp, "did_key"), vouch::detail::json_string(kp, "seed_b64"),
+  return vouch::AgentIdentity::load(vouch::detail::json_string(kp, "did_key"), vouch::detail::json_string(kp, "seed_b64"),
                             vouch::detail::json_string(kp, "public_b64"));
 }
 
@@ -125,8 +125,8 @@ static const char* kPrompt = "Look up 2 customers, run the tests, deploy, and em
 static const char* kTarget = "acme-dev";
 
 struct Family {
-  vouch::Agent owner = new_agent();
-  vouch::Agent agent = new_agent();
+  vouch::AgentIdentity owner = new_agent();
+  vouch::AgentIdentity agent = new_agent();
   PythonVitals vitals{owner.did()};
   std::string card, card_id;
 
@@ -283,7 +283,7 @@ static void after_a_stop_no_pass_says_stopped() {
 // three. A guard with a key but no vitals store does not start.
 static void a_watching_guard_reports_tries_in_the_background() {
   Family f;
-  auto watcher = std::make_shared<const vouch::Agent>(new_agent());
+  auto watcher = std::make_shared<const vouch::AgentIdentity>(new_agent());
   Json command = Json::object();
   command.set("op", Json::text("watchedTries"));
   command.set("guard", Json::text(watcher->did()));
@@ -366,7 +366,7 @@ static void down_and_back() {
 
 static void only_its_vitals() {
   Family f;
-  const vouch::Agent other = new_agent();
+  const vouch::AgentIdentity other = new_agent();
   auto wrong_did = f.server(f.store("", other.did()));
   check(f.call(*wrong_did, "run_tests") == "job_store_unavailable", "an answer from another DID does not check out");
   auto wrong_store = f.server(f.store("", "", "st_other"));
@@ -433,8 +433,8 @@ class TwoAnswers : public vouch::job::JobStore, public vouch::job::SignedCallCou
 
 static void the_last_look_decides() {
   for (const char* look : {"allowed", "stopped", "unavailable", "something else"}) {
-    const vouch::Agent owner = new_agent();
-    const vouch::Agent agent = new_agent();
+    const vouch::AgentIdentity owner = new_agent();
+    const vouch::AgentIdentity agent = new_agent();
     auto store = std::make_shared<TwoAnswers>(look);
     vouch::JobCardOptions options;
     options.to = agent.did();

@@ -7,12 +7,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.Test;
 
-/** Tests for the ergonomic DX layer (VouchAgent, VouchCredentials). */
-class VouchAgentTest {
+/** Tests for the ergonomic DX layer (AgentIdentity, VouchCredentials). */
+class AgentIdentitySigningTest {
 
     @Test
     void didWebMintSignVerify() {
-        VouchAgent agent = VouchAgent.create("agent.example");
+        AgentIdentity agent = AgentIdentity.create("agent.example");
         assertEquals("did:web:agent.example", agent.did());
         String signed = agent.sign("read", "did:web:files", "https://files/x");
         assertTrue(agent.verify(signed), "agent should verify its own credential");
@@ -26,7 +26,7 @@ class VouchAgentTest {
 
     @Test
     void didKeyWhenNoDomain() {
-        VouchAgent agent = VouchAgent.create(null);
+        AgentIdentity agent = AgentIdentity.create(null);
         assertTrue(agent.did().startsWith("did:key:"), "no domain should yield a did:key");
         String signed = agent.sign("write", "t", "r");
         assertTrue(agent.verify(signed));
@@ -34,8 +34,8 @@ class VouchAgentTest {
 
     @Test
     void didKeyResolutionAcrossIssuers() {
-        VouchAgent a = VouchAgent.create(null); // did:key
-        VouchAgent b = VouchAgent.create(null); // did:key
+        AgentIdentity a = AgentIdentity.create(null); // did:key
+        AgentIdentity b = AgentIdentity.create(null); // did:key
         String signedByB = b.sign("read", "t", "https://x/y");
         // A did:key carries its key, but carrying a key is not being trusted.
         assertFalse(a.verify(signedByB), "an unpinned did:key is refused");
@@ -46,7 +46,7 @@ class VouchAgentTest {
 
     @Test
     void aCredentialThatEndsWhileItIsCheckedIsRefusedAndNotKept() throws InterruptedException {
-        VouchAgent agent = VouchAgent.create(null);
+        AgentIdentity agent = AgentIdentity.create(null);
         String signed = agent.sign("read", "t", "https://x/y");
         java.util.function.DoubleSupplier real = agent.markClock;
         // The mark reads a clock past the end: 300 s of life and 30 s of skew.
@@ -69,9 +69,9 @@ class VouchAgentTest {
 
     @Test
     void verifyRefusesForgedTamperedAndExpired() {
-        VouchAgent a = VouchAgent.create(null);
-        VouchAgent b = VouchAgent.create("b.example");
-        VouchAgent mallory = VouchAgent.create("b.example");
+        AgentIdentity a = AgentIdentity.create(null);
+        AgentIdentity b = AgentIdentity.create("b.example");
+        AgentIdentity mallory = AgentIdentity.create("b.example");
         a.trust(b.did(), b.publicKeyB64());
         assertFalse(a.verify(mallory.sign("read", "t", "https://x/y")), "same DID, another key");
         String good = b.sign("read", "t", "https://x/y");
@@ -85,25 +85,25 @@ class VouchAgentTest {
 
     @Test
     void wrongKeyFails() {
-        VouchAgent a = VouchAgent.create("a.example");
-        VouchAgent b = VouchAgent.create("b.example");
+        AgentIdentity a = AgentIdentity.create("a.example");
+        AgentIdentity b = AgentIdentity.create("b.example");
         String signed = a.sign("read", "t", "https://x/y");
         // b is did:web (no resolution here); verifying a's credential with b's key fails.
-        assertFalse(VouchAgent.verifyWith(signed, b.publicKeyB64()));
+        assertFalse(AgentIdentity.verifyWith(signed, b.publicKeyB64()));
     }
 
     @Test
     void loadRoundTrip() {
-        VouchAgent agent = VouchAgent.create("agent.example");
+        AgentIdentity agent = AgentIdentity.create("agent.example");
         String signed = agent.sign("read", "t", "https://x/y");
         // Verifying with the agent's own public key (offline) still works.
-        assertTrue(VouchAgent.verifyWith(signed, agent.publicKeyB64()));
+        assertTrue(AgentIdentity.verifyWith(signed, agent.publicKeyB64()));
     }
 
     @Test
     void missingIntentFieldThrows() {
         assertThrows(
-                VouchAgent.VouchAgentException.class,
+                AgentIdentity.AgentIdentityException.class,
                 () -> VouchCredentials.build(
                         "did:web:a", "", "t", "https://x/y", "2026-01-01T00:00:00Z",
                         "2026-01-01T00:05:00Z", "urn:uuid:1"));
@@ -111,6 +111,6 @@ class VouchAgentTest {
 
     @Test
     void publicKeyForIssuerNullForNonDidKey() {
-        assertEquals(null, VouchAgent.publicKeyForIssuer("did:web:agent.example"));
+        assertEquals(null, AgentIdentity.publicKeyForIssuer("did:web:agent.example"));
     }
 }

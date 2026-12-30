@@ -14,14 +14,14 @@
  * nor may any helper below it. The rule is the Rust core's.
  */
 
-import { Agent, heldChainOf, holdChain } from './agent';
+import { AgentIdentity, heldChainOf, holdChain } from './agent';
 import { REPLICA_OF, grantChain } from './grant-chain';
 import { grantFor, grantedIntent, signChecked } from './operator-grant';
 import type { Signer } from './signer';
 import type { Intent, SignOptions } from './types';
 import type { VouchCredential } from './vc';
 
-/** Anything that signs as a DID: a `Signer` or an `Agent`. */
+/** Anything that signs as a DID: a `Signer` or an `AgentIdentity`. */
 export interface ReplicaParent {
   readonly did?: string;
   getDid?(): string;
@@ -37,7 +37,7 @@ export interface ReplicaOptions {
   target?: string;
   resource?: string;
   /** The replica's AgentIdentity; a new did:key identity, kept in memory, when left out. */
-  replica?: Agent;
+  replica?: AgentIdentity;
   /** How long the grant lasts, in seconds (default one day). */
   validSeconds?: number;
   /**
@@ -50,7 +50,7 @@ export interface ReplicaOptions {
 function didOf(signer: ReplicaParent | Signer): string {
   const s = signer as ReplicaParent;
   const did = typeof s.getDid === 'function' ? s.getDid() : s.did;
-  if (typeof did !== 'string' || !did) throw new Error('the parent must be a Signer or an Agent with a DID');
+  if (typeof did !== 'string' || !did) throw new Error('the parent must be a Signer or an AgentIdentity with a DID');
   return did;
 }
 
@@ -101,18 +101,18 @@ function replicaAction(action: string | string[] | undefined, held: unknown): st
 export async function issueReplicaIdentity(
   parent: ReplicaParent,
   options: ReplicaOptions = {},
-): Promise<{ replica: Agent; grant: VouchCredential | VouchCredential[] }> {
+): Promise<{ replica: AgentIdentity; grant: VouchCredential | VouchCredential[] }> {
   const parentDid = didOf(parent);
   let replica = options.replica;
   if (replica === undefined) {
-    replica = await Agent.create(undefined, { persist: false });
-  } else if (!(replica instanceof Agent)) {
+    replica = await AgentIdentity.create(undefined, { persist: false });
+  } else if (!(replica instanceof AgentIdentity)) {
     throw new TypeError('replica takes an AgentIdentity (or leave it out for a new one)');
   }
   if (replica.did === parentDid) throw new Error('a replica needs a DID of its own');
-  // The parent's own word, so an Agent signs it as its Signer does.
+  // The parent's own word, so an AgentIdentity signs it as its Signer does.
   const own = ((parent as { signer?: ReplicaParent }).signer ?? parent) as ReplicaParent;
-  const given = options.parentCredential ?? (parent instanceof Agent ? heldChainOf(parent) : undefined);
+  const given = options.parentCredential ?? (parent instanceof AgentIdentity ? heldChainOf(parent) : undefined);
   const under = await grantFor(own, given);
   if (under.parent === undefined) {
     for (const name of ['action', 'target', 'resource'] as const) {

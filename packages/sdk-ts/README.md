@@ -60,7 +60,7 @@ const credential = await signer.sign({
 // Verify on the receiving side
 const result = await Verifier.verify(credential, keys.publicKeyJwk);
 if (result.valid) {
-  console.log('Verified agent:', result.passport!.iss);
+  console.log('Verified agent:', result.passport!.issuer);
   console.log('Authorized intent:', result.passport!.intent);
 }
 ```
@@ -163,8 +163,6 @@ console.log((await guard.check(credential, { action: 'read', resource: 'reports/
 
 A verdict of valid always means a signature was checked.
 
-(`trustedRoot` is new in the next release; on 5.4.1 use `trustedRoots`)
-
 ```typescript
 import { verify } from '@vouch-protocol-official/sdk';
 
@@ -212,8 +210,6 @@ A did:key issuer is accepted only once you name it (as above, or by passing its 
 
 `signAiSdkTools` signs each tool you hand to `generateText` or `streamText` (AI SDK 5 and later, an optional peer dependency):
 
-(`AgentIdentity` is new in the next release; on 5.4.1 use `Agent`)
-
 ```typescript
 import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
 
@@ -221,7 +217,7 @@ const agent = await AgentIdentity.create();
 const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-api' });
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. (`AgentIdentity` is new in the next release; on 5.4.1 use `Agent`.)
+`AgentIdentity` holds an identity and signs with it.
 
 The grant does not have to be in the code. Start your program with `VOUCH_GRANT=grant.json`, and `agent.sign`, `sign`, `signAiSdkTools` and `signMastraTools` sign every call under the grant in that file. A call it does not cover does not run.
 
@@ -262,7 +258,7 @@ A span never carries the call's arguments, the resource, keys or proof values. A
 An agent sends a signed heartbeat every interval. A vitals service checks it and gives back a live pass. A refusal says why in plain words, the same words as every other Vouch Protocol SDK.
 
 ```typescript
-import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
 const vitals = new Vitals(vitalsIdentity);
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
@@ -439,7 +435,7 @@ const did = `did:key:${encodeEd25519Public(raw)}`;
 
 const signer = Signer.fromBackend(did, encodeEd25519Public(raw), (data) => crypto.sign(null, data, pair.privateKey));
 const credential = await signer.sign({ intent: { action: 'read', target: 'reports-api', resource: 'reports/q3' } });
-console.log((await verify(credential, encodeEd25519Public(raw))).isValid); // true
+console.log((await verify(credential, encodeEd25519Public(raw))).valid); // true
 console.log(ed25519KeyFromDidKey(did).asymmetricKeyType); // ed25519
 
 const tools = signTools({ search: async (args: { q: string }) => `results for ${args.q}` }, { signer });
@@ -645,11 +641,11 @@ const credential = await sidecar.sign({
 });
 ```
 
-The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. Over plain http it sends the token only to a nearby sidecar: this machine (127.0.0.1, ::1 or localhost), a private address such as 10.0.0.5, or a one-word service name such as `vouch-sidecar`. Give a sidecar anywhere else an https address. The saved file goes to this machine only. Pass `token: ''` to send none. It follows no redirect, and it does not use an answer larger than 4 MiB. In Node.js it uses no proxy from the environment (such as `http_proxy`), and it skips a proxy the app set for Node's global agents or for `fetch`. The `timeout` counts for the whole call, from the name lookup to the end of the answer, and `timeout: Infinity` means no time limit. An answer that stops before its end is not used. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `postQuantum`. With `postQuantum: true` the credential carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the sidecar's identity has that key. The client waits `timeoutSeconds` for an answer (10 by default) (new in the next release; on 5.4.1 use `timeout`, in milliseconds). A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
+The client reads its token from the `token` option, then `VOUCH_SIDECAR_TOKEN`, then (in Node.js) the file `~/.vouch/sidecar-token` the sidecar writes when browser origins are allowed. Over plain http it sends the token only to a nearby sidecar: this machine (127.0.0.1, ::1 or localhost), a private address such as 10.0.0.5, or a one-word service name such as `vouch-sidecar`. Give a sidecar anywhere else an https address. The saved file goes to this machine only. Pass `token: ''` to send none. It follows no redirect, and it does not use an answer larger than 4 MiB. In Node.js it uses no proxy from the environment (such as `http_proxy`), and it skips a proxy the app set for Node's global agents or for `fetch`. The wait counts for the whole call, from the name lookup to the end of the answer, and `timeoutSeconds: Infinity` means no time limit. An answer that stops before its end is not used. `sign` takes `validSeconds`, `parentCredential` (a grant, or a grant chain, root first), `reputationScore`, `credentialStatus` and `postQuantum`. With `postQuantum: true` the credential carries a proof set: Ed25519 and ML-DSA-44, and SLH-DSA too when the sidecar's identity has that key. The client waits `timeoutSeconds` for an answer (10 by default). A refusal throws `SidecarError` with the status and the reason. `delegationLinks(parentCredential, intent, agentDid)` builds the same delegation links the sidecar does, for a keyless agent.
 
 ## Hybrid Post-Quantum Profile
 
-The optional post-quantum profile signs a credential with a proof set: separate Data Integrity proofs over the same canonical bytes, one for each signature. `signPostQuantum` (new in the next release; on 5.4.1 use `signHybrid`) makes an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44). A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third, and `postQuantumSuites` chooses the post-quantum proofs by name, so a set can be Ed25519 with ML-DSA-44, SLH-DSA, or both. Each proof verifies on its own, and a verifier accepts the credential only when every proof in the set does. `attachProofSet` adds the same proofs to a credential you built yourself (new in the next release; on 5.4.1 use `attachProofHybrid`). The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of 4.0; issue such credentials again as a proof set.
+The optional post-quantum profile signs a credential with a proof set: separate Data Integrity proofs over the same canonical bytes, one for each signature. `signPostQuantum` makes an `eddsa-jcs-2022` proof (Ed25519) and an `mldsa44-jcs-2024` proof (ML-DSA-44). A `Signer` given `slhdsa128SecretKey` adds an `slhdsa128-jcs-2024` proof (SLH-DSA, FIPS 205) as a third, and `postQuantumSuites` chooses the post-quantum proofs by name, so a set can be Ed25519 with ML-DSA-44, SLH-DSA, or both. Each proof verifies on its own, and a verifier accepts the credential only when every proof in the set does. `attachProofSet` adds the same proofs to a credential you built yourself. The earlier composite `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of 4.0; issue such credentials again as a proof set.
 
 ```typescript
 import { Signer, verify, generateIdentity } from '@vouch-protocol-official/sdk';
@@ -673,7 +669,7 @@ const result = await verify(credential, keys.publicKeyJwk, {
 });
 ```
 
-Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` built like this makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. To sign with one saved key on every run, open the identity: `const agent = await Agent.fromStore(did, store)`, then `agent.signer.signHybrid(...)`. `Signer.fromKeypair(await store.load(did))` uses the saved keys too. A new `Agent` holds its post-quantum key from the start and saves it with the identity. An identity loaded without one says how to get one. The Python SDK takes the same key as `mldsa44_public_key=`.
+Without the ML-DSA-44 key the answer is not valid, with the reason "missing ML-DSA-44 key". Each `Signer` built like this makes a new ML-DSA-44 key, so keep the same `Signer` (or publish its key) for as long as verifiers need to check what it signed. To sign with one saved key on every run, open the identity: `const agent = await AgentIdentity.fromStore(did, store)`, then `agent.signer.signPostQuantum(...)`. `Signer.fromKeypair(await store.load(did))` uses the saved keys too. A new `AgentIdentity` holds its post-quantum key from the start and saves it with the identity. An identity loaded without one says how to get one. The Python SDK takes the same key as `mldsa44_public_key=`.
 
 See the full implementation guide at [docs/hybrid-pq-implementation-guide.md](https://github.com/vouch-protocol/vouch/blob/main/docs/hybrid-pq-implementation-guide.md).
 
@@ -701,27 +697,7 @@ one container.
 Node has no system file lock to fall back on, so two Node programs that write
 the same trail should share one writer process.
 
-## One name in every SDK
-
-The same thing has the same name in every Vouch Protocol SDK. This page uses those shared names. Each one stands beside an earlier TypeScript name, which keeps working and gives the same answer:
-
-| Shared name | Earlier name | Where |
-|---|---|---|
-| `trustedRoot` | `trustedRoots` | the options of `verify`, `Verifier`, `verifyDelegationChain` and `verifyDelegatedChain` |
-| `pinnedKeys` | `trustedRoots` | the options of `verifyIdentityChain`: the keys you already hold |
-| `valid`, `reason` | `isValid`, `error` | the answer of `verify` (its type is also named `VerifyOutcome`) |
-| `signPostQuantum` | `signHybrid` | `Signer` |
-| `attachProofSet` | `attachProofHybrid` | `Signer` |
-| `postQuantum` | `hybrid` | the options of `SidecarClient.sign` |
-| `timeoutSeconds` (seconds) | `timeout` (milliseconds) | the options of `SidecarClient` |
-| `parentCredential` | `parent` | the options of `signAiSdkTools` and `signMastraTools` |
-| `buildAgentIdentityCredential` | `buildAgentIdentity` | a function |
-
-Give an option under one of its two names. A call that gives both is refused with a `TypeError`, so the two can never disagree. In `verifyIdentityChain`, `trustedRoot` (the one root you trust) and `pinnedKeys` are two different things, so they go together.
-
-`valid` and `reason` always read the same as `isValid` and `error`. They are left out when a result is printed or turned into JSON, so that output is unchanged. `VERSION` is the version of this package, the same as in its `package.json`.
-
-The shared names are new in the next release; on 5.4.1 use the earlier name.
+`VERSION` is the version of this package, the same as in its `package.json`.
 
 ## Saved identities
 

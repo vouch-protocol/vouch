@@ -113,7 +113,7 @@ else:
     ok, passport = Verifier.verify(credential, identity.public_key_jwk)
     print(f"Valid?  {ok}")
     if ok:
-        print(f"Issuer: {passport.iss}")
+        print(f"Issuer: {passport.issuer}")
         print(f"Intent: {passport.intent}")
         print("The billing API knows which agent acted, and what it intended -")
         print("and the agent's code never had to remember to sign.")

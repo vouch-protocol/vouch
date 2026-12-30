@@ -1407,7 +1407,7 @@ impl<'a> Check<'a> {
         self.lifetime(passport, true)?;
         let links = passport["delegationChain"].as_array();
         let links = links.map(Vec::as_slice).unwrap_or_default();
-        let issuer = passport["iss"].as_str().unwrap_or_default();
+        let issuer = passport["issuer"].as_str().unwrap_or_default();
         self.chain_rule(issuer, !links.is_empty())?;
         self.grant_lifetime(links)?;
         let intents: Vec<Value> = links.iter().map(|l| l["intent"].clone()).collect();
@@ -1926,7 +1926,7 @@ impl<'a> Check<'a> {
         let passport = answer["passport"].take();
         let replay = &answer["replay"];
         let valid = answer["valid"] == Value::Bool(true) && replay["key"].is_string();
-        if !valid || passport["iss"].as_str() != Some(claimed) {
+        if !valid || passport["issuer"].as_str() != Some(claimed) {
             return Err(Refusal::failed(None).into());
         }
         Ok(Verified {
@@ -1946,7 +1946,7 @@ impl<'a> Check<'a> {
             "clockSkewSeconds": p.credential.clock_skew,
             "requirePostQuantum": p.credential.require_post_quantum,
             "checkStatus": p.checks.revocation,
-            "trustedRoots": p.trust.chain_roots(),
+            "trustedRoot": p.trust.chain_roots(),
             // Who needs a chain at all is decided by `chain_rule`.
             "chainRequiredOutsideRoots": false,
             "resolvedKeys": {},

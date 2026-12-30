@@ -229,7 +229,7 @@ Codes are **stable and append-only**. Once published, a code's meaning does not 
 - [x] Holder-presented, so verifiers need no central lookup
 
 ### 6.3 Authority-issued identity credential
-- [x] Identity credential type where issuer differs from subject, binding an agent key to attributes (`build_agent_identity`)
+- [x] Identity credential type where issuer differs from subject, binding an agent key to attributes (`build_agent_identity_credential`)
 - [x] Revocation hook (`credentialStatus` passthrough plus `is_revoked` at verify time)
 - [x] Canonical interop vector and Python runner (`test-vectors/root-of-trust/`)
 - [ ] TypeScript and Go interop runners (consume the same vector)

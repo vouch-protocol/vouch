@@ -59,7 +59,7 @@ internal static class JobTesting
 
     internal static string Text(JsonNode? node) => node!.GetValue<string>();
 
-    internal static string HexSeed(VouchAgent identity) => Convert.ToHexString(Convert.FromBase64String(identity.SeedB64)).ToLowerInvariant();
+    internal static string HexSeed(AgentIdentity identity) => Convert.ToHexString(Convert.FromBase64String(identity.SeedB64)).ToLowerInvariant();
 
     /// <summary>A temp folder as VOUCH_DIR for the life of a test, never ~/.vouch.</summary>
     internal sealed class VouchDir : IDisposable
@@ -520,7 +520,7 @@ public class JobVectorsTests
         }
     }
 
-    // -- VouchAgent.JobCard -------------------------------------------------------------
+    // -- AgentIdentity.JobCard -------------------------------------------------------------
 
     internal const string Tools = """[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"deploy"}]""";
 
@@ -674,7 +674,7 @@ public class JobVectorsTests
         }
         foreach (JsonNode? one in calls["replicaRule"]!.AsArray())
         {
-            JsonObject answer = VouchAgent.GrantRule(new JsonObject { ["fn"] = "replicaRuleBroken", ["intents"] = one!["intents"]!.DeepClone() });
+            JsonObject answer = AgentIdentity.GrantRule(new JsonObject { ["fn"] = "replicaRuleBroken", ["intents"] = one!["intents"]!.DeepClone() });
             JobTesting.Same(one["answer"], answer["ok"], "replicaRule");
             ran++;
         }

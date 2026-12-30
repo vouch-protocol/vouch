@@ -276,14 +276,14 @@ def build():
         core = more[1] if len(more) > 1 else None
         result = verify_delegated_chain(
             credentials,
-            trusted_roots=roots,
+            trusted_root=roots,
             allow_did_resolution=False,
             replay_store=False,
             revoked=revoked,
         )
         assert not result.ok, name
         assert result.code == code, (name, result.reason, result.code)
-        case = {"name": name, "trustedRoots": roots, "credentials": credentials}
+        case = {"name": name, "trustedRoot": roots, "credentials": credentials}
         if revoked is not None:
             case["revoked"] = revoked
         case.update({"reason": result.reason, "code": result.code})

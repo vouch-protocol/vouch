@@ -19,7 +19,7 @@ internal static class LimitShared
             new JsonDocumentOptions { MaxDepth = 256 }).RootElement;
     }
 
-    internal static string Key(VouchAgent who) => Multikey.EncodeEd25519Public(Convert.FromBase64String(who.PublicKeyB64));
+    internal static string Key(AgentIdentity who) => Multikey.EncodeEd25519Public(Convert.FromBase64String(who.PublicKeyB64));
 
     internal static string Folder() => Directory.CreateTempSubdirectory("vouch-limits").FullName;
 

@@ -169,7 +169,7 @@ def build() -> Dict[str, Any]:
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(now.replace("Z", "+00:00")),
-            trusted_roots=roots,
+            trusted_root=roots,
         )
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
@@ -178,7 +178,7 @@ def build() -> Dict[str, Any]:
                 "name": name,
                 "note": note,
                 "now": now,
-                "trustedRoots": roots,
+                "trustedRoot": roots,
                 "credential": credential,
                 "expected": expected,
             }
@@ -494,10 +494,10 @@ def build() -> Dict[str, Any]:
         "description": (
             "Delegation chain verification vectors (Specification 9.3). Each credential's "
             "delegationChain links embed the signed grant they came from (parentCredential). "
-            "Evaluate verify_delegation_chain at `now` with the case's `trustedRoots`: "
+            "Evaluate verify_delegation_chain at `now` with the case's `trustedRoot`: "
             "`expected` is null for a valid chain, or the reason code. All identities are "
             "did:key, so every key resolves offline. Full credential verification at `now` "
-            "with the same `trustedRoots` must succeed exactly when `expected` is null. "
+            "with the same `trustedRoot` must succeed exactly when `expected` is null. "
             "The comparison rules are the ones in test-vectors/delegation-attenuation: a "
             "dimension a grant writes as null or with the wrong type is refused, a malformed "
             "root bound refuses the chain, unsafe resources are refused, rates compare exactly "
@@ -899,7 +899,7 @@ def size_guard() -> Dict[str, Any]:
             "Encoded-size guard for delegation chains. For each case, copy the credential of "
             "`baseCase` in vector.json, set the value at `inflate.path` to `inflate.char` "
             "repeated `inflate.count` times, then evaluate verify_delegation_chain at that "
-            "case's `now` with its `trustedRoots`. A chain whose compact JSON encoding "
+            "case's `now` with its `trustedRoot`. A chain whose compact JSON encoding "
             "(UTF-8) is larger than 1 MiB (1048576 bytes) is refused before any signature is "
             "checked, so the over-limit case reports the guard and the under-limit case "
             "reports the broken grant signature. There is no fixed depth limit."
@@ -1175,7 +1175,7 @@ def pq_vector() -> Dict[str, Any]:
         got = verify_delegation_chain(
             credential,
             now=datetime.fromisoformat(NOW.replace("Z", "+00:00")),
-            trusted_roots=[root.did],
+            trusted_root=[root.did],
             mldsa44_key_resolver=ml_keys.get,
             require_post_quantum=require_pq,
         )
@@ -1186,7 +1186,7 @@ def pq_vector() -> Dict[str, Any]:
                 "name": name,
                 "note": note,
                 "now": NOW,
-                "trustedRoots": [root.did],
+                "trustedRoot": [root.did],
                 "mldsa44Keys": ml_keys,
                 "requirePostQuantum": require_pq,
                 "credential": credential,
@@ -1196,7 +1196,7 @@ def pq_vector() -> Dict[str, Any]:
     return {
         "description": (
             "Post-quantum delegation grants. Evaluate verify_delegation_chain at `now` with "
-            "`trustedRoots`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a "
+            "`trustedRoot`, resolving a grant issuer's ML-DSA-44 key from `mldsa44Keys` (a "
             "missing DID means no key is known) and requiring post-quantum when "
             "`requirePostQuantum` is true. A grant's ML-DSA-44 member is checked whenever its "
             "key is known and required when post-quantum is required; the earlier composite "
@@ -1390,7 +1390,7 @@ def flat_vector() -> Dict[str, Any]:
 
     def case(name, credential, expected, note, roots=None):
         roots = roots or [root.did]
-        got = verify_delegation_chain(credential, now=at_now, trusted_roots=roots)
+        got = verify_delegation_chain(credential, now=at_now, trusted_root=roots)
         if got != expected:
             raise SystemExit(f"{name}: reference returned {got!r}, intended {expected!r}")
         cases.append(
@@ -1398,7 +1398,7 @@ def flat_vector() -> Dict[str, Any]:
                 "name": name,
                 "note": note,
                 "now": NOW,
-                "trustedRoots": roots,
+                "trustedRoot": roots,
                 "credential": credential,
                 "expected": expected,
             }
@@ -1559,7 +1559,7 @@ def flat_vector() -> Dict[str, Any]:
         ),
     ):
         leaf = _generated(form, n)
-        got = verify_delegation_chain(leaf, now=at_now, trusted_roots=[gen_root])
+        got = verify_delegation_chain(leaf, now=at_now, trusted_root=[gen_root])
         if got != expected:
             raise SystemExit(f"{form} {n}: reference returned {got!r}, intended {expected!r}")
         generated.append(
@@ -1569,7 +1569,7 @@ def flat_vector() -> Dict[str, Any]:
                 "form": form,
                 "links": n,
                 "now": NOW,
-                "trustedRoots": [gen_root],
+                "trustedRoot": [gen_root],
                 "expectedChainBytes": encoded_size(leaf["credentialSubject"]["delegationChain"]),
                 "expectedCredentialDigest": grant_digest(leaf),
                 "expected": expected,
@@ -1627,7 +1627,7 @@ def flat_vector() -> Dict[str, Any]:
     def fleet_case(name, creds, trusted_dids, expected, note):
         trusted = {did: keys[did] for did in trusted_dids}
         got = presented_chain_problem(creds)
-        result = verify_delegated_chain(creds, trusted_roots=trusted, replay_store=False)
+        result = verify_delegated_chain(creds, trusted_root=trusted, replay_store=False)
         if got != expected or result.ok is not (expected is None):
             raise SystemExit(f"{name}: reference returned {got!r} / {result.reason!r}")
         if expected is not None and result.reason != f"credential {expected[0]}: {expected[1]}":
@@ -1636,7 +1636,7 @@ def flat_vector() -> Dict[str, Any]:
             {
                 "name": name,
                 "note": note,
-                "trustedRoots": trusted,
+                "trustedRoot": trusted,
                 "credentials": creds,
                 "expected": None if expected is None else expected[1],
                 "index": None if expected is None else expected[0],
@@ -1829,7 +1829,7 @@ def flat_vector() -> Dict[str, Any]:
             "signed under a grant chain carries one delegationChain link per grant, root first. "
             "`digests`: grant_digest(grant) must equal `digest`, compared as exact strings. "
             "`cases`: the format of vector.json; evaluate verify_delegation_chain at `now` "
-            "with `trustedRoots`. First the verified credential's own binding fields (the full "
+            "with `trustedRoot`. First the verified credential's own binding fields (the full "
             "verifiers apply the same rule in their shape check): a parentGrantDigest that is "
             "not a string, a delegationChain that is not a list, or a digest together with a "
             "non-empty delegationChain is malformed_delegation; a string digest and no chain is "
@@ -1844,7 +1844,7 @@ def flat_vector() -> Dict[str, Any]:
             "delegationChain must be `expectedChainBytes` and grant_digest of the credential "
             "`expectedCredentialDigest` (the flat_N_links cases are the same construction). "
             "`fleet`: credentials presented one by one, root first, to the fleet verifier with "
-            "`trustedRoots` (DID to Multikey), checked in order before any key is looked up: "
+            "`trustedRoot` (DID to Multikey), checked in order before any key is looked up: "
             "a parentGrantDigest that is not a string, a delegationChain that is not a list, "
             "or a digest together with a non-empty delegationChain is malformed_delegation; "
             "credential 0 may carry neither a digest nor a non-empty delegationChain; a later "

@@ -186,7 +186,7 @@ class VouchDecisionTest {
             String name = (String) c.get("name");
             String document = (String) c.get("document");
             String unsigned = (String) c.get("unsigned");
-            Supplier<String> sign = () -> Vouch.sign(unsigned, (String) v.get("seedB64"),
+            Supplier<String> sign = () -> Vouch.attachProof(unsigned, (String) v.get("seedB64"),
                     (String) v.get("verificationMethod"), "2026-12-24T00:00:00Z");
             if (Boolean.TRUE.equals(c.get("accepted"))) {
                 assertTrue(Vouch.verifyProof(document, key), name);

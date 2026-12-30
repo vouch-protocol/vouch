@@ -14,7 +14,7 @@ import java.util.Map;
  * <p>You give your agent one prompt. A job card says what the agent, and
  * every helper it makes, is free to do, may do only so many times, and must
  * ask you about first. You sign it once, with
- * {@link VouchAgent#jobCard(String, VouchAgent.JobCardOptions)}. Every call
+ * {@link AgentIdentity#jobCard(String, AgentIdentity.JobCardOptions)}. Every call
  * goes through a guard ({@link Guard.Options#jobStore}), which checks it
  * against the card and counts it in one place ({@link JobStore}), so the
  * whole family shares one set of limits.
@@ -23,7 +23,7 @@ import java.util.Map;
  * and the other SDKs do. This class only hands JSON text to the core.
  *
  * <pre>
- *   String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+ *   String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
  *       .to(agent.did()).tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
  *       .target("acme-dev").store(store).approve((screen, body) -&gt; showAndAsk(screen)));
  *   String resource = Job.callResource(cardId, "{\"customer_id\":\"C1\"}");
@@ -217,7 +217,7 @@ public final class Job {
 
     /** A protocol time ({@code YYYY-MM-DDTHH:MM:SSZ}) for a moment. */
     static String time(Instant moment) {
-        return VouchAgent.iso(moment);
+        return AgentIdentity.iso(moment);
     }
 
     /** A fresh {@code cardId} and {@code storeId}, 16 random bytes each. */

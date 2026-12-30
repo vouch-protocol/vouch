@@ -1,6 +1,6 @@
 package com.vouchprotocol.core;
 
-/** What {@link VouchAgent#issueReplica(String, String, String, ReplicaOptions)} can also say. */
+/** What {@link AgentIdentity#issueReplica(String, String, String, ReplicaOptions)} can also say. */
 public final class ReplicaOptions {
     private AgentIdentity replica;
     private Integer validSeconds;

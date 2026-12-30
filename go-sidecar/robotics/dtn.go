@@ -1546,8 +1546,8 @@ func VerifyBundleTrust(bundleCredential map[string]any, originatorKeys Keys, pay
 	return out, nil
 }
 
-// BuildCustodyTransfer signs a relay's acceptance of custody.
-func BuildCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *string, epoch int64) (map[string]any, error) {
+// BuildBundleCustodyTransfer signs a relay's acceptance of custody.
+func BuildBundleCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *string, epoch int64) (map[string]any, error) {
 	p := map[string]any{"relayDid": s.DID(), "bundleId": bundleID, "epoch": epoch}
 	if previousCustodian != nil {
 		p["previousCustodian"] = *previousCustodian
@@ -1555,43 +1555,21 @@ func BuildCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *
 	return build(s, "build_custody_transfer", withParams(p))
 }
 
-// VerifyCustodyTransfer verifies a custody transfer bound to the custodian as
+// VerifyBundleCustodyTransfer verifies a custody transfer bound to the custodian as
 // issuer.
-func VerifyCustodyTransfer(transfer map[string]any, custodianKeys Keys, now time.Time) map[string]any {
+func VerifyBundleCustodyTransfer(transfer map[string]any, custodianKeys Keys, now time.Time) map[string]any {
 	return dtnSubject("verify_custody_transfer", transfer, custodianKeys, now)
 }
 
-// CustodyChainOk confirms verified custody transfers form an unbroken chain
+// BundleCustodyChainOk confirms verified custody transfers form an unbroken chain
 // for bundleID. transfers are BundleCustodyTransfer credentials, in chain order, that the
 // core verifies. Every
 // link must be signed by the custodian it names; the first previousCustodian
 // is the originator, each later one the prior custodian, and epochs strictly
 // increase.
-func CustodyChainOk(transfers Evidence, bundleID, originator string) bool {
+func BundleCustodyChainOk(transfers Evidence, bundleID, originator string) bool {
 	ok, err := rcallBool("custody_chain_ok", transfers.request("transfers", map[string]any{
 		"bundleId": bundleID, "originator": originator,
 	}))
 	return err == nil && ok
-}
-
-// The names every Vouch Protocol SDK shares for a data bundle's custody.
-// "Custody" also names who holds a task (custody.go) and who owns a robot
-// (lifecycle.go), so these say "bundle". Each calls the first name, so both
-// give the same answer.
-
-// BuildBundleCustodyTransfer is BuildCustodyTransfer by its shared name: a
-// relay signs that it holds a bundle now.
-func BuildBundleCustodyTransfer(s *signer.Signer, bundleID string, previousCustodian *string, epoch int64) (map[string]any, error) {
-	return BuildCustodyTransfer(s, bundleID, previousCustodian, epoch)
-}
-
-// VerifyBundleCustodyTransfer is VerifyCustodyTransfer by its shared name.
-func VerifyBundleCustodyTransfer(transfer map[string]any, custodianKeys Keys, now time.Time) map[string]any {
-	return VerifyCustodyTransfer(transfer, custodianKeys, now)
-}
-
-// BundleCustodyChainOk is CustodyChainOk by its shared name: the bundle's
-// relays form one unbroken chain.
-func BundleCustodyChainOk(transfers Evidence, bundleID, originator string) bool {
-	return CustodyChainOk(transfers, bundleID, originator)
 }

@@ -113,7 +113,7 @@ public struct Policy: PolicySource, Sendable {
         let answer: Json
         do {
             answer = try question()
-        } catch CoreError.Core(let message) {
+        } catch VouchError.Core(let message) {
             throw PolicyError("\(source): \(message)")
         } catch {
             throw PolicyError("\(source): the core gave no usable answer")

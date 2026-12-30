@@ -25,7 +25,6 @@
 import { checkValidSeconds } from './lifetime';
 import { b64, ruleCall, toJsonText, unb64 } from './core';
 import { jsonText } from './jcs';
-import { oneOf } from './names';
 import { isWellFormedText, nestingTooDeep } from './pycompat';
 import { proofCall } from './proof-rules';
 import type { Signer } from './signer';
@@ -41,6 +40,7 @@ import {
   Verifier,
   verifyOnClock,
 } from './verifier';
+import { refuseRenamed } from './renamed';
 
 // Credential type identifiers (the second entry in each `type` array).
 export const ROOT_OF_TRUST_TYPE = 'VouchRootOfTrust';
@@ -111,7 +111,7 @@ export interface BuildRecognizedIssuerOptions {
   credentialId?: string;
 }
 
-export interface BuildAgentIdentityOptions {
+export interface BuildAgentIdentityCredentialOptions {
   /** The agent's DID (the subject of this credential). */
   subjectDid: string;
   /** Identity attributes to bind (owner, model, capabilityClass, and so on). */
@@ -124,12 +124,6 @@ export interface BuildAgentIdentityOptions {
   credentialStatus?: Record<string, unknown>;
   credentialId?: string;
 }
-
-/**
- * Options for {@link buildAgentIdentityCredential}. The shared name of
- * {@link BuildAgentIdentityOptions}: the same type.
- */
-export type BuildAgentIdentityCredentialOptions = BuildAgentIdentityOptions;
 
 export interface VerifyIdentityChainOptions {
   /** The Vouch Protocol root DID the verifier pins: the one root you trust. */
@@ -153,12 +147,6 @@ export interface VerifyIdentityChainOptions {
    * every Vouch Protocol SDK.
    */
   pinnedKeys?: Record<string, string>;
-  /**
-   * The earlier name of `pinnedKeys`. It keeps working and means the same.
-   * Give the map under one of the two names, never both. It is a different
-   * thing from `trustedRoot`, so those two go together.
-   */
-  trustedRoots?: Record<string, string>;
   /** Allowed clock drift for temporal checks. */
   clockSkewSeconds?: number;
   /** Optional callback returning true if a credential is revoked. */
@@ -251,11 +239,10 @@ export async function buildRecognizedIssuer(
  * identity a third party stands behind.
  *
  * The credential carries one signature: the issuer's Ed25519 proof.
- * {@link buildAgentIdentityCredential} is the shared name of this call.
  */
-export async function buildAgentIdentity(
+export async function buildAgentIdentityCredential(
   issuerSigner: Signer,
-  opts: BuildAgentIdentityOptions
+  opts: BuildAgentIdentityCredentialOptions
 ): Promise<Record<string, unknown>> {
   return buildTrustCredential(issuerSigner, {
     kind: 'agentIdentity',
@@ -269,23 +256,13 @@ export async function buildAgentIdentity(
   });
 }
 
-/**
- * Build the credential that says who an agent is: a recognized issuer signs
- * an `AgentIdentityCredential` about someone else's agent. The shared name of
- * {@link buildAgentIdentity}, the same in every Vouch Protocol SDK. It is the
- * same function, so both names make the same credential.
- *
- * The credential carries one signature: the issuer's Ed25519 proof.
- */
-export const buildAgentIdentityCredential = buildAgentIdentity;
-
 // ---------------------------------------------------------------------------
 // Verification
 // ---------------------------------------------------------------------------
 
 /** What a chain walk needs from this host besides the credentials. */
 export interface ChainHostOptions {
-  trustedRoots?: Record<string, string>;
+  pinnedKeys?: Record<string, string>;
   isRevoked?: (credential: Record<string, unknown>) => boolean | Promise<boolean>;
 }
 
@@ -295,7 +272,7 @@ type ChainOutcome = Record<string, unknown> & { ok: boolean; reason?: string | n
 /**
  * Walk a chain in the core (`verifyChain` or `verifyRobotChain`), answering
  * each question it asks in the reference's order: an issuer's key (pinned in
- * `trustedRoots`, or from a did:key), whether a credential is revoked, and,
+ * `pinnedKeys`, or from a did:key), whether a credential is revoked, and,
  * for an action credential, `action()`'s verdict.
  */
 /** The request members that carry a credential, and the slot the core names. */
@@ -404,7 +381,7 @@ export async function walkChain(
     if (out.result) return out.result;
     const ask = out.ask ?? { kind: '' };
     if (ask.kind === 'key' && ask.did && ask.vm) {
-      const key = resolveKey(ask.did, host.trustedRoots);
+      const key = resolveKey(ask.did, host.pinnedKeys);
       keys.push({ did: ask.did, vm: ask.vm, publicKey: key ? b64(key) : null });
     } else if (ask.kind === 'revoked' && host.isRevoked) {
       const which = ask.which === 'recognized' ? 'recognized' : 'identity';
@@ -446,23 +423,21 @@ function trustEnded(held: Array<[string, unknown]>, clockSkewSeconds: number): s
  * anchors at `trustedRoot`, the ONE DID the verifier trusts up front.
  *
  * With did:key identities this runs fully offline; other issuers need their
- * keys given in `pinnedKeys` (or `trustedRoots`, its earlier name).
+ * keys given in `pinnedKeys`.
  *
  * Each credential in the chain needs one signature, its issuer's Ed25519
  * proof. The action credential is checked as `verify` checks it: the Ed25519
  * proof always, and the ML-DSA-44 and SLH-DSA proofs too when it carries them.
  *
  * @throws Error when `clockSkewSeconds` is not a whole number from 0 to 120.
- * @throws TypeError `pinnedKeys` and `trustedRoots` are both given.
  */
 export async function verifyIdentityChain(
   identityCredential: Record<string, unknown>,
   recognizedIssuerCredential: Record<string, unknown>,
   opts: VerifyIdentityChainOptions
 ): Promise<IdentityChainResult> {
-  // Checked first, before any credential is read. `trustedRoot` is another
-  // thing (the one root you trust), so it goes together with either name.
-  const pinnedKeys = oneOf('pinnedKeys', opts.pinnedKeys, 'trustedRoots', opts.trustedRoots);
+  refuseRenamed(opts, { trustedRoots: 'pinnedKeys' });
+  const pinnedKeys = opts.pinnedKeys;
   const clockSkew = opts.clockSkewSeconds ?? 30;
   const hasAction = opts.actionCredential !== undefined && opts.actionCredential !== null;
   let actionPassport: CredentialPassport | undefined;
@@ -481,7 +456,7 @@ export async function verifyIdentityChain(
       clockSkewSeconds: clockSkew,
     },
     { recognized: recognizedIssuerCredential, identity: identityCredential },
-    { trustedRoots: pinnedKeys, isRevoked: opts.isRevoked },
+    { pinnedKeys, isRevoked: opts.isRevoked },
     async () => {
       // Checked without marking: the action is marked as used only once every
       // check of the binding has passed, so a refused binding does not use it up.
@@ -492,7 +467,7 @@ export async function verifyIdentityChain(
         actionListEnds
       );
       actionPassport = passport ?? undefined;
-      return { valid: passport !== null, issuer: passport ? passport.iss : null };
+      return { valid: passport !== null, issuer: passport ? passport.issuer : null };
     }
   );
   if (!out.ok) return chainRefused(out.reason ?? undefined);
@@ -518,7 +493,7 @@ export async function verifyIdentityChain(
     const marked = await rememberOnce(
       chooseReplayStore(opts.replayStore),
       opts.actionCredential as Record<string, unknown>,
-      actionPassport.iss,
+      actionPassport.issuer,
       clockSkew
     );
     if (marked !== null) {
@@ -574,7 +549,7 @@ export function registerRecognizedIssuer(
  */
 async function verifyActionCredential(
   actionCredential: Record<string, unknown>,
-  trustedRoots: Record<string, string> | undefined,
+  pinnedKeys: Record<string, string> | undefined,
   clockSkew: number,
   listEnds: Map<string, bigint>
 ): Promise<{ passport: CredentialPassport | null; error?: string }> {
@@ -595,12 +570,12 @@ async function verifyActionCredential(
             undefined,
             listEnds
           )
-        : await new Verifier({ trustedRoots, clockSkewSeconds: clockSkew }).checkKeepingListEnds(
+        : await new Verifier({ trustedRoot: pinnedKeys, clockSkewSeconds: clockSkew }).checkKeepingListEnds(
             actionCredential,
             { replayStore: false },
             listEnds
           );
-    return { passport: res.isValid && res.passport ? res.passport : null, error: res.error };
+    return { passport: res.valid && res.passport ? res.passport : null, error: res.reason };
   } catch {
     return { passport: null };
   }
@@ -618,16 +593,16 @@ function sameKey(a: Uint8Array, b: Uint8Array): boolean {
 
 /**
  * Resolve an issuer's Ed25519 public key, the reference's way: a did:key
- * that does not decode has no key; a key pinned in `trustedRoots` for the DID
+ * that does not decode has no key; a key pinned in `pinnedKeys` for the DID
  * is the only one used (and must be the did:key's own key for a did:key);
  * otherwise a did:key resolves offline from the identifier. did:web
  * resolution over the network is not done here; pin the key instead.
  */
-function resolveKey(did: string, trustedRoots: Record<string, string> | undefined): Uint8Array | null {
+function resolveKey(did: string, pinnedKeys: Record<string, string> | undefined): Uint8Array | null {
   const didKey = did.startsWith('did:key:') ? keyFrom(did.slice('did:key:'.length)) : null;
   if (did.startsWith('did:key:') && didKey === null) return null;
-  if (trustedRoots && Object.prototype.hasOwnProperty.call(trustedRoots, did)) {
-    const pinned = keyFrom(trustedRoots[did]);
+  if (pinnedKeys && Object.prototype.hasOwnProperty.call(pinnedKeys, did)) {
+    const pinned = keyFrom(pinnedKeys[did]);
     if (pinned === null || (didKey !== null && !sameKey(pinned, didKey))) return null;
     return pinned;
   }

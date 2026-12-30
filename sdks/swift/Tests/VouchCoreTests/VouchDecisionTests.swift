@@ -73,7 +73,7 @@ final class VouchDecisionTests: XCTestCase {
             """
         // The core's refusal starts with its error kind, and still has the code of the words after it.
         XCTAssertThrowsError(try Vouch.issueCredential(request)) { error in
-            guard let refused = error as? CoreError else { return XCTFail("\(error)") }
+            guard let refused = error as? VouchError else { return XCTFail("\(error)") }
             XCTAssertEqual(refused.code, "subject_issuer_mismatch")
         }
     }

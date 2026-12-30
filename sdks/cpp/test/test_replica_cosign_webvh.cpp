@@ -75,17 +75,17 @@ static void replica_vector() {
 }
 
 static void replica_api() {
-  using vouch::Agent;
-  const Agent parent = Agent::create();
+  using vouch::AgentIdentity;
+  const AgentIdentity parent = AgentIdentity::create();
   const std::pair<vouch::AgentIdentity, std::string> made = parent.issue_replica("read", "crm", "customers");
-  const Agent& copy = made.first;
+  const AgentIdentity& copy = made.first;
   const std::string& made_grant = made.second;
   CHECK(copy.did() != parent.did());
   const Json grant = Json::parse(made_grant);
   const Json& intent = grant.at("credentialSubject").at("intent");
   CHECK(intent.at("replicaOf").as_text() == parent.did());
   CHECK(intent.at("delegatee").as_text() == copy.did());
-  CHECK(vouch::Agent::verify_with(made_grant, parent.public_key_b64()));
+  CHECK(vouch::AgentIdentity::verify_with(made_grant, parent.public_key_b64()));
 
   vouch::SignOptions under;
   under.parent_credential = made_grant;
@@ -105,7 +105,7 @@ static void replica_api() {
   CHECK(refusal([&] { copy.sign("read", "crm", "salaries/7", under); }) != "(no refusal)");
   CHECK(refusal([&] { copy.sign("delete", "crm", "customers/7", under); }) != "(no refusal)");
   // A replica cannot hand its grant on.
-  const Agent other = Agent::create();
+  const AgentIdentity other = AgentIdentity::create();
   vouch::DelegateOptions on;
   on.parent_credential = made_grant;
   const std::string handed = refusal([&] { copy.delegate(other.did(), "read", "crm", "customers", on); });
@@ -123,11 +123,11 @@ static void replica_api() {
   wider.set("resource", Json::text("salaries"));
   subject.set("intent", wider);
   changed.set("credentialSubject", subject);
-  CHECK(!vouch::Agent::verify_with(changed.dump(), parent.public_key_b64()));
-  CHECK(!vouch::Agent::verify_with(made_grant, copy.public_key_b64()));
+  CHECK(!vouch::AgentIdentity::verify_with(changed.dump(), parent.public_key_b64()));
+  CHECK(!vouch::AgentIdentity::verify_with(made_grant, copy.public_key_b64()));
   // The parent's own DID.
   vouch::ReplicaOptions self;
-  self.replica = std::make_shared<Agent>(parent);
+  self.replica = std::make_shared<AgentIdentity>(parent);
   CHECK(refusal([&] { parent.issue_replica("read", "crm", "customers", self); }) ==
         "a replica needs a DID of its own");
   // Lifetime and status.

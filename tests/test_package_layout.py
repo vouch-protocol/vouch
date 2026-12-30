@@ -2,7 +2,7 @@
 
 - ``import vouch`` loads only ``vouch``, ``vouch._version`` and
   ``vouch.exceptions``, and no third-party module.
-- ``vouch`` exports its 46 names, each loaded on first use.
+- ``vouch`` exports its 45 names, each loaded on first use.
 - The core never imports ``vouch.profiles``, ``vouch.servers``,
   ``vouch.tools`` or ``vouch.integrations``; nothing outside ``vouch.profiles``
   and the command line imports a profile.
@@ -27,7 +27,7 @@ LAYERS = ("vouch.profiles", "vouch.servers", "vouch.tools", "vouch.integrations"
 
 TOP_LEVEL = {
     "__version__",
-    "Agent", "AgentIdentity", "KeyPair", "generate_identity", "KeyStore", "open_keystore",
+    "AgentIdentity", "KeyPair", "generate_identity", "KeyStore", "open_keystore",
     "resolve_did",
     "Signer", "sign", "sign_intent", "signed", "sign_tools", "current_credential",
     "Verifier", "verify", "Passport", "CredentialPassport", "VerifyOutcome",
@@ -112,9 +112,9 @@ def test_the_core_needs_only_cryptography_httpx_jwcrypto_and_pqcrypto():
     assert not any(m.startswith(LAYERS) for m in loaded)
 
 
-def test_vouch_exports_its_46_names():
+def test_vouch_exports_its_45_names():
     assert set(vouch.__all__) == TOP_LEVEL
-    assert len(vouch.__all__) == 46
+    assert len(vouch.__all__) == 45
     for name in vouch.__all__:
         assert getattr(vouch, name) is not None, name
     with pytest.raises(AttributeError):

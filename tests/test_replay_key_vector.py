@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from vouch.replay import MemoryNonceTracker, replay_key
+from vouch.replay import MemoryReplayStore, replay_key
 
 VECTOR = json.loads(
     (
@@ -23,6 +23,6 @@ def test_replay_key_case(case):
 
 def test_store_remembers_under_the_shared_key():
     case = VECTOR["cases"][0]
-    store = MemoryNonceTracker()
+    store = MemoryReplayStore()
     assert store.check_and_mark_sync(replay_key(case["issuer"], case["proofValue"]), 2**40)
     assert not store.check_and_mark_sync(case["key"], 2**40)

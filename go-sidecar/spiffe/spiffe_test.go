@@ -547,7 +547,7 @@ func TestAPresentedBindingUnderAPostQuantumRule(t *testing.T) {
 			t.Fatal(err)
 		}
 		g := guardTrusting(t, trust, signer.WithGuardPeerCheck(held))
-		cred, err := s.SignHybrid(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})
+		cred, err := s.SignPostQuantum(signer.SignOptions{Intent: map[string]any{"action": "read", "target": "files", "resource": "reports/q3"}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -587,10 +587,10 @@ func TestAPresentedBindingAndAPostQuantumKeyInTheDocument(t *testing.T) {
 		detail string
 	}{
 		"both keys, a binding with the call": {
-			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignHybrid, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
+			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignPostQuantum, nil, roundTrip(binding), spiffe.DetailBindingInvalid,
 		},
 		"both keys, a binding the server has": {
-			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignHybrid, []map[string]any{binding}, nil, "",
+			[]any{s.VerificationMethodID(), s.MLDSA44VerificationMethodID()}, s.SignPostQuantum, []map[string]any{binding}, nil, "",
 		},
 		"one key, a binding with the call": {[]any{s.VerificationMethodID()}, s.Sign, nil, roundTrip(binding), ""},
 	} {

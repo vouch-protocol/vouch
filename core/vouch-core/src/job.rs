@@ -66,7 +66,7 @@ pub const MAX_SECONDS: i64 = 86_400;
 pub const RESOURCE_PREFIX: &str = "job:";
 /// The argument name a guard adapter uses for the credential. It is never
 /// part of a call's arguments.
-pub const RESERVED_ARGUMENT: &str = "credential";
+pub const CREDENTIAL_ARG: &str = "credential";
 /// The most devices that count on their own under one card.
 pub const MAX_ALONE: usize = 64;
 /// The most guards a card names in `watchedBy`.
@@ -494,7 +494,7 @@ fn read_wheres(value: Option<&Value>) -> Result<Vec<(String, Rule)>> {
         })?;
     let mut wheres = Vec::with_capacity(members.len());
     for (name, rule) in members {
-        if !name_ok(name) || name == RESERVED_ARGUMENT {
+        if !name_ok(name) || name == CREDENTIAL_ARG {
             return Err(bad(format!(
                 "\"{name}\" cannot be an argument name on a job card"
             )));
@@ -507,7 +507,7 @@ fn read_wheres(value: Option<&Value>) -> Result<Vec<(String, Rule)>> {
 
 fn argument_name(value: &Value, what: &str) -> Result<String> {
     match value.as_str() {
-        Some(name) if name_ok(name) && name != RESERVED_ARGUMENT => Ok(name.into()),
+        Some(name) if name_ok(name) && name != CREDENTIAL_ARG => Ok(name.into()),
         _ => Err(bad(format!("\"{what}\" must name an argument"))),
     }
 }
@@ -1158,9 +1158,9 @@ fn arguments_object(arguments: &Value) -> Result<&Map<String, Value>> {
     let members = arguments
         .as_object()
         .ok_or_else(|| bad("a call's arguments must be an object"))?;
-    if members.contains_key(RESERVED_ARGUMENT) {
+    if members.contains_key(CREDENTIAL_ARG) {
         return Err(bad(format!(
-            "the argument name \"{RESERVED_ARGUMENT}\" is reserved"
+            "the argument name \"{CREDENTIAL_ARG}\" is reserved"
         )));
     }
     if !numbers_ok(arguments) {

@@ -89,8 +89,7 @@ type SignOptions struct {
 	// as the `credentialStatus` property.
 	CredentialStatus map[string]any
 
-	// PostQuantumSuites, for SignPostQuantum (and SignHybrid, its first
-	// name), names the post-quantum proofs of the proof set:
+	// PostQuantumSuites, for SignPostQuantum, names the post-quantum proofs of the proof set:
 	// mldsa44-jcs-2024, slhdsa128-jcs-2024 or both. nil means the ML-DSA-44
 	// proof, plus the SLH-DSA proof when the signer holds an SLH-DSA key. The
 	// Ed25519 proof is always there.
@@ -267,7 +266,7 @@ func (s *Signer) AttachHybridProof(credential map[string]any) (map[string]any, e
 	if s.mldsa44Private == nil {
 		return nil, s.noMLDSA44()
 	}
-	proof, err := BuildDualProof(credential, BuildDualProofOptions{
+	proof, err := BuildDualProof(credential, BuildProofSetOptions{
 		Ed25519PrivateKey:         s.ed25519Private,
 		MLDSA44PrivateKey:         s.mldsa44Private,
 		Ed25519VerificationMethod: s.VerificationMethodID(),
@@ -352,7 +351,7 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	if ml && s.mldsa44Private == nil {
 		return nil, s.noMLDSA44()
 	}
-	opts := BuildDualProofOptions{
+	opts := BuildProofSetOptions{
 		Ed25519PrivateKey:           s.ed25519Private,
 		Ed25519VerificationMethod:   s.VerificationMethodID(),
 		MLDSA44VerificationMethod:   s.MLDSA44VerificationMethodID(),
@@ -372,12 +371,11 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 	return credential, nil
 }
 
-// SignPostQuantum signs an intent with post-quantum signatures too. This is
-// the name every Vouch Protocol SDK uses (signPostQuantum,
-// sign_post_quantum).
+// SignPostQuantum signs an intent with post-quantum signatures too. Every
+// Vouch Protocol SDK uses this name (signPostQuantum, sign_post_quantum).
 //
-// The credential carries a proof set: separate proofs over the same
-// document. Which signatures it makes:
+// The credential carries a proof set: separate proofs over the same document
+// (Specification §13.2). Which signatures it makes:
 //
 //   - Ed25519 (eddsa-jcs-2022), always.
 //   - With opts.PostQuantumSuites nil: ML-DSA-44 (mldsa44-jcs-2024), and
@@ -388,28 +386,15 @@ func (s *Signer) AttachProofSet(credential map[string]any, suites ...string) (ma
 // So by default a signer with an SLH-DSA key makes three signatures, and one
 // without it makes two (Ed25519 and ML-DSA-44). An empty list, a name given
 // twice, or SLH-DSA named without that key is refused.
-//
-// SignHybrid is the same call under its first name and keeps working. Both
-// take the same options and make the same signatures.
-func (s *Signer) SignPostQuantum(opts SignOptions) (map[string]any, error) {
-	return s.SignHybrid(opts)
-}
-
-// SignHybrid is SignPostQuantum under its first name. It issues a credential
-// under the post-quantum profile: a proof set of separate proofs,
-// eddsa-jcs-2022 (Ed25519) and mldsa44-jcs-2024 (ML-DSA-44), over the same
-// document (Specification §13.2). A signer that holds an SLH-DSA-SHA2-128s
-// key adds an slhdsa128-jcs-2024 proof (SLH-DSA) as a third member;
-// opts.PostQuantumSuites chooses the post-quantum proofs by name instead.
-func (s *Signer) SignHybrid(opts SignOptions) (cred map[string]any, err error) {
+func (s *Signer) SignPostQuantum(opts SignOptions) (cred map[string]any, err error) {
 	end := s.startSignSpan(opts)
 	defer func() { end(cred, err) }()
-	return s.signHybrid(opts)
+	return s.signPostQuantum(opts)
 }
 
-func (s *Signer) signHybrid(opts SignOptions) (map[string]any, error) {
+func (s *Signer) signPostQuantum(opts SignOptions) (map[string]any, error) {
 	if s.signFunc != nil {
-		return nil, errors.New("vouch: SignHybrid is not supported for a backend Signer")
+		return nil, errors.New("vouch: SignPostQuantum is not supported for a backend Signer")
 	}
 	ml, slh, err := s.postQuantumSuites(opts.PostQuantumSuites)
 	if err != nil {

@@ -174,7 +174,7 @@ class JobVitalsTest {
 
         String sign(String action, String argumentsJson) {
             return agent.sign(action, "acme-dev", Job.callResource(cardId, argumentsJson),
-                    new VouchAgent.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().parentCredential(card));
         }
 
         String at(Guard guard, String credential, String action, String argumentsJson) {
@@ -256,7 +256,7 @@ class JobVitalsTest {
         String cardId = resource.substring("job:".length());
         java.util.function.Supplier<String> runTests = () -> {
             String credential = f.agent.sign("run_tests", "acme-dev", Job.callResource(cardId, "{}"),
-                    new VouchAgent.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().parentCredential(card));
             Map<String, Object> arguments = new LinkedHashMap<>();
             arguments.put("credential", credential);
             Decision d = guard.checkToolCall(json(command("name", "run_tests", "arguments", arguments)));
@@ -415,7 +415,7 @@ class JobVitalsTest {
                     .log((line, d) -> { }).jobStore(store));
             String args = "{\"customer_id\":\"C1\"}";
             String credential = agent.sign("crm_lookup", "acme-dev", Job.callResource(cardId, args),
-                    new VouchAgent.SignOptions().parentCredential(card));
+                    new AgentIdentity.SignOptions().parentCredential(card));
             Map<String, Object> arguments = new LinkedHashMap<>(JsonReader.objectStrict(args));
             arguments.put("credential", credential);
             Decision d = guard.checkToolCall(json(command("name", "crm_lookup", "arguments", arguments)));

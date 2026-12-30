@@ -2,7 +2,7 @@
 currency for an amount that names none, and for a sub-grant's cap.
 
 The helpers that fill in ``intent.amount`` for a caller (``Signer.sign`` and
-``Agent.sign`` with ``amount=``, ``Agent.delegate(max_spend=)``, the governor
+``AgentIdentity.sign`` with ``amount=``, ``AgentIdentity.delegate(max_spend=)``, the governor
 and the MCP amount mapping) cannot name a currency. The core then signs the
 amount in the grants' currency, so a call under a grant in INR is in INR. A
 currency the caller states is kept as it is, and checked as it is.
@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import pytest
 
-from vouch import Agent, grant_chain
+from vouch import AgentIdentity, grant_chain
 from vouch.verifier import verify_delegation_chain
 
 BANK = "https://bank.example/accounts/7"
@@ -29,13 +29,13 @@ class Rupees:
     """root grants pay to a, capped at 5000 INR."""
 
     def __init__(self) -> None:
-        self.root, self.a, self.b = (Agent(persist=False) for _ in range(3))
+        self.root, self.a, self.b = (AgentIdentity(persist=False) for _ in range(3))
         self.grant = self.root._signer.sign(
             intent=dict(PAY, delegatee=self.a.did, policy=dict(INR)), valid_seconds=3600
         )
 
     def verdict(self, credential):
-        return verify_delegation_chain(credential, trusted_roots=[self.root.did])
+        return verify_delegation_chain(credential, trusted_root=[self.root.did])
 
 
 def _intent(credential):

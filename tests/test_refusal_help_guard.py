@@ -418,14 +418,14 @@ def mcp_server():
     pytest.importorskip("mcp", reason="MCP SDK not installed")
     from vouch.guard import Guard
     from vouch.guard.mcp import FastMCP
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
     from _guard_kit import policy
 
     did, signer = identity()
     rules = [{"did": did, "allow": [{"action": "read_file", "resource": "reports/**"}]}]
     g = Guard(
         policy({"issuers": [did]}, rules, target="files", checks={"revocation": False}),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     server = FastMCP("files", guard=g)
     ran: List[str] = []
@@ -508,7 +508,7 @@ def http_app():
 
     @api.get("/items")
     async def items(passport=Depends(route_guard())):  # noqa: B008
-        return {"iss": passport.iss}
+        return {"iss": passport.issuer}
 
     return TestClient(api, raise_server_exceptions=False), did, signer
 

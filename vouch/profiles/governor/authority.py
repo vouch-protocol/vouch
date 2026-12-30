@@ -7,7 +7,7 @@ with a higher ``authorityEpoch`` (:func:`end_worker_authority`). A tier
 that checks the epoch then refuses a live pass minted under an older
 epoch, so the worker's next call on that tier is refused although its grant
 has not ended. The tool learns the epochs from the states the governor
-publishes, through :class:`WorkerEpochs`, its guard's authority source.
+publishes, through :class:`AuthorityEpochs`, its guard's authority source.
 
 Wiring it:
 
@@ -68,7 +68,7 @@ def end_worker_authority(
 ) -> Dict[str, Any]:
     """The worker's next AuthorityState, at epoch ``after_epoch + 1``,
     signed by the governor. Publish it to every tool's
-    :class:`WorkerEpochs`; a live pass the worker holds from an earlier epoch
+    :class:`AuthorityEpochs`; a live pass the worker holds from an earlier epoch
     is then refused on every tier that checks the epoch.
 
     Raises:
@@ -96,7 +96,7 @@ move it, so a tool that answers a wild number does not use up the epochs."""
 
 _RETURN_THEM = (
     "publish did not return the epoch each tool holds. Return what every "
-    "WorkerEpochs answered: [tool.publish(state) for tool in tools]"
+    "AuthorityEpochs answered: [tool.publish(state) for tool in tools]"
 )
 
 _VITALS_HAS_IT = "authority_state_stale"
@@ -109,7 +109,7 @@ def publish_to(tools: Iterable[Any], vitals: Any = None) -> Callable[[Dict[str, 
     heartbeat vitals service that this program can call.
 
     It gives the state to every tool first (``tool.publish(state)``, as
-    :class:`WorkerEpochs` has it) and returns the epoch each one answered, in
+    :class:`AuthorityEpochs` has it) and returns the epoch each one answered, in
     the order of ``tools``. Then it gives the state to the vitals service
     (``vitals.push_authority_state(state)``). A vitals service that already holds
     this state, or a later one, counts as having it.
@@ -187,9 +187,9 @@ class IssuingEpochs:
     task grants under, published before it is used.
 
     ``publish(state)`` delivers a signed AuthorityState to every tool (its
-    :class:`WorkerEpochs`) and to the heartbeat vitals service, and
+    :class:`AuthorityEpochs`) and to the heartbeat vitals service, and
     :func:`publish_to` makes one. It asks every tool first and returns what
-    each tool's :class:`WorkerEpochs` answered: one epoch, or a list with one
+    each tool's :class:`AuthorityEpochs` answered: one epoch, or a list with one
     for each tool. It raises when a tool did not take the state. A worker's
     epoch becomes its issuing epoch only after that. While a new epoch is on
     its way, or after storing or publishing it failed, the worker has none, and
@@ -612,13 +612,3 @@ def _epochs_told(answer: Any) -> Optional[List[int]]:
     if not told or not all(limit_store._whole(epoch) for epoch in told):
         return None
     return told
-
-
-#: The tool's authority source: the core reference epoch source
-#: (:class:`vouch.status.authority.AuthorityEpochs`). It keeps the highest
-#: epoch verified for each worker, from the AuthorityStates its trusted
-#: authorities (the governor) publish, and each state by digest, so the guard
-#: can check the state a live pass records. Because it answers
-#: ``epoch(did)``, a guard given it as its authority source also checks the
-#: epoch each grant records, on every tier.
-WorkerEpochs = AuthorityEpochs

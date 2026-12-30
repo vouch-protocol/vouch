@@ -338,7 +338,7 @@ public sealed class GuardOptions
     /// names it in <c>watchedBy</c>. Each call it refuses as outside such a card goes there in the background, never
     /// holding up the answer. Needs a <see cref="VitalsJobStore"/> as <see cref="JobStore"/>.
     /// </summary>
-    public VouchAgent? Identity { get; init; }
+    public AgentIdentity? Identity { get; init; }
 
     /// <summary>
     /// Takes one line for each decision, every line. Leave it out to write them to standard error, where the
@@ -550,7 +550,7 @@ public sealed class Guard : IDisposable
         }, Plain(call));
 
     /// <summary>
-    /// Decide one call signed with <see cref="VouchAgent.SignCall"/>: <c>{"action", "arguments",
+    /// Decide one call signed with <see cref="AgentIdentity.SignCall"/>: <c>{"action", "arguments",
     /// "credential"}</c> as JSON text. The same decision as <see cref="Check"/>. Run the tool with
     /// exactly the request's <c>arguments</c>: they are the ones the credential signed (their hash
     /// is its resource), and the guard checks them against the job card. Never throws.

@@ -154,7 +154,7 @@ def fix_its(signals: Dict[str, Any]) -> List[str]:
         fixes.append(
             "Add an ML-DSA-44 key to your DID document (a Multikey verification method "
             "holding the 1312-byte public key, listed in assertionMethod) and sign with "
-            "`sign_hybrid`, so credentials survive a future quantum break."
+            "`sign_post_quantum`, so credentials survive a future quantum break."
             + _found(signals, "pq_ready")
         )
     if not signals.get("has_revocation"):

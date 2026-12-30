@@ -184,7 +184,7 @@ public static class Governor
     /// <summary>The resource that a credential for this content names.</summary>
     public static string InputResource(JsonNode content) => Hashed(content, "resource");
 
-    private static string SignedRequest(string kind, VouchAgent signer, DateTimeOffset? now,
+    private static string SignedRequest(string kind, AgentIdentity signer, DateTimeOffset? now,
         params (string Name, JsonNode? Value)[] members)
     {
         JsonObject request = LimitRules.Request(members);
@@ -196,13 +196,13 @@ public static class Governor
     }
 
     /// <summary>The owner's credential for a request.</summary>
-    public static string SignOwnerRequest(VouchAgent owner, JsonNode content, string governorDid, long validSeconds,
+    public static string SignOwnerRequest(AgentIdentity owner, JsonNode content, string governorDid, long validSeconds,
         DateTimeOffset? now = null)
         => SignedRequest("ownerRequest", owner, now, ("content", content.DeepClone()), ("governor", governorDid),
             ("validSeconds", validSeconds));
 
     /// <summary>The owner's grant that lets a peer speak to the governor in these scopes.</summary>
-    public static string PeerGrant(VouchAgent owner, string peerDid, IReadOnlyList<string> scopes, string governorDid,
+    public static string PeerGrant(AgentIdentity owner, string peerDid, IReadOnlyList<string> scopes, string governorDid,
         long validSeconds, DateTimeOffset? now = null)
         => SignedRequest("peerGrant", owner, now, ("peer", peerDid), ("scopes", LimitRules.Texts(scopes)),
             ("governor", governorDid), ("validSeconds", validSeconds));
@@ -210,14 +210,14 @@ public static class Governor
     /// <summary>A peer's credential for one message, under its grant, saying what it read.</summary>
     /// <param name="anchors">A JSON array of what the message rests on.</param>
     /// <param name="grant">The grant from <see cref="PeerGrant"/>.</param>
-    public static string SignPeerMessage(VouchAgent peer, JsonNode content, string scope, string governorDid,
+    public static string SignPeerMessage(AgentIdentity peer, JsonNode content, string scope, string governorDid,
         string anchors, string? grant, long validSeconds, DateTimeOffset? now = null)
         => SignedRequest("peerMessage", peer, now, ("content", content.DeepClone()), ("scope", scope),
             ("governor", governorDid), ("validSeconds", validSeconds), ("grant", grant),
             ("anchors", LimitRules.Array(anchors, "anchors")));
 
     /// <summary>Check a task policy against the levels of its request, and sign a grant for each tool.</summary>
-    public static TaskPlan CompileTask(VouchAgent governor, TaskRequest task)
+    public static TaskPlan CompileTask(AgentIdentity governor, TaskRequest task)
     {
         JsonNode standing = LimitRules.Value(task.Standing, "standing");
         JsonObject answer = LimitRules.Ask(LimitRules.Request(
@@ -244,7 +244,7 @@ public static class Governor
     /// <summary>The worker signs one call under the grant chain issued for the tool.</summary>
     /// <param name="arguments">The JSON text of the tool's arguments.</param>
     /// <param name="anchors">A JSON array of why.</param>
-    public static GovernedCall SignGovernedCall(VouchAgent worker, string grant, string tool, string arguments,
+    public static GovernedCall SignGovernedCall(AgentIdentity worker, string grant, string tool, string arguments,
         string target, string anchors, GovernedCallOptions? options = null)
     {
         options ??= new GovernedCallOptions();
@@ -313,7 +313,7 @@ public static class Governor
     }
 
     /// <summary>The record with the governor's proof.</summary>
-    public static string SignDecisionRecord(string record, VouchAgent governor)
+    public static string SignDecisionRecord(string record, AgentIdentity governor)
     {
         JsonObject read = LimitRules.Object(record, "record");
         if (read.ContainsKey("proof")) throw new ArgumentException("the record is signed already");
@@ -618,7 +618,7 @@ public sealed class IssuingEpochs
     private const int MaxRounds = 200;
 
     private readonly object _lock = new();
-    private readonly VouchAgent _governor;
+    private readonly AgentIdentity _governor;
     private readonly Func<string, IReadOnlyList<long>?> _publish;
     private readonly ILimitStore _store;
     private readonly long? _validSeconds;
@@ -630,7 +630,7 @@ public sealed class IssuingEpochs
     /// <param name="publish">Delivers a signed state (JSON text) to every tool and answers with the epoch each one holds, see <see cref="Governor.PublishTo"/>.</param>
     /// <param name="store">Where the epochs are kept. Left out: the process's memory store.</param>
     /// <param name="validSeconds">How long each published state lasts. Left out: 300 seconds.</param>
-    public IssuingEpochs(VouchAgent governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null,
+    public IssuingEpochs(AgentIdentity governor, Func<string, IReadOnlyList<long>?> publish, ILimitStore? store = null,
         long? validSeconds = null)
     {
         _governor = governor ?? throw new ArgumentNullException(nameof(governor));

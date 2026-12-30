@@ -5,7 +5,7 @@
 
 import { vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, policyFromObject } from '../src';
+import { AgentIdentity, Guard, MemoryReplayStore, policyFromObject } from '../src';
 import { defaultTier, tierOf } from '../src/policy';
 
 const TARGET = 'bank';
@@ -13,8 +13,8 @@ const CALL = { action: 'pay', resource: 'accounts/7' };
 const LINE = 'but these tiers take calls with no live pass';
 
 async function start(vitals: boolean | undefined, tiers: Record<string, unknown> = {}) {
-  const agent = await Agent.create(undefined, { persist: false });
-  const service = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
+  const service = await AgentIdentity.create(undefined, { persist: false });
   const policy = policyFromObject(
     {
       version: 1,
@@ -101,7 +101,7 @@ describe('live passes when a vitals service is named', () => {
       // Nothing written in the file: nothing said, so the guard decides.
       expect([...policy.freshness.tiers.values()].map((t) => t.requireSession)).toEqual([undefined, undefined, undefined]);
       expect((await pay(tier)).allowed).toBe(true);
-      const service = await Agent.create(undefined, { persist: false });
+      const service = await AgentIdentity.create(undefined, { persist: false });
       const added = { ...policy, heartbeat: { ...policy.heartbeat, vitals: [service.did] } };
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
       const guard = new Guard(added, { replayStore: new MemoryReplayStore(), log: false, audit: false });

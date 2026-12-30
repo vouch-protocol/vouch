@@ -44,7 +44,7 @@ final class JobCallsTests: XCTestCase {
     }
 
     private func message(_ error: Error) -> String {
-        if case CoreError.Core(let said) = error { return said }
+        if case VouchError.Core(let said) = error { return said }
         return "\(error)"
     }
 

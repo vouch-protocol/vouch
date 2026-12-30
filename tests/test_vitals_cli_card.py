@@ -27,7 +27,7 @@ from vouch.job import approve_request, sign_stop  # noqa: E402
 from vouch.job._rules import call_resource, issue_card, new_ids  # noqa: E402
 from vouch.job.vitals import VitalsJobStore  # noqa: E402
 from vouch.policy import Rules  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TARGET = "acme-dev"
@@ -156,7 +156,7 @@ def _guard(owner: Any, url: str, card: Dict[str, Any]) -> Guard:
         # machine; a call whose answer comes too late is refused, with its
         # slot used. Wait long enough that each call gets its answer.
         job_store=VitalsJobStore.of(url, card, timeout=15),
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         audit=False,
     )
 

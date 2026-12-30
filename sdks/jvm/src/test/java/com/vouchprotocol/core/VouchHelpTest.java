@@ -65,8 +65,8 @@ class VouchHelpTest {
                 creds.add(Json.write(cred));
             }
             Map<String, String> roots = new HashMap<>();
-            for (String did : ((Map<String, Object>) c.get("trustedRoots")).keySet()) {
-                roots.put(did, VouchAgent.publicKeyForIssuer(did));
+            for (String did : ((Map<String, Object>) c.get("trustedRoot")).keySet()) {
+                roots.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
             List<Object> revoked = c.containsKey("revoked") ? (List<Object>) c.get("revoked") : new ArrayList<>();
             VouchFleet.ChainResult result =

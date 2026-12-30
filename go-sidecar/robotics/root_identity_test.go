@@ -88,14 +88,14 @@ func buildRobotScenarioSeed(t *testing.T, recognizedActions []string, base byte)
 	if err != nil {
 		t.Fatalf("hardware root key: %v", err)
 	}
-	authority, err := BuildRobotIdentity(manufacturer, BuildRobotIdentityOptions{
+	authority, err := BuildRobotIdentityCredential(manufacturer, BuildRobotIdentityCredentialOptions{
 		RobotDID:                 robot.DID(),
 		HardwareKeyMultibase:     robotKeyMB,
 		Attributes:               robotAttrs,
 		HardwareRootKeyMultibase: hwRootMB,
 	})
 	if err != nil {
-		t.Fatalf("BuildRobotIdentity: %v", err)
+		t.Fatalf("BuildRobotIdentityCredential: %v", err)
 	}
 
 	return robotScenario{
@@ -168,7 +168,7 @@ func TestRobotIdentityManufacturerVouchedDifferentKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forged, err := BuildRobotIdentity(s.manufacturer, BuildRobotIdentityOptions{
+	forged, err := BuildRobotIdentityCredential(s.manufacturer, BuildRobotIdentityCredentialOptions{
 		RobotDID:             s.robot.DID(),
 		HardwareKeyMultibase: strayMB,
 		Attributes:           robotAttrs,
@@ -217,7 +217,7 @@ func TestRobotIdentityHardwareCredentialForDifferentRobot(t *testing.T) {
 func TestRobotIdentityPlainAgentHasNoHardwareKey(t *testing.T) {
 	// A recognized robot-issuer issues a plain agent identity with no hardware key.
 	s := buildRobotScenario(t, nil)
-	plain, err := signer.BuildAgentIdentity(s.manufacturer, signer.AgentIdentityOptions{
+	plain, err := signer.BuildAgentIdentityCredential(s.manufacturer, signer.BuildAgentIdentityCredentialOptions{
 		SubjectDID: s.robot.DID(),
 		Attributes: map[string]any{"make": "Acme"},
 	})
@@ -300,7 +300,7 @@ func TestRobotIdentityHardwareRootPinned(t *testing.T) {
 	}
 
 	plain := buildRobotScenario(t, nil)
-	unpinned, err := BuildRobotIdentity(plain.manufacturer, BuildRobotIdentityOptions{
+	unpinned, err := BuildRobotIdentityCredential(plain.manufacturer, BuildRobotIdentityCredentialOptions{
 		RobotDID:             plain.robot.DID(),
 		HardwareKeyMultibase: plain.robotKeyMB,
 		Attributes:           map[string]any{"make": "Acme Robotics"},

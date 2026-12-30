@@ -155,7 +155,7 @@ public final class FileJobStore implements JobStore {
 
     /** Where job counters live: {@code $VOUCH_DIR/jobs}, else {@code ~/.vouch/jobs}, read each time. */
     static Path jobsFolder() {
-        Map<String, String> env = VouchAgent.environmentSource.apply(null);
+        Map<String, String> env = AgentIdentity.environmentSource.apply(null);
         String base = env.get("VOUCH_DIR") == null ? "" : env.get("VOUCH_DIR").trim();
         if (base.isEmpty()) base = "~/.vouch";
         if (base.equals("~") || base.startsWith("~/") || base.startsWith("~\\")) {

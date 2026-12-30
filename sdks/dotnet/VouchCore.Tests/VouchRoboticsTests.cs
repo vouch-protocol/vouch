@@ -18,14 +18,14 @@ public class VouchRoboticsTests
     private const string IssuerSeedB64 = "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM=";
     private const string IssuerPubB64 = "7UkoxijRwsbq6QM4kFmVYSlZJzpcY/k2NsFGFKyHN9E=";
     private const string IssuerDid = "did:web:assessor.example.com";
-    private static readonly string Scope = VouchRobotics.BuildScope(IssuerSeedB64,
+    private static readonly string Scope = VouchRobotics.BuildPhysicalScopeCredential(IssuerSeedB64,
         "{\"issuerDid\":\"did:web:assessor.example.com\",\"subjectDid\":\"did:web:r\",\"maxForceN\":80.0,\"maxSpeedMps\":1.5,\"maxSpeedNearHumansMps\":0.25,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
 
     [Fact]
     public void CheckActionAllowsWithinScope()
     {
         const string action = "{\"forceN\":10.0,\"speedMps\":0.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-        using var report = JsonDocument.Parse(VouchRobotics.CheckAction(Scope, action, IssuerPubB64, IssuerDid));
+        using var report = JsonDocument.Parse(VouchRobotics.CheckSignedPhysicalAction(Scope, action, IssuerPubB64, IssuerDid));
         Assert.True(report.RootElement.GetProperty("ok").GetBoolean());
     }
 
@@ -33,7 +33,7 @@ public class VouchRoboticsTests
     public void CheckActionRejectsOverSpeedNearHumans()
     {
         const string action = "{\"speedMps\":1.2,\"nearHumans\":true,\"zone\":\"cell-3\"}";
-        using var report = JsonDocument.Parse(VouchRobotics.CheckAction(Scope, action, IssuerPubB64, IssuerDid));
+        using var report = JsonDocument.Parse(VouchRobotics.CheckSignedPhysicalAction(Scope, action, IssuerPubB64, IssuerDid));
         Assert.False(report.RootElement.GetProperty("ok").GetBoolean());
     }
 

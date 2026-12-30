@@ -1,6 +1,6 @@
 package robotics
 
-// VerifyPq against test-vectors/proof-set/issuer.json, the same loop as the
+// VerifyRobotPostQuantum against test-vectors/proof-set/issuer.json, the same loop as the
 // Python and TypeScript tests: a proof set passes only when every proof in
 // it names a key of the credential's issuer.
 
@@ -51,11 +51,11 @@ func TestVerifyPqGivesTheIssuerVectorAnswer(t *testing.T) {
 			if err := json.Unmarshal(before, &want); err != nil {
 				t.Fatal(err)
 			}
-			if got := VerifyPq(c.Credential, ed, v.MLDSA44); got != c.Dual {
-				t.Errorf("VerifyPq = %v; want %v", got, c.Dual)
+			if got := VerifyRobotPostQuantum(c.Credential, ed, v.MLDSA44); got != c.Dual {
+				t.Errorf("VerifyRobotPostQuantum = %v; want %v", got, c.Dual)
 			}
 			if !reflect.DeepEqual(c.Credential, want) {
-				t.Error("VerifyPq changed the credential")
+				t.Error("VerifyRobotPostQuantum changed the credential")
 			}
 		})
 		if c.Dual {

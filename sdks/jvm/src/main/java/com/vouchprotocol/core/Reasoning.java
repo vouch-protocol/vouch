@@ -78,7 +78,7 @@ public final class Reasoning {
 
     /**
      * May this chain of limited permissions do this action? The request is {"chain": [link text],
-     * "context": text, "now"?, "clockSkewSeconds"?, "rootIssuer"? | "trustedRoots"?,
+     * "context": text, "now"?, "clockSkewSeconds"?, "rootIssuer"? | "trustedRoot"?,
      * "maxCaveats"?}; the answer is {"ok", "reason"}.
      *
      * @param keyOf an issuer's key (a Multikey, or null for none: a did:key then uses the key it

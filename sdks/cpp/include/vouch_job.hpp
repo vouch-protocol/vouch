@@ -2,7 +2,7 @@
 //
 // You give your agent one prompt. A job card says what the agent, and every
 // helper it makes, is free to do, may do only so many times, and must ask you
-// about first. You sign it once, with Agent::job_card. Every call goes through
+// about first. You sign it once, with AgentIdentity::job_card. Every call goes through
 // a guard (GuardOptions::job_store), which checks it against the card and
 // counts it in one place, so the whole family shares one set of limits.
 //
@@ -668,7 +668,7 @@ class FileJobStore : public JobStore {
 
 }  // namespace job
 
-// What Agent::job_card needs to know.
+// What AgentIdentity::job_card needs to know.
 struct JobCardOptions {
   std::string to;          // the agent's DID
   std::string tools_json;  // the agent's tools, as a JSON list: [{"name", "label"?, "group"?, "arguments"?, "hints"?}]
@@ -694,7 +694,7 @@ struct JobCardOptions {
   bool key_locked = false;    // the owner's key is locked with a passphrase
 };
 
-inline std::string Agent::job_card(const std::string& prompt, const JobCardOptions& options) const {
+inline std::string AgentIdentity::job_card(const std::string& prompt, const JobCardOptions& options) const {
   using job::detail::Json;
   // The card is signed first, then a folder store keeps it beside its counts.
   std::shared_ptr<job::JobStore> store = options.store;
@@ -703,7 +703,7 @@ inline std::string Agent::job_card(const std::string& prompt, const JobCardOptio
   return card;
 }
 
-inline std::string Agent::sign_job_card(const std::string& prompt, const JobCardOptions& options,
+inline std::string AgentIdentity::sign_job_card(const std::string& prompt, const JobCardOptions& options,
                                         std::shared_ptr<job::JobStore>& store) const {
   using job::detail::Json;
   if (!options.approve) {
@@ -801,7 +801,7 @@ inline std::string Agent::sign_job_card(const std::string& prompt, const JobCard
   return detail::take(answer, err);
 }
 
-inline std::string Agent::sign_job_approval(const std::string& card_json, const std::string& request_json,
+inline std::string AgentIdentity::sign_job_approval(const std::string& card_json, const std::string& request_json,
                                             int64_t seconds) const {
   using job::detail::Json;
   if (backend_) {
@@ -820,7 +820,7 @@ inline std::string Agent::sign_job_approval(const std::string& card_json, const 
   return job::detail::ask("approval.build", std::move(request)).at("approval").dump();
 }
 
-inline std::string Agent::sign_job_stop(const std::string& card_json) const {
+inline std::string AgentIdentity::sign_job_stop(const std::string& card_json) const {
   using job::detail::Json;
   if (backend_) {
     throw IdentityError("the key of " + did_ + " is held elsewhere, so this identity cannot sign the owner's stop here");

@@ -9,7 +9,7 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::argument_rules::{
-    call_resource, check_arguments, is_amount, read_arguments, RESERVED_ARGUMENT,
+    call_resource, check_arguments, is_amount, read_arguments, CREDENTIAL_ARG,
 };
 use crate::authority_state::MAX_AUTHORITY_EPOCH;
 use crate::error::Result;
@@ -23,7 +23,7 @@ use crate::rule_request::{
     required, text_member,
 };
 use crate::task_policy::{
-    to_sign, By, AMOUNTS_KEY, ARGUMENTS_KEY, MAX_TASK_SECONDS, MAX_TOOL_CALLS,
+    to_sign, By, AMOUNTS_KEY, ARGUMENTS_KEY, MAX_TASK_SECONDS, MAX_USES,
 };
 
 /// Where a task grant records the worker's authority epoch.
@@ -128,7 +128,7 @@ pub(crate) fn prepare_call_json(request: &Value) -> Result<Value> {
     let tool = text_member(m, "tool")?;
     let arguments = read_arguments(text_member(m, "arguments")?)
         .ok_or_else(|| refused("the arguments are not a JSON object with one exact form"))?;
-    if arguments.contains_key(RESERVED_ARGUMENT) {
+    if arguments.contains_key(CREDENTIAL_ARG) {
         return refuse(DETAIL_RESERVED);
     }
     let (resource, _) = call_resource(&arguments);
@@ -312,7 +312,7 @@ fn window_of(grant: &Value) -> Option<(i128, i128)> {
 fn limit_of(intent: &Value, start: i128, end: i128) -> Option<i64> {
     let rate = intent.get("rate")?;
     let limit = rate.get("limit")?.as_i64()?;
-    if !(1..=MAX_TOOL_CALLS).contains(&limit) {
+    if !(1..=MAX_USES).contains(&limit) {
         return None;
     }
     let window = crate::attenuation::parse_duration_seconds(rate.get("window")?.as_str()?).ok()?;
@@ -360,7 +360,7 @@ pub(crate) fn task_json(request: &Value) -> Result<Value> {
             Some("ValueError".into()),
         ));
     };
-    if arguments.contains_key(RESERVED_ARGUMENT) {
+    if arguments.contains_key(CREDENTIAL_ARG) {
         return Ok(done(REASON_MISMATCH, DETAIL_RESERVED, None));
     }
     let (resource, log_args) = call_resource(&arguments);

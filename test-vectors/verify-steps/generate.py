@@ -119,7 +119,7 @@ class Host:
         """The shared store: it keeps a used credential until it ends, and
         the largest skew after that."""
         from vouch import timefmt
-        from vouch.replay import NonceStoreError
+        from vouch.replay import ReplayStoreError
 
         until = timefmt.parse_protocol_time(json.loads(self.credential)["validUntil"])
         self.replay = {
@@ -127,7 +127,7 @@ class Host:
             "expiresAt": (until + timedelta(seconds=LARGEST_SKEW)).timestamp(),
         }
         if self.store == "error":
-            raise NonceStoreError("the replay store did not answer")
+            raise ReplayStoreError("the replay store did not answer")
         return self.store == "first"
 
 
@@ -297,7 +297,7 @@ def run(case: Dict[str, Any], store: str) -> Tuple[Any, Host]:
         explicit_key=None,
         explicit_ml_key=None,
         source=source,
-        trusted_roots=roots,
+        trusted_root=roots,
         moment=timefmt.parse_protocol_time(case.get("now", NOW)),
         skew=case.get("clockSkewSeconds", 30),
         require_post_quantum=case.get("requirePostQuantum", False),
@@ -362,7 +362,7 @@ def outcome_of(outcome: Any, kept: List[str], case: Dict[str, Any]) -> Dict[str,
         "valid": outcome.valid,
         "reason": _start_hidden(outcome.reason, "trustedRoot" in case),
         "code": None,
-        "issuer": passport["iss"] if outcome.valid else None,
+        "issuer": passport["issuer"] if outcome.valid else None,
         "passport": passport,
         "keep": kept,
     }
@@ -928,7 +928,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
         if not ml and not slh:
             return text(sign(web))
         suites = [s for s, on in ((ML, ml), (SLH, slh)) if on]
-        return pq_sign(f"own carries {suites}", web, suites=suites)
+        return pq_sign(f"own carries {suites}", web, post_quantum_suites=suites)
 
     names = {
         (False, False): "nothing",
@@ -958,7 +958,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
     other = Party(4, did=web.did, ml=other_ml, slh=other_slh)
     add(
         "post-quantum: its credential carries another ML-DSA-44 key's proof",
-        pq_sign("own with another ML-DSA-44 key", other, suites=[ML]),
+        pq_sign("own with another ML-DSA-44 key", other, post_quantum_suites=[ML]),
         own=own_of(web, True, True),
         answers={"documents": {web.did: web_doc}},
     )
@@ -1045,7 +1045,7 @@ def build_cases(pq: Dict[str, Any], new: bool) -> List[Dict[str, Any]]:
             intent=dict(decision.INTENT, resource="https://files.example/", delegatee=agent.did),
             seconds=3600,
             offset=-60,
-            suites=[ML],
+            post_quantum_suites=[ML],
         )
     )
     add(

@@ -252,7 +252,7 @@ func passportRecord(p *CredentialPassport) map[string]any {
 		chain = append(chain, map[string]any{"issuer": link.Issuer, "subject": link.Subject, "intent": link.Intent})
 	}
 	return map[string]any{
-		"iss": p.Issuer, "sub": p.Sub, "credentialId": p.CredentialID,
+		"issuer": p.Issuer, "sub": p.Sub, "credentialId": p.CredentialID,
 		"intent": p.Intent, "delegationChain": chain,
 	}
 }

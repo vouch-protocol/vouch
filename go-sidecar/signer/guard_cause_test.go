@@ -20,7 +20,7 @@ func TestTheLogNamesWhichProofOfAGrantWasRefused(t *testing.T) {
 		root, agent := didKeySigner(t), didKeySigner(t)
 		sign := root.Sign
 		if tc.both {
-			sign = root.SignHybrid
+			sign = root.SignPostQuantum
 		}
 		grant, err := sign(SignOptions{Intent: map[string]any{
 			"action": "read", "target": "files", "resource": "db", "delegatee": agent.DID(),

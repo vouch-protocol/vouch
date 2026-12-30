@@ -7,7 +7,7 @@ about to run:
 
 1. Sign the call as a Vouch Credential, with the agent's identity: the tool's
    name is the action, plus a target and the call's resource.
-2. Under a grant (``parent=``, or the file ``VOUCH_GRANT`` names), sign it as a link of that grant's chain, with
+2. Under a grant (``parent_credential=``, or the file ``VOUCH_GRANT`` names), sign it as a link of that grant's chain, with
    the call's ``amount`` when the grant caps spend (``maxSpend``).
 3. When the call cannot be signed (no identity, outside the grant, over the
    cap, an expired grant, a key that fails), the tool does not run. The model
@@ -110,13 +110,13 @@ class CallSigner:
         signer: Who signs. Without one, the identity ``vouch init`` saved (or
             the one ``VOUCH_KEY`` names) is used. With no identity at all,
             every call is refused.
-        parent: The grant, or grant chain (root first), every call is signed
+        parent_credential: The grant, or grant chain (root first), every call is signed
             under. A call outside it is refused and does not run.
         action: The intent's action: a name, or a function of the tool's
             name. Default: the tool's name.
         target: A string, a template such as ``"calendar:{user}"`` filled
             from the call's arguments, or a function of the arguments.
-            Default: the granted target under ``parent``, else
+            Default: the granted target under ``parent_credential``, else
             ``"<framework>:tool"``.
         resource: Like ``target``. Default: the JCS form of the call's
             arguments, which a Vouch Protocol guard compares by default. Under
@@ -142,7 +142,7 @@ class CallSigner:
         framework: str,
         *,
         signer: Optional[Signer] = None,
-        parent: Optional[ParentCredential] = None,
+        parent_credential: Optional[ParentCredential] = None,
         action: Optional[ActionField] = None,
         target: Optional[IntentField] = None,
         resource: Optional[IntentField] = None,
@@ -158,7 +158,7 @@ class CallSigner:
             raise ValueError("action is a name or a function of the tool's name")
         self.framework = framework
         self.signer = signer
-        self.parent = parent
+        self.parent = parent_credential
         self.action = action
         self.target = target
         self.resource = resource
@@ -175,7 +175,7 @@ class CallSigner:
     def _given(self) -> Dict[str, Any]:
         return {
             "signer": self.signer,
-            "parent": self.parent,
+            "parent_credential": self.parent,
             "action": self.action,
             "target": self.target,
             "resource": self.resource,
@@ -290,7 +290,7 @@ class CallSigner:
         except Exception as e:  # noqa: BLE001 - an action function that fails refuses the call
             raise SigningRefusedError(f"{tool_name} was not run: it cannot be signed ({e})") from e
         given_under = signing_grant(name, self.signer, self.parent)
-        parent, under = given_under.parent, given_under.words
+        parent_credential, under = given_under.parent, given_under.words
         # What the call is signed for comes from its own arguments first: a
         # call refused for them never runs, whatever the admin account set.
         if passed_through_args and from_arguments(self.target, self.resource, self.amount):
@@ -300,21 +300,21 @@ class CallSigner:
         for skipped in self._skip:
             named.pop(skipped, None)
         try:
-            fields = self._fields(named, {**(defaults or {}), **named}, parent)
+            fields = self._fields(named, {**(defaults or {}), **named}, parent_credential)
             target, resource, extra = fields
             # Whatever the signer would refuse in them refuses the call here.
             check_signable(intent_of(name, target, resource, extra=extra))
         except Exception as e:  # noqa: BLE001 - arguments that cannot be signed refuse the call
-            hint = "" if self.resource is not None else _resource_hint(parent, named)
+            hint = "" if self.resource is not None else _resource_hint(parent_credential, named)
             refuse_call(name, f"it cannot be signed{under} ({e}){hint}", e)
         signer, _ = find_signer(name, self.signer, under=given_under)
         if signer is None:  # a person let calls that cannot be signed run unsigned
             return None
         try:
-            credential = self._sign(name, fields, signer, parent)
+            credential = self._sign(name, fields, signer, parent_credential)
         except Exception as e:  # noqa: BLE001 - any signing failure refuses the call
-            hint = "" if self.resource is not None else _resource_hint(parent, named)
-            cannot_sign(name, f"it cannot be signed{under} ({e}){hint}", parent, e)
+            hint = "" if self.resource is not None else _resource_hint(parent_credential, named)
+            cannot_sign(name, f"it cannot be signed{under} ({e}){hint}", parent_credential, e)
             return None
         if self.on_signed is not None:
             try:
@@ -333,7 +333,7 @@ class CallSigner:
         self,
         named: Dict[str, Any],
         filled: Dict[str, Any],
-        parent: Optional[ParentCredential],
+        parent_credential: Optional[ParentCredential],
     ) -> Tuple[str, str, Dict[str, Any]]:
         """What one call is signed for, from its arguments: its target, its
         resource, and the other fields of its intent.
@@ -345,12 +345,12 @@ class CallSigner:
         """
         target = (
             _intent_field(self.target, filled)
-            or _parent_intent(parent).get("target")
+            or _parent_intent(parent_credential).get("target")
             or self._target_by_default(named)
         )
         resource = _intent_field(self.resource, filled) or self._resource_by_default(named)
         extra: Dict[str, Any] = {}
-        spend = call_amount(self.amount, filled, parent)
+        spend = call_amount(self.amount, filled, parent_credential)
         if spend is not None:
             extra["amount"] = spend
         return target, resource, extra
@@ -360,7 +360,7 @@ class CallSigner:
         name: str,
         fields: Tuple[str, str, Dict[str, Any]],
         signer: Signer,
-        parent: Optional[ParentCredential],
+        parent_credential: Optional[ParentCredential],
     ) -> Dict[str, Any]:
         """The credential for one call, for ``fields`` (see :meth:`_fields`)."""
         target, resource, extra = fields
@@ -369,7 +369,7 @@ class CallSigner:
             target=target,
             resource=resource,
             signer=signer,
-            parent=parent,
+            parent_credential=parent_credential,
             valid_seconds=self.valid_seconds,
             extra=extra or None,
             post_quantum=self.post_quantum,

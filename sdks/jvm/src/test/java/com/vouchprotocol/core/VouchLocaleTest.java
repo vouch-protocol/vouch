@@ -24,18 +24,18 @@ class VouchLocaleTest {
         Locale before = Locale.getDefault();
         try {
             Locale.setDefault(Locale.forLanguageTag(region));
-            assertEquals("2026-12-04T13:05:09Z", VouchAgent.iso(Instant.ofEpochSecond(1796389509L)));
+            assertEquals("2026-12-04T13:05:09Z", AgentIdentity.iso(Instant.ofEpochSecond(1796389509L)));
             assertEquals("\"\\u0001\\u001f\\n\"", VouchCredentials.str("\u0001\u001f\n"));
 
-            VouchAgent root = VouchAgent.create("root.example");
-            VouchAgent device = VouchAgent.create(null);
+            AgentIdentity root = AgentIdentity.create("root.example");
+            AgentIdentity device = AgentIdentity.create(null);
             String signed = root.sign("read", "files", "https://files/x\u0001", 60);
             VouchCredentials.Credential view = new VouchCredentials.Credential(signed);
             long now = Instant.now().getEpochSecond();
             assertTrue(Math.abs(Instant.parse(view.validFrom()).getEpochSecond() - now) < 60, view.validFrom());
             assertTrue(Math.abs(Instant.parse(view.validUntil()).getEpochSecond() - 60 - now) < 60, view.validUntil());
             assertEquals("https://files/x\u0001", view.resource());
-            assertTrue(VouchAgent.verifyWith(signed, root.publicKeyB64()));
+            assertTrue(AgentIdentity.verifyWith(signed, root.publicKeyB64()));
             device.trust(root.did(), root.publicKeyB64());
             assertTrue(device.verify(signed));
             assertFalse(device.verify(root.sign("read", "files", "https://files/x", -120)));

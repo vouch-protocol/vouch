@@ -39,7 +39,7 @@ class Bank:
         if not is_valid or passport is None:
             return False, "credential failed signature or validity check"
 
-        issuer = getattr(passport, "iss", None) or getattr(passport, "sub", None)
+        issuer = getattr(passport, "issuer", None) or getattr(passport, "sub", None)
         if issuer != self.trusted_did:
             return False, f"issuer {issuer} is not our trusted agent"
 

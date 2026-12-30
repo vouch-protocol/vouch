@@ -95,10 +95,9 @@ public static class Vouch
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_did_webvh_log([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_credential_request([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string requestJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_presented_chain_problem([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialsJson, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_verify_delegated_chain([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialsJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string trustedRootsJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string optionsJson, out IntPtr err);
+    [DllImport(Lib)] private static extern IntPtr vouch_verify_delegated_chain([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialsJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string trustedRootJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string optionsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_fleet_revocation_candidates([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string credentialsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_keys([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string cred, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string edPubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? mldsaPubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? slhdsaPubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string nowIso, long skew, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string rootsJson, int requirePq, out IntPtr err);
-    [DllImport(Lib)] private static extern IntPtr vouch_verify_with_roots([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string cred, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string pubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string nowIso, long skew, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string rootsJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_verify_with_root_keys([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string cred, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string pubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string nowIso, long skew, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string rootKeysJson, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_check_credential_status([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string cred, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string listsJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? issuerPubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? issuerMldsaPubB64, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string nowIso, long skew, out IntPtr err);
     [DllImport(Lib)] private static extern IntPtr vouch_build_delegation_link([MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string issuer, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string subject, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string intentJson, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? validFrom, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? validUntil, [MarshalAs(UnmanagedType.CustomMarshaler, MarshalTypeRef = typeof(NativeText))] string? parentProofValue, out IntPtr err);
@@ -162,12 +161,8 @@ public static class Vouch
     public static string GenerateEd25519()
         => Take(vouch_generate_ed25519(out var err), err);
 
-    /// <summary>Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced. Every Vouch Protocol SDK that has this call names it attachProof. <see cref="Sign"/> is the earlier name for the same call.</summary>
+    /// <summary>Add one signature (Ed25519, the eddsa-jcs-2022 cryptosuite) to a finished credential, and return the credential with that proof on it. A proof that was already there is replaced.</summary>
     public static string AttachProof(string credentialJson, string seedB64, string verificationMethod, string created)
-        => Sign(credentialJson, seedB64, verificationMethod, created);
-
-    /// <summary>Sign a finished credential with one signature (Ed25519, the eddsa-jcs-2022 cryptosuite), returning the credential with a proof attached. <see cref="AttachProof"/> is the same call under the name every SDK shares.</summary>
-    public static string Sign(string credentialJson, string seedB64, string verificationMethod, string created)
         => Take(vouch_sign(credentialJson, seedB64, verificationMethod, created, out var err), err);
 
     /// <summary>Build a detached eddsa-jcs-2022 proof object (JSON).</summary>
@@ -178,7 +173,7 @@ public static class Vouch
     public static bool VerifyProof(string credentialJson, string publicB64)
         => AsBool(Take(vouch_verify_proof(credentialJson, publicB64, out var err), err));
 
-    /// <summary>Verify proof, validity window and delegation chain, as JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential carrying a delegation chain needs VerifyWithRoots. credentialStatus is not checked here (call CheckCredentialStatus), and replay protection is the caller's (see ReplayKey).</summary>
+    /// <summary>Verify proof, validity window and delegation chain, as JSON {proofValid, timeValid, chainValid, valid, chainReason}. A credential carrying a delegation chain needs VerifyWithKeys with a trusted root. credentialStatus is not checked here (call CheckCredentialStatus), and replay protection is the caller's (see ReplayKey).</summary>
     public static string Verify(string credentialJson, string publicB64, string nowIso, long clockSkewSeconds = 30)
         => Take(vouch_verify(credentialJson, publicB64, nowIso, clockSkewSeconds, out var err), err);
 
@@ -226,7 +221,7 @@ public static class Vouch
     public static string VerifyWithDidWebvhLog(string requestJson)
         => Take(vouch_verify_with_did_webvh_log(requestJson, out var err), err);
 
-    /// <summary>Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {"credential", "publicKey" (base64 Ed25519), "mldsa44PublicKey" (optional; giving it requires the post-quantum proof), "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds", "grantLogErrors"}. Throws VouchException on a malformed request.</summary>
+    /// <summary>Verify a credential with the issuer's keys you hold, as one JSON request that keeps a delegation chain's grant keys apart from its trusted roots: {"credential", "publicKey" (base64 Ed25519), "mldsa44PublicKey" (optional; giving it requires the post-quantum proof), "now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum", "grantKeys" (DID to base64 key: resolves a grant signature, never makes a trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a did:webvh grant issuer's did.jsonl, which you fetched), "grantSeenVersionIds", "limits", "logNow"}. Returns JSON {"proofValid", "timeValid", "chainValid", "valid", "chainReason", "grantVersionIds", "grantLogErrors"}. Throws VouchException on a malformed request.</summary>
     public static string VerifyCredentialRequest(string requestJson)
         => Take(vouch_verify_credential_request(requestJson, out var err), err);
 
@@ -234,9 +229,9 @@ public static class Vouch
     public static string PresentedChainProblem(IReadOnlyList<string> credentials)
         => Take(vouch_presented_chain_problem(JsonSerializer.Serialize(credentials), out var err), err);
 
-    /// <summary>The fleet verifier (credentials presented one by one, root first): trustedRoots maps each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. VouchFleet.VerifyDelegatedChain is the idiomatic entry point.</summary>
-    public static string VerifyDelegatedChain(IReadOnlyList<string> credentials, IReadOnlyDictionary<string, string> trustedRoots, string optionsJson)
-        => Take(vouch_verify_delegated_chain(JsonSerializer.Serialize(credentials), JsonSerializer.Serialize(trustedRoots), optionsJson, out var err), err);
+    /// <summary>The fleet verifier (credentials presented one by one, root first): trustedRoot maps each root DID to its base64 Ed25519 key, and optionsJson is {"nowIso", "clockSkewSeconds", "revoked", "requireAction", "requireTarget", "requireResource", "checkStatus", "statusLists"} (nowIso required). Returns JSON {ok, reason, leaf, rootDid}. VouchFleet.VerifyDelegatedChain is the idiomatic entry point.</summary>
+    public static string VerifyDelegatedChain(IReadOnlyList<string> credentials, IReadOnlyDictionary<string, string> trustedRoot, string optionsJson)
+        => Take(vouch_verify_delegated_chain(JsonSerializer.Serialize(credentials), JsonSerializer.Serialize(trustedRoot), optionsJson, out var err), err);
 
     /// <summary>Every identifier the fleet revocation check asks about (each credential's issuer and id, then each delegatee).</summary>
     public static IReadOnlyList<string> FleetRevocationCandidates(IReadOnlyList<string> credentials)
@@ -257,10 +252,7 @@ public static class Vouch
     /// <see cref="VerifyCredentialRequest"/> with <c>grantKeys</c>. Status is
     /// not checked here (see <see cref="CheckCredentialStatus"/>) and used
     /// credentials are not remembered (see <see cref="ReplayKey"/>). Returns
-    /// JSON {proofValid, timeValid, chainValid, valid, chainReason}. The
-    /// positional <c>VerifyWithKeys</c>, <see cref="VerifyWithRoots"/> and
-    /// <see cref="VerifyWithRootKeys"/> are the earlier forms of this call and
-    /// give the same answer.
+    /// JSON {proofValid, timeValid, chainValid, valid, chainReason}.
     /// </summary>
     public static string VerifyWithKeys(string credentialJson, VerifyOptions options)
     {
@@ -269,34 +261,22 @@ public static class Vouch
         {
             throw new ArgumentException("PublicKeyB64 is required: give the issuer's Ed25519 public key", nameof(options));
         }
-        string now = options.Now ?? VouchAgent.Iso(DateTimeOffset.UtcNow);
+        string now = options.Now ?? AgentIdentity.Iso(DateTimeOffset.UtcNow);
         TrustedRoot root = options.TrustedRoot ?? default;
         if (root.HasKeys)
         {
             if (options.Mldsa44PublicKeyB64 is not null || options.Slhdsa128PublicKeyB64 is not null || options.RequirePostQuantum)
             {
                 throw new ArgumentException(
-                    "a trusted root given as a map of keys cannot be used with Mldsa44PublicKeyB64, Slhdsa128PublicKeyB64 or RequirePostQuantum: use VerifyCredentialRequest, with the roots in trustedRoots and their keys in grantKeys",
+                    "a trusted root given as a map of keys cannot be used with Mldsa44PublicKeyB64, Slhdsa128PublicKeyB64 or RequirePostQuantum: use VerifyCredentialRequest, with the roots in trustedRoot and their keys in grantKeys",
                     nameof(options));
             }
-            return VerifyWithRootKeys(credentialJson, options.PublicKeyB64, now, root.Keys, options.ClockSkewSeconds);
+            return Take(vouch_verify_with_root_keys(credentialJson, options.PublicKeyB64, now, options.ClockSkewSeconds, JsonSerializer.Serialize(root.Keys), out var keysErr), keysErr);
         }
-        return VerifyWithKeys(credentialJson, options.PublicKeyB64, options.Mldsa44PublicKeyB64, now,
-            JsonSerializer.Serialize(root.Dids), options.RequirePostQuantum, options.ClockSkewSeconds,
-            options.Slhdsa128PublicKeyB64);
+        return Take(vouch_verify_with_keys(credentialJson, options.PublicKeyB64, options.Mldsa44PublicKeyB64,
+            options.Slhdsa128PublicKeyB64, now, options.ClockSkewSeconds, JsonSerializer.Serialize(root.Dids),
+            options.RequirePostQuantum ? 1 : 0, out var err), err);
     }
-
-    /// <summary>The earlier, positional form of <see cref="VerifyWithKeys(string, VerifyOptions)"/>. It verifies one Ed25519 signature (eddsa-jcs-2022) or a proof set: Ed25519 with ML-DSA-44, SLH-DSA, or both. Pass the ML-DSA-44 key and the SLH-DSA-SHA2-128s key (slhdsaPublicB64) for the proofs the set carries; a supplied key means that suite's proof is required, and a set member with no key is refused. The earlier composite proof is refused. requirePostQuantum also requires a post-quantum proof of every grant. Status and replay are the caller's.</summary>
-    public static string VerifyWithKeys(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string nowIso, string rootsJson = "[]", bool requirePostQuantum = false, long clockSkewSeconds = 30, string? slhdsaPublicB64 = null)
-        => Take(vouch_verify_with_keys(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, nowIso, clockSkewSeconds, rootsJson, requirePostQuantum ? 1 : 0, out var err), err);
-
-    /// <summary>Verify with the trusted starting points (root DIDs) a delegation chain must begin from. rootsJson is a JSON array, for example ["did:web:yourcompany.com"].</summary>
-    public static string VerifyWithRoots(string credentialJson, string publicB64, string nowIso, string rootsJson, long clockSkewSeconds = 30)
-        => Take(vouch_verify_with_roots(credentialJson, publicB64, nowIso, clockSkewSeconds, rootsJson, out var err), err);
-
-    /// <summary>VerifyWithRoots the way a fleet verifier checks each presented credential: rootKeys is the fleet's trusted roots, root DID to base64 Ed25519 key. Its DIDs are the trusted starting points an embedded delegation chain must begin from, and its keys resolve chain grants whose issuer is not a did:key. Every key here also makes its DID a trusted root: for grant issuers that are not trusted roots, use VerifyCredentialRequest ("grantKeys"). Returns JSON {proofValid, timeValid, chainValid, valid, chainReason}.</summary>
-    public static string VerifyWithRootKeys(string credentialJson, string publicB64, string nowIso, IReadOnlyDictionary<string, string> rootKeys, long clockSkewSeconds = 30)
-        => Take(vouch_verify_with_root_keys(credentialJson, publicB64, nowIso, clockSkewSeconds, JsonSerializer.Serialize(rootKeys), out var err), err);
 
     /// <summary>Verify a dual proof (Ed25519 + ML-DSA-44).</summary>
     public static bool VerifyDual(string credentialJson, string ed25519PublicB64, string mldsaPublicB64)
@@ -306,12 +286,8 @@ public static class Vouch
     public static bool VerifyProofSet(string credentialJson, string ed25519PublicB64, string? mldsaPublicB64, string? slhdsaPublicB64)
         => AsBool(Take(vouch_verify_proof_set(credentialJson, ed25519PublicB64, mldsaPublicB64, slhdsaPublicB64, out var err), err));
 
-    /// <summary>Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). It is named like <see cref="GenerateEd25519"/> and <see cref="GenerateMldsa44"/>. <see cref="Slhdsa128Generate"/> is the earlier name for the same call.</summary>
+    /// <summary>Make an SLH-DSA key pair (SLH-DSA-SHA2-128s, FIPS 205), the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). It is named like <see cref="GenerateEd25519"/> and <see cref="GenerateMldsa44"/>.</summary>
     public static string GenerateSlhdsa128()
-        => Slhdsa128Generate();
-
-    /// <summary>Generate an SLH-DSA-SHA2-128s (FIPS 205) key pair, the signature of the slhdsa128-jcs-2024 cryptosuite. Returns JSON {"publicKey", "secretKey"} (base64: 32 and 64 bytes) and "publicKeyMultibase" (the Multikey: "u" plus base64url). <see cref="GenerateSlhdsa128"/> is the same call under the name every SDK shares.</summary>
-    public static string Slhdsa128Generate()
         => Take(vouch_slhdsa128_generate("{}", out var err), err);
 
     /// <summary>The public key of a saved SLH-DSA-SHA2-128s secret key (base64, 64 bytes): JSON {"publicKey", "publicKeyMultibase"}. A secret key that does not hold its own public key is refused.</summary>
@@ -418,7 +394,7 @@ public static class Vouch
 
     /// <summary>Decide whether to accept a credential, with everything the caller fetched in one
     /// JSON request ({"credential", "now", "clockSkewSeconds", "trustedKeys", "resolvedKeys",
-    /// "documents", "trustedRoots", "checkStatus", "statusLists", ...}). Returns JSON {"valid",
+    /// "documents", "trustedRoot", "checkStatus", "statusLists", ...}). Returns JSON {"valid",
     /// "reason", "passport", "replay"}.</summary>
     public static string VerifyDecision(string requestJson)
         => Take(vouch_verify_decision(requestJson, out var err), err);

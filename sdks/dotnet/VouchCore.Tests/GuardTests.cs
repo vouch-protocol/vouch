@@ -40,7 +40,7 @@ internal sealed class FakeCore
         return asked["fn"]!.GetValue<string>() switch { "start" => Start, "toolCall" => ToolCall, _ => _step(asked) };
     }
 
-    internal const string Yes = """{"allowed":true,"reason":null,"issuer":"did:web:a.example","ruleId":"r","tier":"routine","log":"ALLOW  a","passport":{"iss":"did:web:a.example"}}""";
+    internal const string Yes = """{"allowed":true,"reason":null,"issuer":"did:web:a.example","ruleId":"r","tier":"routine","log":"ALLOW  a","passport":{"issuer":"did:web:a.example"}}""";
 
     internal static string No(string reason) => $$"""{"allowed":false,"reason":"{{reason}}","detail":null,"help":"do this","log":"DENY   a"}""";
 
@@ -106,7 +106,7 @@ public class GuardTests
         Assert.True(yes.Allowed);
         Assert.Null(yes.Reason);
         Assert.Equal("r", yes.RuleId);
-        Assert.Equal("did:web:a.example", yes.Passport.GetProperty("iss").GetString());
+        Assert.Equal("did:web:a.example", yes.Passport.GetProperty("issuer").GetString());
         Assert.Equal("k", Assert.Single(store.Marked).Key);
         Assert.Equal(DateTimeOffset.FromUnixTimeSeconds(4102444800), store.Marked[0].ExpiresAt);
 

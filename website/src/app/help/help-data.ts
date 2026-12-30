@@ -73,13 +73,13 @@ Not ready to write code yet? Two shortcuts:
 
 ## Step 1 - Sign and verify locally
 
-Start on your own machine. No domain, no hosting, no internet. Everything runs inside your Python process. An \`Agent\` holds an identity and signs with it, so one object does both:
+Start on your own machine. No domain, no hosting, no internet. Everything runs inside your Python process. An \`AgentIdentity\` holds an identity and signs with it, so one object does both:
 
 \`\`\`python
-from vouch import Agent
+from vouch import AgentIdentity
 
 # A new identity (a did:key), kept in memory only. Nothing is published anywhere.
-agent = Agent(persist=False)
+agent = AgentIdentity(persist=False)
 
 # sign takes the intent directly (action, target, resource required).
 signed = agent.sign(
@@ -105,7 +105,7 @@ A verifier accepts a credential that is valid for 12 hours or less only once, so
 
 Protecting an MCP server? [The first lesson](https://github.com/vouch-protocol/vouch/blob/main/docs/lessons/first-protected-mcp-server.md) builds one in about ten minutes, from install to a helper agent with a smaller permission.
 
-For post-quantum signing, call \`agent.signer.sign_post_quantum(...)\` instead of \`sign\` (new in 4.5.0; on 4.4.1 use \`sign_hybrid\`, which still works). The \`pqcrypto\` library it needs already ships with \`vouch-protocol\`. It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. So the verifier also needs the ML-DSA-44 key. For a local check, pass it next to the Ed25519 key:
+For post-quantum signing, call \`agent.signer.sign_post_quantum(...)\` instead of \`sign\`. The \`pqcrypto\` library it needs already ships with \`vouch-protocol\`. It makes an Ed25519 proof and an ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. So the verifier also needs the ML-DSA-44 key. For a local check, pass it next to the Ed25519 key:
 
 \`\`\`python
 from vouch.verifier import Verifier
@@ -124,7 +124,7 @@ ok, passport = Verifier.verify(
 
 In production, a did:web DID lists the ML-DSA-44 key in its DID Document, and the verifier finds it there. \`vouch did-document --post-quantum\` writes that version.
 
-A saved \`Agent\` signs post-quantum with the key its identity holds, so it is the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\`. A new \`Agent\` holds one from the start, and \`agent.add_post_quantum_key()\` gives an older identity one.
+A saved \`AgentIdentity\` signs post-quantum with the key its identity holds, so it is the same key on every run: \`agent.sign_post_quantum(action=..., target=..., resource=...)\`. A new \`AgentIdentity\` holds one from the start, and \`agent.add_post_quantum_key()\` gives an older identity one.
 
 ## Step 2 - When you are ready to publish
 
@@ -204,11 +204,10 @@ Where each one lives in code:
 - guard adapters under \`vouch.guard\`
 - frameworks under \`vouch.integrations\`
 
-(new in 4.5.0: \`AgentIdentity\`; on 4.4.1 use \`Agent\`)
 
 \`import vouch\` loads none of them, so it stays small and fast. You can import the names most programs need straight from \`vouch\`: \`AgentIdentity\`, \`Signer\`, \`Verifier\`, \`sign\`, \`verify\`, \`sign_tools\`, \`delegate\`, \`grant_chain\`, \`Guard\`, \`Call\`, \`Decision\`, \`Policy\`, \`load_policy\`, \`StatusList\`, \`RevocationRegistry\`, \`HeartbeatSession\`, \`AuditTrail\` and a few more. Import anything else from its module, for example \`from vouch.crypto import jcs\`.
 
-\`AgentIdentity\` holds an identity and signs with it. \`Agent\` is the same class under its older name, so code that uses \`Agent\` keeps working. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`. (\`AgentIdentity\` is new in 4.5.0; on 4.4.1 use \`Agent\`. In TypeScript it is new in the next release; on 5.4.1 use \`Agent\`.)
+\`AgentIdentity\` holds an identity and signs with it. In TypeScript, import \`AgentIdentity\` from \`@vouch-protocol-official/sdk\`.
 
 To call a tool on a guarded MCP server (such as one for your files or GitHub), use \`agent.call\` in Python and TypeScript, \`Call\` in Go, \`call\` in Rust, C++, Java and Swift, and \`CallAsync\` in .NET. To sign your own functions, use \`sign_tools\` (\`signTools\` or \`SignTools\`). For https, Rust (and Swift on Linux) needs a TLS function from you.
 
@@ -290,7 +289,7 @@ async function main() {
   // Pass the public key for this local check. In production the verifier
   // finds the key in the issuer's DID document instead.
   const result = await Verifier.verify(signed, identity.publicKeyJwk);
-  console.log('valid:', result.isValid, 'error:', result.error);
+  console.log('valid:', result.valid, 'reason:', result.reason);
 }
 
 main().catch(console.error);
@@ -337,7 +336,7 @@ In the browser, keys are stored in IndexedDB, the browser's own database, in pla
 
 ## Trusted roots and live passes
 
-Trusted roots are the identities you trust directly. When you pass \`trustedRoot\` (new in the next release; on 5.4.1 use \`trustedRoots\`), a credential from anyone else needs a delegation chain that leads back to one of them. Without a chain, it's refused with \`delegation_chain_required\`. A host that applies its own chain rule can pass \`chainRequiredOutsideRoots: false\`.
+Trusted roots are the identities you trust directly. When you pass \`trustedRoot\`, a credential from anyone else needs a delegation chain that leads back to one of them. Without a chain, it's refused with \`delegation_chain_required\`. A host that applies its own chain rule can pass \`chainRequiredOutsideRoots: false\`.
 
 A LivePass is a signed note from a heartbeat vitals service saying an agent's session is still live. To check one:
 
@@ -524,7 +523,7 @@ let ok = try Vouch.verifyProof(signedCredentialJson, publicKey: publicKey)
 let result = try Vouch.verify(signedCredentialJson, publicKey: publicKey, now: "2026-04-26T10:02:00Z")
 \`\`\`
 
-\`Vouch.generateEd25519()\` returns a key pair, and \`Vouch.sign(...)\` adds one signature (Ed25519). From 4.5.0 it is also called \`Vouch.attachProof(...)\`. VouchCore is a thin layer over the Rust core, so a credential checked on iOS sees exactly the same bytes as every other SDK.
+\`Vouch.generateEd25519()\` returns a key pair, and \`Vouch.attachProof(...)\` adds one signature (Ed25519). In 4.4.x it is called \`Vouch.sign(...)\`. VouchCore is a thin layer over the Rust core, so a credential checked on iOS sees exactly the same bytes as every other SDK.
 
 ## Java and Kotlin {#quickstart-jvm}
 
@@ -558,7 +557,7 @@ import com.vouchprotocol.core.Vouch;
 
 String canon = Vouch.canonicalize("{\\"b\\":1,\\"a\\":2}");   // {"a":2,"b":1}
 String kp = Vouch.generateEd25519();                       // {seed_b64, public_b64, multikey, did_key}
-String signed = Vouch.sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature; attachProof from 4.5.0
+String signed = Vouch.attachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature
 boolean ok = Vouch.verifyProof(signed, publicB64);
 \`\`\`
 
@@ -583,13 +582,13 @@ using VouchProtocol.Core;
 
 string canon = Vouch.Canonicalize("{\\"b\\":1,\\"a\\":2}");   // {"a":2,"b":1}
 string kp = Vouch.GenerateEd25519();
-string signed = Vouch.Sign(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature; AttachProof from 4.5.0
+string signed = Vouch.AttachProof(credentialJson, seedB64, didKey + "#key-1", "2026-04-26T10:00:00Z");   // one signature
 bool ok = Vouch.VerifyProof(signed, publicB64);
 \`\`\`
 
 On an error, the wrapper throws a \`VouchException\` and frees the native memory for you. Its \`Help\` says what to do next, and its \`Code\` has [one fixed word](/help/#refusal-codes) when a chain of grants is the problem. .NET checks exactly the same bytes as every other SDK.
 
-\`VouchAgent.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`AgentIdentity::trust\` in C++ (new in 4.5.0; on 4.4.1 use \`Agent::trust\`) (\`vouch::AgentIdentity\` is the same class as \`vouch::Agent\`).
+\`AgentIdentity.Verify\` makes its decision on the Rust core. It accepts the agent's own credentials, and those of issuers it trusts. Name a trusted issuer with \`agent.Trust(did, publicKey)\`. The same call is \`trust\` on the JVM, \`trust(did:publicKey:)\` in Swift and \`AgentIdentity::trust\` in C++.
 
 Two more rules: a did:key is accepted only after you've named it there, and a short-lived credential is accepted only once.
 
@@ -597,7 +596,7 @@ A credential can name a status list, the signed file where its issuer cancels cr
 
 A grant the credential comes with can name its own status list. Hand that one over too; a refusal over it starts with \`delegation_\`.
 
-\`VouchAgent.Load\` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. Any other DID is not compared with the key.
+\`AgentIdentity.Load\` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. Any other DID is not compared with the key.
 
 ## C and C++ {#quickstart-c}
 
@@ -662,7 +661,7 @@ await init(); // fetches the .wasm next to the module
 
 core.canonicalize('{"b":1,"a":2}');   // {"a":2,"b":1}
 const kp = JSON.parse(core.generateEd25519());
-const signed = core.sign(JSON.stringify(myCredential), kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
+const signed = core.attachProof(JSON.stringify(myCredential), kp.seed_b64, kp.did_key + '#key-1', '2026-04-26T10:00:00Z');
 const ok = core.verifyProof(signed, kp.public_b64);   // true
 \`\`\`
 
@@ -720,53 +719,41 @@ Some parts stay in the full build and return an error on a board: random numbers
         id: 'shared-names',
         title: 'One name in every language',
         summary:
-          'The names every SDK shares, the earlier names that keep working, and which signatures each signing call makes.',
+          'The name of each thing in every SDK, and which signatures each signing call makes.',
         body: `
 Every Vouch Protocol SDK now uses one name for one thing. If you know the name in Python, you can find it in TypeScript, Go, C++, .NET, Java and Swift. Each language spells it its own way (\`trusted_root\` in Python, \`trustedRoot\` in TypeScript), but it is the same word.
 
-The earlier names keep working. They give the same answer as the new ones, for a good credential and for a bad one. Nothing about the credentials changes: the same bytes, the same checks, the same reasons. You can move to the new names whenever it suits you.
+## Trusted roots {#shared-names-rules}
 
-The new names come with the next release of each SDK.
+An empty list trusts nobody. \`trusted_root=[]\` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
 
-## Three rules for every pair {#shared-names-rules}
+The identity chain check (\`verify_identity_chain\`) takes both: \`trusted_root\` is the one root you trust, and \`pinned_keys\` is a map of keys you already hold. They are two different things, so you can give both.
 
-- **Old and new give the same answer.** A call with the earlier name and a call with the new name accept and refuse the same credentials.
-- **Give one of them, not both.** A call that gets both names is refused before anything is checked: a \`TypeError\` in Python and TypeScript. In Go, \`VerifyWith\` returns an error, and the fleet check and the identity chain check answer with OK false and the message as the reason. The message says which two names it got, for example "name the trusted root once, as trusted_root or trusted_roots, not both". In C++, .NET, Java and Swift the two names sit on different calls, so you cannot give both. One small case: \`hybrid\` set to false counts as left out, in Python and TypeScript, so \`post_quantum=True, hybrid=False\` is fine.
-- **An empty list trusts nobody.** \`trusted_root=[]\` names no trusted root, so a credential with a chain of grants is refused. With no trusted root at all, such a credential is refused too.
-
-One place takes two names on purpose: the identity chain check (\`verify_identity_chain\`). There \`trusted_root\` is the one root you trust, and \`pinned_keys\` is a map of keys you already hold. They are two different things, so you can give both.
-
-## The shared names {#shared-names-table}
-
-"was" gives the earlier name, which still works.
-
-The new names in this table are new in 4.5.0 (TypeScript: the next release). On 4.4.1 (SDK 5.4.1) use the name after "was". For \`vouch.CredentialPassport\`, import it from \`vouch.verifier\`.
+## The names {#shared-names-table}
 
 | What it is | Python | TypeScript | Go | C++, .NET, Java, Swift |
 |---|---|---|---|---|
-| Who may start a chain of grants, in verify | \`trusted_root\` (was \`trusted_roots\`) | \`trustedRoot\` (was \`trustedRoots\`) | \`WithTrustedRoot\` (was \`WithTrustedRoots\`) | the \`trustedRoot\` option of \`verifyWithKeys\` (C++ \`trusted_root\`, .NET \`TrustedRoot\`; Swift was \`trustedRoots\`) |
-| Who may issue the first credential, in the fleet check | \`trusted_root\` (was \`trusted_roots\`) | \`trustedRoot\` (was \`trustedRoots\`) | \`TrustedRoot\` (was \`TrustedRoots\`) | .NET \`VerifyDelegatedChainOptions.TrustedRoot\`, Swift \`trustedRoot:\` (was \`trustedRoots:\`); Java and C++ pass it by position |
-| Keys you already hold, in the identity chain check | \`pinned_keys\` (was \`trusted_roots\`) | \`pinnedKeys\` (was \`trustedRoots\`) | \`PinnedKeys\` (was \`TrustedRoots\`) | none |
-| Build a credential that says who an agent is | \`build_agent_identity_credential\` (was \`build_agent_identity\`) | \`buildAgentIdentityCredential\` (was \`buildAgentIdentity\`) | \`BuildAgentIdentityCredential\` (was \`BuildAgentIdentity\`) | none; the Rust core has \`build_agent_identity_credential\` |
+| Who may start a chain of grants, in verify | \`trusted_root\` | \`trustedRoot\` | \`WithTrustedRoot\` | the \`trustedRoot\` option of \`verifyWithKeys\` (C++ \`trusted_root\`, .NET \`TrustedRoot\`) |
+| Who may issue the first credential, in the fleet check | \`trusted_root\` | \`trustedRoot\` | \`TrustedRoot\` | .NET \`VerifyDelegatedChainOptions.TrustedRoot\`, Swift \`trustedRoot:\`; Java and C++ pass it by position |
+| Keys you already hold, in the identity chain check | \`pinned_keys\` | \`pinnedKeys\` | \`PinnedKeys\` | none |
+| Build a credential that says who an agent is | \`build_agent_identity_credential\` | \`buildAgentIdentityCredential\` | \`BuildAgentIdentityCredential\` | none; the Rust core has \`build_agent_identity_credential\` |
 | What verify tells you about an accepted credential | \`vouch.CredentialPassport\` (new at the top level) | \`CredentialPassport\` | \`CredentialPassport\` | none |
-| Sign an intent with post-quantum signatures too | \`sign_post_quantum\` (was \`sign_hybrid\`) | \`signPostQuantum\` (was \`signHybrid\`) | \`SignPostQuantum\` (was \`SignHybrid\`) | none |
-| Add those signatures to a finished credential | \`attach_proof_set\` (was \`attach_hybrid_proof\`) | \`attachProofSet\` (was \`attachProofHybrid\`) | \`AttachProofSet\` | none |
-| Which post-quantum signatures to make | \`post_quantum_suites\` (was \`suites\`) | \`postQuantumSuites\` | \`PostQuantumSuites\` | none |
-| Ask a helper for post-quantum signatures | \`post_quantum\` (was \`hybrid\` on the sidecar client, \`sign_agent_card\`, \`sign_model\` and \`sign_safetensors\`) | \`postQuantum\` (was \`hybrid\` on the sidecar client) | none | none |
-| Verify with keys you hold | \`verify\` with \`public_key=\` | \`verify\` with a key | \`VerifyWith\` with \`WithPublicKey\` | \`verifyWithKeys(credential, options)\` (C++ \`verify_with_keys\`, .NET \`VerifyWithKeys\`); the earlier forms take their inputs in order: \`VerifyWithKeys\`, \`VerifyWithRoots\`, \`VerifyWithRootKeys\` |
-| The grant you sign under | \`parent_credential\` (was \`parent\`) | \`parentCredential\` (was \`parent\` in the AI SDK helper) | none | none |
-| Memory of used credentials | \`MemoryReplayStore\`, \`RedisReplayStore\`, \`ReplayStore\`, \`ReplayStoreError\`, \`ReplayStoreFullError\` (were \`MemoryNonceTracker\`, \`RedisNonceTracker\`, \`NonceTrackerInterface\`, \`NonceStoreError\`, \`NonceStoreFullError\`) | \`MemoryReplayStore\`, \`ReplayStore\`, \`ReplayStoreError\` | \`MemoryReplayStore\`, \`ReplayStore\` | none |
-| The answer of verify | \`valid\`, \`reason\` | \`valid\`, \`reason\` (were \`isValid\`, \`error\`); the type \`VerifyOutcome\` (was \`CredentialVerificationResult\`) | \`Valid\`, \`Reason\` | none |
-| How long to wait for the sidecar | \`timeout_seconds\` (was \`timeout\`, also in seconds) | \`timeoutSeconds\` (was \`timeout\`, in milliseconds) | none | none |
-| Make an SLH-DSA key pair | \`generate_slhdsa128_keypair\` | \`generateSLHDSA128KeyPair\` | \`GenerateSLHDSA128KeyPair\` | \`generateSlhdsa128\` (C++ \`generate_slhdsa128\`, .NET \`GenerateSlhdsa128\`; was \`slhdsa128Generate\`) |
-| Add one signature to a finished credential | \`build_proof\` returns the proof | \`attachProof\` | \`AttachProof\` | \`attachProof\` (C++ \`attach_proof\`, .NET \`AttachProof\`; was \`Vouch.sign\`) |
-| Options of a proof set | none | \`BuildProofSetOptions\` | \`BuildProofSetOptions\` (was \`BuildDualProofOptions\`) | none |
-| Error from the core | none | none | none | Swift \`VouchError\` (was \`CoreError\`); C++ \`VouchError\` |
+| Sign an intent with post-quantum signatures too | \`sign_post_quantum\` | \`signPostQuantum\` | \`SignPostQuantum\` | none |
+| Add those signatures to a finished credential | \`attach_proof_set\` | \`attachProofSet\` | \`AttachProofSet\` | none |
+| Which post-quantum signatures to make | \`post_quantum_suites\` | \`postQuantumSuites\` | \`PostQuantumSuites\` | none |
+| Ask a helper for post-quantum signatures | \`post_quantum\` | \`postQuantum\` | none | none |
+| Verify with keys you hold | \`verify\` with \`public_key=\` | \`verify\` with a key | \`VerifyWith\` with \`WithPublicKey\` | \`verifyWithKeys(credential, options)\` (C++ \`verify_with_keys\`, .NET \`VerifyWithKeys\`) |
+| The grant you sign under | \`parent_credential\` | \`parentCredential\` | none | none |
+| Memory of used credentials | \`MemoryReplayStore\`, \`RedisReplayStore\`, \`ReplayStore\`, \`ReplayStoreError\`, \`ReplayStoreFullError\` | \`MemoryReplayStore\`, \`ReplayStore\`, \`ReplayStoreError\` | \`MemoryReplayStore\`, \`ReplayStore\` | none |
+| The answer of verify | \`valid\`, \`reason\` | \`valid\`, \`reason\`; the type \`VerifyOutcome\` | \`Valid\`, \`Reason\` | none |
+| How long to wait for the sidecar | \`timeout_seconds\` | \`timeoutSeconds\` | none | none |
+| Make an SLH-DSA key pair | \`generate_slhdsa128_keypair\` | \`generateSLHDSA128KeyPair\` | \`GenerateSLHDSA128KeyPair\` | \`generateSlhdsa128\` (C++ \`generate_slhdsa128\`, .NET \`GenerateSlhdsa128\`) |
+| Add one signature to a finished credential | \`build_proof\` returns the proof | \`attachProof\` | \`AttachProof\` | \`attachProof\` (C++ \`attach_proof\`, .NET \`AttachProof\`) |
+| Options of a proof set | none | \`BuildProofSetOptions\` | \`BuildProofSetOptions\` | none |
+| Error from the core | none | none | none | Swift \`VouchError\`; C++ \`VouchError\` |
 | Version of the TypeScript SDK | none | \`VERSION\` now says the package's own version | none | none |
 
-\`timeoutSeconds\` is seconds in both languages. The earlier \`timeout\` keeps its own unit, so code that uses it does not change.
-
-In TypeScript, \`valid\` and \`reason\` read \`isValid\` and \`error\`, and they are left out when a result is copied. A spread copy, a JSON round trip or \`structuredClone\` keeps \`isValid\` and \`error\` only. So accept a credential only when \`valid === true\` (or \`isValid === true\`). Anything else means refused, and that includes \`valid\` being missing on a copy.
+\`timeoutSeconds\` is seconds in both languages.
 
 In the fleet check, a trusted root named by its DID alone works only for a did:key, because a did:key carries its own key. Give any other root's key in the map, for example \`{"did:web:yourcompany.com": key}\`. You can name a root by its DID alone in Python, TypeScript, .NET and Swift. All four answer the same way: a did:web root with no key, a did:key whose key does not read back, or text that is not a DID at all, is refused with "a trusted root given without its key must be an Ed25519 did:key: give its key too, a fleet root is always a key you hold". A value that is not text, a list or a map, such as a number, raises a TypeError in Python and TypeScript. In both, a set of DIDs works the same as a list. In Go, Java and C++ the fleet check takes the map of keys only.
 
@@ -888,7 +875,7 @@ vouch keys convert --from-keystore did:key:z6Mk... --out my-key.json
 
 Files saved before this change, plain or with a passphrase, still open as they are.
 
-In Python, \`AgentIdentity()\` (new in 4.5.0; on 4.4.1 use \`Agent\`) makes an identity and saves it the same way. With no vault and no \`VOUCH_KEY_PASSPHRASE\`, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it with a passphrase. In TypeScript the vault is reached through the \`vouch-sidecar\` binary (\`npx vouch-sidecar-ts\` gets it).
+In Python, \`AgentIdentity()\` makes an identity and saves it the same way. With no vault and no \`VOUCH_KEY_PASSPHRASE\`, it keeps the identity in memory and says so. \`AgentIdentity(persist=False)\` keeps it in memory. \`agent.save()\` writes it to the same \`~/.vouch/keys\` folder, so the CLI and the sidecars find it. \`agent.save(password=...)\` locks it with a passphrase. In TypeScript the vault is reached through the \`vouch-sidecar\` binary (\`npx vouch-sidecar-ts\` gets it).
 
 For servers, use the cloud key helpers in \`vouch/keys/kms.py\`:
 
@@ -1128,7 +1115,7 @@ credential = signer.sign(
 
 # Until did.jsonl is online, hand the log to the verifier yourself.
 ok, passport = vouch.verify(credential, did_log_fetcher=lambda url: log)
-print(ok, passport.iss == did)           # True True
+print(ok, passport.issuer == did)           # True True
 \`\`\`
 
 \`create_log\` takes a key and a domain:
@@ -1161,7 +1148,7 @@ def read_local_log(url):
 
 credential = signer.sign(intent=intent)
 ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
-print(ok, passport.iss == did)
+print(ok, passport.issuer == did)
 
 # A credential can be used once, so a second check of the same one is refused.
 ok, passport = vouch.verify(credential, did_log_fetcher=read_local_log)
@@ -1461,7 +1448,6 @@ Go: the sidecar already includes what it needs (Cloudflare's circl library).
 
 Python:
 
-(new in 4.5.0: \`sign_post_quantum\`; on 4.4.1 use \`sign_hybrid\`)
 
 \`\`\`python
 import vouch
@@ -1508,9 +1494,9 @@ const result = await verify(signed, keys.publicKeyJwk, {
 });
 \`\`\`
 
-\`sign_post_quantum\` and \`signPostQuantum\` always make the Ed25519 proof and the ML-DSA-44 proof, and add an SLH-DSA proof when the signer holds that key (see below). Their earlier names, \`sign_hybrid\` and \`signHybrid\`, still work and make the same proofs. In Go the call is \`SignPostQuantum\` (earlier name \`SignHybrid\`).
+\`sign_post_quantum\` and \`signPostQuantum\` always make the Ed25519 proof and the ML-DSA-44 proof, and add an SLH-DSA proof when the signer holds that key (see below). In Go the call is \`SignPostQuantum\`.
 
-To sign with the same post-quantum key on every run, use an \`Agent\`: \`agent.sign_post_quantum(...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`Agent\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
+To sign with the same post-quantum key on every run, use an \`AgentIdentity\`: \`agent.sign_post_quantum(...)\` in Python, \`agent.signer.signPostQuantum(...)\` in TypeScript. A new \`AgentIdentity\` holds a post-quantum key from the start, and the key is saved with the identity. If an identity has no post-quantum key, signing says so and tells you how to add one: \`agent.add_post_quantum_key()\` in Python, or \`vouch init --did <did> --add-post-quantum-key\`.
 
 Go sidecar: set \`"signing": {"hybrid": true}\` in its policy file. If the identity is an older one with no post-quantum key, run \`vouch init --did <did> --add-post-quantum-key\` first.
 
@@ -1565,7 +1551,7 @@ To use it:
 1. Add the key with \`vouch init --domain <your domain> --add-post-quantum-key --slh-dsa\`.
 2. Publish it with \`vouch did-document --post-quantum\`.
 
-A signer that holds the key adds the third proof on its own. To choose the post-quantum proofs by name, pass \`post_quantum_suites=\` (new in 4.5.0; on 4.4.1 use \`suites=\`) to \`sign_post_quantum\` in Python (earlier name \`suites=\`), \`postQuantumSuites\` to \`signPostQuantum\` in TypeScript, or \`PostQuantumSuites\` in Go's \`SignOptions\`.
+A signer that holds the key adds the third proof on its own. To choose the post-quantum proofs by name, pass \`post_quantum_suites=\` to \`sign_post_quantum\` in Python, \`postQuantumSuites\` to \`signPostQuantum\` in TypeScript, or \`PostQuantumSuites\` in Go's \`SignOptions\`.
 
 A verifier that wants particular suites names them in \`vouch-policy.json\`:
 
@@ -1679,7 +1665,6 @@ See it in the browser: the [interactive demos](/demos/identity/#enrollment) show
 
 Each device makes its own key. The root grants that device's DID a limited set of actions.
 
-(new in 4.5.0: \`AgentIdentity\` and \`trusted_root=\`; on 4.4.1 use \`Agent\` and \`trusted_roots=\`)
 
 \`\`\`python
 from vouch import AgentIdentity
@@ -1880,7 +1865,7 @@ All three are ordinary Verifiable Credentials, with the same \`eddsa-jcs-2022\` 
 2. **Recognized issuer** (\`RecognizedIssuerCredential\`): the root issues it. It names an issuer, what that issuer may do (\`recognizedActions\`: \`issueAgentIdentity\`, \`issueRobotIdentity\`), and points back to the root (\`recognizedIn\`).
 3. **Agent identity** (\`AgentIdentityCredential\`): a recognised issuer issues it about some other DID. It ties the agent's DID to facts such as owner, model and capability class.
 
-An \`AgentIdentityCredential\` is different from an \`AgentIdentity\` (new in 4.5.0; on 4.4.1 use \`Agent\`): it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one (new in 4.5.0; on 4.4.1 use \`build_agent_identity\`); it does not make an \`AgentIdentity\` object. It carries one signature (Ed25519).
+An \`AgentIdentityCredential\` is different from an \`AgentIdentity\`: it is a credential an authority signs about an agent identity. \`build_agent_identity_credential\` makes one; it does not make an \`AgentIdentity\` object. It carries one signature (Ed25519).
 
 ## Build a chain in Python
 
@@ -2059,7 +2044,6 @@ A worker that tries to sign for something outside its grant (here, \`orders/HC-0
 
 The same flow in one Python file, with three in-memory identities:
 
-(new in 4.5.0: \`AgentIdentity\` and \`trusted_root=\`; on 4.4.1 use \`Agent\` and \`trusted_roots=\`)
 
 \`\`\`python
 import vouch
@@ -2081,14 +2065,12 @@ action = worker.sign(
     parent_credential=chain,
 )
 ok, passport = vouch.verify(action, trusted_root=[company.did])
-print(ok, passport.iss == worker.did)   # True True
+print(ok, passport.issuer == worker.did)   # True True
 \`\`\`
 
 A verifier accepts a credential once, so checking the same credential a second time returns \`(False, None)\`. In a demo, pass \`replay_store=False\` to check it again.
 
 The same flow in TypeScript (save it as a \`.mts\` file):
-
-(\`trustedRoot\` is new in the next release; on 5.4.1 use \`trustedRoots\`)
 
 \`\`\`typescript
 import { AgentIdentity, grantChain, verify } from '@vouch-protocol-official/sdk';
@@ -2109,7 +2091,7 @@ const action = await worker.sign({
   parentCredential: grantChain(grant, subGrant),
 });
 const result = await verify(action, undefined, { trustedRoot: [company.did] });
-console.log(result.isValid); // true
+console.log(result.valid); // true
 \`\`\`
 
 The sections below cover the same ideas with did:web identities, which need a hosted DID Document.
@@ -2212,7 +2194,7 @@ The shortest path takes two calls:
 1. The principal issues the grant with \`vouch.delegate(..., to=agent_did)\`.
 2. The agent's tools are wrapped with \`vouch.sign_tools([...], parent_credential=grant, action=..., target=..., resource="invoices/{invoice_id}")\`. The resource names what each call acts on, and it sits under the grant's resource.
 
-Or keep the grant out of the code. Wrap the tools without \`parent_credential=\` (earlier name \`parent=\`), save the grant in a file, and name the file when you start the agent:
+Or keep the grant out of the code. Wrap the tools without \`parent_credential=\`, save the grant in a file, and name the file when you start the agent:
 
 \`\`\`bash
 VOUCH_GRANT=grant.json python3 agent.py
@@ -2263,7 +2245,7 @@ ok, passport = vouch.verify(action, trusted_root=["principal.example.com"])
 
 Or, at the command line, save it once with \`vouch trust principal.example.com\`. After that, \`vouch verify credential.json\` uses it. The command writes \`trust.roots\` in the policy in use and prints its path: the file \`VOUCH_POLICY\` names, then \`./vouch-policy.json\`, then your own \`~/.vouch/policy.json\`.
 
-In code, name the roots yourself with \`trusted_root=\` (TypeScript \`trustedRoot\`, Go \`WithTrustedRoot\`) (new in 4.5.0, and in the next TypeScript release; before that use \`trusted_roots=\`, \`trustedRoots\` and \`WithTrustedRoots\`). It takes one DID, a list of DIDs, or a map from DID to key. The earlier names, \`trusted_roots\`, \`trustedRoots\` and \`WithTrustedRoots\`, still work. Giving both names in one call is refused, and an empty list trusts nobody. Or load a policy file whose \`trust.roots\` lists them, and pass \`policy=\`.
+In code, name the roots yourself with \`trusted_root=\` (TypeScript \`trustedRoot\`, Go \`WithTrustedRoot\`). It takes one DID, a list of DIDs, or a map from DID to key. An empty list trusts nobody. Or load a policy file whose \`trust.roots\` lists them, and pass \`policy=\`.
 
 A chained credential with no trusted roots is refused. The message names the chain's root, and the help says what to do next. If you are the caller, get a chain that starts with someone the server trusts. Only the server's owner decides, on purpose, to add a root.
 
@@ -2471,7 +2453,7 @@ def call(signer, its_grant, action="read", resource="https://shop.example.com/or
     )
 
 ok, passport = vouch.verify(call(copy, grant), trusted_root=[agent.did])
-print(ok, passport.iss == copy.did)
+print(ok, passport.issuer == copy.did)
 
 # More than the grant: the signer says no.
 try:
@@ -2536,7 +2518,7 @@ const call = await replica.sign({
   parentCredential: grant,
 });
 const result = await verify(call, undefined, { trustedRoot: [agent.did] });
-console.log(result.isValid); // true
+console.log(result.valid); // true
 \`\`\`
 
 (\`trustedRoot\` is new in the next release; on 5.4.1 use \`trustedRoots\`)
@@ -3157,7 +3139,6 @@ Because they share the engine, they share the same safe defaults. There's nothin
 
 ## Ask it in Python
 
-(new in 4.5.0: \`AgentIdentity\`; on 4.4.1 use \`Agent\`)
 
 \`\`\`python
 import json
@@ -3177,7 +3158,7 @@ guard = Guard(load_policy("vouch-policy.json"))
 
 @require(guard)
 def transfer(amount: int, to: str, *, credential: str = "") -> str:
-    return f"{current_passport().iss} sent {amount} to {to}"
+    return f"{current_passport().issuer} sent {amount} to {to}"
 
 # The credential names the function and its exact arguments.
 resource = call_resource({"amount": 10, "to": "bob"})
@@ -4123,7 +4104,7 @@ vouch unsigned refuse   # prints the line that turns it off again
 
 - Only your computer's admin account can turn it on: \`vouch unsigned run\` prints the one line to run with \`sudo\`. No code argument and no environment variable turns it on. The commands change nothing themselves.
 - Once it's on, a call that can't be signed runs with no credential: \`current_credential()\` is \`None\`, \`on_signed\` isn't called, and the log warns once for each kind of reason, such as no identity saved or a signer that fails.
-- A call under a grant (\`parent=\` or \`VOUCH_GRANT\`) is still refused, because the grant needs the signature.
+- A call under a grant (\`parent_credential=\` or \`VOUCH_GRANT\`) is still refused, because the grant needs the signature.
 - A call refused for its own arguments, such as a path with a \`..\` part or an amount below zero, is still refused. Only a missing identity or a signer that fails lets a call run unsigned.
 - The choice is the file \`/etc/vouch/unsigned-calls/<your user name>\`, holding the one word \`run\`. \`VOUCH_DIR\`, \`HOME\` and \`USER\` don't move it. It's read for programs that run as your real user in the computer's own user namespace. Elsewhere, such as in a container with a user namespace of its own, \`vouch unsigned\` says why the program can't use it there and what to do. It's used only when it's a plain file (not a link) that the admin account owns and nobody else can change, in folders that the admin account owns and nobody else can change. Otherwise calls are refused, and a warning says why. On Windows they're always refused.
 
@@ -4133,10 +4114,10 @@ With the OpenAI Agents SDK, sign the function and then make the tool: \`function
 
 To act under a grant, start the agent with \`VOUCH_GRANT=grant.json\`. If its tools say what they act on (\`resource=\`, as below), the code stays the same. A call the grant doesn't cover doesn't run.
 
-To do it in code, pass \`parent=grant\` and name what each call acts on with a template:
+To do it in code, pass \`parent_credential=grant\` and name what each call acts on with a template:
 
 \`\`\`python
-tools = sign_tools([charge, refund], signer=agent, parent=grant,
+tools = sign_tools([charge, refund], signer=agent, parent_credential=grant,
                 target="api.bank", resource="invoices/{invoice_id}")
 \`\`\`
 
@@ -4154,7 +4135,7 @@ When a grant caps spending, each call has to say what it spends.
 - On the agent side, \`amount=\` names the argument that holds the amount, or is a function of the arguments. The amount is signed as \`intent.amount\`.
 
 \`\`\`python
-tools = sign_tools([charge], signer=agent, parent=grant,
+tools = sign_tools([charge], signer=agent, parent_credential=grant,
                 target="api.bank", resource="invoices/{invoice_id}", amount="total")
 \`\`\`
 
@@ -4204,7 +4185,7 @@ These six wrappers sign every tool call in code, before the tool runs. Think of 
 On every call:
 
 1. The call is signed as a Vouch Protocol credential. The action is the tool's name. The target is the one you give, or else the granted target, or else \`<framework>:tool\`. The resource is the one you give, or else the call's arguments in canonical (JCS) form, which is what a guard compares by default.
-2. Under a grant (\`parent=\`), the call is signed as a link in that grant's chain. So the grant can only narrow what the agent may do.
+2. Under a grant (\`parent_credential=\`), the call is signed as a link in that grant's chain. So the grant can only narrow what the agent may do.
 3. If the call can't be signed, the tool doesn't run. The model gets the refusal as the tool's answer, starting with \`Refused by Vouch Protocol, so the tool did not run:\`. It sees why, and the run carries on. Pass \`on_refused="raise"\` to raise \`SigningRefusedError\` instead. In TypeScript, the AI SDK wrapper's \`onRefused: 'throw'\` throws \`AiSdkSigningRefused\`.
 
 A function you signed yourself with \`@signed\`, passed in with no settings of its own, is left as it is. It signs, or refuses, each call itself. Its refusal is an error from inside the tool, so the framework reports it like any tool error, and Pydantic AI stops the run. \`on_refused\` doesn't apply to it.
@@ -4216,7 +4197,7 @@ These wrappers don't run a tool unsigned on their own. A call is refused when:
 - it spends more than the grant's \`maxSpend\`, or doesn't say what it spends under a grant that caps spending
 - the grant has expired
 
-Every wrapper takes the same options: \`signer\`, \`parent\`, \`action\`, \`target\`, \`resource\`, \`amount\`, \`valid_seconds\`, \`on_signed\` and \`on_refused\`. The \`resource\` can be a string, a function, or a template such as \`"calendar:{user}/{day}"\` filled in from the call's arguments.
+Every wrapper takes the same options: \`signer\`, \`parent_credential\`, \`action\`, \`target\`, \`resource\`, \`amount\`, \`valid_seconds\`, \`on_signed\` and \`on_refused\`. The \`resource\` can be a string, a function, or a template such as \`"calendar:{user}/{day}"\` filled in from the call's arguments.
 
 \`\`\`python
 import vouch
@@ -4224,7 +4205,7 @@ from vouch.integrations.strands import sign_tools
 
 grant = vouch.delegate(action="read_day", target="calendar",
                        resource="calendar:alice", to=agent_did, signer=person)
-tools = sign_tools([read_day], parent=grant, resource="calendar:{user}/{day}")
+tools = sign_tools([read_day], parent_credential=grant, resource="calendar:{user}/{day}")
 \`\`\`
 
 A call for Alice's Monday runs. A call for Bob's Monday is refused, because \`calendar:bob/monday\` isn't inside \`calendar:alice\`.
@@ -4248,8 +4229,6 @@ Where a framework has two entry points (a tool wrapper, and a middleware or hook
 | Mastra | \`signMastraTools\` | Signs each tool of the record you give a Mastra Agent; default target \`mastra:tool\` |
 
 For the Vercel AI SDK (version 5 and later), \`signAiSdkTools\` signs each tool before it runs:
-
-(\`AgentIdentity\` is new in the next release; on 5.4.1 use \`Agent\`)
 
 \`\`\`typescript
 import { AgentIdentity, signAiSdkTools } from '@vouch-protocol-official/sdk';
@@ -4332,7 +4311,7 @@ if not outcome:
 import { verify } from '@vouch-protocol-official/sdk';
 
 const result = await verify(credential, publicKey);
-if (!result.isValid) console.log(result.error, result.windowTime, result.help);
+if (!result.valid) console.log(result.reason, result.windowTime, result.help);
 \`\`\`
 
 Go has \`WindowTime\` on \`VerifyOutcome\`. The core's decision and fetch-plan answers carry \`"windowTime"\`, which the other languages read. Reasons, details and codes are unchanged, so code that matches on them keeps working.
@@ -4366,7 +4345,7 @@ const result = await agent.call(client, 'read_customer', { id: 1 }, { target: 'c
 
 \`session\` is an MCP \`ClientSession\`, or a \`Client\` on MCP 2.x. The call reads what the server says to sign for that tool, signs exactly that, and sends it. When the call does not fit, or your grant does not cover it, nothing is sent: you get \`CallNotSent\`, and the message says what to fix. With a grant you can leave out \`target\`. TypeScript also has \`callMcpTool(agent, client, tool, args, options)\`.
 
-The names: Python \`agent.call\`, TypeScript \`agent.call\`, Go \`AgentIdentity.Call\`, Rust \`sdk::AgentIdentity::call\`, C++ \`vouch::AgentIdentity::call\`, .NET \`VouchAgent.CallAsync\`, Java and Swift \`AgentIdentity.call\`.
+The names: Python \`agent.call\`, TypeScript \`agent.call\`, Go \`AgentIdentity.Call\`, Rust \`sdk::AgentIdentity::call\`, C++ \`vouch::AgentIdentity::call\`, .NET \`AgentIdentity.CallAsync\`, Java and Swift \`AgentIdentity.call\`.
 
 ## What the server says to sign {#what-to-sign}
 
@@ -4584,7 +4563,6 @@ If your users call the server from Codex, Claude Code or another AI assistant, o
 
 In a program of your own, one line signs a call and sends it:
 
-(new in 4.5.0: \`AgentIdentity\` and \`call\`; on 4.4.1 use \`Agent\`, and there is no \`call\`)
 
 \`\`\`python
 result = await agent_id.call(session, "read_file", path="reports/q3.txt", target="files")
@@ -4869,7 +4847,7 @@ route_guard = RouteGuard()      # one per app; reads vouch-policy.json
 
 @app.post("/charge")
 async def charge(passport=Depends(route_guard(action="charge"))):
-    return {"agent": passport.iss}
+    return {"agent": passport.issuer}
 \`\`\`
 
 For a route that reads, say what it acts on. The template is filled from the route's own path, so a grant for \`reports\` covers it. The signature then covers that resource, and not the body or the query:
@@ -4877,7 +4855,7 @@ For a route that reads, say what it acts on. The template is filled from the rou
 \`\`\`python
 @app.get("/reports/{name}")
 async def read(passport=Depends(route_guard(action="read", resource="reports/{name}"))):
-    return {"agent": passport.iss}
+    return {"agent": passport.issuer}
 \`\`\`
 
 ## How the caller sends the credential
@@ -4889,7 +4867,6 @@ The credential names the action, the target and the exact request.
 
 \`http_resource\` builds the resource. The caller puts the credential in the \`Vouch-Credential\` header:
 
-(new in 4.5.0: \`AgentIdentity\`; on 4.4.1 use \`Agent\`)
 
 \`\`\`python
 import json
@@ -4984,7 +4961,7 @@ Each of these checks something specific. Say whom you trust, and the verifier do
 
 | Item | What the check covers |
 |---|---|
-| Model files (\`vouch.integrations.safetensors\`, \`vouch.integrations.mlflow\`) | The credential is bound to a SHA-256 over the whole artifact: for safetensors, the whole file except the credential (header, tensor names, dtypes, shapes, offsets and the weights); for MLflow, the whole file tree. Verifying needs \`expected_issuer=\`, \`public_key=\` or \`trusted_root=\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`). Files signed by the first versions are refused, with a reason that asks you to sign them again. |
+| Model files (\`vouch.integrations.safetensors\`, \`vouch.integrations.mlflow\`) | The credential is bound to a SHA-256 over the whole artifact: for safetensors, the whole file except the credential (header, tensor names, dtypes, shapes, offsets and the weights); for MLflow, the whole file tree. Verifying needs \`expected_issuer=\`, \`public_key=\` or \`trusted_root=\`. Files signed by the first versions are refused, with a reason that asks you to sign them again. |
 | C2PA media | C2PA is a standard for labelling where a picture or sound came from. A manifest counts as valid only when its own state is Valid or Trusted and it reports no failures. A name written into a manifest isn't an identity: identity comes from a Vouch Protocol credential tied to it. A version 2 identity covers the DID, name, email, dates, what the image shows, the signing certificate, the title and the claim generator. So an identity copied into another manifest reads as unverified. The result lists \`unverified_fields\` for anything no identity covers. Only manifests inside the file are read, and nothing is fetched. Audio signing needs a certificate chain and an Ed25519 key. With c2pa-python 0.29 and later, a manifest whose signing CA isn't in \`trust_anchors\` is reported invalid (\`signingCredential.untrusted\`), even when a real CA issued the certificate. To check files from real cameras and editing tools, pass the PEM file of the C2PA trust list as \`trust_anchors\` (plus the test CA when you check your own test files). |
 | Native media signatures | The signer's key is checked against the DID the record names, and every field the verifier shows is signed. Record version 3.2 is current: it covers the whole file. Versions 3.1 and 3.0 still verify, with a warning, and \`vouch media verify IMAGE --min-version 3.2\` accepts only records that cover the whole file. |
 | Media server | \`vouch media serve\` (\`vouch.servers.media\`) listens on \`127.0.0.1:21001\`. Change that with \`VOUCH_MEDIA_HOST\` and \`VOUCH_MEDIA_PORT\` (or \`--host\` and \`--port\`). Every request except the health checks sends \`Authorization: Bearer <token>\`. The token is \`VOUCH_MEDIA_TOKEN\`, or the one the server keeps in \`$VOUCH_DIR/media-token\`, which also limits it to this machine. Any other address needs a token. It signs with the key \`VOUCH_KEY\` names. The policy file's \`network.allowedOrigins\` and \`network.allowedHosts\` say which web origins and host names it serves. Pass \`--trust-anchors\` the PEM file of the C2PA trust list (and your own CA): with c2pa-python 0.29 and later, \`/verify\` reports every manifest whose CA is not in it as invalid, including images the server signed itself. A PEM file with text around the certificates is accepted. |
@@ -6590,7 +6567,6 @@ Here are two ways to take back what you handed out. Both use in-memory did:key i
 
 **A lost device.** The root enrolls each device. A \`DeviceRegistry\` remembers the ones you revoke. \`verify_delegated_chain\` then refuses every chain issued by, or delegated to, a revoked device:
 
-(new in 4.5.0: \`AgentIdentity\` and \`trusted_root=\`; on 4.4.1 use \`Agent\` and \`trusted_roots=\`)
 
 \`\`\`python
 from vouch import AgentIdentity
@@ -6722,10 +6698,10 @@ The \`[vitals]\` extra adds what \`vouch vitals\` needs. The library alone insta
 One line sends a heartbeat and gets a live pass back. The vitals service has an identity of its own, because an agent can never give a live pass to itself.
 
 \`\`\`python
-from vouch import Agent, Call, Vitals
+from vouch import AgentIdentity, Call, Vitals
 
-agent = Agent(persist=False)
-vitals = Vitals(Agent(persist=False))
+agent = AgentIdentity(persist=False)
+vitals = Vitals(AgentIdentity(persist=False))
 
 live_pass = vitals.check(agent.heartbeat(to=vitals.did))
 call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
@@ -6753,7 +6729,7 @@ The same calls, in each language's style. Each one checks with the same shared r
 TypeScript:
 
 \`\`\`typescript
-import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
 const vitals = new Vitals(vitalsIdentity);
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
@@ -7574,7 +7550,6 @@ The gate is part of the guard engine. Here's how it fits together:
 
 You get one decision back:
 
-(new in 4.5.0: \`AgentIdentity\`; on 4.4.1 use \`Agent\`)
 
 \`\`\`python
 from vouch import AgentIdentity, Signer, Guard, Call, HeartbeatSession, HeartbeatVitals
@@ -9394,7 +9369,7 @@ is_valid, passport = vouch.verify(credential)
 print(is_valid, passport.sub if is_valid else None)
 \`\`\`
 
-Badges issued after the project root's grants are re-minted carry a chain back to the root. They verify with \`vouch.verify(credential, trusted_root=["vouch-protocol.com"])\` (new in 4.5.0; on 4.4.1 use \`trusted_roots=\`). Until then, badges are issued without the chain, and verify against the contributor issuer's DID, as above.
+Badges issued after the project root's grants are re-minted carry a chain back to the root. They verify with \`vouch.verify(credential, trusted_root=["vouch-protocol.com"])\`. Until then, badges are issued without the chain, and verify against the contributor issuer's DID, as above.
 
 Vouch Protocol remembers every short-lived credential it accepts until it expires, so it can't be used twice. Long-lived ones, such as badges, are meant to be shown many times. The contributor credential is long-lived, so it verifies every time it's shown.
 
@@ -9555,9 +9530,9 @@ Swift, Kotlin and Java, .NET, C and C++ get the same functions with the same nam
 The .NET, JVM, Swift and C++ SDKs also have a short, easy set of robotics calls, for apps that check robot credentials:
 
 - \`verify_robot_credential\` (a classical proof or the post-quantum proof set, detected for you)
-- \`mint_identity\` and \`verify_identity\`
+- \`mint_robot_identity\` and \`verify_robot_identity\`
 - \`check_conformance\`, with \`build_conformance_attestation\` and \`verify_conformance_attestation\`
-- \`verify_passport\`, \`check_action\` and \`sign_pq\`
+- \`verify_passport\`, \`check_signed_physical_action\` and \`sign_robot_post_quantum\`
 
 In .NET, the JVM and Swift, it's a \`VouchRobotics\` class. In C++, it's the \`vouch::robotics\` namespace.
 
@@ -9652,17 +9627,17 @@ The passport carries a status: active, suspended or decommissioned. A suspended 
 
 Three signed records cover a robot's life after the factory:
 
-- \`build_ownership_transfer\`: the current owner hands the robot to a new owner. Transfers link up into a chain that \`verify_custody_chain\` walks.
-- \`build_custody_head\`: the robot signs which transfer it now follows and who owns it. \`verify_custody_chain\` names a current owner only when this head confirms the end of the chain.
+- \`build_ownership_transfer\`: the current owner hands the robot to a new owner. Transfers link up into a chain that \`verify_ownership_chain\` walks.
+- \`build_ownership_head\`: the robot signs which transfer it now follows and who owns it. \`verify_ownership_chain\` names a current owner only when this head confirms the end of the chain.
 - \`build_key_rotation\`: the robot's current key names its successor. The rotations form a key history (\`verify_key_history\`).
 - \`build_decommission\`: the robot is retired, and a verifier should stop trusting it.
 
 \`\`\`python
 from vouch.keys import generate_identity
 from vouch.signer import Signer
-from vouch.profiles.robotics import (build_ownership_transfer, build_custody_head,
+from vouch.profiles.robotics import (build_ownership_transfer, build_ownership_head,
                                      build_key_rotation, build_decommission,
-                                     verify_custody_chain)
+                                     verify_ownership_chain)
 
 seller = Signer.from_keypair(generate_identity(domain="seller.example.com"))
 transfer = build_ownership_transfer(seller, robot_did=robot_did, to_owner="did:web:buyer.example.com")
@@ -9673,12 +9648,12 @@ retired = build_decommission(seller, robot_did=robot_did, reason="end of service
                              final_disposition="recycled")
 
 # The robot confirms the end of the chain, with the verifier's challenge.
-head = build_custody_head(robot, robot_did=robot_did, owner="did:web:buyer.example.com",
+head = build_ownership_head(robot, robot_did=robot_did, owner="did:web:buyer.example.com",
                           head_transfer_id=transfer["id"], challenge="check-381")
 
 # The verifier names where the chain starts: the owner the robot began with.
 keys = {seller.did: seller.get_public_key_multikey(), **robot_key}
-ok, owner = verify_custody_chain([transfer], keys, robot_did=robot_did, origin_owner=seller.did,
+ok, owner = verify_ownership_chain([transfer], keys, robot_did=robot_did, origin_owner=seller.did,
                                  custody_head=head, challenge="check-381")
 \`\`\`
 
@@ -9724,15 +9699,15 @@ It mirrors the ownership chain. There, one body passes between owners. Here, one
 
 A robot fielded today may run for ten or twenty years. That is longer than today's Ed25519 signatures are expected to stay safe once large quantum computers exist.
 
-\`sign_pq\` adds the post-quantum proof set to a robot credential: an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document, each checkable on its own. ML-DSA-44 is the post-quantum signature from NIST FIPS 204.
+\`sign_robot_post_quantum\` adds the post-quantum proof set to a robot credential: an \`eddsa-jcs-2022\` proof and an \`mldsa44-jcs-2024\` proof over the same document, each checkable on its own. ML-DSA-44 is the post-quantum signature from NIST FIPS 204.
 
 - \`verify_robot_credential\` checks a robot credential whether it carries one classical proof or the proof set. So a fleet can move over one robot at a time.
-- \`migrate_to_pq\` signs an existing classical credential again with the post-quantum key.
+- \`migrate_to_post_quantum\` signs an existing classical credential again with the post-quantum key.
 
 \`\`\`python
-from vouch.profiles.robotics import sign_pq, verify_robot_credential, mint_robot_identity, SoftwareRootOfTrust
+from vouch.profiles.robotics import sign_robot_post_quantum, verify_robot_credential, mint_robot_identity, SoftwareRootOfTrust
 
-pq_identity = sign_pq(mint_robot_identity(robot, SoftwareRootOfTrust(kind="TPM"),
+pq_identity = sign_robot_post_quantum(mint_robot_identity(robot, SoftwareRootOfTrust(kind="TPM"),
                                           make="Acme", model="AR-7", serial="SN-1"), robot)
 ok = verify_robot_credential(pq_identity, robot_key,
                              mldsa44_public_key=robot.public_key_mldsa44_multikey())
@@ -9901,7 +9876,7 @@ chain_ok, error = verify_blackbox_chain(box.entries())
 
 The gate needs nothing from the model. A denied move never reaches the motors.
 
-The full loop runs in \`examples/robotics_vla_accountability_loop.py\`, with TypeScript, Go and Rust versions. The \`check_action\` gate is in every wrapper SDK. On ROS 2, the \`vouch_ros2\` package runs this loop as a node, with signed requests on top (see The ROS 2 action gate).
+The full loop runs in \`examples/robotics_vla_accountability_loop.py\`, with TypeScript, Go and Rust versions. The \`check_signed_physical_action\` gate is in every wrapper SDK. On ROS 2, the \`vouch_ros2\` package runs this loop as a node, with signed requests on top (see The ROS 2 action gate).
 
 ## Keep a robot live {#robot-liveness}
 
@@ -9992,8 +9967,8 @@ from vouch_ros2 import sign_action_request
 request = sign_action_request(
     planner,                                   # the planner's Signer
     robot_did="did:web:robot-7.example.com",   # the gate's identity.did
-    action={"action_id": "a-17", "task": "pick up the cup", "force_n": 20.0,
-            "speed_mps": 0.3, "near_humans": True, "zone": "cell-3"},
+    action={"actionId": "a-17", "task": "pick up the cup", "forceN": 20.0,
+            "speedMps": 0.3, "nearHumans": True, "zone": "cell-3"},
     valid_seconds=30,
 )
 publisher.publish(String(data=json.dumps(request)))
@@ -10001,7 +9976,9 @@ publisher.publish(String(data=json.dumps(request)))
 
 List the planners the robot trusts in \`request.trusted_planners_json\`: a JSON object from each planner DID to its public key (a did:key can have an empty value). The gate refuses to start while it requires signatures (\`request.require_signature\`, on by default) and trusts nobody.
 
-A field is optional only when no limit applies to it. Under a speed cap, an action with no \`speed_mps\` is refused with \`field_missing: speed_mps\`. An action that says nothing about its speed isn't slow. It's unchecked.
+Each action field has one name, in camelCase: \`actionId\`, \`task\`, \`forceN\`, \`speedMps\`, \`nearHumans\`, \`zone\` and \`timeHm\`. A field sent under its old snake_case name is refused, for example \`speed_mps was renamed: use speedMps\`.
+
+A field is optional only when no limit applies to it. Under a speed cap, an action with no \`speedMps\` is refused with \`field_missing: speed_mps\`. An action that says nothing about its speed isn't slow. It's unchecked.
 
 The time a shift window is checked against comes from the robot's own clock, never from the request.
 
@@ -10023,9 +10000,9 @@ grant = sign_operator_grant(
     valid_seconds=8 * 3600,
 )
 request = sign_action_request(planner, robot_did="did:web:robot-7.example.com",
-                              action={"task": "pick up the cup", "speed_mps": 0.3,
-                                      "near_humans": True, "zone": "cell-3"},
-                              parent=grant)
+                              action={"task": "pick up the cup", "speedMps": 0.3,
+                                      "nearHumans": True, "zone": "cell-3"},
+                              parent_credential=grant)
 \`\`\`
 
 On the robot, list the operator in \`request.trusted_operators_json\`. The gate checks the grant chain from the operator down, with the same Vouch Protocol code every SDK uses. Then it adds three rules:
@@ -10040,7 +10017,7 @@ Each grant failure has one fixed reason on the denial topic: \`grant_operator_no
 
 An allowed action goes out on the actuator topic. At the top level it holds only what the gate checked or set:
 
-- \`action_id\`, \`task\`, \`force_n\`, \`speed_mps\`, \`near_humans\`, \`zone\` and \`time_hm\`, each once, in \`snake_case\`
+- \`actionId\`, \`task\`, \`forceN\`, \`speedMps\`, \`nearHumans\`, \`zone\` and \`timeHm\`, each once, in \`camelCase\`
 - the \`vouch*\` keys the gate adds
 
 Every other key the planner sent goes, unchanged, under one \`extra\` object. A planner's own key that starts with \`vouch\` is dropped.
@@ -10048,10 +10025,10 @@ Every other key the planner sent goes, unchanged, under one \`extra\` object. A 
 \`\`\`json
 {
   "task": "pick up the cup",
-  "speed_mps": 0.3,
-  "near_humans": true,
+  "speedMps": 0.3,
+  "nearHumans": true,
   "zone": "cell-3",
-  "time_hm": "09:30",
+  "timeHm": "09:30",
   "extra": { "gripper": "soft" },
   "vouchEntryHash": "u3Qy...",
   "vouchPlanner": "did:key:z6Mk...",
@@ -10059,7 +10036,7 @@ Every other key the planner sent goes, unchanged, under one \`extra\` object. A 
 }
 \`\`\`
 
-**Actuators must read limits only from the top-level fields.** Nothing under \`extra\` was checked. A planner can put \`SPEED_MPS\` or \`limits.speed_mps\` there, and the gate doesn't read any of it.
+**Actuators must read limits only from the top-level fields.** Nothing under \`extra\` was checked. A planner can put \`SPEEDMPS\` or \`limits.speedMps\` there, and the gate doesn't read any of it.
 
 A denied action goes to the denial topic with its reasons, and reaches no actuator.
 

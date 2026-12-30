@@ -931,7 +931,7 @@ fn malformed(detail: impl Into<String>) -> DelegationReject {
 
 /// Validate a delegation chain ordered root -> leaf under the v1.7 rules.
 ///
-/// * `trusted_roots`: `None` skips the root-trust check (the caller anchors
+/// * `trusted_root`: `None` skips the root-trust check (the caller anchors
 ///   trust elsewhere); a list names the trusted roots (a bare domain stands
 ///   for its did:web), and an empty list trusts nobody.
 /// * `revoked_link_indices` are links the caller has resolved as revoked
@@ -943,7 +943,7 @@ fn malformed(detail: impl Into<String>) -> DelegationReject {
 /// Returns `Ok(())` when the chain is valid, or the first [`DelegationReject`].
 pub fn validate_chain(
     chain: &[Value],
-    trusted_roots: Option<&[String]>,
+    trusted_root: Option<&[String]>,
     revoked_link_indices: &[usize],
     budget: &VerifierBudget,
     now_iso: &str,
@@ -986,7 +986,7 @@ pub fn validate_chain(
     }
 
     // Root trust.
-    if let Some(roots) = trusted_roots {
+    if let Some(roots) = trusted_root {
         let root_issuer = link_str(&chain[0], "issuer").unwrap_or("");
         if !roots
             .iter()
@@ -1090,11 +1090,11 @@ pub fn validate_chain(
 /// verdict. Infallible: malformed input yields a `malformed_delegation` verdict
 /// rather than an error, so every caller gets a uniform verdict shape.
 ///
-/// Request:  `{ "chain": [..links..], "trustedRoots"?: [str], "revokedIndices"?:
+/// Request:  `{ "chain": [..links..], "trustedRoot"?: [str], "revokedIndices"?:
 /// [int], "budget"?: {"maxDepth"?: int, "maxCumulativeTtlSeconds"?: int},
 /// "nowIso": "..", "clockSkewSeconds"?: int (0..120, default 30) }`. An option
 /// that is present must be well formed (`null` included): integers are whole
-/// numbers (2 and 2.0 are both 2) in range, `trustedRoots` is a list of
+/// numbers (2 and 2.0 are both 2) in range, `trustedRoot` is a list of
 /// strings. There is no default depth limit.
 ///
 /// Response: `{"valid": true}` or `{"valid": false, "code": "..", ..detail..}`.
@@ -1113,8 +1113,21 @@ pub fn validate_chain_json(request_json: &str) -> String {
         Some(c) => c.clone(),
         None => return verdict_malformed("missing chain array"),
     };
+    // A member this check does not read is refused, so an option under a
+    // wrong name (such as the old `trustedRoots`) never turns a check off.
+    const KNOWN: [&str; 6] = [
+        "chain",
+        "trustedRoot",
+        "revokedIndices",
+        "budget",
+        "nowIso",
+        "clockSkewSeconds",
+    ];
+    if let Some(key) = req.keys().find(|k| !KNOWN.contains(&k.as_str())) {
+        return verdict_malformed(&format!("the request holds an unknown member {key:?}"));
+    }
     for key in [
-        "trustedRoots",
+        "trustedRoot",
         "revokedIndices",
         "budget",
         "nowIso",
@@ -1124,19 +1137,19 @@ pub fn validate_chain_json(request_json: &str) -> String {
             return verdict_malformed(&format!("{key} must not be null"));
         }
     }
-    let trusted_roots: Option<Vec<String>> = match req.get("trustedRoots") {
+    let trusted_root: Option<Vec<String>> = match req.get("trustedRoot") {
         None => None,
         Some(Value::Array(a)) => {
             let mut roots = Vec::with_capacity(a.len());
             for r in a {
                 match r.as_str() {
                     Some(s) => roots.push(s.to_string()),
-                    None => return verdict_malformed("trustedRoots must be a list of strings"),
+                    None => return verdict_malformed("trustedRoot must be a list of strings"),
                 }
             }
             Some(roots)
         }
-        Some(_) => return verdict_malformed("trustedRoots must be a list of strings"),
+        Some(_) => return verdict_malformed("trustedRoot must be a list of strings"),
     };
     let revoked: Vec<usize> = match req.get("revokedIndices") {
         None => Vec::new(),
@@ -1196,7 +1209,7 @@ pub fn validate_chain_json(request_json: &str) -> String {
 
     match validate_chain(
         &chain,
-        trusted_roots.as_deref(),
+        trusted_root.as_deref(),
         &revoked,
         &budget,
         now,

@@ -8,14 +8,14 @@
 // for robot credentials, so they stay unforgeable across the robot's whole
 // service life. The earlier composite proof (hybrid-eddsa-mldsa44-jcs-2026) is
 // refused by every verifier as of 4.0; issue such credentials again as a
-// proof set (MigrateToPq).
+// proof set (MigrateToPostQuantum).
 //
-//   - SignPq: attach a hybrid proof to a robot credential.
+//   - SignRobotPostQuantum: attach a hybrid proof to a robot credential.
 //   - VerifyRobotCredential: verify a robot credential whether it carries a
 //     classical or a hybrid proof, auto-detected from the proof, so a fleet can
 //     move to PQ gradually without breaking the classical credentials already
 //     in the field.
-//   - MigrateToPq: re-sign a fielded robot's classical credential under PQ.
+//   - MigrateToPostQuantum: re-sign a fielded robot's classical credential under PQ.
 //
 // This is the open layer: hybrid signing, backward-compatible verification, and
 // a software re-signing migration path. Managed PQ key custody and fleet-wide
@@ -73,10 +73,10 @@ func mldsaArg(publicKey any) (string, bool) {
 	return "", false
 }
 
-// SignPq attaches a post-quantum proof set (a classical Ed25519 proof plus an
+// SignRobotPostQuantum attaches a post-quantum proof set (a classical Ed25519 proof plus an
 // ML-DSA-44 proof) to a pre-built robot credential. Any existing proof is
 // replaced.
-func SignPq(credential map[string]any, s *signer.Signer) (map[string]any, error) {
+func SignRobotPostQuantum(credential map[string]any, s *signer.Signer) (map[string]any, error) {
 	body := make(map[string]any, len(credential))
 	for k, v := range credential {
 		if k == "proof" {
@@ -87,10 +87,10 @@ func SignPq(credential map[string]any, s *signer.Signer) (map[string]any, error)
 	return s.AttachHybridProof(body)
 }
 
-// IsPq reports whether credential carries a post-quantum proof: a proof set
+// IsPostQuantum reports whether credential carries a post-quantum proof: a proof set
 // (an array) holding an ML-DSA-44 proof. One proof object is never
 // post-quantum: the earlier composite proof is refused by every verifier.
-func IsPq(credential map[string]any) bool {
+func IsPostQuantum(credential map[string]any) bool {
 	if credential == nil {
 		return false
 	}
@@ -98,11 +98,11 @@ func IsPq(credential map[string]any) bool {
 	return err == nil && ok
 }
 
-// VerifyPq verifies a post-quantum robot credential: a proof set whose
+// VerifyRobotPostQuantum verifies a post-quantum robot credential: a proof set whose
 // Ed25519 and ML-DSA-44 signatures both validate. One proof object is
 // refused, the earlier composite proof included. mldsa44PublicKey is raw
 // bytes or a Multikey string.
-func VerifyPq(credential map[string]any, ed25519PublicKey ed25519.PublicKey, mldsa44PublicKey any) bool {
+func VerifyRobotPostQuantum(credential map[string]any, ed25519PublicKey ed25519.PublicKey, mldsa44PublicKey any) bool {
 	ml, ok := mldsaArg(mldsa44PublicKey)
 	if ed25519PublicKey == nil || credential == nil || !ok {
 		return false
@@ -154,34 +154,9 @@ func VerifyRobotCredential(credential map[string]any, edKeys Keys, opts VerifyRo
 	return err == nil && res
 }
 
-// MigrateToPq re-signs a fielded robot's classical credential under the
+// MigrateToPostQuantum re-signs a fielded robot's classical credential under the
 // post-quantum proof set, preserving its body. The signer holds the robot's
 // current key.
-func MigrateToPq(credential map[string]any, s *signer.Signer) (map[string]any, error) {
-	return SignPq(credential, s)
-}
-
-// The names every Vouch Protocol SDK shares for a robot credential's
-// post-quantum signatures. Each calls the first name, so both give the same
-// answer. SignRobotPostQuantum always makes two signatures (Ed25519 and
-// ML-DSA-44) on a credential you already built.
-
-// SignRobotPostQuantum is SignPq by its shared name.
-func SignRobotPostQuantum(credential map[string]any, s *signer.Signer) (map[string]any, error) {
-	return SignPq(credential, s)
-}
-
-// VerifyRobotPostQuantum is VerifyPq by its shared name.
-func VerifyRobotPostQuantum(credential map[string]any, ed25519PublicKey ed25519.PublicKey, mldsa44PublicKey any) bool {
-	return VerifyPq(credential, ed25519PublicKey, mldsa44PublicKey)
-}
-
-// IsPostQuantum is IsPq by its shared name.
-func IsPostQuantum(credential map[string]any) bool {
-	return IsPq(credential)
-}
-
-// MigrateToPostQuantum is MigrateToPq by its shared name.
 func MigrateToPostQuantum(credential map[string]any, s *signer.Signer) (map[string]any, error) {
-	return MigrateToPq(credential, s)
+	return SignRobotPostQuantum(credential, s)
 }

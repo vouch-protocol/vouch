@@ -20,7 +20,7 @@ import { verifyConformanceAttestation } from '../src/robotics/conformance';
 import { verifyDelegationLease } from '../src/robotics/lease';
 import { verifyHandoffChain } from '../src/robotics/custody';
 import * as dtn from '../src/robotics/dtn';
-import { verifyCustodyChain, verifyDecommission, verifyKeyRotation } from '../src/robotics/lifecycle';
+import { verifyOwnershipChain, verifyDecommission, verifyKeyRotation } from '../src/robotics/lifecycle';
 import { verifyActionAuthorization } from '../src/robotics/physical_quorum';
 import { type Keys, type Window, verifyRoboticsCredential } from '../src/robotics/verify';
 
@@ -107,7 +107,7 @@ function run(c: Obj): Obj {
     }
     case 'bundle_custody': {
       return {
-        ok: dtn.custodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, { trustedIssuers: members, now }),
+        ok: dtn.bundleCustodyChainOk(c.transfers, keyMap(c.keys), c.bundleId, c.originator, { trustedIssuers: members, now }),
       };
     }
     case 'physical_quorum': {
@@ -131,7 +131,7 @@ function run(c: Obj): Obj {
       return { ok: r.ok, currentHolder: r.ok ? r.currentHolder ?? null : null };
     }
     case 'ownership_chain': {
-      const r = verifyCustodyChain(c.transfers, keyMap(c.keys), {
+      const r = verifyOwnershipChain(c.transfers, keyMap(c.keys), {
         robotDid: c.robotDid,
         originOwner: c.originOwner ?? undefined,
         custodyHead: c.custodyHead ?? undefined,

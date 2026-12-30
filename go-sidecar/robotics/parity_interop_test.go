@@ -98,7 +98,7 @@ func runParityCase(t *testing.T, c map[string]any) map[string]any {
 		var res bool
 		var err error
 		if c["keys"] != nil {
-			res, err = CheckCredentialStatusSigned(parityMap(c["credential"]), parityMap(c["statusList"]), "", keys(), now)
+			res, err = CheckRobotCredentialStatus(parityMap(c["credential"]), parityMap(c["statusList"]), "", keys(), now)
 		} else {
 			res, err = CheckCredentialStatus(parityMap(c["credential"]), parityMap(c["statusList"]), "")
 		}

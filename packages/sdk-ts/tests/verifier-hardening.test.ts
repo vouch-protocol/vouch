@@ -11,7 +11,7 @@
  * - delegation chains need trusted starting points (call, env, saved file),
  *   have no fixed depth limit but a 1 MiB size guard, and the passport's links
  *   come from the signed grants;
- * - did:web URL rules, strict times and skew, and Agent.load.
+ * - did:web URL rules, strict times and skew, and AgentIdentity.load.
  */
 import * as crypto from 'crypto';
 import * as fs from 'fs';
@@ -20,7 +20,7 @@ import * as path from 'path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { Agent } from '../src/agent';
+import { AgentIdentity } from '../src/agent';
 import { buildProof, hashData } from '../src/data-integrity';
 import { buildDualProof, generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
 import { buildCompositeProof } from './composite-helper';
@@ -152,17 +152,17 @@ describe('no key, no pass', () => {
       proofPurpose: 'assertionMethod',
       proofValue: 'zThisIsNotASignature',
     };
-    expect((await Verifier.verify(forged, undefined, 30, offline)).error).toBe(REASON_NO_KEY);
+    expect((await Verifier.verify(forged, undefined, 30, offline)).reason).toBe(REASON_NO_KEY);
     const viaFetch = await Verifier.verify(forged, undefined, 30, {
       now: NOW,
       fetchDidDocument: async () => {
         throw new Error('offline');
       },
     });
-    expect(viaFetch.isValid).toBe(false);
-    expect(viaFetch.error).toBe(REASON_NO_KEY);
-    expect((await verify(forged, undefined, offline)).isValid).toBe(false);
-    expect((await new Verifier().checkVouchCredential(forged, offline)).error).toBe(REASON_NO_KEY);
+    expect(viaFetch.valid).toBe(false);
+    expect(viaFetch.reason).toBe(REASON_NO_KEY);
+    expect((await verify(forged, undefined, offline)).valid).toBe(false);
+    expect((await new Verifier().checkVouchCredential(forged, offline)).reason).toBe(REASON_NO_KEY);
   });
 
   it('a did:key is accepted only when pinned or listed', async () => {
@@ -170,42 +170,42 @@ describe('no key, no pass', () => {
     const did = k.didKey;
     const fresh = () => signedDidKey(k);
     const refused = await Verifier.verify(fresh(), undefined, 30, unpinned);
-    expect(refused.isValid).toBe(false);
-    expect(refused.error).toBe(REASON_UNPINNED_DID_KEY);
-    expect((await verify(fresh(), undefined, unpinned)).error).toBe(REASON_UNPINNED_DID_KEY);
-    expect((await new Verifier().checkVouchCredential(fresh(), unpinned)).error).toBe(REASON_UNPINNED_DID_KEY);
+    expect(refused.valid).toBe(false);
+    expect(refused.reason).toBe(REASON_UNPINNED_DID_KEY);
+    expect((await verify(fresh(), undefined, unpinned)).reason).toBe(REASON_UNPINNED_DID_KEY);
+    expect((await new Verifier().checkVouchCredential(fresh(), unpinned)).reason).toBe(REASON_UNPINNED_DID_KEY);
     // Pinned: its key handed over, a resolver that names it, or the instance's trusted keys.
-    expect((await Verifier.verify(fresh(), k.multikey, 30, unpinned)).isValid).toBe(true);
-    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, keyResolver: (d: string) => (d === did ? k.multikey : null) })).isValid).toBe(true);
-    expect((await new Verifier({ trustedRoots: { [did]: k.jwk } }).checkVouchCredential(fresh(), unpinned)).isValid).toBe(true);
+    expect((await Verifier.verify(fresh(), k.multikey, 30, unpinned)).valid).toBe(true);
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, keyResolver: (d: string) => (d === did ? k.multikey : null) })).valid).toBe(true);
+    expect((await new Verifier({ trustedRoot: { [did]: k.jwk } }).checkVouchCredential(fresh(), unpinned)).valid).toBe(true);
     // Listed: named as a trusted root.
-    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, trustedRoots: [did] })).isValid).toBe(true);
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, trustedRoot: [did] })).valid).toBe(true);
     // A resolver that names someone else, or another root, does not pin it.
-    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, keyResolver: () => null })).isValid).toBe(false);
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, keyResolver: () => null })).valid).toBe(false);
     const other = newKey();
-    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, trustedRoots: [other.didKey] })).isValid).toBe(false);
+    expect((await Verifier.verify(fresh(), undefined, 30, { ...unpinned, trustedRoot: [other.didKey] })).valid).toBe(false);
     // A forged or tampered credential still gets its own reason first.
     const bad = fresh() as { credentialSubject: { intent: { resource: string } } };
     bad.credentialSubject.intent.resource = 'https://evil.example.com';
-    expect((await Verifier.verify(bad, undefined, 30, unpinned)).error).toBe('the signature does not verify');
+    expect((await Verifier.verify(bad, undefined, 30, unpinned)).reason).toBe('the signature does not verify');
   });
 
   it('a genuine did:key credential verifies with no key, a tampered one does not', async () => {
     const k = newKey();
     const good = signedDidKey(k);
-    expect((await Verifier.verify(good, undefined, 30, offline)).isValid).toBe(true);
+    expect((await Verifier.verify(good, undefined, 30, offline)).valid).toBe(true);
     const bad = JSON.parse(JSON.stringify(good));
     bad.credentialSubject.intent.resource = 'https://evil.example.com';
     const r = await Verifier.verify(bad, undefined, 30, offline);
-    expect(r.isValid).toBe(false);
-    expect(r.error).toBe('the signature does not verify');
+    expect(r.valid).toBe(false);
+    expect(r.reason).toBe('the signature does not verify');
   });
 
   it('checkStructureOnly is the only keyless shape check, and returns no passport', () => {
     const forged = signedDidKey(newKey());
     (forged.proof as Obj).proofValue = 'zNope';
     const r = Verifier.checkStructureOnly(forged, { now: NOW });
-    expect(r.isValid).toBe(true);
+    expect(r.valid).toBe(true);
     expect(r.passport).toBeNull();
   });
 });
@@ -229,13 +229,13 @@ describe('did:web keys come from the DID document', () => {
         return { id: did, verificationMethod: [method], assertionMethod: [vm] };
       },
     });
-    expect(r.isValid).toBe(true);
+    expect(r.valid).toBe(true);
     expect(asked).toBe('https://issuer.example/.well-known/did.json');
   });
 
   it('accepts relative ids and embedded methods', async () => {
-    expect((await run({ id: did, verificationMethod: [{ ...method, id: '#key-1' }], assertionMethod: ['#key-1'] })).isValid).toBe(true);
-    expect((await run({ id: did, assertionMethod: [method] })).isValid).toBe(true);
+    expect((await run({ id: did, verificationMethod: [{ ...method, id: '#key-1' }], assertionMethod: ['#key-1'] })).valid).toBe(true);
+    expect((await run({ id: did, assertionMethod: [method] })).valid).toBe(true);
   });
 
   it('refuses a key that is not in assertionMethod, another controller, a wrong id or duplicate ids', async () => {
@@ -246,7 +246,7 @@ describe('did:web keys come from the DID document', () => {
       { id: did, verificationMethod: [method, method], assertionMethod: [vm] },
       { id: did, verificationMethod: [{ ...method, id: `${did}#key-9` }], assertionMethod: [`${did}#key-9`] },
     ]) {
-      expect((await run(doc)).error).toBe(REASON_NO_KEY);
+      expect((await run(doc)).reason).toBe(REASON_NO_KEY);
     }
   });
 
@@ -257,9 +257,9 @@ describe('did:web keys come from the DID document', () => {
       verificationMethod: [{ id: vm, type: 'JsonWebKey', controller: did, publicKeyJwk: j }],
       assertionMethod: [vm],
     });
-    expect((await run(asJwk(jwk))).isValid).toBe(true);
-    expect((await run(asJwk({ ...jwk, use: 'enc' }))).error).toBe(REASON_NO_KEY);
-    expect((await run(asJwk({ ...jwk, key_ops: ['encrypt'] }))).error).toBe(REASON_NO_KEY);
+    expect((await run(asJwk(jwk))).valid).toBe(true);
+    expect((await run(asJwk({ ...jwk, use: 'enc' }))).reason).toBe(REASON_NO_KEY);
+    expect((await run(asJwk({ ...jwk, key_ops: ['encrypt'] }))).reason).toBe(REASON_NO_KEY);
   });
 
   it('when the document publishes an ML-DSA-44 key, a single classical proof is refused', async () => {
@@ -272,7 +272,7 @@ describe('did:web keys come from the DID document', () => {
       ],
       assertionMethod: [vm, `${did}#key-2`],
     };
-    expect((await run(doc)).error).toBe('a post-quantum proof is required');
+    expect((await run(doc)).reason).toBe('a post-quantum proof is required');
     const base = unsigned(did);
     const set = { ...base, proof: buildDualProof(base, {
       ed25519PrivateKey: k.priv,
@@ -280,7 +280,7 @@ describe('did:web keys come from the DID document', () => {
       ed25519VerificationMethod: vm,
       created: new Date(FROM),
     }) };
-    expect((await run(doc, set)).isValid).toBe(true);
+    expect((await run(doc, set)).valid).toBe(true);
   });
 });
 
@@ -290,74 +290,74 @@ describe('proof binding and credential shape', () => {
 
   it('every proof must be the issuer\'s, for assertionMethod', async () => {
     const auth = sign(unsigned(k.didKey), k, `${k.didKey}#key-1`, { proofPurpose: 'authentication' });
-    expect((await Verifier.verify(auth, k.multikey, 30, offline)).error).toBe("a proof's purpose is not assertionMethod");
+    expect((await Verifier.verify(auth, k.multikey, 30, offline)).reason).toBe("a proof's purpose is not assertionMethod");
     const foreign = sign(unsigned(k.didKey), k, `${other.didKey}#key-1`);
-    expect((await Verifier.verify(foreign, k.multikey, 30, offline)).error).toBe(
+    expect((await Verifier.verify(foreign, k.multikey, 30, offline)).reason).toBe(
       "a proof's verificationMethod does not belong to the issuer"
     );
   });
 
   it('accepts an issuer object (VC 2.0) and refuses a number', async () => {
     const asObject = sign(unsigned(k.didKey, { issuer: { id: k.didKey, name: 'x' } }), k, `${k.didKey}#key-1`);
-    expect((await Verifier.verify(asObject, undefined, 30, offline)).isValid).toBe(true);
+    expect((await Verifier.verify(asObject, undefined, 30, offline)).valid).toBe(true);
     const asNumber = sign(unsigned(k.didKey, { issuer: 7 }), k, `${k.didKey}#key-1`);
-    expect((await Verifier.verify(asNumber, k.multikey, 30, offline)).error).toBe("the credential's issuer is not a DID");
+    expect((await Verifier.verify(asNumber, k.multikey, 30, offline)).reason).toBe("the credential's issuer is not a DID");
   });
 
   it('refuses a missing or unsupported vouchVersion', async () => {
     for (const v of [undefined, '99', 1, null]) {
       const c = signedDidKey(k, {}, { vouchVersion: v });
-      expect((await Verifier.verify(c, undefined, 30, offline)).error).toBe(
+      expect((await Verifier.verify(c, undefined, 30, offline)).reason).toBe(
         'credentialSubject.vouchVersion is missing or not supported'
       );
     }
   });
 
   it('intent.resource is a non-empty string, a relative name included', async () => {
-    expect((await Verifier.verify(signedDidKey(k, {}, {}, { resource: 'reports/q3.txt' }), undefined, 30, offline)).isValid).toBe(true);
+    expect((await Verifier.verify(signedDidKey(k, {}, {}, { resource: 'reports/q3.txt' }), undefined, 30, offline)).valid).toBe(true);
     for (const res of ['', 7, { a: 1 }, true]) {
       const r = await Verifier.verify(signedDidKey(k, {}, {}, { resource: res }), undefined, 30, offline);
-      expect(r.error).toBe('intent.resource is missing or is not a non-empty string');
+      expect(r.reason).toBe('intent.resource is missing or is not a non-empty string');
     }
     const r = await Verifier.verify(signedDidKey(k), undefined, 30, { ...offline, expectedResource: 'https://other/' });
-    expect(r.error).toBe('intent.resource is not the expected resource');
+    expect(r.reason).toBe('intent.resource is not the expected resource');
   });
 
   it('checks the @context and type', async () => {
     const noCtx = signedDidKey(k, { '@context': ['https://example.com/other'] });
-    expect((await Verifier.verify(noCtx, undefined, 30, offline)).isValid).toBe(false);
+    expect((await Verifier.verify(noCtx, undefined, 30, offline)).valid).toBe(false);
     const noType = signedDidKey(k, { type: ['VerifiableCredential'] });
-    expect((await Verifier.verify(noType, undefined, 30, offline)).isValid).toBe(false);
+    expect((await Verifier.verify(noType, undefined, 30, offline)).valid).toBe(false);
   });
 
   it('refuses an expired proof and a malformed created', async () => {
     const vm = `${k.didKey}#key-1`;
     const expired = signWithProofFields(unsigned(k.didKey), k, vm, { expires: '2026-06-01T00:00:30Z' });
-    expect((await Verifier.verify(expired, undefined, 30, offline)).error).toBe('a proof expired');
+    expect((await Verifier.verify(expired, undefined, 30, offline)).reason).toBe('a proof expired');
     // created must be a valid time but is not compared to the clock.
     const future = signWithProofFields(unsigned(k.didKey), k, vm, { created: '2026-06-01T00:04:00Z' });
-    expect((await Verifier.verify(future, undefined, 30, offline)).isValid).toBe(true);
+    expect((await Verifier.verify(future, undefined, 30, offline)).valid).toBe(true);
     const badCreated = signWithProofFields(unsigned(k.didKey), k, vm, { created: '2026-06-01 00:04:00' });
-    expect((await Verifier.verify(badCreated, undefined, 30, offline)).error).toBe("a proof's created is not a valid time");
+    expect((await Verifier.verify(badCreated, undefined, 30, offline)).reason).toBe("a proof's created is not a valid time");
     const bad = signWithProofFields(unsigned(k.didKey), k, vm, { expires: 'tomorrow' });
-    expect((await Verifier.verify(bad, undefined, 30, offline)).error).toBe("a proof's expires is not a valid time");
+    expect((await Verifier.verify(bad, undefined, 30, offline)).reason).toBe("a proof's expires is not a valid time");
   });
 
   it('refuses a missing or null bound, which would read as an open window', async () => {
     for (const over of [{ validUntil: null }, { validFrom: null }, { validUntil: undefined }]) {
       const c = signedDidKey(k, over);
-      expect((await Verifier.verify(c, undefined, 30, offline)).error).toBe('the credential has no validity window');
+      expect((await Verifier.verify(c, undefined, 30, offline)).reason).toBe('the credential has no validity window');
     }
   });
 
   it('refuses an inverted window and loose time spellings', async () => {
     const inverted = signedDidKey(k, { validFrom: UNTIL, validUntil: FROM });
-    expect((await Verifier.verify(inverted, undefined, 30, offline)).error).toBe(
+    expect((await Verifier.verify(inverted, undefined, 30, offline)).reason).toBe(
       "the credential's validity window ends before it starts"
     );
     for (const until of ['2026-06-01T00:05:00', '2026-06-01 00:05:00Z', '2026-06-01t00:05:00z', 'June 1, 2026']) {
       const c = signedDidKey(k, { validUntil: until });
-      expect((await Verifier.verify(c, undefined, 30, offline)).error).toBe(
+      expect((await Verifier.verify(c, undefined, 30, offline)).reason).toBe(
         "the credential's validity window is not valid times"
       );
     }
@@ -373,9 +373,9 @@ describe('proof binding and credential shape', () => {
 
   it('never throws on hostile input', async () => {
     const deep = '['.repeat(100_000) + ']'.repeat(100_000);
-    expect((await Verifier.verify(deep, k.multikey, 30, offline)).isValid).toBe(false);
+    expect((await Verifier.verify(deep, k.multikey, 30, offline)).valid).toBe(false);
     for (const junk of [null, 7, 'x', [], { proof: [] }, { credentialSubject: 'x' }]) {
-      expect((await Verifier.verify(junk as never, k.multikey, 30, offline)).isValid).toBe(false);
+      expect((await Verifier.verify(junk as never, k.multikey, 30, offline)).valid).toBe(false);
     }
   });
 });
@@ -402,35 +402,35 @@ describe('post-quantum shapes and the one-line verify', () => {
       created: new Date(FROM),
     }) };
     const withMl = await Verifier.verify(composite, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey });
-    expect(withMl.isValid).toBe(false);
-    expect(withMl.error).toBe('a proof uses an unsupported cryptosuite');
+    expect(withMl.valid).toBe(false);
+    expect(withMl.reason).toBe('a proof uses an unsupported cryptosuite');
     const withoutMl = await Verifier.verify(composite, k.multikey, 30, offline);
-    expect(withoutMl.isValid).toBe(false);
-    expect(withoutMl.error).toBe('a proof uses an unsupported cryptosuite');
+    expect(withoutMl.valid).toBe(false);
+    expect(withoutMl.reason).toBe('a proof uses an unsupported cryptosuite');
   });
 
   it('checks the ML-DSA proof type exactly', async () => {
     const bad = JSON.parse(JSON.stringify(set));
     bad.proof[1].type = 'BogusProof';
-    expect((await Verifier.verify(bad, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).isValid).toBe(false);
+    expect((await Verifier.verify(bad, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).valid).toBe(false);
   });
 
   it('refuses a set with an extra member', async () => {
     const extra = JSON.parse(JSON.stringify(set));
     extra.proof.push({ ...extra.proof[0] });
-    expect((await Verifier.verify(extra, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).error).toBe(
+    expect((await Verifier.verify(extra, k.multikey, 30, { ...offline, mldsa44PublicKey: ml.publicKey })).reason).toBe(
       'a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries'
     );
   });
 
   it('verify() forwards mldsa44PublicKey: a set stripped to its classical proof is refused', async () => {
     const o = { ...offline, replayStore: false as const };
-    expect((await verify(set, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey })).isValid).toBe(true);
+    expect((await verify(set, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey })).valid).toBe(true);
     const stripped = { ...base, proof: (set.proof as unknown[])[0] };
-    expect((await verify(stripped, k.multikey, o)).isValid).toBe(true);
+    expect((await verify(stripped, k.multikey, o)).valid).toBe(true);
     const r = await verify(stripped, k.multikey, { ...o, mldsa44PublicKey: ml.publicKey });
-    expect(r.isValid).toBe(false);
-    expect(r.error).toBe('a post-quantum proof is required');
+    expect(r.valid).toBe(false);
+    expect(r.reason).toBe('a post-quantum proof is required');
   });
 });
 
@@ -439,54 +439,54 @@ describe('replay store', () => {
 
   it('is on by default: verify() accepts a credential once', async () => {
     const c = signedDidKey(k);
-    expect((await verify(c, undefined, offline)).isValid).toBe(true);
+    expect((await verify(c, undefined, offline)).valid).toBe(true);
     const again = await verify(c, undefined, offline);
-    expect(again.error).toBe('this credential was already used');
+    expect(again.reason).toBe('this credential was already used');
     // The static Verifier.verify shares the same default store.
-    expect((await Verifier.verify(c, undefined, 30, offline)).error).toBe('this credential was already used');
+    expect((await Verifier.verify(c, undefined, 30, offline)).reason).toBe('this credential was already used');
     // A different credential from the same issuer is fine.
-    expect((await verify(signedDidKey(k), undefined, offline)).isValid).toBe(true);
+    expect((await verify(signedDidKey(k), undefined, offline)).valid).toBe(true);
     // Turned off explicitly, there is no replay tracking.
-    expect((await verify(c, undefined, { ...offline, replayStore: false })).isValid).toBe(true);
+    expect((await verify(c, undefined, { ...offline, replayStore: false })).valid).toBe(true);
   });
 
   it('each Verifier instance keeps its own store', async () => {
     const c = signedDidKey(k);
     const a = new Verifier();
     const b = new Verifier();
-    expect((await a.checkVouchCredential(c, offline)).isValid).toBe(true);
-    expect((await a.checkVouchCredential(c, offline)).error).toBe('this credential was already used');
-    expect((await b.checkVouchCredential(c, offline)).isValid).toBe(true);
+    expect((await a.checkVouchCredential(c, offline)).valid).toBe(true);
+    expect((await a.checkVouchCredential(c, offline)).reason).toBe('this credential was already used');
+    expect((await b.checkVouchCredential(c, offline)).valid).toBe(true);
   });
 
   it('a shared store given by the caller is used instead', async () => {
     const store = new MemoryReplayStore();
     const c = signedDidKey(k);
-    expect((await verify(c, undefined, { ...offline, replayStore: store })).isValid).toBe(true);
-    expect((await new Verifier().checkVouchCredential(c, { ...offline, replayStore: store })).error).toBe(
+    expect((await verify(c, undefined, { ...offline, replayStore: store })).valid).toBe(true);
+    expect((await new Verifier().checkVouchCredential(c, { ...offline, replayStore: store })).reason).toBe(
       'this credential was already used'
     );
   });
 
   it('single use is for credentials valid 12 hours or less; longer ones are shown many times', async () => {
     const long = signedDidKey(k, { validUntil: '2026-06-01T12:00:01Z' });
-    expect((await verify(long, undefined, offline)).isValid).toBe(true);
-    expect((await verify(long, undefined, offline)).isValid).toBe(true); // not tracked
+    expect((await verify(long, undefined, offline)).valid).toBe(true);
+    expect((await verify(long, undefined, offline)).valid).toBe(true); // not tracked
     const twelve = signedDidKey(k, { validUntil: '2026-06-01T12:00:00Z' });
-    expect((await verify(twelve, undefined, offline)).isValid).toBe(true);
-    expect((await verify(twelve, undefined, offline)).error).toBe('this credential was already used');
+    expect((await verify(twelve, undefined, offline)).valid).toBe(true);
+    expect((await verify(twelve, undefined, offline)).reason).toBe('this credential was already used');
     // A wider window makes a 24-hour credential single use too.
     const day = signedDidKey(k, { validUntil: '2026-06-02T00:00:00Z' });
     const wide = { ...offline, maxReplayWindowSeconds: 86400 };
-    expect((await verify(day, undefined, wide)).isValid).toBe(true);
-    expect((await verify(day, undefined, wide)).error).toBe('this credential was already used');
+    expect((await verify(day, undefined, wide)).valid).toBe(true);
+    expect((await verify(day, undefined, wide)).reason).toBe('this credential was already used');
   });
 
   it('forgets a credential once it has expired', async () => {
     let clock = NOW.getTime();
     const store = new MemoryReplayStore({ now: () => clock });
     const c = signedDidKey(k);
-    expect((await Verifier.verify(c, undefined, 30, { ...offline, replayStore: store })).isValid).toBe(true);
+    expect((await Verifier.verify(c, undefined, 30, { ...offline, replayStore: store })).valid).toBe(true);
     clock = Date.parse('2026-06-01T00:05:31Z');
     expect(store.checkAndMark('0'.repeat(64), clock + 1)).toBe(true);
     expect(store.size).toBe(2);
@@ -495,7 +495,7 @@ describe('replay store', () => {
   it('refuses when the store cannot answer', async () => {
     const broken = { checkAndMark: () => { throw new Error('down'); } };
     const r = await Verifier.verify(signedDidKey(k), undefined, 30, { ...offline, replayStore: broken });
-    expect(r.error).toBe('the replay store could not answer');
+    expect(r.reason).toBe('the replay store could not answer');
   });
 
   it('the default store holds a million live entries', () => {
@@ -549,8 +549,8 @@ describe('status is checked by default', () => {
   };
 
   it('a clear bit passes and a set bit is refused', async () => {
-    expect((await Verifier.verify(withStatus(5), undefined, 30, { ...offline, fetchStatusList })).isValid).toBe(true);
-    expect((await Verifier.verify(withStatus(7), undefined, 30, { ...offline, fetchStatusList })).error).toBe('revoked');
+    expect((await Verifier.verify(withStatus(5), undefined, 30, { ...offline, fetchStatusList })).valid).toBe(true);
+    expect((await Verifier.verify(withStatus(7), undefined, 30, { ...offline, fetchStatusList })).reason).toBe('revoked');
   });
 
   it('a list that cannot be fetched or checked fails closed', async () => {
@@ -558,19 +558,19 @@ describe('status is checked by default', () => {
       throw new Error('500 <html>internals</html>');
     };
     const r = await Verifier.verify(withStatus(5), undefined, 30, { ...offline, fetchStatusList: down });
-    expect(r.error).toBe('status_unavailable');
+    expect(r.reason).toBe('status_unavailable');
     const tampered = async () => {
       const l = JSON.parse(JSON.stringify(signedList));
       l.validUntil = '2099-01-01T00:00:00Z';
       return l;
     };
-    expect((await Verifier.verify(withStatus(5), undefined, 30, { ...offline, fetchStatusList: tampered })).error).toBe(
+    expect((await Verifier.verify(withStatus(5), undefined, 30, { ...offline, fetchStatusList: tampered })).reason).toBe(
       'status_unavailable'
     );
   });
 
   it('checkStatus: false turns it off, plainly', async () => {
-    expect((await Verifier.verify(withStatus(7), undefined, 30, { ...offline, checkStatus: false })).isValid).toBe(true);
+    expect((await Verifier.verify(withStatus(7), undefined, 30, { ...offline, checkStatus: false })).valid).toBe(true);
   });
 });
 
@@ -580,7 +580,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     name: string;
     now: string;
     credential: Obj;
-    trustedRoots: string[];
+    trustedRoot: string[];
   }>;
   const valid = cases.find((c) => c.name === 'valid_two_hop')!;
   const six = cases.find((c) => c.name === 'long_valid_chain_six_links')!;
@@ -611,47 +611,47 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     // The refusal names the chain's own starting point and the command that trusts it.
     const start = chainStart(valid.credential);
     expect(start.startsWith('did:')).toBe(true);
-    expect(r.error).toBe(untrustedRootReason(start, false));
-    expect(r.error).toBe(`the chain's starting point is not trusted: run \`vouch trust ${start}\``);
+    expect(r.reason).toBe(untrustedRootReason(start, false));
+    expect(r.reason).toBe(`the chain's starting point is not trusted: run \`vouch trust ${start}\``);
     expect(await verifyDelegationChain(valid.credential, opts(valid))).toBe('untrusted_principal');
   });
 
   it('roots come only from the call: never the environment or a saved file', async () => {
-    const root = valid.trustedRoots[0];
-    expect((await verify(valid.credential, undefined, { ...opts(valid), trustedRoots: [root] })).isValid).toBe(true);
+    const root = valid.trustedRoot[0];
+    expect((await verify(valid.credential, undefined, { ...opts(valid), trustedRoot: [root] })).valid).toBe(true);
     process.env.VOUCH_TRUSTED_ROOTS = `did:web:someone.example,${root}`;
     fs.mkdirSync(path.join(home, '.vouch'));
     fs.writeFileSync(path.join(home, '.vouch', 'trusted_roots'), `# mine\n${root}\n`, { mode: 0o600 });
-    expect((await verify(valid.credential, undefined, opts(valid))).error).toBe(
+    expect((await verify(valid.credential, undefined, opts(valid))).reason).toBe(
       untrustedRootReason(chainStart(valid.credential), false)
     );
   });
 
   it('a chain that starts elsewhere is refused; a bare domain means its did:web', async () => {
-    const r = await verify(valid.credential, undefined, { ...opts(valid), trustedRoots: ['yourcompany.com'] });
-    expect(r.error).toBe(untrustedRootReason(chainStart(valid.credential), true));
-    expect(r.error).toBe(
+    const r = await verify(valid.credential, undefined, { ...opts(valid), trustedRoot: ['yourcompany.com'] });
+    expect(r.reason).toBe(untrustedRootReason(chainStart(valid.credential), true));
+    expect(r.reason).toBe(
       `the chain's starting point is not trusted: run \`vouch trust ${chainStart(valid.credential)}\` ` +
         '(it is not one of the trusted roots)'
     );
     expect(
-      await verifyDelegationChain(valid.credential, { ...opts(valid), trustedRoots: ['did:web:yourcompany.com'] })
+      await verifyDelegationChain(valid.credential, { ...opts(valid), trustedRoot: ['did:web:yourcompany.com'] })
     ).toBe('untrusted_principal');
   });
 
   it('has no fixed depth limit; a caller limit still applies', async () => {
-    const roots = six.trustedRoots;
-    expect((await verify(six.credential, undefined, { ...opts(six), trustedRoots: roots })).isValid).toBe(true);
-    const capped = await verify(six.credential, undefined, { ...opts(six), trustedRoots: roots, maxDepth: 3 });
-    expect(capped.error).toBe('verifier_budget_exceeded');
+    const roots = six.trustedRoot;
+    expect((await verify(six.credential, undefined, { ...opts(six), trustedRoot: roots })).valid).toBe(true);
+    const capped = await verify(six.credential, undefined, { ...opts(six), trustedRoot: roots, maxDepth: 3 });
+    expect(capped.reason).toBe('verifier_budget_exceeded');
   });
 
   it('refuses a chain over 1 MiB before checking signatures', async () => {
     const big = JSON.parse(JSON.stringify(valid.credential));
     big.credentialSubject.delegationChain[0].note = 'a'.repeat(1_100_000);
-    const r = await verify(big, undefined, { ...opts(valid), trustedRoots: valid.trustedRoots });
-    expect(r.error).toBe('verifier_budget_exceeded');
-    expect(await verifyDelegationChain(big, { ...opts(valid), trustedRoots: valid.trustedRoots })).toBe(
+    const r = await verify(big, undefined, { ...opts(valid), trustedRoot: valid.trustedRoot });
+    expect(r.reason).toBe('verifier_budget_exceeded');
+    expect(await verifyDelegationChain(big, { ...opts(valid), trustedRoot: valid.trustedRoot })).toBe(
       'verifier_budget_exceeded'
     );
   });
@@ -660,7 +660,7 @@ describe('delegation chains: trusted starting points, budget and passport', () =
     for (const chain of [{ a: 1 }, 'x', 7]) {
       const c = JSON.parse(JSON.stringify(valid.credential));
       c.credentialSubject.delegationChain = chain;
-      expect((await verify(c, undefined, { ...opts(valid), trustedRoots: valid.trustedRoots })).isValid).toBe(false);
+      expect((await verify(c, undefined, { ...opts(valid), trustedRoot: valid.trustedRoot })).valid).toBe(false);
     }
   });
 
@@ -684,8 +684,8 @@ describe('delegation chains: trusted starting points, budget and passport', () =
       parentCredential: grant,
     };
     const leaf = sign(unsigned(leafKey.didKey, {}, { delegationChain: [link] }), leafKey, `${leafKey.didKey}#key-1`);
-    const r = await verify(leaf, undefined, { now: NOW, allowDidResolution: false, trustedRoots: [root.didKey] });
-    expect(r.isValid).toBe(true);
+    const r = await verify(leaf, undefined, { now: NOW, allowDidResolution: false, trustedRoot: [root.didKey] });
+    expect(r.valid).toBe(true);
     const got = r.passport!.delegationChain[0];
     expect(got.intent).toEqual((grant.credentialSubject as Obj).intent);
     expect(got.validUntil).toBe(UNTIL);
@@ -723,10 +723,10 @@ describe('a delegation grant with credentialStatus is checked too', () => {
       const link = { issuer: root.didKey, subject: leafKey.didKey, ...linkFields(grant), parentProofValue: boundTo(grant), parentCredential: grant };
       return sign(unsigned(leafKey.didKey, {}, { delegationChain: [link] }), leafKey, `${leafKey.didKey}#key-1`);
     };
-    const o = { now: NOW, allowDidResolution: false, trustedRoots: [root.didKey], fetchStatusList };
-    expect((await verify(leafFor(2), undefined, o)).isValid).toBe(true);
-    expect((await verify(leafFor(3), undefined, o)).error).toBe('delegation_revoked');
-    expect((await verify(leafFor(3), undefined, { ...o, checkStatus: false })).isValid).toBe(true);
+    const o = { now: NOW, allowDidResolution: false, trustedRoot: [root.didKey], fetchStatusList };
+    expect((await verify(leafFor(2), undefined, o)).valid).toBe(true);
+    expect((await verify(leafFor(3), undefined, o)).reason).toBe('delegation_revoked');
+    expect((await verify(leafFor(3), undefined, { ...o, checkStatus: false })).valid).toBe(true);
   });
 });
 
@@ -763,18 +763,18 @@ describe('did:web URLs', () => {
   });
 });
 
-describe('Agent.load checks the DID and key belong together', () => {
+describe('AgentIdentity.load checks the DID and key belong together', () => {
   it('refuses a did:key of another key and a public key of another private key', () => {
     const a = crypto.generateKeyPairSync('ed25519');
     const b = newKey();
     const aJwk = JSON.stringify(a.privateKey.export({ format: 'jwk' }));
     const aPub = a.publicKey.export({ format: 'jwk' }) as { x: string };
     const aDid = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(aPub.x, 'base64url')))}`;
-    expect(Agent.load(aJwk, aDid).did).toBe(aDid);
-    expect(() => Agent.load(aJwk, b.didKey)).toThrow(/does not name this private key/);
-    expect(() => Agent.load(aJwk, aDid, { publicKeyJwk: b.jwk })).toThrow(/does not belong/);
-    expect(() => Agent.load(aJwk, 'not-a-did')).toThrow();
-    expect(Agent.load(aJwk, 'did:web:agent.example').did).toBe('did:web:agent.example');
+    expect(AgentIdentity.load(aJwk, aDid).did).toBe(aDid);
+    expect(() => AgentIdentity.load(aJwk, b.didKey)).toThrow(/does not name this private key/);
+    expect(() => AgentIdentity.load(aJwk, aDid, { publicKeyJwk: b.jwk })).toThrow(/does not belong/);
+    expect(() => AgentIdentity.load(aJwk, 'not-a-did')).toThrow();
+    expect(AgentIdentity.load(aJwk, 'did:web:agent.example').did).toBe('did:web:agent.example');
   });
 });
 
@@ -841,16 +841,16 @@ describe('a delegation chain is checked from its root before the issuer is resol
     const s = server(leafKey);
     const options = {
       now: NOW,
-      trustedRoots: [root.didKey],
+      trustedRoot: [root.didKey],
       fetchDidDocument: s.fetchDidDocument,
       keyResolver: s.keyResolver,
       replayStore: false as const,
     };
     const r = await Verifier.verify(forged, undefined, 30, options);
-    expect(r.isValid).toBe(false);
-    expect(r.error).toBe('delegation_signature_invalid');
-    expect((await verify(forged, undefined, options)).error).toBe('delegation_signature_invalid');
-    expect((await new Verifier().checkVouchCredential(forged, options)).error).toBe('delegation_signature_invalid');
+    expect(r.valid).toBe(false);
+    expect(r.reason).toBe('delegation_signature_invalid');
+    expect((await verify(forged, undefined, options)).reason).toBe('delegation_signature_invalid');
+    expect((await new Verifier().checkVouchCredential(forged, options)).reason).toBe('delegation_signature_invalid');
     expect(s.fetched).toEqual([]);
     // Only the trusted root was looked up; the issuer it never signed for was not.
     expect(new Set(s.resolved)).toEqual(new Set([root.didKey]));
@@ -863,12 +863,12 @@ describe('a delegation chain is checked from its root before the issuer is resol
     const s = server(leafKey);
     const r = await Verifier.verify(genuine, undefined, 30, {
       now: NOW,
-      trustedRoots: [root.didKey],
+      trustedRoot: [root.didKey],
       fetchDidDocument: s.fetchDidDocument,
       keyResolver: s.keyResolver,
       replayStore: false,
     });
-    expect(r.isValid).toBe(true);
+    expect(r.valid).toBe(true);
     expect(s.resolved).toEqual([root.didKey, leafDid]);
     expect(s.fetched).toEqual(['https://agent.example/.well-known/did.json']);
   });
@@ -879,22 +879,22 @@ describe('a delegation chain is checked from its root before the issuer is resol
       name: string;
       now: string;
       credential: Obj;
-      trustedRoots: string[];
+      trustedRoot: string[];
     }>;
     const base = cases.find((c) => c.name === 'forged_grant_signature')!;
     const both = JSON.parse(JSON.stringify(base.credential)) as Obj;
     both.id = 'urn:uuid:00000000-0000-4000-8000-0000000000ff';
     const issuer = both.issuer as string;
-    const options = { now: new Date(base.now), trustedRoots: base.trustedRoots, replayStore: false as const };
+    const options = { now: new Date(base.now), trustedRoot: base.trustedRoot, replayStore: false as const };
     // With the issuer's key handed over, and with the key read from its did:key.
-    expect((await Verifier.verify(both, issuer.slice('did:key:'.length), 30, options)).error).toBe(
+    expect((await Verifier.verify(both, issuer.slice('did:key:'.length), 30, options)).reason).toBe(
       'delegation_signature_invalid'
     );
-    expect((await Verifier.verify(both, undefined, 30, options)).error).toBe('delegation_signature_invalid');
+    expect((await Verifier.verify(both, undefined, 30, options)).reason).toBe('delegation_signature_invalid');
     // The issuer proof alone is broken: the issuer's reason.
     const fixedChain = JSON.parse(JSON.stringify(cases.find((c) => c.name === 'valid_two_hop')!.credential)) as Obj;
     fixedChain.id = 'urn:uuid:00000000-0000-4000-8000-0000000000fe';
-    expect((await Verifier.verify(fixedChain, undefined, 30, options)).error).toBe('the signature does not verify');
+    expect((await Verifier.verify(fixedChain, undefined, 30, options)).reason).toBe('the signature does not verify');
   });
 
   it('a broken chain under an issuer with no key gives the chain reason', async () => {
@@ -904,12 +904,12 @@ describe('a delegation chain is checked from its root before the issuer is resol
     const forged = chained(root, forger, leafKey);
     const r = await Verifier.verify(forged, undefined, 30, {
       now: NOW,
-      trustedRoots: [root.didKey],
+      trustedRoot: [root.didKey],
       fetchDidDocument: async () => {
         throw new Error('offline');
       },
       replayStore: false,
     });
-    expect(r.error).toBe('delegation_signature_invalid');
+    expect(r.reason).toBe('delegation_signature_invalid');
   });
 });

@@ -261,12 +261,12 @@ func TestSignRequestsAreReadByExactNames(t *testing.T) {
 		t.Fatalf("ValidSeconds must be refused: %d %s", rec.Code, rec.Body.String())
 	}
 	var credential map[string]any
-	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"valid_seconds":30}`)
+	rec = do(t, h, http.MethodPost, "/sign", `{"intent":{"action":"read","target":"t","resource":"r"},"validSeconds":30}`)
 	json.Unmarshal(rec.Body.Bytes(), &credential)
 	from, _ := time.Parse(time.RFC3339, credential["validFrom"].(string))
 	until, _ := time.Parse(time.RFC3339, credential["validUntil"].(string))
 	if until.Sub(from) != 30*time.Second {
-		t.Fatalf("valid_seconds: %v", until.Sub(from))
+		t.Fatalf("validSeconds: %v", until.Sub(from))
 	}
 }
 

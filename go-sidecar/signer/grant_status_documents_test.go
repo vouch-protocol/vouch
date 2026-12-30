@@ -40,7 +40,7 @@ func grantStatusCase(t *testing.T, hybridList bool) (cred map[string]any, root *
 	if err != nil {
 		t.Fatal(err)
 	}
-	grant, err := root.signer.SignHybrid(SignOptions{
+	grant, err := root.signer.SignPostQuantum(SignOptions{
 		Intent: grantTo(holder.DID(), nil), CredentialStatus: entry, ValidSeconds: 3600,
 	})
 	if err != nil {
@@ -101,7 +101,7 @@ func TestAPinnedGrantIssuerStillHasItsPublishedKeysRequiredOnItsLists(t *testing
 func TestAPinnedGrantIssuerHasItsDocumentRead(t *testing.T) {
 	root := newWebvhIssuer(t, true)
 	holder := didKeySigner(t)
-	grant, err := root.signer.SignHybrid(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
+	grant, err := root.signer.SignPostQuantum(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestAPinnedGrantIssuerMustCarryItsPublishedPostQuantumProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hybrid, err := root.signer.SignHybrid(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
+	hybrid, err := root.signer.SignPostQuantum(SignOptions{Intent: grantTo(holder.DID(), nil), ValidSeconds: 3600})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestAPinnedIssuerMustCarryItsPublishedPostQuantumProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	hybrid, err := issuer.signer.SignHybrid(SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
+	hybrid, err := issuer.signer.SignPostQuantum(SignOptions{Intent: readIntent(nil), ValidSeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}

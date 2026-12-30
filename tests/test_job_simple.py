@@ -402,7 +402,7 @@ def test_without_a_card_a_replica_still_hands_nothing_on():
     call = replica.sign(action="read", target="inbox", resource="https://mail.example/inbox/1")
     import vouch
 
-    assert vouch.verify(call, trusted_roots=[parent.did]).valid
+    assert vouch.verify(call, trusted_root=[parent.did]).valid
     with pytest.raises(TypeError):
         issue_replica_identity(parent, action="read", target="i", resource="r", replica="x")
 

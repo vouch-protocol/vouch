@@ -328,7 +328,7 @@ fn level_of(
     credential: &Value,
     clean: &Clean,
 ) -> Verdict {
-    let Some(issuer) = passport.get("iss").and_then(Value::as_str) else {
+    let Some(issuer) = passport.get("issuer").and_then(Value::as_str) else {
         return refusal(MALFORMED, None);
     };
     let chain = passport

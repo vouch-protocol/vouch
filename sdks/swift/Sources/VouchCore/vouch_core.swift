@@ -1224,7 +1224,7 @@ public func FfiConverterTypeVerifyResult_lower(_ value: VerifyResult) -> RustBuf
 }
 
 
-public enum CoreError {
+public enum VouchError {
 
     
     
@@ -1236,10 +1236,10 @@ public enum CoreError {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
-    typealias SwiftType = CoreError
+public struct FfiConverterTypeVouchError: FfiConverterRustBuffer {
+    typealias SwiftType = VouchError
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CoreError {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VouchError {
         let variant: Int32 = try readInt(&buf)
         switch variant {
 
@@ -1255,7 +1255,7 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
         }
     }
 
-    public static func write(_ value: CoreError, into buf: inout [UInt8]) {
+    public static func write(_ value: VouchError, into buf: inout [UInt8]) {
         switch value {
 
         
@@ -1270,9 +1270,9 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
 }
 
 
-extension CoreError: Equatable, Hashable {}
+extension VouchError: Equatable, Hashable {}
 
-extension CoreError: Foundation.LocalizedError {
+extension VouchError: Foundation.LocalizedError {
     public var errorDescription: String? {
         String(reflecting: self)
     }
@@ -1449,35 +1449,35 @@ fileprivate struct FfiConverterDictionaryStringData: FfiConverterRustBuffer {
     }
 }
 public func accountabilityRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_accountability_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func attenuationRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_attenuation_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func authorityStateDigest(credentialJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_authority_state_digest(
         FfiConverterString.lower(credentialJson),$0
     )
 })
 }
 public func authorityStateRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_authority_state_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func buildDelegationLink(issuer: String, subject: String, intentJson: String, validFrom: String?, validUntil: String?, parentProofValue: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_build_delegation_link(
         FfiConverterString.lower(issuer),
         FfiConverterString.lower(subject),
@@ -1489,7 +1489,7 @@ public func buildDelegationLink(issuer: String, subject: String, intentJson: Str
 })
 }
 public func buildProof(credentialJson: String, seed: Data, verificationMethod: String, created: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_build_proof(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(seed),
@@ -1499,27 +1499,27 @@ public func buildProof(credentialJson: String, seed: Data, verificationMethod: S
 })
 }
 public func canaryCommitment(secret: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_canary_commitment(
         FfiConverterData.lower(secret),$0
     )
 })
 }
 public func canarySecret()throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_canary_secret($0
     )
 })
 }
 public func canonicalize(json: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_canonicalize(
         FfiConverterString.lower(json),$0
     )
 })
 }
 public func checkAttachedAuthorityState(stateJson: String?, requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_attached_authority_state(
         FfiConverterOptionString.lower(stateJson),
         FfiConverterString.lower(requestJson),$0
@@ -1527,7 +1527,7 @@ public func checkAttachedAuthorityState(stateJson: String?, requestJson: String)
 })
 }
 public func checkCredentialStatus(credentialJson: String, statusListsJson: String, issuerPublicKey: Data?, issuerMldsa44PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_credential_status(
         FfiConverterString.lower(credentialJson),
         FfiConverterString.lower(statusListsJson),
@@ -1538,21 +1538,21 @@ public func checkCredentialStatus(credentialJson: String, statusListsJson: Strin
     )
 })
 }
-public func checkJsonNoDuplicates(text: String)throws  {try rustCallWithError(FfiConverterTypeCoreError.lift) {
+public func checkJsonNoDuplicates(text: String)throws  {try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_json_no_duplicates(
         FfiConverterString.lower(text),$0
     )
 }
 }
 public func checkParentGrants(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_parent_grants(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func checkStructureOnly(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_check_structure_only(
         FfiConverterString.lower(requestJson),$0
     )
@@ -1567,42 +1567,42 @@ public func codeFor(reason: String, detail: String?) -> String? {
 })
 }
 public func createDidWebvhLog(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_create_did_webvh_log(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func decodeMultikey(multikey: String)throws  -> DecodedKey {
-    return try  FfiConverterTypeDecodedKey.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeDecodedKey.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_decode_multikey(
         FfiConverterString.lower(multikey),$0
     )
 })
 }
 public func delegationLinks(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_delegation_links(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func didKeyFromEd25519(publicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_did_key_from_ed25519(
         FfiConverterData.lower(publicKey),$0
     )
 })
 }
 public func ed25519FromDidKey(did: String)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_ed25519_from_did_key(
         FfiConverterString.lower(did),$0
     )
 })
 }
 public func ed25519Sign(seed: Data, message: Data)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_ed25519_sign(
         FfiConverterData.lower(seed),
         FfiConverterData.lower(message),$0
@@ -1610,7 +1610,7 @@ public func ed25519Sign(seed: Data, message: Data)throws  -> Data {
 })
 }
 public func ed25519Verify(publicKey: Data, message: Data, signature: Data)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_ed25519_verify(
         FfiConverterData.lower(publicKey),
         FfiConverterData.lower(message),
@@ -1619,28 +1619,28 @@ public func ed25519Verify(publicKey: Data, message: Data, signature: Data)throws
 })
 }
 public func encodeEd25519Multikey(publicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_encode_ed25519_multikey(
         FfiConverterData.lower(publicKey),$0
     )
 })
 }
 public func encodeSlhdsa128Multikey(publicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_encode_slhdsa128_multikey(
         FfiConverterData.lower(publicKey),$0
     )
 })
 }
 public func evaluateAuthorityFreshnessJson(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_evaluate_authority_freshness_json(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func evaluateTrust(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_evaluate_trust(
         FfiConverterString.lower(requestJson),$0
     )
@@ -1654,67 +1654,67 @@ public func fleetRevocationCandidates(credentials: [String]) -> [String] {
 })
 }
 public func generateEd25519()throws  -> Ed25519KeyPair {
-    return try  FfiConverterTypeEd25519KeyPair.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeEd25519KeyPair.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_generate_ed25519($0
     )
 })
 }
 public func generateMldsa44()throws  -> MlDsaKeyPair {
-    return try  FfiConverterTypeMlDsaKeyPair.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeMlDsaKeyPair.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_generate_mldsa44($0
     )
 })
 }
 public func generateSlhdsa128()throws  -> SlhDsaKeyPair {
-    return try  FfiConverterTypeSlhDsaKeyPair.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeSlhDsaKeyPair.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_generate_slhdsa128($0
     )
 })
 }
 public func grantChainRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_grant_chain_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func grantDigest(grantJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_grant_digest(
         FfiConverterString.lower(grantJson),$0
     )
 })
 }
 public func guardAudit(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_guard_audit(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func guardAuthorityRefusal(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_guard_authority_refusal(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func guardRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_guard_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func guardSessionRefusal(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_guard_session_refusal(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func heartbeatRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_heartbeat_rules(
         FfiConverterString.lower(requestJson),$0
     )
@@ -1737,63 +1737,63 @@ public func helpForMessage(text: String, exitCode: Int32?) -> String {
 })
 }
 public func identityRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_identity_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func identityStore(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_identity_store(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func issueCredential(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_issue_credential(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func jobRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_job_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func limitsRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_limits_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func lineageRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_lineage_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func livePassAuthority(livePassJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_live_pass_authority(
         FfiConverterString.lower(livePassJson),$0
     )
 })
 }
 public func livePassAuthorityProblem(subjectJson: String)throws  -> String? {
-    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_live_pass_authority_problem(
         FfiConverterString.lower(subjectJson),$0
     )
 })
 }
 public func mediaBytes(requestJson: String, data: Data)throws  -> MediaBytes {
-    return try  FfiConverterTypeMediaBytes.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeMediaBytes.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_media_bytes(
         FfiConverterString.lower(requestJson),
         FfiConverterData.lower(data),$0
@@ -1801,14 +1801,14 @@ public func mediaBytes(requestJson: String, data: Data)throws  -> MediaBytes {
 })
 }
 public func mediaRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_media_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func mldsa44Sign(secret: Data, publicKey: Data, message: Data)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_mldsa44_sign(
         FfiConverterData.lower(secret),
         FfiConverterData.lower(publicKey),
@@ -1817,7 +1817,7 @@ public func mldsa44Sign(secret: Data, publicKey: Data, message: Data)throws  -> 
 })
 }
 public func mldsa44Verify(publicKey: Data, message: Data, signature: Data)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_mldsa44_verify(
         FfiConverterData.lower(publicKey),
         FfiConverterData.lower(message),
@@ -1826,7 +1826,7 @@ public func mldsa44Verify(publicKey: Data, message: Data, signature: Data)throws
 })
 }
 public func normalizeTrustedRoot(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_normalize_trusted_root(
         FfiConverterString.lower(requestJson),$0
     )
@@ -1840,7 +1840,7 @@ public func parseDidWebvh(did: String) -> String {
 })
 }
 public func policyRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_policy_rules(
         FfiConverterString.lower(requestJson),$0
     )
@@ -1854,28 +1854,28 @@ public func presentedChainProblem(credentials: [String]) -> String {
 })
 }
 public func proofRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_proof_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func reasoningRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_reasoning_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func recoveryCombineShares(sharesJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_combine_shares(
         FfiConverterString.lower(sharesJson),$0
     )
 })
 }
 public func recoveryRecoverIdentity(sharesJson: String, did: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_recover_identity(
         FfiConverterString.lower(sharesJson),
         FfiConverterString.lower(did),$0
@@ -1883,14 +1883,14 @@ public func recoveryRecoverIdentity(sharesJson: String, did: String)throws  -> S
 })
 }
 public func recoveryRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func recoverySplitIdentity(seedB64: String, threshold: UInt16, shares: UInt16)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_split_identity(
         FfiConverterString.lower(seedB64),
         FfiConverterUInt16.lower(threshold),
@@ -1899,7 +1899,7 @@ public func recoverySplitIdentity(seedB64: String, threshold: UInt16, shares: UI
 })
 }
 public func recoverySplitIdentityKeys(identityJson: String, threshold: UInt16, shares: UInt16)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_split_identity_keys(
         FfiConverterString.lower(identityJson),
         FfiConverterUInt16.lower(threshold),
@@ -1908,7 +1908,7 @@ public func recoverySplitIdentityKeys(identityJson: String, threshold: UInt16, s
 })
 }
 public func recoverySplitSecret(secretB64: String, threshold: UInt16, shares: UInt16)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_recovery_split_secret(
         FfiConverterString.lower(secretB64),
         FfiConverterUInt16.lower(threshold),
@@ -1917,14 +1917,14 @@ public func recoverySplitSecret(secretB64: String, threshold: UInt16, shares: UI
 })
 }
 public func replayIdentity(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_replay_identity(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func replayKey(issuer: String, proofValue: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_replay_key(
         FfiConverterString.lower(issuer),
         FfiConverterString.lower(proofValue),$0
@@ -1932,28 +1932,28 @@ public func replayKey(issuer: String, proofValue: String)throws  -> String {
 })
 }
 public func revokedListFile(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_revoked_list_file(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func robotToolsRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func roboticsAcceptTrustStateUpdate(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_accept_trust_state_update(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsAttachStatus(credentialJson: String, signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_attach_status(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(signerSeed),
@@ -1962,14 +1962,14 @@ public func roboticsAttachStatus(credentialJson: String, signerSeed: Data, param
 })
 }
 public func roboticsAttenuateForWear(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_attenuate_for_wear(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsAttenuates(parentJson: String, childJson: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_attenuates(
         FfiConverterString.lower(parentJson),
         FfiConverterString.lower(childJson),$0
@@ -1977,14 +1977,14 @@ public func roboticsAttenuates(parentJson: String, childJson: String)throws  -> 
 })
 }
 public func roboticsAttenuatesGrant(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_attenuates_grant(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsAuthorizeAccess(paramsJson: String, operatorPublicKey: Data, robotPublicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_authorize_access(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(operatorPublicKey),
@@ -1993,14 +1993,14 @@ public func roboticsAuthorizeAccess(paramsJson: String, operatorPublicKey: Data,
 })
 }
 public func roboticsAutonomyPermits(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_autonomy_permits(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsBindCredentialToBundle(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_bind_credential_to_bundle(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2008,7 +2008,7 @@ public func roboticsBindCredentialToBundle(seed: Data, paramsJson: String)throws
 })
 }
 public func roboticsBlackboxAppend(key: Data, seq: UInt64, event: String, payloadJson: String, timestamp: String, prevHash: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_blackbox_append(
         FfiConverterData.lower(key),
         FfiConverterUInt64.lower(seq),
@@ -2020,7 +2020,7 @@ public func roboticsBlackboxAppend(key: Data, seq: UInt64, event: String, payloa
 })
 }
 public func roboticsBlackboxOpen(entryJson: String, key: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_blackbox_open(
         FfiConverterString.lower(entryJson),
         FfiConverterData.lower(key),$0
@@ -2028,7 +2028,7 @@ public func roboticsBlackboxOpen(entryJson: String, key: Data)throws  -> String 
 })
 }
 public func roboticsBuildAccept(signerSeed: Data, helloJson: String, helloPublicKey: Data, policyJson: String, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_accept(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(helloJson),
@@ -2039,7 +2039,7 @@ public func roboticsBuildAccept(signerSeed: Data, helloJson: String, helloPublic
 })
 }
 public func roboticsBuildAccessGrant(operatorSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_access_grant(
         FfiConverterData.lower(operatorSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2047,7 +2047,7 @@ public func roboticsBuildAccessGrant(operatorSeed: Data, paramsJson: String)thro
 })
 }
 public func roboticsBuildAccessRequest(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_access_request(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2055,7 +2055,7 @@ public func roboticsBuildAccessRequest(robotSeed: Data, paramsJson: String)throw
 })
 }
 public func roboticsBuildActionApproval(approverSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_action_approval(
         FfiConverterData.lower(approverSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2063,7 +2063,7 @@ public func roboticsBuildActionApproval(approverSeed: Data, paramsJson: String)t
 })
 }
 public func roboticsBuildAutonomySchedule(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_autonomy_schedule(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2071,7 +2071,7 @@ public func roboticsBuildAutonomySchedule(seed: Data, paramsJson: String)throws 
 })
 }
 public func roboticsBuildBeamPresence(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_beam_presence(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2079,7 +2079,7 @@ public func roboticsBuildBeamPresence(seed: Data, paramsJson: String)throws  -> 
 })
 }
 public func roboticsBuildBlackboxHead(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_blackbox_head(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2087,7 +2087,7 @@ public func roboticsBuildBlackboxHead(robotSeed: Data, paramsJson: String)throws
 })
 }
 public func roboticsBuildCollectiveAction(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_collective_action(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2095,7 +2095,7 @@ public func roboticsBuildCollectiveAction(seed: Data, paramsJson: String)throws 
 })
 }
 public func roboticsBuildConditionalRevocation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_conditional_revocation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2103,7 +2103,7 @@ public func roboticsBuildConditionalRevocation(seed: Data, paramsJson: String)th
 })
 }
 public func roboticsBuildConfirm(signerSeed: Data, fromDid: String, sessionJson: String, created: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_confirm(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(fromDid),
@@ -2113,7 +2113,7 @@ public func roboticsBuildConfirm(signerSeed: Data, fromDid: String, sessionJson:
 })
 }
 public func roboticsBuildConformanceAttestation(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_conformance_attestation(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2121,7 +2121,7 @@ public func roboticsBuildConformanceAttestation(signerSeed: Data, paramsJson: St
 })
 }
 public func roboticsBuildConsentEvidence(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_consent_evidence(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2129,7 +2129,7 @@ public func roboticsBuildConsentEvidence(robotSeed: Data, paramsJson: String)thr
 })
 }
 public func roboticsBuildConsentToken(bystanderSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_consent_token(
         FfiConverterData.lower(bystanderSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2137,7 +2137,7 @@ public func roboticsBuildConsentToken(bystanderSeed: Data, paramsJson: String)th
 })
 }
 public func roboticsBuildContinuityApproval(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_continuity_approval(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2145,7 +2145,7 @@ public func roboticsBuildContinuityApproval(seed: Data, paramsJson: String)throw
 })
 }
 public func roboticsBuildControlHandoff(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_control_handoff(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2153,7 +2153,7 @@ public func roboticsBuildControlHandoff(seed: Data, paramsJson: String)throws  -
 })
 }
 public func roboticsBuildCustodyTransfer(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_custody_transfer(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2161,7 +2161,7 @@ public func roboticsBuildCustodyTransfer(seed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildDecommission(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_decommission(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2169,7 +2169,7 @@ public func roboticsBuildDecommission(signerSeed: Data, paramsJson: String)throw
 })
 }
 public func roboticsBuildDistressAttestation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_distress_attestation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2177,7 +2177,7 @@ public func roboticsBuildDistressAttestation(seed: Data, paramsJson: String)thro
 })
 }
 public func roboticsBuildEmbodiment(agentSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_embodiment(
         FfiConverterData.lower(agentSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2185,7 +2185,7 @@ public func roboticsBuildEmbodiment(agentSeed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildFreshnessToken(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_freshness_token(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2193,7 +2193,7 @@ public func roboticsBuildFreshnessToken(seed: Data, paramsJson: String)throws  -
 })
 }
 public func roboticsBuildFusedAttestation(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_fused_attestation(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2201,7 +2201,7 @@ public func roboticsBuildFusedAttestation(robotSeed: Data, paramsJson: String)th
 })
 }
 public func roboticsBuildGeoscopedGrant(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_geoscoped_grant(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2209,7 +2209,7 @@ public func roboticsBuildGeoscopedGrant(seed: Data, paramsJson: String)throws  -
 })
 }
 public func roboticsBuildHandoff(receiverSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_handoff(
         FfiConverterData.lower(receiverSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2217,7 +2217,7 @@ public func roboticsBuildHandoff(receiverSeed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildHandoverAck(recipientSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_handover_ack(
         FfiConverterData.lower(recipientSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2225,7 +2225,7 @@ public func roboticsBuildHandoverAck(recipientSeed: Data, paramsJson: String)thr
 })
 }
 public func roboticsBuildHeartbeat(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_heartbeat(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2233,7 +2233,7 @@ public func roboticsBuildHeartbeat(robotSeed: Data, paramsJson: String)throws  -
 })
 }
 public func roboticsBuildHello(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_hello(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2241,7 +2241,7 @@ public func roboticsBuildHello(signerSeed: Data, paramsJson: String)throws  -> S
 })
 }
 public func roboticsBuildHumanHandover(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_human_handover(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2249,7 +2249,7 @@ public func roboticsBuildHumanHandover(robotSeed: Data, paramsJson: String)throw
 })
 }
 public func roboticsBuildIntegrityRiskAttestation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_integrity_risk_attestation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2257,7 +2257,7 @@ public func roboticsBuildIntegrityRiskAttestation(seed: Data, paramsJson: String
 })
 }
 public func roboticsBuildInteractionAttestation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_interaction_attestation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2265,7 +2265,7 @@ public func roboticsBuildInteractionAttestation(seed: Data, paramsJson: String)t
 })
 }
 public func roboticsBuildKeyContinuityPredelegation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_key_continuity_predelegation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2273,7 +2273,7 @@ public func roboticsBuildKeyContinuityPredelegation(seed: Data, paramsJson: Stri
 })
 }
 public func roboticsBuildKeyRotation(oldKeySeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_key_rotation(
         FfiConverterData.lower(oldKeySeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2281,7 +2281,7 @@ public func roboticsBuildKeyRotation(oldKeySeed: Data, paramsJson: String)throws
 })
 }
 public func roboticsBuildKillswitch(authoritySeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_killswitch(
         FfiConverterData.lower(authoritySeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2289,7 +2289,7 @@ public func roboticsBuildKillswitch(authoritySeed: Data, paramsJson: String)thro
 })
 }
 public func roboticsBuildLease(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_lease(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2297,14 +2297,14 @@ public func roboticsBuildLease(signerSeed: Data, paramsJson: String)throws  -> S
 })
 }
 public func roboticsBuildNonRevocationProof(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_non_revocation_proof(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsBuildOddConformance(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_odd_conformance(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2312,7 +2312,7 @@ public func roboticsBuildOddConformance(robotSeed: Data, paramsJson: String)thro
 })
 }
 public func roboticsBuildOddCredential(operatorSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_odd_credential(
         FfiConverterData.lower(operatorSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2320,7 +2320,7 @@ public func roboticsBuildOddCredential(operatorSeed: Data, paramsJson: String)th
 })
 }
 public func roboticsBuildOwnershipTransfer(currentOwnerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_ownership_transfer(
         FfiConverterData.lower(currentOwnerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2328,7 +2328,7 @@ public func roboticsBuildOwnershipTransfer(currentOwnerSeed: Data, paramsJson: S
 })
 }
 public func roboticsBuildPassport(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_passport(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2336,7 +2336,7 @@ public func roboticsBuildPassport(signerSeed: Data, paramsJson: String)throws  -
 })
 }
 public func roboticsBuildPerception(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_perception(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2344,7 +2344,7 @@ public func roboticsBuildPerception(robotSeed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildPerceptionClaim(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_perception_claim(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2352,7 +2352,7 @@ public func roboticsBuildPerceptionClaim(seed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildPresenceAttestation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_presence_attestation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2360,7 +2360,7 @@ public func roboticsBuildPresenceAttestation(seed: Data, paramsJson: String)thro
 })
 }
 public func roboticsBuildProofOfLocation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_proof_of_location(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2368,7 +2368,7 @@ public func roboticsBuildProofOfLocation(seed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildProvenance(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_provenance(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2376,7 +2376,7 @@ public func roboticsBuildProvenance(signerSeed: Data, paramsJson: String)throws 
 })
 }
 public func roboticsBuildRangeObservation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_range_observation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2384,7 +2384,7 @@ public func roboticsBuildRangeObservation(seed: Data, paramsJson: String)throws 
 })
 }
 public func roboticsBuildRelease(releaserSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_release(
         FfiConverterData.lower(releaserSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2392,7 +2392,7 @@ public func roboticsBuildRelease(releaserSeed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildRevocationAccumulatorRoot(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_revocation_accumulator_root(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2400,7 +2400,7 @@ public func roboticsBuildRevocationAccumulatorRoot(seed: Data, paramsJson: Strin
 })
 }
 public func roboticsBuildRevocationRenewal(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_revocation_renewal(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2408,7 +2408,7 @@ public func roboticsBuildRevocationRenewal(seed: Data, paramsJson: String)throws
 })
 }
 public func roboticsBuildRobotIdentity(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_robot_identity(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2416,7 +2416,7 @@ public func roboticsBuildRobotIdentity(seed: Data, paramsJson: String)throws  ->
 })
 }
 public func roboticsBuildSafetyEvidence(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_safety_evidence(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2424,7 +2424,7 @@ public func roboticsBuildSafetyEvidence(robotSeed: Data, paramsJson: String)thro
 })
 }
 public func roboticsBuildSafetyRecord(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_safety_record(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2432,7 +2432,7 @@ public func roboticsBuildSafetyRecord(signerSeed: Data, paramsJson: String)throw
 })
 }
 public func roboticsBuildScope(signerSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_scope(
         FfiConverterData.lower(signerSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2440,7 +2440,7 @@ public func roboticsBuildScope(signerSeed: Data, paramsJson: String)throws  -> S
 })
 }
 public func roboticsBuildStatusEntry(statusListCredential: String, statusListIndex: Int64, statusPurpose: String, entryId: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_status_entry(
         FfiConverterString.lower(statusListCredential),
         FfiConverterInt64.lower(statusListIndex),
@@ -2450,7 +2450,7 @@ public func roboticsBuildStatusEntry(statusListCredential: String, statusListInd
 })
 }
 public func roboticsBuildSwarmMembership(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_swarm_membership(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2458,7 +2458,7 @@ public func roboticsBuildSwarmMembership(seed: Data, paramsJson: String)throws  
 })
 }
 public func roboticsBuildTimeQualityAttestation(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_time_quality_attestation(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2466,7 +2466,7 @@ public func roboticsBuildTimeQualityAttestation(seed: Data, paramsJson: String)t
 })
 }
 public func roboticsBuildTrustStateUpdate(seed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_trust_state_update(
         FfiConverterData.lower(seed),
         FfiConverterString.lower(paramsJson),$0
@@ -2474,7 +2474,7 @@ public func roboticsBuildTrustStateUpdate(seed: Data, paramsJson: String)throws 
 })
 }
 public func roboticsBuildValidityRoot(authoritySeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_validity_root(
         FfiConverterData.lower(authoritySeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2482,14 +2482,14 @@ public func roboticsBuildValidityRoot(authoritySeed: Data, paramsJson: String)th
 })
 }
 public func roboticsBuildValidityWitness(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_validity_witness(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsBuildWearAttestation(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_build_wear_attestation(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2497,7 +2497,7 @@ public func roboticsBuildWearAttestation(robotSeed: Data, paramsJson: String)thr
 })
 }
 public func roboticsCall(name: String, requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_call(
         FfiConverterString.lower(name),
         FfiConverterString.lower(requestJson),$0
@@ -2505,7 +2505,7 @@ public func roboticsCall(name: String, requestJson: String)throws  -> String {
 })
 }
 public func roboticsCallLimited(name: String, requestJson: String, maxInputBytes: UInt64, maxItems: UInt64)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_call_limited(
         FfiConverterString.lower(name),
         FfiConverterString.lower(requestJson),
@@ -2515,7 +2515,7 @@ public func roboticsCallLimited(name: String, requestJson: String, maxInputBytes
 })
 }
 public func roboticsCheckAction(scopeCredentialJson: String, actionJson: String, publicKey: Data, issuerDid: String?, robotDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_action(
         FfiConverterString.lower(scopeCredentialJson),
         FfiConverterString.lower(actionJson),
@@ -2527,7 +2527,7 @@ public func roboticsCheckAction(scopeCredentialJson: String, actionJson: String,
 })
 }
 public func roboticsCheckConformance(credentialsJson: String, profileId: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_conformance(
         FfiConverterString.lower(credentialsJson),
         FfiConverterString.lower(profileId),$0
@@ -2535,42 +2535,42 @@ public func roboticsCheckConformance(credentialsJson: String, profileId: String)
 })
 }
 public func roboticsCheckControlContinuity(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_control_continuity(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCheckCredentialStatusSigned(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_credential_status_signed(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCheckInDomain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_in_domain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCheckNoFork(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_no_fork(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCheckPresence(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_presence(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCheckStatus(credentialJson: String, statusListCredentialJson: String, statusPurpose: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_check_status(
         FfiConverterString.lower(credentialJson),
         FfiConverterString.lower(statusListCredentialJson),
@@ -2579,112 +2579,112 @@ public func roboticsCheckStatus(credentialJson: String, statusListCredentialJson
 })
 }
 public func roboticsConditionalRevocationActive(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_conditional_revocation_active(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsConfigHash(configJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_config_hash(
         FfiConverterString.lower(configJson),$0
     )
 })
 }
 public func roboticsControllerAt(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_controller_at(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCountConsistent(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_count_consistent(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCrossCheckPerception(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_cross_check_perception(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsCustodyChainOk(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_custody_chain_ok(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsDecayPermits(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_decay_permits(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsDecayWeight(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_decay_weight(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsDecodePassport(uri: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_decode_passport(
         FfiConverterString.lower(uri),$0
     )
 })
 }
 public func roboticsEncodePassport(passportJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_encode_passport(
         FfiConverterString.lower(passportJson),$0
     )
 })
 }
 public func roboticsEpochAcceptable(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_epoch_acceptable(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsEpochGapBudget(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_epoch_gap_budget(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsEvaluateSnapshotFreshness(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_evaluate_snapshot_freshness(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsExpectedDopplerHz(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_expected_doppler_hz(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsExpectedRangeM(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_expected_range_m(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsFusionInputsDigest(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_fusion_inputs_digest(
         FfiConverterString.lower(paramsJson),$0
     )
@@ -2697,7 +2697,7 @@ public func roboticsGenesisPrevHash() -> String {
 })
 }
 public func roboticsGeoscopePermits(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_geoscope_permits(
         FfiConverterString.lower(paramsJson),$0
     )
@@ -2725,28 +2725,28 @@ public func roboticsHashFusedOutput(output: Data) -> String {
 })
 }
 public func roboticsHolderAt(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_holder_at(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsIntegrityAttestationHash(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_integrity_attestation_hash(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsIntegrityAuthorityLevel(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_integrity_authority_level(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsIsLive(credentialJson: String, nowIso: String, intervalSeconds: Int64?, graceIntervals: Int64)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_is_live(
         FfiConverterString.lower(credentialJson),
         FfiConverterString.lower(nowIso),
@@ -2756,49 +2756,49 @@ public func roboticsIsLive(credentialJson: String, nowIso: String, intervalSecon
 })
 }
 public func roboticsIsPq(credentialJson: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_is_pq(
         FfiConverterString.lower(credentialJson),$0
     )
 })
 }
 public func roboticsIsQuarantined(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_is_quarantined(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsKinematicallyReachable(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_kinematically_reachable(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsLeasePermits(paramsJson: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_lease_permits(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsLocateConditionChange(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_locate_condition_change(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsLocationConfirmed(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_location_confirmed(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsMigrateToPq(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_migrate_to_pq(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Seed),
@@ -2809,7 +2809,7 @@ public func roboticsMigrateToPq(credentialJson: String, ed25519Seed: Data, mldsa
 })
 }
 public func roboticsMintIdentity(robotSeed: Data, paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_mint_identity(
         FfiConverterData.lower(robotSeed),
         FfiConverterString.lower(paramsJson),$0
@@ -2817,112 +2817,112 @@ public func roboticsMintIdentity(robotSeed: Data, paramsJson: String)throws  -> 
 })
 }
 public func roboticsMotionDigest(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_motion_digest(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsNodeStanding(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_node_standing(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsNonceAcceptable(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_nonce_acceptable(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsPerceptionRecord(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_perception_record(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsPreservesOrNarrows(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_preserves_or_narrows(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsPropagateTwoBody(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_propagate_two_body(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsProvenanceAttestationId(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_provenance_attestation_id(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsRadialVelocityMps(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_radial_velocity_mps(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsReachableTwoBody(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_reachable_two_body(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsRegionAttenuates(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_region_attenuates(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsRegionContains(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_region_contains(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsReportDigest(reportJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_report_digest(
         FfiConverterString.lower(reportJson),$0
     )
 })
 }
 public func roboticsSafetyAppend(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_safety_append(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsScheduleProblem(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_schedule_problem(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsSelectEnvelope(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_select_envelope(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsSignPq(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, created: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_sign_pq(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Seed),
@@ -2933,14 +2933,14 @@ public func roboticsSignPq(credentialJson: String, ed25519Seed: Data, mldsaSecre
 })
 }
 public func roboticsSparseMerkleRoot(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_sparse_merkle_root(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsSummarizeSafety(entriesJson: String, head: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_summarize_safety(
         FfiConverterString.lower(entriesJson),
         FfiConverterOptionString.lower(head),$0
@@ -2948,28 +2948,28 @@ public func roboticsSummarizeSafety(entriesJson: String, head: String?)throws  -
 })
 }
 public func roboticsTimeQualityPermits(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_time_quality_permits(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsValidateMotionDigest(digestJson: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_validate_motion_digest(
         FfiConverterString.lower(digestJson),$0
     )
 })
 }
 public func roboticsValidateSafetySummary(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_validate_safety_summary(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyAccept(acceptJson: String, acceptPublicKey: Data, helloJson: String, expectedNonce: String?, policyJson: String?, responderDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_accept(
         FfiConverterString.lower(acceptJson),
         FfiConverterData.lower(acceptPublicKey),
@@ -2982,7 +2982,7 @@ public func roboticsVerifyAccept(acceptJson: String, acceptPublicKey: Data, hell
 })
 }
 public func roboticsVerifyAccessGrant(credentialJson: String, operatorPublicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_access_grant(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(operatorPublicKey),$0
@@ -2990,28 +2990,28 @@ public func roboticsVerifyAccessGrant(credentialJson: String, operatorPublicKey:
 })
 }
 public func roboticsVerifyActionAuthorization(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_action_authorization(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyAutonomySchedule(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_autonomy_schedule(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyBeamPresence(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_beam_presence(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyBlackboxHead(paramsJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_blackbox_head(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(robotPublicKey),
@@ -3021,14 +3021,14 @@ public func roboticsVerifyBlackboxHead(paramsJson: String, robotPublicKey: Data,
 })
 }
 public func roboticsVerifyBundleTrust(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_bundle_trust(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyChain(entriesJson: String, genesisPrevHash: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_chain(
         FfiConverterString.lower(entriesJson),
         FfiConverterOptionString.lower(genesisPrevHash),$0
@@ -3036,28 +3036,28 @@ public func roboticsVerifyChain(entriesJson: String, genesisPrevHash: String?)th
 })
 }
 public func roboticsVerifyChainAgainstHead(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_chain_against_head(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyCollectiveAction(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_collective_action(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyConditionalRevocation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_conditional_revocation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyConfirm(confirmJson: String, confirmPublicKey: Data, acceptJson: String, initiatorDid: String?, nowIso: String?)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_confirm(
         FfiConverterString.lower(confirmJson),
         FfiConverterData.lower(confirmPublicKey),
@@ -3068,7 +3068,7 @@ public func roboticsVerifyConfirm(confirmJson: String, confirmPublicKey: Data, a
 })
 }
 public func roboticsVerifyConformanceAttestation(credentialJson: String, publicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_conformance_attestation(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3078,7 +3078,7 @@ public func roboticsVerifyConformanceAttestation(credentialJson: String, publicK
 })
 }
 public func roboticsVerifyConsentEvidence(paramsJson: String, robotPublicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_evidence(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(robotPublicKey),$0
@@ -3086,7 +3086,7 @@ public func roboticsVerifyConsentEvidence(paramsJson: String, robotPublicKey: Da
 })
 }
 public func roboticsVerifyConsentToken(paramsJson: String, bystanderPublicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_consent_token(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(bystanderPublicKey),$0
@@ -3094,7 +3094,7 @@ public func roboticsVerifyConsentToken(paramsJson: String, bystanderPublicKey: D
 })
 }
 public func roboticsVerifyContinuityChain(paramsJson: String, agentPublicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_continuity_chain(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(agentPublicKey),$0
@@ -3102,35 +3102,35 @@ public func roboticsVerifyContinuityChain(paramsJson: String, agentPublicKey: Da
 })
 }
 public func roboticsVerifyControlChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyControlHandoff(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_control_handoff(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyCustodyChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyCustodyTransfer(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_custody_transfer(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyDecommission(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_decommission(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3141,14 +3141,14 @@ public func roboticsVerifyDecommission(credentialJson: String, publicKey: Data, 
 })
 }
 public func roboticsVerifyDistressAttestation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_distress_attestation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyEmbodiment(credentialJson: String, agentPublicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_embodiment(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(agentPublicKey),
@@ -3158,14 +3158,14 @@ public func roboticsVerifyEmbodiment(credentialJson: String, agentPublicKey: Dat
 })
 }
 public func roboticsVerifyFreshnessToken(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_freshness_token(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyFusedAttestation(credentialJson: String, publicKey: Data, fusedOutputMb: String?, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_fused_attestation(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3176,21 +3176,21 @@ public func roboticsVerifyFusedAttestation(credentialJson: String, publicKey: Da
 })
 }
 public func roboticsVerifyFusionInputs(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_fusion_inputs(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyGeoscopedGrant(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_geoscoped_grant(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyHandoff(credentialJson: String, receiverPublicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(receiverPublicKey),
@@ -3200,21 +3200,21 @@ public func roboticsVerifyHandoff(credentialJson: String, receiverPublicKey: Dat
 })
 }
 public func roboticsVerifyHandoffChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_handoff_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyHandoverAck(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_handover_ack(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyHeartbeat(credentialJson: String, robotPublicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_heartbeat(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(robotPublicKey),
@@ -3224,14 +3224,14 @@ public func roboticsVerifyHeartbeat(credentialJson: String, robotPublicKey: Data
 })
 }
 public func roboticsVerifyHumanHandover(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_human_handover(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyIdentity(credentialJson: String, robotPublicKey: Data, issuerDid: String?, hardwareRootMb: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_identity(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(robotPublicKey),
@@ -3242,42 +3242,42 @@ public func roboticsVerifyIdentity(credentialJson: String, robotPublicKey: Data,
 })
 }
 public func roboticsVerifyIntegrityChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyIntegrityRiskAttestation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_integrity_risk_attestation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyInteractionAttestation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_interaction_attestation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyKeyContinuity(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_continuity(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyKeyHistory(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_history(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyKeyRotation(credentialJson: String, oldPublicKey: Data, robotDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_key_rotation(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(oldPublicKey),
@@ -3287,7 +3287,7 @@ public func roboticsVerifyKeyRotation(credentialJson: String, oldPublicKey: Data
 })
 }
 public func roboticsVerifyKillswitch(credentialJson: String, publicKey: Data, trustedAuthoritiesJson: String?, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_killswitch(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3298,7 +3298,7 @@ public func roboticsVerifyKillswitch(credentialJson: String, publicKey: Data, tr
 })
 }
 public func roboticsVerifyLease(credentialJson: String, publicKey: Data, nowIso: String?, parentScopeJson: String?, issuerDid: String?, expectedRobot: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3310,42 +3310,42 @@ public func roboticsVerifyLease(credentialJson: String, publicKey: Data, nowIso:
 })
 }
 public func roboticsVerifyLeaseChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_lease_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyNonRevocation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_non_revocation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyNonRevocationProof(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_non_revocation_proof(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyOddConformance(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_conformance(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyOddCredential(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_odd_credential(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyOwnershipTransfer(credentialJson: String, publicKey: Data, issuerDid: String?, robotDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_ownership_transfer(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3356,7 +3356,7 @@ public func roboticsVerifyOwnershipTransfer(credentialJson: String, publicKey: D
 })
 }
 public func roboticsVerifyPassport(passportJson: String, publicKey: Data, nowIso: String, issuerDid: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport(
         FfiConverterString.lower(passportJson),
         FfiConverterData.lower(publicKey),
@@ -3366,14 +3366,14 @@ public func roboticsVerifyPassport(passportJson: String, publicKey: Data, nowIso
 })
 }
 public func roboticsVerifyPassportSummary(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_summary(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyPassportUri(uri: String, publicKey: Data, nowIso: String, issuerDid: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_passport_uri(
         FfiConverterString.lower(uri),
         FfiConverterData.lower(publicKey),
@@ -3383,7 +3383,7 @@ public func roboticsVerifyPassportUri(uri: String, publicKey: Data, nowIso: Stri
 })
 }
 public func roboticsVerifyPerception(credentialJson: String, publicKey: Data, frameMb: String?, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3394,14 +3394,14 @@ public func roboticsVerifyPerception(credentialJson: String, publicKey: Data, fr
 })
 }
 public func roboticsVerifyPerceptionClaim(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_claim(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyPerceptionLog(entriesJson: String, genesisPrevHash: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_log(
         FfiConverterString.lower(entriesJson),
         FfiConverterOptionString.lower(genesisPrevHash),$0
@@ -3409,7 +3409,7 @@ public func roboticsVerifyPerceptionLog(entriesJson: String, genesisPrevHash: St
 })
 }
 public func roboticsVerifyPerceptionSegment(paramsJson: String, publicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_perception_segment(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(publicKey),
@@ -3419,7 +3419,7 @@ public func roboticsVerifyPerceptionSegment(paramsJson: String, publicKey: Data,
 })
 }
 public func roboticsVerifyPq(credentialJson: String, ed25519Public: Data, mldsa44Public: Data)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_pq(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
@@ -3428,14 +3428,14 @@ public func roboticsVerifyPq(credentialJson: String, ed25519Public: Data, mldsa4
 })
 }
 public func roboticsVerifyPresenceAttestation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_presence_attestation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyProvenance(attestationJson: String, publicKey: Data, configJson: String?, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance(
         FfiConverterString.lower(attestationJson),
         FfiConverterData.lower(publicKey),
@@ -3446,21 +3446,21 @@ public func roboticsVerifyProvenance(attestationJson: String, publicKey: Data, c
 })
 }
 public func roboticsVerifyProvenanceChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_provenance_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyRangeObservation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_range_observation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyRobotCredential(credentialJson: String, ed25519Public: Data, mldsa44Public: Data?, issuerDid: String?, nowIso: String?)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_credential(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
@@ -3471,14 +3471,14 @@ public func roboticsVerifyRobotCredential(credentialJson: String, ed25519Public:
 })
 }
 public func roboticsVerifyRobotIdentityChain(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_robot_identity_chain(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifySafetyEvidence(credentialJson: String, robotPublicKey: Data, entriesJson: String, issuerDid: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_evidence(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(robotPublicKey),
@@ -3488,7 +3488,7 @@ public func roboticsVerifySafetyEvidence(credentialJson: String, robotPublicKey:
 })
 }
 public func roboticsVerifySafetyLog(entriesJson: String, genesisPrevHash: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_log(
         FfiConverterString.lower(entriesJson),
         FfiConverterOptionString.lower(genesisPrevHash),$0
@@ -3496,7 +3496,7 @@ public func roboticsVerifySafetyLog(entriesJson: String, genesisPrevHash: String
 })
 }
 public func roboticsVerifySafetyRecord(credentialJson: String, publicKey: Data, entriesJson: String?, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_safety_record(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3507,35 +3507,35 @@ public func roboticsVerifySafetyRecord(credentialJson: String, publicKey: Data, 
 })
 }
 public func roboticsVerifySwarmMembership(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_swarm_membership(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyTimeQualityAttestation(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_time_quality_attestation(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyTrustStateUpdate(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_trust_state_update(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyValidityWitness(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_validity_witness(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func roboticsVerifyWearAttestation(credentialJson: String, publicKey: Data, issuerDid: String?, nowIso: String?)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_attestation(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3545,7 +3545,7 @@ public func roboticsVerifyWearAttestation(credentialJson: String, publicKey: Dat
 })
 }
 public func roboticsVerifyWearChain(paramsJson: String, publicKey: Data)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_verify_wear_chain(
         FfiConverterString.lower(paramsJson),
         FfiConverterData.lower(publicKey),$0
@@ -3553,21 +3553,21 @@ public func roboticsVerifyWearChain(paramsJson: String, publicKey: Data)throws  
 })
 }
 public func roboticsWithinBeam(paramsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_robotics_within_beam(
         FfiConverterString.lower(paramsJson),$0
     )
 })
 }
 public func rootOfTrustRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_root_of_trust_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func sign(credentialJson: String, seed: Data, verificationMethod: String, created: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_sign(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(seed),
@@ -3577,14 +3577,14 @@ public func sign(credentialJson: String, seed: Data, verificationMethod: String,
 })
 }
 public func signAuthorityState(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_sign_authority_state(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func signDual(credentialJson: String, ed25519Seed: Data, mldsaSecret: Data, mldsaPublic: Data, ed25519Vm: String, mldsaVm: String, created: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_sign_dual(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Seed),
@@ -3597,14 +3597,14 @@ public func signDual(credentialJson: String, ed25519Seed: Data, mldsaSecret: Dat
 })
 }
 public func slhdsa128PublicKey(secret: Data)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_slhdsa128_public_key(
         FfiConverterData.lower(secret),$0
     )
 })
 }
 public func slhdsa128Sign(secret: Data, message: Data)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_slhdsa128_sign(
         FfiConverterData.lower(secret),
         FfiConverterData.lower(message),$0
@@ -3612,7 +3612,7 @@ public func slhdsa128Sign(secret: Data, message: Data)throws  -> Data {
 })
 }
 public func slhdsa128Verify(publicKey: Data, message: Data, signature: Data)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_slhdsa128_verify(
         FfiConverterData.lower(publicKey),
         FfiConverterData.lower(message),
@@ -3621,14 +3621,14 @@ public func slhdsa128Verify(publicKey: Data, message: Data, signature: Data)thro
 })
 }
 public func statusListRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_status_list_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func thresholdAggregate(message: Data, commitmentsJson: String, sharesJson: String, groupPublicKeyJson: String)throws  -> Data {
-    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterData.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_threshold_aggregate(
         FfiConverterData.lower(message),
         FfiConverterString.lower(commitmentsJson),
@@ -3638,14 +3638,14 @@ public func thresholdAggregate(message: Data, commitmentsJson: String, sharesJso
 })
 }
 public func thresholdCommit(keyShareJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_threshold_commit(
         FfiConverterString.lower(keyShareJson),$0
     )
 })
 }
 public func thresholdGenerateKey(minSigners: UInt16, maxSigners: UInt16)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_threshold_generate_key(
         FfiConverterUInt16.lower(minSigners),
         FfiConverterUInt16.lower(maxSigners),$0
@@ -3653,7 +3653,7 @@ public func thresholdGenerateKey(minSigners: UInt16, maxSigners: UInt16)throws  
 })
 }
 public func thresholdSignShare(message: Data, keyShareJson: String, noncesB64: String, commitmentsJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_threshold_sign_share(
         FfiConverterData.lower(message),
         FfiConverterString.lower(keyShareJson),
@@ -3663,28 +3663,28 @@ public func thresholdSignShare(message: Data, keyShareJson: String, noncesB64: S
 })
 }
 public func timeRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_time_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func toolRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_tool_rules(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func trailFile(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_trail_file(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func transportRules(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_transport_rules(
         FfiConverterString.lower(requestJson),$0
     )
@@ -3698,7 +3698,7 @@ public func validateDelegationChain(requestJson: String) -> String {
 })
 }
 public func verify(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64)throws  -> VerifyResult {
-    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3708,7 +3708,7 @@ public func verify(credentialJson: String, publicKey: Data, nowIso: String, cloc
 })
 }
 public func verifyAuthorityStateBound(credentialJson: String, requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_authority_state_bound(
         FfiConverterString.lower(credentialJson),
         FfiConverterString.lower(requestJson),$0
@@ -3716,7 +3716,7 @@ public func verifyAuthorityStateBound(credentialJson: String, requestJson: Strin
 })
 }
 public func verifyChainTimeBound(chainJson: String, nowIso: String, clockSkewSeconds: Int64)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_chain_time_bound(
         FfiConverterString.lower(chainJson),
         FfiConverterString.lower(nowIso),
@@ -3725,44 +3725,44 @@ public func verifyChainTimeBound(chainJson: String, nowIso: String, clockSkewSec
 })
 }
 public func verifyCredentialRequest(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_credential_request(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func verifyDecision(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_decision(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
-public func verifyDelegatedChain(credentials: [String], trustedRoots: [String: Data], options: FleetOptions)throws  -> FleetResult {
-    return try  FfiConverterTypeFleetResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+public func verifyDelegatedChain(credentials: [String], trustedRoot: [String: Data], options: FleetOptions)throws  -> FleetResult {
+    return try  FfiConverterTypeFleetResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_delegated_chain(
         FfiConverterSequenceString.lower(credentials),
-        FfiConverterDictionaryStringData.lower(trustedRoots),
+        FfiConverterDictionaryStringData.lower(trustedRoot),
         FfiConverterTypeFleetOptions.lower(options),$0
     )
 })
 }
 public func verifyDelegationChainRequest(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_delegation_chain_request(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func verifyDidWebvhLog(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_did_webvh_log(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func verifyDual(credentialJson: String, ed25519Public: Data, mldsaPublic: Data)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_dual(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
@@ -3771,7 +3771,7 @@ public func verifyDual(credentialJson: String, ed25519Public: Data, mldsaPublic:
 })
 }
 public func verifyEquivocationProof(proofJson: String, publicKey: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_equivocation_proof(
         FfiConverterString.lower(proofJson),
         FfiConverterString.lower(publicKey),$0
@@ -3779,21 +3779,21 @@ public func verifyEquivocationProof(proofJson: String, publicKey: String)throws 
 })
 }
 public func verifyInputsNeeded(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_inputs_needed(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func verifyLivePass(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_live_pass(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
 public func verifyProof(credentialJson: String, publicKey: Data)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_proof(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),$0
@@ -3801,7 +3801,7 @@ public func verifyProof(credentialJson: String, publicKey: Data)throws  -> Bool 
 })
 }
 public func verifyProofSet(credentialJson: String, ed25519Public: Data, mldsaPublic: Data?, slhdsaPublic: Data?)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_proof_set(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519Public),
@@ -3811,7 +3811,7 @@ public func verifyProofSet(credentialJson: String, ed25519Public: Data, mldsaPub
 })
 }
 public func verifyStatus(credentialStatusJson: String, statusListCredentialJson: String)throws  -> Bool {
-    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_status(
         FfiConverterString.lower(credentialStatusJson),
         FfiConverterString.lower(statusListCredentialJson),$0
@@ -3819,14 +3819,14 @@ public func verifyStatus(credentialStatusJson: String, statusListCredentialJson:
 })
 }
 public func verifyWithDidWebvhLog(requestJson: String)throws  -> String {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_did_webvh_log(
         FfiConverterString.lower(requestJson),$0
     )
 })
 }
-public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data?, slhdsa128PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String], requirePostQuantum: Bool)throws  -> VerifyResult {
-    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsa44PublicKey: Data?, slhdsa128PublicKey: Data?, nowIso: String, clockSkewSeconds: Int64, trustedRoot: [String], requirePostQuantum: Bool)throws  -> VerifyResult {
+    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_keys(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(ed25519PublicKey),
@@ -3834,13 +3834,13 @@ public func verifyWithKeys(credentialJson: String, ed25519PublicKey: Data, mldsa
         FfiConverterOptionData.lower(slhdsa128PublicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),
-        FfiConverterSequenceString.lower(trustedRoots),
+        FfiConverterSequenceString.lower(trustedRoot),
         FfiConverterBool.lower(requirePostQuantum),$0
     )
 })
 }
 public func verifyWithRootKeys(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, rootKeys: [String: Data])throws  -> VerifyResult {
-    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_root_keys(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
@@ -3850,14 +3850,14 @@ public func verifyWithRootKeys(credentialJson: String, publicKey: Data, nowIso: 
     )
 })
 }
-public func verifyWithRoots(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, trustedRoots: [String])throws  -> VerifyResult {
-    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeCoreError.lift) {
+public func verifyWithRoots(credentialJson: String, publicKey: Data, nowIso: String, clockSkewSeconds: Int64, trustedRoot: [String])throws  -> VerifyResult {
+    return try  FfiConverterTypeVerifyResult.lift(try rustCallWithError(FfiConverterTypeVouchError.lift) {
     uniffi_vouch_core_uniffi_fn_func_verify_with_roots(
         FfiConverterString.lower(credentialJson),
         FfiConverterData.lower(publicKey),
         FfiConverterString.lower(nowIso),
         FfiConverterInt64.lower(clockSkewSeconds),
-        FfiConverterSequenceString.lower(trustedRoots),$0
+        FfiConverterSequenceString.lower(trustedRoot),$0
     )
 })
 }
@@ -3883,115 +3883,115 @@ private var initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_accountability_rules() != 46738) {
+    if (uniffi_vouch_core_uniffi_checksum_func_accountability_rules() != 1143) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_attenuation_rules() != 60062) {
+    if (uniffi_vouch_core_uniffi_checksum_func_attenuation_rules() != 1123) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_authority_state_digest() != 22837) {
+    if (uniffi_vouch_core_uniffi_checksum_func_authority_state_digest() != 33555) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_authority_state_rules() != 41316) {
+    if (uniffi_vouch_core_uniffi_checksum_func_authority_state_rules() != 18360) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_build_delegation_link() != 50660) {
+    if (uniffi_vouch_core_uniffi_checksum_func_build_delegation_link() != 40862) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_build_proof() != 35325) {
+    if (uniffi_vouch_core_uniffi_checksum_func_build_proof() != 46895) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_canary_commitment() != 1008) {
+    if (uniffi_vouch_core_uniffi_checksum_func_canary_commitment() != 58385) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_canary_secret() != 42074) {
+    if (uniffi_vouch_core_uniffi_checksum_func_canary_secret() != 44912) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_canonicalize() != 47212) {
+    if (uniffi_vouch_core_uniffi_checksum_func_canonicalize() != 63429) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_check_attached_authority_state() != 20390) {
+    if (uniffi_vouch_core_uniffi_checksum_func_check_attached_authority_state() != 27605) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 44978) {
+    if (uniffi_vouch_core_uniffi_checksum_func_check_credential_status() != 16727) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_check_json_no_duplicates() != 28371) {
+    if (uniffi_vouch_core_uniffi_checksum_func_check_json_no_duplicates() != 12868) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_check_parent_grants() != 59515) {
+    if (uniffi_vouch_core_uniffi_checksum_func_check_parent_grants() != 58397) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_check_structure_only() != 37267) {
+    if (uniffi_vouch_core_uniffi_checksum_func_check_structure_only() != 48740) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_code_for() != 37439) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_create_did_webvh_log() != 15663) {
+    if (uniffi_vouch_core_uniffi_checksum_func_create_did_webvh_log() != 37894) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 44008) {
+    if (uniffi_vouch_core_uniffi_checksum_func_decode_multikey() != 58955) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_delegation_links() != 61096) {
+    if (uniffi_vouch_core_uniffi_checksum_func_delegation_links() != 20621) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_did_key_from_ed25519() != 37859) {
+    if (uniffi_vouch_core_uniffi_checksum_func_did_key_from_ed25519() != 49869) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_ed25519_from_did_key() != 47932) {
+    if (uniffi_vouch_core_uniffi_checksum_func_ed25519_from_did_key() != 4775) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_ed25519_sign() != 16791) {
+    if (uniffi_vouch_core_uniffi_checksum_func_ed25519_sign() != 41911) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_ed25519_verify() != 60021) {
+    if (uniffi_vouch_core_uniffi_checksum_func_ed25519_verify() != 31435) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey() != 17041) {
+    if (uniffi_vouch_core_uniffi_checksum_func_encode_ed25519_multikey() != 52475) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_encode_slhdsa128_multikey() != 27020) {
+    if (uniffi_vouch_core_uniffi_checksum_func_encode_slhdsa128_multikey() != 40854) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_evaluate_authority_freshness_json() != 17903) {
+    if (uniffi_vouch_core_uniffi_checksum_func_evaluate_authority_freshness_json() != 35025) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_evaluate_trust() != 52530) {
+    if (uniffi_vouch_core_uniffi_checksum_func_evaluate_trust() != 54353) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_fleet_revocation_candidates() != 23281) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_generate_ed25519() != 21605) {
+    if (uniffi_vouch_core_uniffi_checksum_func_generate_ed25519() != 59430) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44() != 55783) {
+    if (uniffi_vouch_core_uniffi_checksum_func_generate_mldsa44() != 54513) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128() != 58709) {
+    if (uniffi_vouch_core_uniffi_checksum_func_generate_slhdsa128() != 4621) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_grant_chain_rules() != 60434) {
+    if (uniffi_vouch_core_uniffi_checksum_func_grant_chain_rules() != 33192) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 2497) {
+    if (uniffi_vouch_core_uniffi_checksum_func_grant_digest() != 15015) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_guard_audit() != 961) {
+    if (uniffi_vouch_core_uniffi_checksum_func_guard_audit() != 33652) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_guard_authority_refusal() != 27446) {
+    if (uniffi_vouch_core_uniffi_checksum_func_guard_authority_refusal() != 4491) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_guard_rules() != 54632) {
+    if (uniffi_vouch_core_uniffi_checksum_func_guard_rules() != 37506) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_guard_session_refusal() != 49010) {
+    if (uniffi_vouch_core_uniffi_checksum_func_guard_session_refusal() != 36120) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_heartbeat_rules() != 13505) {
+    if (uniffi_vouch_core_uniffi_checksum_func_heartbeat_rules() != 54700) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_help_for() != 36786) {
@@ -4000,376 +4000,376 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_help_for_message() != 62961) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_identity_rules() != 24713) {
+    if (uniffi_vouch_core_uniffi_checksum_func_identity_rules() != 24197) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_identity_store() != 30666) {
+    if (uniffi_vouch_core_uniffi_checksum_func_identity_store() != 40343) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 18025) {
+    if (uniffi_vouch_core_uniffi_checksum_func_issue_credential() != 25626) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_job_rules() != 52223) {
+    if (uniffi_vouch_core_uniffi_checksum_func_job_rules() != 26100) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_limits_rules() != 64197) {
+    if (uniffi_vouch_core_uniffi_checksum_func_limits_rules() != 30646) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_lineage_rules() != 50966) {
+    if (uniffi_vouch_core_uniffi_checksum_func_lineage_rules() != 13387) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_live_pass_authority() != 1674) {
+    if (uniffi_vouch_core_uniffi_checksum_func_live_pass_authority() != 38365) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_live_pass_authority_problem() != 55833) {
+    if (uniffi_vouch_core_uniffi_checksum_func_live_pass_authority_problem() != 28732) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_media_bytes() != 1836) {
+    if (uniffi_vouch_core_uniffi_checksum_func_media_bytes() != 4367) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_media_rules() != 46648) {
+    if (uniffi_vouch_core_uniffi_checksum_func_media_rules() != 15450) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 64988) {
+    if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_sign() != 3237) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify() != 56375) {
+    if (uniffi_vouch_core_uniffi_checksum_func_mldsa44_verify() != 13517) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_normalize_trusted_root() != 56098) {
+    if (uniffi_vouch_core_uniffi_checksum_func_normalize_trusted_root() != 9751) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_parse_did_webvh() != 54647) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_policy_rules() != 24213) {
+    if (uniffi_vouch_core_uniffi_checksum_func_policy_rules() != 13488) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_presented_chain_problem() != 49456) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_proof_rules() != 41748) {
+    if (uniffi_vouch_core_uniffi_checksum_func_proof_rules() != 5547) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_reasoning_rules() != 48718) {
+    if (uniffi_vouch_core_uniffi_checksum_func_reasoning_rules() != 45091) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares() != 51111) {
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_combine_shares() != 44124) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_recovery_recover_identity() != 63715) {
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_recover_identity() != 51682) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_recovery_rules() != 21438) {
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_rules() != 64003) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity() != 36521) {
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity() != 21582) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity_keys() != 50432) {
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_identity_keys() != 48259) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret() != 28685) {
+    if (uniffi_vouch_core_uniffi_checksum_func_recovery_split_secret() != 43801) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_replay_identity() != 46910) {
+    if (uniffi_vouch_core_uniffi_checksum_func_replay_identity() != 20539) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_replay_key() != 60544) {
+    if (uniffi_vouch_core_uniffi_checksum_func_replay_key() != 1298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_revoked_list_file() != 51869) {
+    if (uniffi_vouch_core_uniffi_checksum_func_revoked_list_file() != 5806) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules() != 30820) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules() != 622) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 22935) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_accept_trust_state_update() != 35023) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attach_status() != 59495) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attach_status() != 52868) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attenuate_for_wear() != 51601) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attenuate_for_wear() != 15004) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attenuates() != 30616) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attenuates() != 13318) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attenuates_grant() != 55724) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_attenuates_grant() != 44327) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_authorize_access() != 24764) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_authorize_access() != 6849) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_autonomy_permits() != 60208) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_autonomy_permits() != 26913) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_bind_credential_to_bundle() != 33569) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_bind_credential_to_bundle() != 30668) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_blackbox_append() != 6780) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_blackbox_append() != 63715) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_blackbox_open() != 58939) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_blackbox_open() != 17922) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_accept() != 24792) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_accept() != 60704) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_access_grant() != 8154) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_access_grant() != 38822) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_access_request() != 57897) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_access_request() != 1692) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_action_approval() != 38269) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_action_approval() != 47559) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_autonomy_schedule() != 15027) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_autonomy_schedule() != 62436) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_beam_presence() != 36445) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_beam_presence() != 52245) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_blackbox_head() != 10020) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_blackbox_head() != 44704) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_collective_action() != 11372) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_collective_action() != 45695) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_conditional_revocation() != 29265) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_conditional_revocation() != 50090) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_confirm() != 5964) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_confirm() != 40890) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_conformance_attestation() != 44855) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_conformance_attestation() != 65460) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_consent_evidence() != 51529) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_consent_evidence() != 15121) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_consent_token() != 23095) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_consent_token() != 13988) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_continuity_approval() != 1526) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_continuity_approval() != 31530) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_control_handoff() != 1052) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_control_handoff() != 56056) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_custody_transfer() != 12820) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_custody_transfer() != 46041) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_decommission() != 34705) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_decommission() != 60429) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_distress_attestation() != 51063) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_distress_attestation() != 43299) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_embodiment() != 40638) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_embodiment() != 57894) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_freshness_token() != 51056) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_freshness_token() != 52144) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_fused_attestation() != 30349) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_fused_attestation() != 1625) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_geoscoped_grant() != 10867) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_geoscoped_grant() != 45521) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_handoff() != 16752) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_handoff() != 53144) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_handover_ack() != 3618) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_handover_ack() != 63086) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_heartbeat() != 17046) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_heartbeat() != 55070) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_hello() != 61659) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_hello() != 16916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_human_handover() != 50878) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_human_handover() != 5308) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_integrity_risk_attestation() != 33474) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_integrity_risk_attestation() != 5419) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_interaction_attestation() != 11545) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_interaction_attestation() != 62799) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_key_continuity_predelegation() != 47570) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_key_continuity_predelegation() != 45028) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_key_rotation() != 41303) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_key_rotation() != 22852) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_killswitch() != 35311) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_killswitch() != 38996) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_lease() != 57473) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_lease() != 39614) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_non_revocation_proof() != 21411) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_non_revocation_proof() != 32539) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_odd_conformance() != 28711) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_odd_conformance() != 38082) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_odd_credential() != 42574) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_odd_credential() != 28524) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_ownership_transfer() != 46538) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_ownership_transfer() != 18978) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_passport() != 459) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_passport() != 39871) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_perception() != 35684) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_perception() != 60724) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_perception_claim() != 65235) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_perception_claim() != 17513) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_presence_attestation() != 29146) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_presence_attestation() != 53805) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_proof_of_location() != 60079) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_proof_of_location() != 38762) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_provenance() != 55835) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_provenance() != 60084) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_range_observation() != 49842) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_range_observation() != 34574) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_release() != 40944) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_release() != 16506) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_revocation_accumulator_root() != 13761) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_revocation_accumulator_root() != 27529) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_revocation_renewal() != 747) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_revocation_renewal() != 46889) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_robot_identity() != 58873) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_robot_identity() != 14133) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_safety_evidence() != 47966) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_safety_evidence() != 21953) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_safety_record() != 41300) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_safety_record() != 29555) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_scope() != 47648) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_scope() != 63035) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_status_entry() != 13915) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_status_entry() != 47845) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_swarm_membership() != 30118) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_swarm_membership() != 16958) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_time_quality_attestation() != 58128) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_time_quality_attestation() != 63710) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_trust_state_update() != 15874) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_trust_state_update() != 59914) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_validity_root() != 31537) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_validity_root() != 47156) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_validity_witness() != 17272) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_validity_witness() != 41472) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_wear_attestation() != 34144) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_build_wear_attestation() != 57393) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_call() != 64476) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_call() != 60705) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_call_limited() != 65526) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_call_limited() != 2251) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_action() != 43334) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_action() != 42107) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_conformance() != 38679) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_conformance() != 59136) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_control_continuity() != 62413) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_control_continuity() != 30038) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_credential_status_signed() != 62089) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_credential_status_signed() != 28308) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_in_domain() != 64315) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_in_domain() != 29637) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_no_fork() != 17618) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_no_fork() != 7738) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_presence() != 12208) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_presence() != 34910) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_status() != 55540) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_check_status() != 18116) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_conditional_revocation_active() != 44543) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_conditional_revocation_active() != 56457) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_config_hash() != 4685) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_config_hash() != 26297) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_controller_at() != 48334) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_controller_at() != 32156) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_count_consistent() != 23036) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_count_consistent() != 61920) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_cross_check_perception() != 39286) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_cross_check_perception() != 5614) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_custody_chain_ok() != 33111) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_custody_chain_ok() != 48876) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_decay_permits() != 56129) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_decay_permits() != 60697) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_decay_weight() != 25837) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_decay_weight() != 17762) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_decode_passport() != 44591) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_decode_passport() != 21172) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_encode_passport() != 61075) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_encode_passport() != 18139) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_epoch_acceptable() != 53740) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_epoch_acceptable() != 42558) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_epoch_gap_budget() != 27459) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_epoch_gap_budget() != 12640) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_evaluate_snapshot_freshness() != 42095) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_evaluate_snapshot_freshness() != 19) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_expected_doppler_hz() != 28985) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_expected_doppler_hz() != 28058) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_expected_range_m() != 37128) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_expected_range_m() != 36357) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_fusion_inputs_digest() != 36123) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_fusion_inputs_digest() != 13098) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_genesis_prev_hash() != 14480) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_geoscope_permits() != 63075) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_geoscope_permits() != 863) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_hash_capture() != 1965) {
@@ -4381,424 +4381,424 @@ private var initializationResult: InitializationResult = {
     if (uniffi_vouch_core_uniffi_checksum_func_robotics_hash_fused_output() != 44956) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_holder_at() != 22350) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_holder_at() != 32932) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_integrity_attestation_hash() != 50627) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_integrity_attestation_hash() != 1207) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_integrity_authority_level() != 65181) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_integrity_authority_level() != 10074) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_is_live() != 21644) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_is_live() != 57278) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_is_pq() != 37246) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_is_pq() != 7362) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_is_quarantined() != 28495) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_is_quarantined() != 55883) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_kinematically_reachable() != 42666) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_kinematically_reachable() != 32984) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_lease_permits() != 32712) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_lease_permits() != 56902) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_locate_condition_change() != 61694) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_locate_condition_change() != 12213) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_location_confirmed() != 3335) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_location_confirmed() != 35582) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_migrate_to_pq() != 42474) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_migrate_to_pq() != 13346) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_mint_identity() != 28032) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_mint_identity() != 36713) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_motion_digest() != 60091) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_motion_digest() != 12330) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_node_standing() != 10594) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_node_standing() != 38916) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_nonce_acceptable() != 35231) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_nonce_acceptable() != 58816) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_perception_record() != 7181) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_perception_record() != 51234) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_preserves_or_narrows() != 51664) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_preserves_or_narrows() != 19535) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_propagate_two_body() != 237) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_propagate_two_body() != 40651) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_provenance_attestation_id() != 7658) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_provenance_attestation_id() != 41868) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_radial_velocity_mps() != 34984) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_radial_velocity_mps() != 11444) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_reachable_two_body() != 38507) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_reachable_two_body() != 62027) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_region_attenuates() != 21294) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_region_attenuates() != 47591) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_region_contains() != 39632) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_region_contains() != 53930) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_report_digest() != 35392) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_report_digest() != 39485) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_safety_append() != 41971) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_safety_append() != 51814) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_schedule_problem() != 58530) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_schedule_problem() != 23656) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_select_envelope() != 33507) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_select_envelope() != 51606) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_sign_pq() != 17486) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_sign_pq() != 62989) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_sparse_merkle_root() != 51642) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_sparse_merkle_root() != 9566) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_summarize_safety() != 49394) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_summarize_safety() != 48327) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_time_quality_permits() != 29808) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_time_quality_permits() != 28069) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_validate_motion_digest() != 41762) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_validate_motion_digest() != 53639) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_validate_safety_summary() != 58037) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_validate_safety_summary() != 36170) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_accept() != 30924) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_accept() != 32295) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_access_grant() != 16176) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_access_grant() != 64720) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_action_authorization() != 24255) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_action_authorization() != 15411) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_autonomy_schedule() != 18037) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_autonomy_schedule() != 42164) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_beam_presence() != 33119) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_beam_presence() != 54458) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_blackbox_head() != 3363) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_blackbox_head() != 37966) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_bundle_trust() != 62380) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_bundle_trust() != 37757) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_chain() != 15949) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_chain() != 44543) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_chain_against_head() != 13803) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_chain_against_head() != 52923) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_collective_action() != 63563) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_collective_action() != 24330) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conditional_revocation() != 700) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conditional_revocation() != 18951) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_confirm() != 59276) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_confirm() != 3374) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conformance_attestation() != 20292) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_conformance_attestation() != 62171) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_evidence() != 14572) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_evidence() != 5661) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_token() != 38338) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_consent_token() != 62520) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_continuity_chain() != 16539) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_continuity_chain() != 24137) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_chain() != 96) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_chain() != 53944) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_handoff() != 30221) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_control_handoff() != 58027) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_chain() != 27600) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_chain() != 41057) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_transfer() != 45221) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_custody_transfer() != 48502) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_decommission() != 5732) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_decommission() != 44268) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_distress_attestation() != 21702) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_distress_attestation() != 60448) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_embodiment() != 24597) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_embodiment() != 22584) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_freshness_token() != 15652) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_freshness_token() != 37858) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fused_attestation() != 50253) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fused_attestation() != 7846) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fusion_inputs() != 3386) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_fusion_inputs() != 39097) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_geoscoped_grant() != 41957) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_geoscoped_grant() != 2270) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff() != 60903) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff() != 38032) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff_chain() != 55486) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handoff_chain() != 49788) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handover_ack() != 33282) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_handover_ack() != 54706) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_heartbeat() != 54047) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_heartbeat() != 56921) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_human_handover() != 18227) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_human_handover() != 28872) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_identity() != 51350) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_identity() != 62865) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_chain() != 54347) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_chain() != 39421) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_risk_attestation() != 202) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_integrity_risk_attestation() != 35024) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_interaction_attestation() != 51771) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_interaction_attestation() != 13785) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_continuity() != 13747) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_continuity() != 10388) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_history() != 24944) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_history() != 38289) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_rotation() != 34116) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_key_rotation() != 153) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_killswitch() != 1807) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_killswitch() != 42552) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease() != 43482) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease() != 56222) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease_chain() != 44496) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_lease_chain() != 27277) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation() != 7607) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation() != 7759) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation_proof() != 15494) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_non_revocation_proof() != 59402) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_conformance() != 6396) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_conformance() != 51079) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_credential() != 45227) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_odd_credential() != 10010) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_ownership_transfer() != 61880) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_ownership_transfer() != 2350) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport() != 38337) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport() != 21383) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_summary() != 59818) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_summary() != 29283) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_uri() != 4355) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_passport_uri() != 61184) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception() != 35304) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception() != 42647) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_claim() != 25249) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_claim() != 16759) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_log() != 60600) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_log() != 23171) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_segment() != 2448) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_perception_segment() != 22094) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_pq() != 7763) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_pq() != 39365) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_presence_attestation() != 55027) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_presence_attestation() != 9035) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance() != 54011) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance() != 54411) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance_chain() != 5208) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_provenance_chain() != 7048) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 23001) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_range_observation() != 35090) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 36904) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_credential() != 34982) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_identity_chain() != 30590) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_robot_identity_chain() != 54366) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_evidence() != 29872) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_evidence() != 26331) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_log() != 56168) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_log() != 12587) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_record() != 61184) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_safety_record() != 51673) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_swarm_membership() != 64855) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_swarm_membership() != 60933) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_time_quality_attestation() != 2215) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_time_quality_attestation() != 59182) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_trust_state_update() != 60897) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_trust_state_update() != 57612) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_validity_witness() != 7908) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_validity_witness() != 13044) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_attestation() != 53917) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_attestation() != 63093) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_chain() != 9411) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_verify_wear_chain() != 39839) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_robotics_within_beam() != 7588) {
+    if (uniffi_vouch_core_uniffi_checksum_func_robotics_within_beam() != 30678) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_root_of_trust_rules() != 44648) {
+    if (uniffi_vouch_core_uniffi_checksum_func_root_of_trust_rules() != 11073) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_sign() != 119) {
+    if (uniffi_vouch_core_uniffi_checksum_func_sign() != 46124) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_sign_authority_state() != 7529) {
+    if (uniffi_vouch_core_uniffi_checksum_func_sign_authority_state() != 17078) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_sign_dual() != 32161) {
+    if (uniffi_vouch_core_uniffi_checksum_func_sign_dual() != 35245) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_slhdsa128_public_key() != 51478) {
+    if (uniffi_vouch_core_uniffi_checksum_func_slhdsa128_public_key() != 64902) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_slhdsa128_sign() != 56387) {
+    if (uniffi_vouch_core_uniffi_checksum_func_slhdsa128_sign() != 58331) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify() != 38454) {
+    if (uniffi_vouch_core_uniffi_checksum_func_slhdsa128_verify() != 58276) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_status_list_rules() != 58879) {
+    if (uniffi_vouch_core_uniffi_checksum_func_status_list_rules() != 53183) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate() != 60222) {
+    if (uniffi_vouch_core_uniffi_checksum_func_threshold_aggregate() != 31910) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_threshold_commit() != 64642) {
+    if (uniffi_vouch_core_uniffi_checksum_func_threshold_commit() != 38571) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_threshold_generate_key() != 24504) {
+    if (uniffi_vouch_core_uniffi_checksum_func_threshold_generate_key() != 1989) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share() != 34204) {
+    if (uniffi_vouch_core_uniffi_checksum_func_threshold_sign_share() != 56370) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_time_rules() != 51554) {
+    if (uniffi_vouch_core_uniffi_checksum_func_time_rules() != 40975) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_tool_rules() != 63449) {
+    if (uniffi_vouch_core_uniffi_checksum_func_tool_rules() != 54883) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_trail_file() != 59736) {
+    if (uniffi_vouch_core_uniffi_checksum_func_trail_file() != 44876) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_transport_rules() != 44544) {
+    if (uniffi_vouch_core_uniffi_checksum_func_transport_rules() != 33720) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_validate_delegation_chain() != 4950) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify() != 57533) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify() != 46952) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_authority_state_bound() != 52004) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_authority_state_bound() != 21401) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_chain_time_bound() != 45726) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_chain_time_bound() != 7840) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_credential_request() != 32334) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_credential_request() != 20194) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_decision() != 63610) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_decision() != 56013) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 52418) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_delegated_chain() != 22607) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_delegation_chain_request() != 44384) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_delegation_chain_request() != 6027) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_did_webvh_log() != 16474) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_did_webvh_log() != 64087) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_dual() != 159) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_dual() != 53205) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_equivocation_proof() != 2877) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_equivocation_proof() != 64436) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_inputs_needed() != 37495) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_inputs_needed() != 41229) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_live_pass() != 43104) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_live_pass() != 17070) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_proof() != 22681) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_proof() != 18523) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_proof_set() != 29067) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_proof_set() != 21526) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_status() != 26347) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_status() != 30595) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 6766) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_did_webvh_log() != 11734) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 40210) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_keys() != 17307) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 59102) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_root_keys() != 17566) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 57715) {
+    if (uniffi_vouch_core_uniffi_checksum_func_verify_with_roots() != 23450) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_vouch_core_uniffi_checksum_func_version() != 28413) {

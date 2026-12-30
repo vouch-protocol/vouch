@@ -704,7 +704,7 @@ fn identity_builders_refuse_and_drop_a_deep_owned_status() {
                 "urn:uuid:1",
             )
             .map(|_| ()),
-            vouch_core::root_of_trust::build_agent_identity(
+            vouch_core::root_of_trust::build_agent_identity_credential(
                 &seed,
                 "did:example:agent",
                 &attributes,

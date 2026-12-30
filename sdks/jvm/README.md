@@ -19,8 +19,8 @@ Two entry points over the same native core:
 - Data Integrity proofs (`eddsa-jcs-2022`): sign + verify, with validity-window checks
 - Post-quantum proof set verification (Ed25519 with ML-DSA-44, SLH-DSA-SHA2-128s, or both), and SLH-DSA keygen, sign and verify (the earlier composite proof is refused)
 - BitstringStatusList revocation checks
-- `VouchAgent.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
-- `AgentIdentity` holds an identity and signs with it. It is a `VouchAgent` with a clearer name, so it works everywhere a `VouchAgent` is taken, such as `VouchFleet`. Code that uses `VouchAgent` keeps working. Every Vouch Protocol SDK uses the name `AgentIdentity`. (`AgentIdentity` is new in 4.5.0; on 4.4.1 use `VouchAgent`)
+- `AgentIdentity.verify` decides on the Rust core. It accepts the agent's own credentials and those of issuers named with `agent.trust(did, publicKeyB64)`; a did:key is accepted only once named, and a short-lived credential is accepted once
+- `AgentIdentity` holds an identity and signs with it. Every Vouch Protocol SDK uses this name. (It is new in the next release; in 4.4.0 the class is `VouchAgent`.)
 - `AgentIdentity.load()` opens the identity `vouch init` saved. `AgentIdentity.fromBackend` signs with a key held in a key service.
 - `Guard` decides whether a call may run, from the same `vouch-policy.json` that every other SDK reads, or from `Rules` written in Java
 - The core's JSON entry points: the verifier's decision, issuance, replay identity, authority state, reasoned actions, and the robotics entry point (`call` / `callLimited`), whose log and history checks take the host's limits (64 MiB and 1,000,000 items by default, up to 1 GiB and 50,000,000)
@@ -92,11 +92,11 @@ public class Delegate {
         // give the helper part of your permission; the helper signs under it
         String grant = boss.delegate(helper.did(), "read", "crm", "customers");
         String underGrant = helper.sign("read", "crm", "customers/7",
-            new VouchAgent.SignOptions().parentCredential(grant));
+            new AgentIdentity.SignOptions().parentCredential(grant));
 
         // check it, naming who may start the chain
         VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
-            new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
+            new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
         System.out.println(outcome.valid() ? "yes" : outcome.reason());
     }
 }
@@ -133,7 +133,7 @@ The guard also takes a revocation registry, authority epochs, SPIFFE bindings an
 
 `RevocationRegistry` keeps the DIDs you revoke in memory, so they are gone after a restart. To keep them in Redis or a database, or to share them between servers, write your own `RevocationStore` (three methods: ask, revoke, reinstate) and give it to the registry.
 
-`Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
+`Telemetry.enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
 ## Job cards (new in the next release)
 
@@ -146,7 +146,7 @@ AgentIdentity owner = AgentIdentity.create((String) null);
 AgentIdentity agent = AgentIdentity.create((String) null);
 MemoryJobStore store = new MemoryJobStore();
 
-String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+String card = owner.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
         .to(agent.did())
         .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
         .target("acme-dev")
@@ -168,7 +168,7 @@ Helpers and calls take one line each. The agent makes a helper for some of the c
 
 ```java
 AgentIdentity helper = agent.helper(List.of("crm_lookup"),
-        new VouchAgent.HelperOptions().parentCredential(card));      // once; helpers remember their card
+        new AgentIdentity.HelperOptions().parentCredential(card));      // once; helpers remember their card
 String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
 Decision d = gate.checkCall(request);                                  // run the tool with d.arguments()
 ```
@@ -262,7 +262,7 @@ Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 
 ```java
 import com.vouchprotocol.core.*;
 
-VouchAgent agent = VouchAgent.create("agent.example");
+AgentIdentity agent = AgentIdentity.create("agent.example");
 agent.trust("did:web:partner.example", partnerPublicKeyB64);   // an issuer you accept
 
 if (agent.verify(credentialJson)) {
@@ -287,7 +287,7 @@ if (agent.verify(credentialJson)) {
 - **It does not check post-quantum signatures.** It refuses a credential that carries one. `Vouch.verifyDecision` checks those.
 - **It remembers used credentials only in this agent object.** Another server, or the same program after a restart, does not know them.
 
-`VouchAgent.verifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
+`AgentIdentity.verifyWith(credentialJson, publicKeyB64)` is a smaller check. It checks the signature and the dates under the key you give. It does not look at the issuer, at used credentials or at status lists.
 
 ### Cancelled credentials (new in the next release)
 
@@ -308,7 +308,7 @@ if (!outcome.valid()) System.out.println(outcome.reason());
 
 Fetch a list over https, and only from the website of an issuer you trust. `verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
-`VouchAgent.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchAgentException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+`AgentIdentity.load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `AgentIdentityException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
 
 ## Audit trail, history and actions that wait (new in the next release)
 
@@ -340,15 +340,13 @@ val ok = verifyProof(signed, kp.publicKey)     // ByteArray keys, native types
 
 ## Names shared with the other SDKs
 
-The same thing has the same name in every Vouch Protocol SDK. The earlier names keep working and give the same answer.
+The same thing has the same name in every Vouch Protocol SDK, and each thing has one name.
 
-(The options form, with `VerifyOptions` and `trustedRoot`, is new in 4.5.0; on 4.4.1 pass the values by position, with `verifyWithRoots` for trusted roots.)
-
-- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names. The positional `verifyWithKeys`, `verifyWithRoots` and `verifyWithRootKeys` are the earlier forms.
+- `Vouch.verifyWithKeys(credentialJson, options)` verifies a credential with the keys you hold. The options are `publicKeyB64` (required), `mldsa44PublicKeyB64`, `slhdsa128PublicKeyB64`, `now`, `clockSkewSeconds`, `trustedRoot` and `requirePostQuantum`. C++, .NET and Swift use the same option names.
 - `trustedRoot` says who may start a chain of grants: one DID, a list of DIDs, or a map from DID to key. With none, or with an empty list, nobody is trusted.
 - `VouchFleet.verifyDelegatedChain(credentials, trustedRoot)` takes its trusted root by position, as a map from DID to key.
-- `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential. `Vouch.sign` is its earlier name.
-- `Vouch.generateSlhdsa128` makes an SLH-DSA key pair. `Vouch.slhdsa128Generate` is its earlier name.
+- `Vouch.attachProof` (new in the next release) adds one signature (Ed25519) to a finished credential.
+- `Vouch.generateSlhdsa128` makes an SLH-DSA key pair.
 
 ```java
 String answer = Vouch.verifyWithKeys(credentialJson,
@@ -388,17 +386,17 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 
 // sign with an amount
 String payment = boss.sign("pay", "billing", "invoices/42",
-    new VouchAgent.SignOptions().amount(25).validSeconds(60));
+    new AgentIdentity.SignOptions().amount(25).validSeconds(60));
 
 // give a helper part of your permission; the helper signs under it
 String grant = boss.delegate(helper.did(), "read", "crm", "customers",
-    new VouchAgent.DelegateOptions().validSeconds(600));
+    new AgentIdentity.DelegateOptions().validSeconds(600));
 String underGrant = helper.sign("read", "crm", "customers/7",
-    new VouchAgent.SignOptions().parentCredential(grant));
+    new AgentIdentity.SignOptions().parentCredential(grant));
 
 // check it, naming who may start the chain
 VerifyOutcome outcome = boss.verifyWithOptions(underGrant,
-    new VouchAgent.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
+    new AgentIdentity.AgentVerifyOptions().trustedRoot(boss.did()).expectedResource("customers/7"));
 
 // checks the shape and dates only, never the signature
 VerifyOutcome shape = AgentIdentity.checkStructureOnly(underGrant, "customers/7");
@@ -501,7 +499,7 @@ VouchFleet.DeviceRegistry devices = new VouchFleet.DeviceRegistry();
 String deviceGrant = VouchFleet.enrollDevice(root, device.did(), "read", "sensors", "line-1");
 devices.enroll(device.did(), deviceGrant);
 String reading = device.sign("read", "sensors", "line-1/temp",
-    new VouchAgent.SignOptions().parentCredential(deviceGrant));
+    new AgentIdentity.SignOptions().parentCredential(deviceGrant));
 VouchFleet.ChainResult chain = VouchFleet.verifyDelegatedChain(
     List.of(deviceGrant, reading), Map.of(root.did(), root.publicKeyB64()));
 devices.revoke(device.did());
@@ -544,7 +542,7 @@ String state = Vouch.verifyAuthorityStateBound(stateJson, request);     // {"val
 
 // follow an agent back to its organization and a root you trust
 String recognized = RootOfTrust.buildRecognizedIssuer(rootKey, org.did(), null, null);
-String identity = RootOfTrust.buildAgentIdentity(org, agent.did(), "{\"owner\":\"Acme\"}", null);
+String identity = RootOfTrust.buildAgentIdentityCredential(org, agent.did(), "{\"owner\":\"Acme\"}", null);
 RootOfTrust.ChainResult trusted = RootOfTrust.verifyIdentityChain(identity, recognized, rootKey.did());
 
 // check a did:webvh log you downloaded
@@ -661,15 +659,15 @@ import java.util.*;
 String params = "{\"robotDid\":\"" + did + "\",\"make\":\"Acme\",\"model\":\"AR-7\",\"serial\":\"SN-1\","
     + "\"rootKind\":\"TPM\",\"rootPublicMultibase\":\"z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK\","
     + "\"attestation\":\"" + attestation + "\",\"validFrom\":\"2026-01-01T00:00:00Z\"}";
-String robot = VouchRobotics.mintIdentity(seed, params);
+String robot = VouchRobotics.mintRobotIdentity(seed, params);
 
 // check an identity a robot shows you; "null" means no
-String subject = VouchRobotics.verifyIdentity(robotCredential, robotKey, "did:web:robot.example.com");
+String subject = VouchRobotics.verifyRobotIdentity(robotCredential, robotKey, "did:web:robot.example.com");
 
 // what the robot may do, and one action checked against it
-String scope = VouchRobotics.buildScope(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
+String scope = VouchRobotics.buildPhysicalScopeCredential(seed, "{\"issuerDid\":\"" + did + "\",\"subjectDid\":\"did:web:r\","
     + "\"maxSpeedMps\":1.5,\"allowedZones\":[\"cell-3\"],\"validFrom\":\"2026-01-01T00:00:00Z\"}");
-String verdict = VouchRobotics.checkAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
+String verdict = VouchRobotics.checkSignedPhysicalAction(scope, "{\"speedMps\":0.2,\"zone\":\"cell-3\"}",
     publicB64, did, null);      // {"ok":true,...}
 
 // sign a file, then check it
@@ -699,7 +697,7 @@ import java.time.Instant;
 import java.util.*;
 
 AgentIdentity bot = AgentIdentity.create((String) null);
-String old = bot.sign("read", "crm", "customers/7", new VouchAgent.SignOptions().validSeconds(60));
+String old = bot.sign("read", "crm", "customers/7", new AgentIdentity.SignOptions().validSeconds(60));
 
 Map<String, Object> ask = new LinkedHashMap<>();
 ask.put("credential", old);
@@ -730,10 +728,10 @@ Rules limited = new Rules().target("crm").trustedRoot(boss.did())
 Guard door = new Guard(limited);
 
 String shortGrant = boss.delegate(helper.did(), "read", "crm", "customers",
-    new VouchAgent.DelegateOptions().validSeconds(600));
+    new AgentIdentity.DelegateOptions().validSeconds(600));
 
 for (String name : List.of("customers/7", "customers/vip/1")) {
-    String call = helper.sign("read", "crm", name, new VouchAgent.SignOptions().parentCredential(shortGrant));
+    String call = helper.sign("read", "crm", name, new AgentIdentity.SignOptions().parentCredential(shortGrant));
     Decision answer = door.check(call, new Call("read", name));
     System.out.println(name + ": " + answer.allowed() + " " + answer.reason());   // yes, then no
 }

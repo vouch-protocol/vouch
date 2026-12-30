@@ -8,7 +8,7 @@
 import * as crypto from 'crypto';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   PolicyError,
@@ -84,7 +84,7 @@ function sessionGuard(agentDid: string, vitalsServices: string[], extra: Record<
 
 describe('live passes on the guard', () => {
   test('a live pass from the trusted vitals service, for this agent, lets the call through', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const vitals = newKey();
     const g = sessionGuard(agent.did, [vitals.did]);
     const d = await g.check(await agent.sign({ ...CALL, target: TARGET }), {
@@ -96,7 +96,7 @@ describe('live passes on the guard', () => {
   });
 
   test('no live pass on a tier that needs one is no live session', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const g = sessionGuard(agent.did, [newKey().did]);
     const d = await g.check(await agent.sign({ ...CALL, target: TARGET }), { ...CALL, tier: 'sensitive' });
     expect(d.reason).toBe('no live session');
@@ -104,7 +104,7 @@ describe('live passes on the guard', () => {
   });
 
   test('a forged, tampered, expired or misdirected live pass is refused', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const vitals = newKey();
     const g = sessionGuard(agent.did, [vitals.did]);
     const send = async (livePass: unknown) =>
@@ -134,7 +134,7 @@ describe('live passes on the guard', () => {
 
   test('a live pass the agent issued to itself is refused', async () => {
     const self = newKey();
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     // The vitals service list names the agent's own key: the live pass it signs for
     // itself is still not a session.
     const policy = policyFromObject(
@@ -167,7 +167,7 @@ describe('live passes on the guard', () => {
   });
 
   test('decayed trust below the tier threshold is refused', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const vitals = newKey();
     const g = sessionGuard(agent.did, [vitals.did]);
     const d = await g.check(await agent.sign({ ...CALL, target: TARGET }), {
@@ -180,7 +180,7 @@ describe('live passes on the guard', () => {
   });
 
   test('a quorum needs that many distinct trusted vitals services', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const [a, b, c] = [newKey(), newKey(), newKey()];
     const g = sessionGuard(agent.did, [a.did, b.did, c.did], {}, 2);
     const send = async (livePass: unknown) =>
@@ -204,7 +204,7 @@ describe('live passes on the guard', () => {
 
 describe('authority state on the guard', () => {
   test('an attached AuthorityState must verify and match the live pass', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const vitals = newKey();
     const authority = newKey();
     const now = new Date();
@@ -257,7 +257,7 @@ describe('authority state on the guard', () => {
   });
 
   test('an authority source that fails is not fresh', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const vitals = newKey();
     const g = sessionGuard(agent.did, [vitals.did], {}, 1, {
       authoritySource: () => {

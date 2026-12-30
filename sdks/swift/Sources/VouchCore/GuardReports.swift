@@ -24,7 +24,7 @@ final class TryReporter: @unchecked Sendable {
         let member: String
     }
 
-    private let identity: VouchAgent
+    private let identity: AgentIdentity
     private let store: VitalsJobStore
     private let say: (String) -> Void
     /// Dates each report: the guard passes its own clock.
@@ -39,7 +39,7 @@ final class TryReporter: @unchecked Sendable {
     private let worker = DispatchQueue(label: "vouch-try-reports")
 
     init(
-        identity: VouchAgent, store: JobStore?, clock: @escaping () throws -> Date = { Date() },
+        identity: AgentIdentity, store: JobStore?, clock: @escaping () throws -> Date = { Date() },
         say: @escaping (String) -> Void
     ) throws {
         guard identity.did.hasPrefix("did:key:"), (try? identity.ownerSeedHex()) != nil else {
@@ -117,7 +117,7 @@ final class TryReporter: @unchecked Sendable {
                     Json.Member("now", .string(Guard.protocolTime(try clock()))),
                 ])["report"]
             guard let report = report, report.members != nil else {
-                throw CoreError.Core(message: "the core built no report")
+                throw VouchError.Core(message: "the core built no report")
             }
             _ = try store.report(report.text, card: card.text)
         } catch {

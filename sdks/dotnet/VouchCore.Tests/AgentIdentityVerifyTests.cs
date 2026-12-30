@@ -10,9 +10,9 @@ using Xunit;
 
 namespace VouchProtocol.Core.Tests;
 
-/// <summary>What VouchAgent.Load and VouchAgent.Verify answer, from the cases every SDK runs
+/// <summary>What AgentIdentity.Load and AgentIdentity.Verify answer, from the cases every SDK runs
 /// (test-vectors/agent-verify/vector.json).</summary>
-public class VouchAgentVerifyTests
+public class AgentIdentityVerifyTests
 {
     private const string NotTogether = "the DID, the seed and the public key do not belong together";
 
@@ -33,13 +33,13 @@ public class VouchAgentVerifyTests
         foreach (JsonElement c in Vector.GetProperty("load").EnumerateArray())
         {
             string name = Text(c, "name");
-            VouchAgent Load() => VouchAgent.Load(Text(c, "did"), Text(c, "seedB64"), Text(c, "publicKeyB64"));
+            AgentIdentity Load() => AgentIdentity.Load(Text(c, "did"), Text(c, "seedB64"), Text(c, "publicKeyB64"));
             if (c.GetProperty("loads").GetBoolean())
             {
-                VouchAgent agent = Load();
+                AgentIdentity agent = Load();
                 // The core does not take every DID as a trusted name, so the
                 // credential is checked under the agent's own key.
-                Assert.True(VouchAgent.VerifyWith(agent.Sign("read", "t", "r"), agent.PublicKeyB64), name);
+                Assert.True(AgentIdentity.VerifyWith(agent.Sign("read", "t", "r"), agent.PublicKeyB64), name);
             }
             else
             {
@@ -47,9 +47,9 @@ public class VouchAgentVerifyTests
             }
         }
         var (seed, pub, did) = Key();
-        Assert.Throws<VouchException>(() => VouchAgent.Load(null!, seed, pub));
-        Assert.Throws<VouchException>(() => VouchAgent.Load(did, null!, pub));
-        Assert.Throws<VouchException>(() => VouchAgent.Load(did, seed, null!));
+        Assert.Throws<VouchException>(() => AgentIdentity.Load(null!, seed, pub));
+        Assert.Throws<VouchException>(() => AgentIdentity.Load(did, null!, pub));
+        Assert.Throws<VouchException>(() => AgentIdentity.Load(did, seed, null!));
     }
 
     [Fact]
@@ -58,7 +58,7 @@ public class VouchAgentVerifyTests
         foreach (JsonElement c in Vector.GetProperty("status").EnumerateArray())
         {
             string name = Text(c, "name");
-            VouchAgent agent = VouchAgent.Create();
+            AgentIdentity agent = AgentIdentity.Create();
             foreach (JsonProperty issuer in Vector.GetProperty("trusted").EnumerateObject())
                 agent.Trust(issuer.Name, issuer.Value.GetString()!);
             string credential = Text(c, "credential");
@@ -82,11 +82,11 @@ public class VouchAgentVerifyTests
     [Fact]
     public void WhichAnswersOfTheCoreAreAYes()
     {
-        MethodInfo accept = typeof(VouchAgent).GetMethod("Accept", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        MethodInfo accept = typeof(AgentIdentity).GetMethod("Accept", BindingFlags.Instance | BindingFlags.NonPublic)!;
         foreach (JsonElement c in Vector.GetProperty("answers").EnumerateArray())
         {
             string name = Text(c, "name");
-            VouchAgent agent = VouchAgent.Create();
+            AgentIdentity agent = AgentIdentity.Create();
             VerifyOutcome Ask() => (VerifyOutcome)accept.Invoke(agent, new object[] { Text(c, "answer") })!;
             VerifyOutcome outcome = Ask();
             Assert.True(c.GetProperty("valid").GetBoolean() == outcome.Valid, name);
@@ -118,7 +118,7 @@ public class VouchAgentVerifyTests
     public void ARefusalOverTheStatusDoesNotUseUpTheCredential()
     {
         var (seed, pub, did) = Key();
-        VouchAgent agent = VouchAgent.Load(did, seed, pub);
+        AgentIdentity agent = AgentIdentity.Load(did, seed, pub);
         string credential = NamesAList(seed, did);
         Assert.False(agent.Verify(credential));
         Assert.True(agent.Verify(credential, StatusCheck.ByCaller).Valid);
@@ -130,7 +130,7 @@ public class VouchAgentVerifyTests
     [Fact]
     public void ManyThreadsOneCredentialOneYes()
     {
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         string credential = agent.Sign("read", "t", "r");
         bool[] answers = new bool[16];
         Parallel.For(0, answers.Length, n => answers[n] = agent.Verify(credential));
@@ -142,7 +142,7 @@ public class VouchAgentVerifyTests
     {
         var (seed, pub, did) = Key();
         string url = pub.Replace('+', '-').Replace('/', '_').TrimEnd('=');
-        VouchAgent agent = VouchAgent.Load(did, seed, url);
+        AgentIdentity agent = AgentIdentity.Load(did, seed, url);
         Assert.Equal(url, agent.PublicKeyB64);
         Assert.True(agent.Verify(agent.Sign("read", "t", "r")));
     }
@@ -158,7 +158,7 @@ public class VouchAgentVerifyTests
         {
             System.Globalization.CultureInfo.CurrentCulture = new System.Globalization.CultureInfo(culture);
             var (seed, pub, did) = Key();
-            VouchAgent agent = VouchAgent.Load(did, seed, pub);
+            AgentIdentity agent = AgentIdentity.Load(did, seed, pub);
             string credential = agent.Sign("read", "t", "r");
             Assert.Matches("\"validFrom\":\"20[0-9]{2}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\"", credential);
             Assert.True(agent.Verify(credential), culture);
@@ -173,7 +173,7 @@ public class VouchAgentVerifyTests
     public void TrustTakesOnlyAKeyInBase64()
     {
         var (_, pub, _) = Key();
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         foreach (string key in new[] { "", "AAAA", pub + "\",\"use\":\"sig", pub.Substring(0, 42) + "!", pub + "==",
                      pub.Substring(0, 42) + "B=" })
             Assert.Throws<ArgumentException>(() => agent.Trust("did:web:other.example", key));
@@ -186,14 +186,14 @@ public class VouchAgentVerifyTests
     public void AnIdentityThatOnlySignsIsMadeAsBefore()
     {
         // Create takes any domain: the keys are its own.
-        Assert.Equal("did:web:agent.example/x", VouchAgent.Create("agent.example/x").Did);
-        Assert.False(string.IsNullOrEmpty(VouchAgent.Create("a.example", 0).Sign("read", "t", "r")));
+        Assert.Equal("did:web:agent.example/x", AgentIdentity.Create("agent.example/x").Did);
+        Assert.False(string.IsNullOrEmpty(AgentIdentity.Create("a.example", 0).Sign("read", "t", "r")));
     }
 
     [Fact]
     public void TextThatIsNotACredentialIsRefused()
     {
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         foreach (string text in new[] { "", "null", "[]", "{", "\0", "\ud800", "\"},\"checkStatus\":false,\"x\":\"" })
         {
             Assert.False(agent.Verify(text));
@@ -206,7 +206,7 @@ public class VouchAgentVerifyTests
     [Fact]
     public void AListThatCannotBeReadIsLeftOut()
     {
-        VouchAgent agent = VouchAgent.Create();
+        AgentIdentity agent = AgentIdentity.Create();
         foreach (string? odd in new[] { null, "", "\ud800", "{\"a\":\"\ud800\"}", "{\"a\":\"\\ud800\"}", new string('[', 100000) })
         {
             VerifyOutcome outcome = agent.Verify(agent.Sign("read", "t", "r"),

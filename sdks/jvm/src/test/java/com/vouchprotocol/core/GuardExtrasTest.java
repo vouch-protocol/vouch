@@ -334,7 +334,7 @@ class GuardExtrasTest {
                     Map<String, Object> request = new LinkedHashMap<>();
                     request.put("credential", c.get("credential"));
                     request.put("now", c.get("now"));
-                    if (c.get("trustedRoots") != null) request.put("trustedRoots", c.get("trustedRoots"));
+                    if (c.get("trustedRoot") != null) request.put("trustedRoot", c.get("trustedRoot"));
                     Object said = JsonReader.parse(Vouch.verifyDecision(GuardNative.write(request)));
                     Telemetry.verified(Boolean.TRUE.equals(JsonReader.member(said, "valid")), JsonReader.string(said, "reason"),
                             JsonReader.member(said, "passport"), (String) c.get("credential"));
@@ -349,13 +349,13 @@ class GuardExtrasTest {
             }
             assertTrue(ran > 14);
             spans.clear();
-            VouchAgent agent = VouchAgent.create("agent.example");
+            AgentIdentity agent = AgentIdentity.create("agent.example");
             assertTrue(agent.verify(agent.sign("read", "files", "reports")));
             assertEquals(Arrays.asList("vouch.sign", "vouch.verify"),
                     Arrays.asList(spans.get(0).get("name"), spans.get(1).get("name")));
 
             // A real grant and a real check give one span each.
-            VouchAgent helper = VouchAgent.create("helper.example");
+            AgentIdentity helper = AgentIdentity.create("helper.example");
             spans.clear();
             agent.delegate(helper.did(), "read", "files", "reports");
             assertEquals(1, spans.size());

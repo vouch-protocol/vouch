@@ -40,9 +40,8 @@ def sign_agent_card(
     card: Dict[str, Any],
     *,
     parent_credential: Optional[ParentCredential] = None,
-    hybrid: bool = False,
+    post_quantum: bool = False,
     valid_seconds: Optional[int] = None,
-    post_quantum: Optional[bool] = None,
 ) -> Dict[str, Any]:
     """Return a copy of an A2A Agent Card with a Vouch Credential attached.
 
@@ -70,10 +69,7 @@ def sign_agent_card(
             (:meth:`Signer.sign_post_quantum`): the credential carries a
             proof set, Ed25519 with ML-DSA-44, and SLH-DSA too when the
             signer holds that key. With False or left out, it carries one
-            signature (Ed25519). This is the name every Vouch Protocol SDK
-            uses.
-        hybrid: The earlier name of ``post_quantum``. It means the same and
-            keeps working. Give one of the two.
+            signature (Ed25519).
         valid_seconds: Optional validity window override.
 
     Returns:
@@ -83,11 +79,7 @@ def sign_agent_card(
         ValueError: an address in the card is not a plain https address, an
             interface's tenant is not one plain name, or an address does not
             belong to the signer. The message says which one, and what to do.
-        TypeError: ``hybrid`` is true and ``post_quantum`` is given too.
     """
-    from vouch._names import switch_of
-
-    hybrid = switch_of("post_quantum", post_quantum, "hybrid", hybrid)
     url = _card_identity(card)
     intent = {
         "action": "operate",
@@ -96,10 +88,10 @@ def sign_agent_card(
         # The whole card, as signed: any later change to it breaks the binding.
         "cardDigest": card_digest(card),
     }
-    # An Agent signs with the signer it holds.
+    # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
     _check_addresses(card, getattr(signer, "did", None), parent_credential)
-    issue = signer.sign_hybrid if hybrid else signer.sign
+    issue = signer.sign_post_quantum if post_quantum else signer.sign
     credential = issue(
         intent=intent,
         parent_credential=parent_credential,

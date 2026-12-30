@@ -18,7 +18,7 @@ import org.junit.jupiter.api.Test;
 /** JUnit suite for {@link VouchFleet} (cross-device identity and delegation). */
 class VouchFleetTest {
 
-    private static Map<String, String> trustedRoot(VouchAgent root) {
+    private static Map<String, String> trustedRoot(AgentIdentity root) {
         Map<String, String> roots = new HashMap<>();
         roots.put(root.did(), root.publicKeyB64());
         return roots;
@@ -26,8 +26,8 @@ class VouchFleetTest {
 
     @Test
     void enrollAndVerifyChain() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null); // did:key
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null); // did:key
 
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(device, grant, "https://api.bank/invoices/42");
@@ -41,8 +41,8 @@ class VouchFleetTest {
 
     @Test
     void untrustedRootRejected() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(device, grant, "https://api.bank/invoices/42");
 
@@ -52,9 +52,9 @@ class VouchFleetTest {
 
     @Test
     void wrongDeviceIssuerRejected() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
-        VouchAgent impostor = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
+        AgentIdentity impostor = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(impostor, grant, "https://api.bank/invoices/42");
 
@@ -64,8 +64,8 @@ class VouchFleetTest {
 
     @Test
     void tamperedActionRejected() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(device, grant, "https://api.bank/invoices/42")
                 .replace("invoices/42", "invoices/evil");
@@ -76,8 +76,8 @@ class VouchFleetTest {
 
     @Test
     void leafIntentPolicy() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(device, grant, "https://api.bank/invoices/42");
         Map<String, String> roots = trustedRoot(root);
@@ -93,8 +93,8 @@ class VouchFleetTest {
 
     @Test
     void revokedDeviceRejected() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(device, grant, "https://api.bank/invoices/42");
         Map<String, String> roots = trustedRoot(root);
@@ -109,8 +109,8 @@ class VouchFleetTest {
 
     @Test
     void deviceRegistryTracksRevocation() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "charge", "api.bank", "https://api.bank/invoices");
         String action = signDeviceAction(device, grant, "https://api.bank/invoices/42");
         Map<String, String> roots = trustedRoot(root);
@@ -132,8 +132,8 @@ class VouchFleetTest {
 
     @Test
     void didKeyLinkResolvesWithoutTrustMap() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
         String grant = VouchFleet.enrollDevice(root, device.did(), "read", "t", "https://x/y");
         String action = signDeviceAction(device, grant, "https://x/y/z");
 
@@ -161,8 +161,8 @@ class VouchFleetTest {
                 creds.add(Json.write(cred));
             }
             Map<String, String> roots = new HashMap<>();
-            for (String did : ((Map<String, Object>) c.get("trustedRoots")).keySet()) {
-                roots.put(did, VouchAgent.publicKeyForIssuer(did));
+            for (String did : ((Map<String, Object>) c.get("trustedRoot")).keySet()) {
+                roots.put(did, AgentIdentity.publicKeyForIssuer(did));
             }
             VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(creds, roots);
             Object expected = c.get("expected");
@@ -209,23 +209,23 @@ class VouchFleetTest {
     }
 
     /** A credential signed by who, with extra intent members (raw JSON) appended. */
-    private static String signWith(VouchAgent who, String action, String target, String resource,
+    private static String signWith(AgentIdentity who, String action, String target, String resource,
             String delegatee, int validSeconds, String extraIntent) {
         Instant now = Instant.now();
-        String validFrom = VouchAgent.iso(now);
+        String validFrom = AgentIdentity.iso(now);
         String unsigned = VouchCredentials.build(who.did(), action, target, resource, delegatee,
-                validFrom, VouchAgent.iso(now.plusSeconds(validSeconds)), "urn:uuid:" + UUID.randomUUID());
+                validFrom, AgentIdentity.iso(now.plusSeconds(validSeconds)), "urn:uuid:" + UUID.randomUUID());
         if (extraIntent != null) {
             unsigned = unsigned.substring(0, unsigned.length() - 3) + "," + extraIntent + "}}}";
         }
-        return Vouch.sign(unsigned, who.seedB64(), who.did() + "#key-1", validFrom);
+        return Vouch.attachProof(unsigned, who.seedB64(), who.did() + "#key-1", validFrom);
     }
 
     @Test
     void widerStepsAreRefusedWithTheReferenceText() {
-        VouchAgent root = VouchAgent.create("root.example");
-        VouchAgent device = VouchAgent.create(null);
-        VouchAgent impostor = VouchAgent.create(null);
+        AgentIdentity root = AgentIdentity.create("root.example");
+        AgentIdentity device = AgentIdentity.create(null);
+        AgentIdentity impostor = AgentIdentity.create(null);
         String rate = "\"rate\":{\"limit\":10,\"window\":\"PT1H\"}";
         String grant = signWith(root, "read", "calendar", "https://x/a", device.did(), 3600, rate);
         Map<String, String> roots = trustedRoot(root);
@@ -260,7 +260,7 @@ class VouchFleetTest {
         assertEquals("leaf intent.action != 'write'", policy.reason);
         assertEquals("https://x/a/1", policy.leaf.resource());
         // The root must be trusted, by its exact DID.
-        assertEquals("root issuer 'did:web:root.example' is not in trusted_roots",
+        assertEquals("root issuer 'did:web:root.example' is not in trusted_root",
                 VouchFleet.verifyDelegatedChain(List.of(grant, good), new HashMap<>()).reason);
     }
 
@@ -282,7 +282,7 @@ class VouchFleetTest {
     }
 
     /** Signs a device action credential chained under grant, mirroring EnrollDevice's grant shape. */
-    private static String signDeviceAction(VouchAgent device, String grant, String resource) {
+    private static String signDeviceAction(AgentIdentity device, String grant, String resource) {
         VouchCredentials.Credential grantView = new VouchCredentials.Credential(grant);
         String action = grantView.action();
         String target = grantView.target();

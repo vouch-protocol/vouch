@@ -298,7 +298,7 @@ public final class Guard {
     }
 
     /**
-     * Decide one call signed with {@link VouchAgent#signCall}: the same
+     * Decide one call signed with {@link AgentIdentity#signCall}: the same
      * decision as {@link #check}, with the action and the resource read from
      * the signed call by the core. When it allows the call, run the tool with
      * exactly the request's {@code arguments}. It never throws because of what

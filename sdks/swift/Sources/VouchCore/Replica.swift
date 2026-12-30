@@ -1,6 +1,6 @@
 import Foundation
 
-/// What ``VouchAgent/issueReplica(action:target:resource:options:)`` can also say.
+/// What ``AgentIdentity/issueReplica(action:target:resource:options:)`` can also say.
 public struct ReplicaOptions {
     /// The replica's identity. Left out, a fresh did:key identity is made.
     public var replica: AgentIdentity?
@@ -16,7 +16,7 @@ public struct ReplicaOptions {
     }
 }
 
-public extension VouchAgent {
+public extension AgentIdentity {
     /// Make a replica identity of this agent, and the grant it acts under.
     ///
     /// Two running copies of one agent cannot both hold a live session under one
@@ -48,7 +48,7 @@ public extension VouchAgent {
         action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()
     ) throws -> (replica: AgentIdentity, grant: String) {
         let replica = try options.replica ?? AgentIdentity.create()
-        if replica.did == did { throw CoreError.Core(message: "a replica needs a DID of its own") }
+        if replica.did == did { throw VouchError.Core(message: "a replica needs a DID of its own") }
         var what: [String: Any] = [
             "action": action, "target": target, "resource": resource,
             "delegatee": replica.did, "replicaOf": did, "validSeconds": options.validSeconds,
@@ -56,13 +56,13 @@ public extension VouchAgent {
         if let status = options.credentialStatus {
             let read = try? JSONSerialization.jsonObject(with: Data(status.utf8))
             guard let entry = read, entry is [String: Any] || entry is [Any] else {
-                throw CoreError.Core(message: "credentialStatus must be an object, or a list of them")
+                throw VouchError.Core(message: "credentialStatus must be an object, or a list of them")
             }
             what["credentialStatus"] = entry
         }
         if let held = held {
             let grant = try made(what, validSeconds: nil, reputationScore: nil, parentCredential: held, postQuantum: false)
-            let chain = try VouchAgent.chained(try JsonReader.read(held), grant)
+            let chain = try AgentIdentity.chained(try JsonReader.read(held), grant)
             replica.held = chain
             return (replica, chain)
         }

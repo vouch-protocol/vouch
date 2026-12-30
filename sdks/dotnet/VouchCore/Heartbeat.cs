@@ -75,7 +75,7 @@ internal static class HeartbeatCore
 
     internal static string NewSessionId() => "urn:uuid:" + Guid.NewGuid().ToString("D");
 
-    internal static string Multikey(VouchAgent identity)
+    internal static string Multikey(AgentIdentity identity)
     {
         string key = identity.PublicKeyB64.Replace('-', '+').Replace('_', '/').TrimEnd('=');
         key = key.PadRight((key.Length + 3) / 4 * 4, '=');
@@ -160,12 +160,12 @@ public sealed class CanaryChain
 public sealed class HeartbeatSession
 {
     private readonly object _lock = new();
-    private readonly VouchAgent _identity;
+    private readonly AgentIdentity _identity;
     private string _state;
     private CanaryChain _chain = new();
 
     /// <summary>A session for one vitals service.</summary>
-    public HeartbeatSession(VouchAgent identity, string to, string? follow = null)
+    public HeartbeatSession(AgentIdentity identity, string to, string? follow = null)
         : this(identity, new[] { to }, follow)
     {
     }
@@ -176,7 +176,7 @@ public sealed class HeartbeatSession
     /// it is known. Throws when <paramref name="to"/> names the agent itself,
     /// or no vitals service.
     /// </summary>
-    public HeartbeatSession(VouchAgent identity, IReadOnlyList<string> to, string? follow = null)
+    public HeartbeatSession(AgentIdentity identity, IReadOnlyList<string> to, string? follow = null)
     {
         _identity = identity;
         var start = new JsonObject
@@ -325,7 +325,7 @@ public sealed class HeartbeatSession
 public sealed class Vitals
 {
     private readonly object _lock = new();
-    private readonly VouchAgent _identity;
+    private readonly AgentIdentity _identity;
     private string _state;
 
     /// <summary>
@@ -334,7 +334,7 @@ public sealed class Vitals
     /// names: maxMissed, livePassValidity, sessionLineage, agents and the rest.
     /// Throws when a setting cannot be used.
     /// </summary>
-    public Vitals(VouchAgent identity, double? every = null, JsonObject? settings = null)
+    public Vitals(AgentIdentity identity, double? every = null, JsonObject? settings = null)
     {
         JsonObject all = settings is null ? new JsonObject() : (JsonObject)settings.DeepClone();
         foreach (string own in new[] { "did", "ownKey", "refuseOwn", "verificationMethod" })
@@ -454,7 +454,7 @@ public sealed class Vitals
     public JsonObject Lineage(string agentDid) => Step(new JsonObject { ["type"] = "lineage", ["did"] = agentDid });
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
     // One agent's heartbeats, by DID.
     private sealed class Beats

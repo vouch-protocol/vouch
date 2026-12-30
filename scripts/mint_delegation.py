@@ -122,7 +122,7 @@ def did_json_entry(did: str, public: bytes) -> Dict[str, Any]:
 
 def mint(signer: Signer, post_quantum: bool) -> Dict[str, Any]:
     if post_quantum:
-        return signer.sign_hybrid(intent=dict(INTENT), valid_seconds=VALID_SECONDS)
+        return signer.sign_post_quantum(intent=dict(INTENT), valid_seconds=VALID_SECONDS)
     return signer.sign(intent=dict(INTENT), valid_seconds=VALID_SECONDS)
 
 

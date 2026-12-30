@@ -240,7 +240,7 @@ def test_root_of_trust_credentials_use_defined_terms(context):
     root, issuer = _signer(), _signer()
     root_credential = root_of_trust.build_root_of_trust(root, name="Example Machine Identity Root")
     recognition = root_of_trust.build_recognized_issuer(root, issuer_did=issuer.did)
-    identity = root_of_trust.build_agent_identity(
+    identity = root_of_trust.build_agent_identity_credential(
         issuer,
         subject_did=_signer().did,
         attributes={

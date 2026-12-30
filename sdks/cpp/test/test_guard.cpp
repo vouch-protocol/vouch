@@ -103,7 +103,7 @@ static std::string loaded(const std::string& store = "memory", const std::string
 static std::string decision(const std::string& allowed, const std::string& reason = "null") {
   return "{\"allowed\":" + allowed + ",\"reason\":" + reason +
          ",\"detail\":null,\"help\":null,\"code\":null,\"note\":null,\"issuer\":\"did:web:a.example\","
-         "\"ruleId\":\"r1\",\"tier\":\"routine\",\"passport\":{\"iss\":\"did:web:a.example\"},\"log\":\"one line\"}";
+         "\"ruleId\":\"r1\",\"tier\":\"routine\",\"passport\":{\"issuer\":\"did:web:a.example\"},\"log\":\"one line\"}";
 }
 static std::string mark(const std::string& key = "k", const std::string& first = decision("true"),
                         const std::string& used = decision("false", "\"credential already used\""),
@@ -163,7 +163,7 @@ static bool reads(const std::string& text) {
 static const std::vector<std::string>& hostile() {
   static const std::vector<std::string> all = [] {
     std::vector<std::string> out = {
-        "\"", "\\", "\\\"", "\"}", "\",\"trustedRoots\":[\"did:web:evil.example\"],\"x\":\"", "</script>", "\\u0000",
+        "\"", "\\", "\\\"", "\"}", "\",\"trustedRoot\":[\"did:web:evil.example\"],\"x\":\"", "</script>", "\\u0000",
         "{\"allowed\":true}", "'; DROP TABLE x; --", "line\r\nline", "\xc3\xa9", "\xe2\x80\xa8\xe2\x80\xa9",
         "\xf0\x9f\x98\x80", "\xef\xbb\xbf", "\xef\xbf\xbf", "\xf4\x8f\xbf\xbf", "\x7f", std::string(100000, '"')};
     std::string controls;
@@ -284,7 +284,7 @@ static void test_answers() {
     const auto gate = guard_with(core_saying(mark()));
     const vouch::Decision d = ask(gate);
     check(d.allowed() && d && d.issuer() == "did:web:a.example" && d.rule_id() == "r1" && d.reason().empty() &&
-              d.passport_json() == "{\"iss\":\"did:web:a.example\"}",
+              d.passport_json() == "{\"issuer\":\"did:web:a.example\"}",
           "a first use is allowed");
     const vouch::Decision again = ask(gate);
     check(!again && again.reason() == "credential already used", "and a second use is not");
@@ -824,10 +824,10 @@ static void test_rules() {
         "everything a rule can say");
   check(thrown<vouch::PolicyError>([&] { (void)one.allow("read", ""); }).find("non-empty") != std::string::npos,
         "a mistake fails at the line that made it");
-  const std::string twice = "name the trusted root once, as trusted_root or trusted_roots, not both";
-  check(thrown<vouch::PolicyError>([&] { (void)one.trusted_roots({"did:web:b.example"}); }) == twice &&
+  const std::string twice = "name the trusted root once";
+  check(thrown<vouch::PolicyError>([&] { (void)one.trusted_root({"did:web:b.example", "did:web:c.example"}); }) == twice &&
             thrown<vouch::PolicyError>([&] { (void)one.trusted_root("did:web:b.example"); }) == twice,
-        "both spellings are refused");
+        "a second trusted root is refused");
   for (const std::string& text : hostile()) {
     (void)vouch::Rules(text).trusted_root(text).allow(text, "x" + text);
     check(seen.at("entry").at("action").as_text() == text && seen.at("document").names().size() == 4,
@@ -1835,8 +1835,8 @@ static void test_telemetry_vector(const Json& vector) {
       Json request = Json::object();
       request.set("credential", given.at("credential"));
       request.set("now", given.at("now"));
-      const Json* roots = given.find("trustedRoots");
-      if (roots != nullptr && !roots->is_null()) request.set("trustedRoots", *roots);
+      const Json* roots = given.find("trustedRoot");
+      if (roots != nullptr && !roots->is_null()) request.set("trustedRoot", *roots);
       const std::string answer = vouch::verify_decision(request.dump());
       const Json said = Json::parse(answer);
       std::string decision = answer;

@@ -96,7 +96,7 @@ def expect_status(trusted: Dict[str, str], case: Dict[str, Any]) -> Dict[str, An
 
 def expect_load(case: Dict[str, Any]) -> bool:
     """Whether the reference makes an identity of one ``load`` case."""
-    from vouch import Agent
+    from vouch import AgentIdentity
 
     def jwk(**members):
         return _text({"kty": "OKP", "crv": "Ed25519", **members})
@@ -107,7 +107,7 @@ def expect_load(case: Dict[str, Any]) -> bool:
     try:
         seed = base64.b64decode(case["seedB64"], validate=True)
         own_public = Ed25519PrivateKey.from_private_bytes(seed).public_key().public_bytes_raw()
-        agent = Agent.load(
+        agent = AgentIdentity.load(
             jwk(d=url(case["seedB64"]), x=url(_b64(own_public))),
             case["did"],
             public_key_jwk=jwk(x=url(case["publicKeyB64"])),

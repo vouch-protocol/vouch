@@ -4,7 +4,7 @@
  * Issues Verifiable Credentials with W3C Data Integrity proofs
  * (eddsa-jcs-2022, Specification §3.1) via Signer.sign(): one signature,
  * Ed25519. The post-quantum profile is available via
- * Signer.signPostQuantum() (earlier name: signHybrid). It makes a proof set:
+ * Signer.signPostQuantum(). It makes a proof set:
  * Ed25519 with ML-DSA-44, SLH-DSA, or both.
  *
  * The credential is built by the Rust core (`./core`), the same code as every
@@ -112,7 +112,7 @@ const noKeyOfItsOwn = new WeakMap<Signer, () => never>();
 
 /**
  * Have `signer` make no ML-DSA-44 key of its own: when it would sign
- * post-quantum without one, it calls `refuse`. An Agent does this, so that its
+ * post-quantum without one, it calls `refuse`. An AgentIdentity does this, so that its
  * signer signs with the keys of its identity alone. Not part of the public API.
  */
 export function makesNoKeyOfItsOwn(signer: Signer, refuse: () => never): void {
@@ -133,7 +133,7 @@ function postQuantumKeysOf(
 
 /**
  * Signs credentials with one identity's Ed25519 key, and with its ML-DSA-44
- * key too for the post-quantum form. Most code uses {@link Agent} or
+ * key too for the post-quantum form. Most code uses {@link AgentIdentity} or
  * {@link sign} instead, which build a Signer for you.
  *
  * @example
@@ -369,10 +369,8 @@ export class Signer {
    * parallel #key-2 slot (ML-DSA-44); pass them explicitly to bind the proofs
    * to a different subject, for example a robot credential whose issuer is not
    * the signer's DID.
-   *
-   * {@link Signer.attachProofSet} is the shared name of this call.
    */
-  async attachProofHybrid(
+  async attachProofSet(
     credential: Record<string, unknown>,
     opts?: {
       created?: Date;
@@ -402,23 +400,6 @@ export class Signer {
     const base: Record<string, unknown> = { ...credential };
     delete base.proof;
     return { ...base, proof };
-  }
-
-  /**
-   * Add post-quantum signatures to a finished credential. The shared name of
-   * {@link Signer.attachProofHybrid}, the same in every Vouch Protocol SDK:
-   * it takes the same options and gives the same credential.
-   *
-   * The credential gets a proof set, one proof for each signature: Ed25519
-   * and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA key.
-   * `suites` picks the post-quantum ones by name, so it can ask for Ed25519
-   * with SLH-DSA alone. Any proof already there is replaced.
-   */
-  async attachProofSet(
-    credential: Record<string, unknown>,
-    opts?: Parameters<Signer['attachProofHybrid']>[1]
-  ): Promise<Record<string, unknown>> {
-    return this.attachProofHybrid(credential, opts);
   }
 
   /**
@@ -582,38 +563,21 @@ export class Signer {
    *
    * A signer built on its own with no ML-DSA-44 key makes one on the first
    * call, which lasts as long as the signer: hand it to whoever verifies
-   * (`publicKeyMLDSA44`). The signer of an `Agent` signs with the key its
+   * (`publicKeyMLDSA44`). The signer of an `AgentIdentity` signs with the key its
    * identity holds.
    *
    * Note: this profile produces credentials roughly 2.5 KB larger than
    * the eddsa-jcs-2022 default. Callers using this profile SHOULD
    * transmit credentials in the HTTP request body.
-   *
-   * {@link Signer.signPostQuantum} is the shared name of this call.
-   */
-  async signHybrid(opts: SignOptions): Promise<VouchCredential> {
-    return this.observed(opts, () => this.signHybridCore(opts));
-  }
-
-  /**
-   * Sign an intent with post-quantum signatures too. The shared name of
-   * {@link Signer.signHybrid}, the same in every Vouch Protocol SDK: it takes
-   * the same options and gives the same credential.
-   *
-   * The credential carries a proof set, one proof for each signature:
-   * Ed25519 and ML-DSA-44, and SLH-DSA too when this signer holds an SLH-DSA
-   * key. `opts.postQuantumSuites` picks the post-quantum ones by name, so it
-   * can ask for Ed25519 with SLH-DSA alone. A verifier needs every proof in
-   * the set to check out.
    */
   async signPostQuantum(opts: SignOptions): Promise<VouchCredential> {
-    return this.signHybrid(opts);
+    return this.observed(opts, () => this.signPostQuantumCore(opts));
   }
 
-  private async signHybridCore(opts: SignOptions): Promise<VouchCredential> {
+  private async signPostQuantumCore(opts: SignOptions): Promise<VouchCredential> {
     if (this.signFunc) {
       throw new Error(
-        'signHybrid is not supported for a backend Signer (fromBackend); ' +
+        'signPostQuantum is not supported for a backend Signer (fromBackend); ' +
         'use the eddsa-jcs-2022 path or hold the key locally'
       );
     }
@@ -853,7 +817,7 @@ export async function generateDidKeyIdentity(): Promise<{
  *
  * const keys = await generateIdentity('agent.example.com');
  * const credential = await sign(keys, { action: 'read', target: 'reports-api', resource: 'reports/q3' });
- * console.log((await verify(credential, keys.publicKeyJwk)).isValid); // true
+ * console.log((await verify(credential, keys.publicKeyJwk)).valid); // true
  * ```
  */
 export async function sign(

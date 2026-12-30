@@ -226,7 +226,7 @@ class TrustTest {
         AgentIdentity agent = RootOfTrust.generateDidKeyIdentity();
         assertTrue(RootOfTrust.buildRootOfTrust(rootKey, "Test root", null, null).contains("proof"));
         String rec = RootOfTrust.buildRecognizedIssuer(rootKey, issuer.did(), null, null);
-        String id = RootOfTrust.buildAgentIdentity(issuer, agent.did(), "{\"owner\":\"Acme\"}", null);
+        String id = RootOfTrust.buildAgentIdentityCredential(issuer, agent.did(), "{\"owner\":\"Acme\"}", null);
         RootOfTrust.ChainOptions options = new RootOfTrust.ChainOptions();
         options.actionCredential = agent.sign("read", "crm", "customers/1");
         RootOfTrust.ChainResult first = RootOfTrust.verifyIdentityChain(id, rec, rootKey.did(), options);
@@ -248,8 +248,8 @@ class TrustTest {
         assertThrows(Vouch.VouchException.class,
                 () -> RootOfTrust.buildRecognizedIssuer(rootKey, issuer.did(), null, none));
         assertThrows(Vouch.VouchException.class,
-                () -> RootOfTrust.buildAgentIdentity(issuer, issuer.did(), "{\"a\":1}", null));
+                () -> RootOfTrust.buildAgentIdentityCredential(issuer, issuer.did(), "{\"a\":1}", null));
         assertThrows(Vouch.VouchException.class,
-                () -> RootOfTrust.buildAgentIdentity(issuer, agent.did(), "{}", null));
+                () -> RootOfTrust.buildAgentIdentityCredential(issuer, agent.did(), "{}", null));
     }
 }

@@ -328,28 +328,6 @@ func freshnessVerdict(res map[string]any) FreshnessVerdict {
 	return v
 }
 
-// CheckCredentialStatusSigned is CheckCredentialStatus with the list's own
-// signature checked first (VerifyStatusListSignature with keys, 30 s skew); a
-// list whose signature fails is an error.
-func CheckCredentialStatusSigned(cred, statusList map[string]any, statusPurpose string, keys Keys, now time.Time) (bool, error) {
-	if statusPurpose == "" {
-		statusPurpose = signer.StatusPurposeRevocation
-	}
-	pk := keyMap(keys, statusList)
-	if pk == nil {
-		// Present but empty: the core still checks the list's signature.
-		pk = map[string]any{}
-	}
-	res, err := rcallObject("check_credential_status_signed", map[string]any{"now": nowArg(now), "params": map[string]any{
-		"credential": jsonOrEmpty(cred), "statusList": jsonOrEmpty(statusList),
-		"statusPurpose": statusPurpose, "publicKeys": pk,
-	}})
-	if err != nil {
-		return false, &StatusError{err.Error()}
-	}
-	return res["result"] == true, nil
-}
-
 // ---- Swarm membership and collective action (port of swarm.py) -------------
 
 // Swarm credential types.

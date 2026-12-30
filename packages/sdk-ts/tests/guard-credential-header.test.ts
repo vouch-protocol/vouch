@@ -8,7 +8,7 @@ import type { AddressInfo } from 'node:net';
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, checkRequest, policyFromObject, statusFor } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, checkRequest, policyFromObject, statusFor } from '../src/index';
 
 const URL_ = 'https://api.example/items';
 
@@ -17,7 +17,7 @@ beforeEach(() => {
 });
 
 async function setup(credential: Record<string, unknown> = {}) {
-  const agent = await Agent.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const guard = new Guard(
     policyFromObject(
       {

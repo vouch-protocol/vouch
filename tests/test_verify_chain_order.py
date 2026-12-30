@@ -90,14 +90,14 @@ def test_nothing_is_fetched_for_an_issuer_whose_root_grant_does_not_verify(did_w
 
     outcome = Verifier.verify(
         cred,
-        trusted_roots=[root.did],
+        trusted_root=[root.did],
         key_resolver=resolver,
         check_status=False,
         replay_store=False,
     )
     assert outcome[0] is False
     assert outcome.reason == "delegation_signature_invalid"
-    assert vouch.verify(cred, trusted_roots=[root.did], replay_store=False).reason == (
+    assert vouch.verify(cred, trusted_root=[root.did], replay_store=False).reason == (
         "delegation_signature_invalid"
     )
     assert fetched == []
@@ -119,7 +119,7 @@ def test_the_issuer_is_resolved_once_its_root_grant_has_verified(did_web_docs):
 
     ok, _ = Verifier.verify(
         cred,
-        trusted_roots=[root.did],
+        trusted_root=[root.did],
         key_resolver=resolver,
         check_status=False,
         replay_store=False,
@@ -134,9 +134,7 @@ def test_a_broken_chain_under_an_issuer_with_no_key_gives_the_chain_reason(did_w
     root = _did_key_signer()
     leaf, _ = _leaf()
     cred = _chained(root, leaf, forged=True)
-    outcome = Verifier.verify(
-        cred, trusted_roots=[root.did], check_status=False, replay_store=False
-    )
+    outcome = Verifier.verify(cred, trusted_root=[root.did], check_status=False, replay_store=False)
     assert outcome.reason == "delegation_signature_invalid"
     assert outcome.reason != REASON_NO_KEY
     assert fetched == []
@@ -150,7 +148,7 @@ def test_a_broken_chain_and_a_broken_issuer_proof_give_the_chain_reason():
     both["id"] = "urn:uuid:00000000-0000-4000-8000-0000000000ff"
     issuer = both["issuer"]
     now = datetime.fromisoformat(base["now"].replace("Z", "+00:00"))
-    common = dict(now=now, trusted_roots=base["trustedRoots"], replay_store=False)
+    common = dict(now=now, trusted_root=base["trustedRoot"], replay_store=False)
     explicit = issuer[len("did:key:") :]  # its Multikey
     assert Verifier.verify(both, public_key=explicit, **common).reason == (
         "delegation_signature_invalid"

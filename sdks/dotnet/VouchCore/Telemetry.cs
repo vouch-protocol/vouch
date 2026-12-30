@@ -13,7 +13,7 @@ public static class Telemetry
     private static volatile Action<string>? _hook;
 
     /// <summary>
-    /// Give each span of a <see cref="VouchAgent"/> sign, delegate or verify, and of a
+    /// Give each span of a <see cref="AgentIdentity"/> sign, delegate or verify, and of a
     /// <see cref="LivePass"/> check, in this process to
     /// <paramref name="onSpan"/>, as JSON: <c>name</c>, <c>attributes</c> and <c>events</c>. A span
     /// never changes a result.

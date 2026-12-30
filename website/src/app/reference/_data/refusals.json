@@ -840,7 +840,7 @@
         {
           "reason": "a proof set must be one eddsa-jcs-2022 proof and one proof of each post-quantum suite it carries",
           "meaning": "The credential's proof is an array that is not a proof set: it lacks the eddsa-jcs-2022 proof, carries two proofs of one suite, or carries a suite that is not supported.",
-          "fix": "Sign again with sign_hybrid (signHybrid): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both.",
+          "fix": "Sign again with sign_post_quantum (signPostQuantum): one eddsa-jcs-2022 proof plus one mldsa44-jcs-2024 proof, one slhdsa128-jcs-2024 proof, or both.",
           "help": "The credential's set of signatures is not in the right shape: it needs one standard signature and at most one of each post-quantum kind. Sign it again with the SDK's post-quantum signing, which builds the set for you.",
           "code": null,
           "sources": [
@@ -1070,7 +1070,7 @@
         {
           "reason": "an SLH-DSA proof needs its eddsa-jcs-2022 partner in a proof set",
           "meaning": "The credential carries an slhdsa128-jcs-2024 proof on its own. A post-quantum proof is accepted only next to the Ed25519 proof.",
-          "fix": "Sign again with sign_hybrid and the SLH-DSA key, so the proof set holds both proofs.",
+          "fix": "Sign again with sign_post_quantum and the SLH-DSA key, so the proof set holds both proofs.",
           "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
           "code": null,
           "sources": [
@@ -1080,7 +1080,7 @@
         {
           "reason": "an ML-DSA-44 proof needs its eddsa-jcs-2022 partner in a proof set",
           "meaning": "The credential has an ML-DSA-44 proof alone. Post-quantum credentials carry both proofs.",
-          "fix": "Sign with both proofs (signing.hybrid, or sign_hybrid).",
+          "fix": "Sign with both proofs (signing.hybrid, or sign_post_quantum).",
           "help": "The credential has a post-quantum signature without the standard signature it must sit next to. Sign it again with both, using the SDK's post-quantum signing.",
           "code": null,
           "sources": [
@@ -1100,7 +1100,7 @@
         {
           "reason": "a post-quantum proof is required",
           "meaning": "The verifier needs the ML-DSA-44 proof too (credential.requirePostQuantum, or the issuer publishes an ML-DSA-44 key), and the credential has the Ed25519 proof only.",
-          "fix": "Sign with both proofs: set signing.hybrid, or use sign_hybrid.",
+          "fix": "Sign with both proofs: set signing.hybrid, or use sign_post_quantum.",
           "help": "This verifier needs a post-quantum signature too, and the credential has only the standard one. Sign it again with both signatures.",
           "code": null,
           "sources": [
@@ -1232,7 +1232,7 @@
         {
           "reason": "the credential's proofs do not include a required cryptosuite",
           "meaning": "A suite the verifier requires (requireSuites, a pinned or resolved post-quantum key, or one the issuer's DID document publishes) is missing from the credential's proofs.",
-          "fix": "Sign with every required suite (sign_hybrid with the right suites), or check the verifier's requireSuites and pinned keys.",
+          "fix": "Sign with every required suite (sign_post_quantum with the right suites), or check the verifier's requireSuites and pinned keys.",
           "help": "The credential is missing a kind of signature this verifier requires. Sign it again with every kind the verifier requires.",
           "code": null,
           "sources": [
@@ -1279,7 +1279,7 @@
         {
           "reason": "the chain's starting point is not trusted: pass trusted roots",
           "meaning": "A delegation chain was checked without any trusted roots.",
-          "fix": "Pass the trusted roots to the chain check (trusted_roots in Python, trustedRoots in TypeScript).",
+          "fix": "Pass the trusted roots to the chain check (trusted_root in Python, trustedRoot in TypeScript).",
           "help": "A grant chain was checked with no trusted starting points given, so it cannot be accepted. Pass the starting points you already trust to the chain check.",
           "code": "untrusted_principal",
           "sources": [
@@ -2393,7 +2393,7 @@
         {
           "reason": "grant_chain_malformed",
           "meaning": "The grant chain, or one of its grants, cannot be read.",
-          "fix": "Send the grant chain as sign_action_request(..., parent=grant) builds it.",
+          "fix": "Send the grant chain as sign_action_request(..., parent_credential=grant) builds it.",
           "help": null,
           "code": null,
           "sources": [

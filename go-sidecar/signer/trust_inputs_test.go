@@ -22,16 +22,16 @@ func TestAnEmptyTrustedRootsListIsSentAsAnEmptyList(t *testing.T) {
 		cfg.applyTrustedRoots(out)
 		return out
 	}
-	named := request(WithTrustedRoots())
-	text, err := json.Marshal(named["trustedRoots"])
+	named := request(WithTrustedRoot())
+	text, err := json.Marshal(named["trustedRoot"])
 	if err != nil || string(text) != "[]" {
-		t.Fatalf("WithTrustedRoots() sends %s (%v), want []", text, err)
+		t.Fatalf("WithTrustedRoot() sends %s (%v), want []", text, err)
 	}
-	if text, _ := json.Marshal(request(WithTrustedRootKeys(nil))["trustedRoots"]); string(text) != "[]" {
+	if text, _ := json.Marshal(request(WithTrustedRootKeys(nil))["trustedRoot"]); string(text) != "[]" {
 		t.Fatalf("WithTrustedRootKeys(nil) sends %s, want []", text)
 	}
-	if _, sent := request()["trustedRoots"]; sent {
-		t.Fatal("no roots option still sent a trustedRoots member")
+	if _, sent := request()["trustedRoot"]; sent {
+		t.Fatal("no roots option still sent a trustedRoot member")
 	}
 }
 
@@ -47,7 +47,7 @@ func TestAnEmptyTrustedRootsListRefusesAnUnchainedIssuer(t *testing.T) {
 		t.Fatalf("control: %v %q %v", ok, reason, err)
 	}
 	for name, roots := range map[string][]string{"empty": {}, "another root": {"did:web:other.example"}} {
-		ok, _, reason, _ := VerifyWithReason(cred, WithPublicKey(s.PublicKeyEd25519()), WithTrustedRoots(roots...), WithoutReplayStore())
+		ok, _, reason, _ := VerifyWithReason(cred, WithPublicKey(s.PublicKeyEd25519()), WithTrustedRoot(roots...), WithoutReplayStore())
 		if ok || reason != "delegation_chain_required" {
 			t.Errorf("%s roots: ok=%v reason=%q, want delegation_chain_required", name, ok, reason)
 		}

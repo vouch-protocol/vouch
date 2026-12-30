@@ -30,7 +30,7 @@ from vouch.job import MemoryJobStore, sign_pause  # noqa: E402
 from vouch.job._rules import call_resource, issue_card, new_ids, now_text, rule  # noqa: E402
 from vouch.job.vitals import VitalsJobStore  # noqa: E402
 from vouch.policy import Rules  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 from vouch.servers.vitals.count import VitalsCounter  # noqa: E402
 from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
@@ -101,7 +101,7 @@ class Job:
         return Guard(
             rules,
             job_store=VitalsJobStore.of(self.url, self.card),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
             identity=identity,
         )
@@ -442,7 +442,7 @@ def test_a_guard_dates_its_reports_with_its_own_clock(job, monkeypatch):
     guard = Guard(
         rules,
         job_store=store,
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
         audit=False,
         identity=job.watchers[0],
         clock=lambda: later,

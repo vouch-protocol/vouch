@@ -23,8 +23,8 @@ func TestANonFiniteNumberInTheIntentBlamesTheIntent(t *testing.T) {
 		if strings.Contains(err.Error(), "parent grant") {
 			t.Fatalf("%s: the refusal blames the parent grant: %q", name, err.Error())
 		}
-		if _, err := p.a.SignHybrid(SignOptions{Intent: intent, ValidSeconds: 60}); err == nil || err.Error() != want {
-			t.Fatalf("%s: SignHybrid got %v, want %q", name, err, want)
+		if _, err := p.a.SignPostQuantum(SignOptions{Intent: intent, ValidSeconds: 60}); err == nil || err.Error() != want {
+			t.Fatalf("%s: SignPostQuantum got %v, want %q", name, err, want)
 		}
 	}
 }

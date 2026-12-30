@@ -20,7 +20,7 @@ import { McpServer as SdkMcpServer } from '@modelcontextprotocol/sdk/server/mcp.
 import { SSEServerTransport } from '@modelcontextprotocol/sdk/server/sse.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { McpServer as SdkMcpServer2, Server as Server2 } from '@modelcontextprotocol/server';
-import { Agent, Guard, PeerSpiffe, SpiffeBindings, issueBinding, policyFromObject } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Guard, PeerSpiffe, SpiffeBindings, issueBinding, policyFromObject } from '@vouch-protocol-official/sdk';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 
@@ -58,7 +58,7 @@ function leaf(name: string, san: string, by = 'ca'): void {
 
 /** An agent, and the signed binding to its own workspace. */
 async function worker(workspace: string) {
-  const agent = await Agent.create(undefined, { persist: false, allowKeyExport: true });
+  const agent = await AgentIdentity.create(undefined, { persist: false, allowKeyExport: true });
   const privateKey = crypto.createPrivateKey({ key: JSON.parse(agent.privateKeyJwk()), format: 'jwk' });
   const signer = { did: agent.did, verificationMethod: `${agent.did}#key-1`, privateKey };
   return { agent, binding: issueBinding(signer, `spiffe://example.org/${workspace}`) };

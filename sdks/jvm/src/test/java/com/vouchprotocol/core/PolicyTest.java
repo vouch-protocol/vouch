@@ -474,10 +474,9 @@ class PolicyTest {
         Rules rooted = rules.trustedRoot("did:key:zA");
         assertEquals("{\"version\":1,\"rules\":[]}", rules.toJson());
         assertEquals("{\"version\":1,\"rules\":[],\"trust\":{\"roots\":[\"did:key:zA\"]}}", rooted.toJson());
-        assertEquals(rooted.toJson(), rules.trustedRoots("did:key:zA").toJson());
         assertEquals("{\"version\":1,\"rules\":[],\"trust\":{\"roots\":[]}}", rules.trustedRoot(Collections.emptyList()).toJson());
-        String twice = "<rules>: name the trusted root once, as trustedRoot or trustedRoots, not both";
-        assertEquals(twice, assertThrows(PolicyException.class, () -> rooted.trustedRoots("did:key:zB")).getMessage());
+        String twice = "<rules>: name the trusted root once";
+        assertEquals(twice, assertThrows(PolicyException.class, () -> rooted.trustedRoot("did:key:zB")).getMessage());
         assertEquals(twice, assertThrows(PolicyException.class,
                 () -> rooted.section("trust", Collections.singletonMap("roots", Collections.emptyList()))).getMessage());
         assertEquals("{\"version\":1,\"rules\":[],\"trust\":{\"roots\":[\"did:key:zA\"],\"allowAnyIssuer\":true}}",

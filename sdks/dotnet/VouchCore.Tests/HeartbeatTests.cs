@@ -675,9 +675,9 @@ public class HeartbeatAnswerTests
 /// <summary>Heartbeats through the SDK, and what an attacker tries.</summary>
 public class HeartbeatSdkTests : IDisposable
 {
-    private readonly List<VouchAgent> _made = new();
+    private readonly List<AgentIdentity> _made = new();
 
-    private VouchAgent Agent()
+    private AgentIdentity Agent()
     {
         var agent = AgentIdentity.Create();
         _made.Add(agent);
@@ -735,7 +735,7 @@ public class HeartbeatSdkTests : IDisposable
     [Fact]
     public void AnotherAgentsNameIsRefused()
     {
-        VouchAgent a = Agent(), b = Agent();
+        AgentIdentity a = Agent(), b = Agent();
         var vitals = new Vitals(Agent());
         var hb = a.Heartbeat(vitals.Did);
         hb["subject_did"] = b.Did;
@@ -858,7 +858,7 @@ public class HeartbeatSdkTests : IDisposable
         string seed = Heartbeats.Base64OfHex(Heartbeats.Str(key["seed"]));
         string publicKey = Heartbeats.Str(key["publicKey"]);
         bool fail = false;
-        var a = VouchAgent.FromBackend("did:key:" + publicKey, publicKey, input =>
+        var a = AgentIdentity.FromBackend("did:key:" + publicKey, publicKey, input =>
             fail ? throw new InvalidOperationException("locked")
                 : Convert.FromBase64String(HeartbeatCore.Ed25519Sign(seed, input)));
         var vitals = new Vitals(Agent());

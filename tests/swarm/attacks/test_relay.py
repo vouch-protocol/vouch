@@ -265,12 +265,12 @@ class OwnVitals:
 
 def _guard_at(w, store):
     from vouch import Guard
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     from _attack_world import rules_for
 
     return Guard(
-        rules_for(w.owner.did), job_store=store, replay_store=MemoryNonceTracker(), audit=False
+        rules_for(w.owner.did), job_store=store, replay_store=MemoryReplayStore(), audit=False
     )
 
 

@@ -12,7 +12,7 @@ import _own_home
 from vouch import Signer, Verifier, generate_identity, KeyPair
 from vouch.profiles.reputation.auditor import Auditor
 from vouch.tools.cache import MemoryCache
-from vouch.replay import MemoryNonceTracker
+from vouch.replay import MemoryReplayStore
 
 
 def pytest_configure(config):
@@ -163,9 +163,9 @@ def memory_cache() -> MemoryCache:
 
 
 @pytest.fixture
-def nonce_tracker() -> MemoryNonceTracker:
+def nonce_tracker() -> MemoryReplayStore:
     """Create a nonce tracker for testing."""
-    return MemoryNonceTracker(max_size=1000)
+    return MemoryReplayStore(max_size=1000)
 
 
 @pytest.fixture

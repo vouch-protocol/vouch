@@ -175,13 +175,13 @@ pub fn build_recognized_issuer(
     sign(&credential, root_seed, &root_did, created)
 }
 
-/// Issue an authority-issued identity credential for an agent.
+/// Issue a credential that says who an agent is (`AgentIdentityCredential`).
 ///
-/// Here the issuer (derived from `issuer_seed`) differs from the subject: a
+/// It carries one signature (Ed25519). Here the issuer (derived from `issuer_seed`) differs from the subject: a
 /// recognized issuer binds `subject_did` to real `attributes` (owner, model,
 /// capability class, and so on). `attributes` MUST be a non-empty JSON object.
 #[allow(clippy::too_many_arguments)]
-pub fn build_agent_identity(
+pub fn build_agent_identity_credential(
     issuer_seed: &[u8],
     subject_did: &str,
     attributes: &Value,
@@ -223,37 +223,6 @@ pub fn build_agent_identity(
         credential_status,
     )?;
     sign(&credential, issuer_seed, &issuer_did, created)
-}
-
-/// Issue a credential that says who an agent is.
-///
-/// This is [`build_agent_identity`] under the name every SDK shares. It takes
-/// the same arguments and gives the same credential, of type
-/// `AgentIdentityCredential`. A recognized issuer signs it about someone
-/// else's agent. It carries one signature (Ed25519); it makes no ML-DSA-44 or
-/// SLH-DSA signature.
-#[allow(clippy::too_many_arguments)]
-pub fn build_agent_identity_credential(
-    issuer_seed: &[u8],
-    subject_did: &str,
-    attributes: &Value,
-    valid_seconds: i64,
-    valid_from: &str,
-    created: &str,
-    credential_status: Option<Value>,
-    credential_id: &str,
-) -> Result<Value> {
-    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); attributes; drop credential_status);
-    build_agent_identity(
-        issuer_seed,
-        subject_did,
-        attributes,
-        valid_seconds,
-        valid_from,
-        created,
-        credential_status,
-        credential_id,
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -1205,7 +1174,7 @@ mod tests {
         )
         .unwrap();
 
-        let identity = build_agent_identity(
+        let identity = build_agent_identity_credential(
             &ISSUER_SEED,
             &agent_did,
             &agent_attributes(),
@@ -1278,7 +1247,7 @@ mod tests {
         let root_did = did_of_seed(&ROOT_SEED).unwrap();
         let issuer_did = did_of_seed(&ISSUER_SEED).unwrap();
         // The builders refuse it.
-        assert!(build_agent_identity(
+        assert!(build_agent_identity_credential(
             &ISSUER_SEED,
             &issuer_did,
             &agent_attributes(),
@@ -1810,12 +1779,12 @@ mod tests {
         );
     }
 
-    // The shared name and the first name are one function: the same
-    // credential for a good input, the same refusal for a bad one.
+    // The agent identity credential: the vector's credential for a good
+    // input, a refusal for each bad one.
     #[test]
-    fn the_shared_name_builds_the_same_agent_identity_credential() {
+    fn build_agent_identity_credential_makes_the_vector_credential() {
         let agent_did = did_of_seed(&AGENT_SEED).unwrap();
-        let (root, recognition, first) = build_all();
+        let (root, recognition, built) = build_all();
         let shared = build_agent_identity_credential(
             &ISSUER_SEED,
             &agent_did,
@@ -1827,7 +1796,7 @@ mod tests {
             IDENTITY_ID,
         )
         .unwrap();
-        assert_eq!(shared, first, "one credential under both names");
+        assert_eq!(shared, built, "the same credential each time");
         assert_eq!(shared["type"], json!([VC_TYPE, AGENT_IDENTITY_TYPE]));
         // One signature, and it is the Ed25519 one.
         let proof = shared["proof"].as_object().expect("one proof, not a set");
@@ -1877,7 +1846,7 @@ mod tests {
         assert_eq!(
             chain(&stranger, &root_did),
             chain(
-                &build_agent_identity(
+                &build_agent_identity_credential(
                     &[0x09; 32],
                     &agent_did,
                     &agent_attributes(),
@@ -1895,7 +1864,7 @@ mod tests {
     }
 
     #[test]
-    fn the_shared_name_refuses_what_the_first_name_refuses() {
+    fn build_agent_identity_credential_refuses_bad_input() {
         let agent_did = did_of_seed(&AGENT_SEED).unwrap();
         let issuer_did = did_of_seed(&ISSUER_SEED).unwrap();
         let good = agent_attributes();
@@ -1943,17 +1912,7 @@ mod tests {
         for (index, (seed, subject, attributes, seconds, from, status)) in
             cases.into_iter().enumerate()
         {
-            let first = build_agent_identity(
-                seed,
-                subject,
-                &attributes,
-                seconds,
-                from,
-                CREATED,
-                status.clone(),
-                IDENTITY_ID,
-            );
-            let shared = build_agent_identity_credential(
+            let made = build_agent_identity_credential(
                 seed,
                 subject,
                 &attributes,
@@ -1963,24 +1922,19 @@ mod tests {
                 status,
                 IDENTITY_ID,
             );
-            assert!(first.is_err(), "case {index} is a bad input");
-            assert_eq!(shared, first, "case {index}");
+            assert!(made.is_err(), "case {index} is a bad input");
         }
     }
 
     // test-vectors/names/names.json lists the names of this module that
-    // every SDK shares. Each one is here, beside its first name, and the two
-    // give the same credential.
+    // every SDK shares. Each one is here and builds the credential.
     #[test]
     fn the_names_vector_lists_names_this_module_has() {
         type Build = fn(&[u8], &str, &Value, i64, &str, &str, Option<Value>, &str) -> Result<Value>;
-        let declared: [(&str, Build); 2] = [
-            ("build_agent_identity", build_agent_identity),
-            (
-                "build_agent_identity_credential",
-                build_agent_identity_credential,
-            ),
-        ];
+        let declared: [(&str, Build); 1] = [(
+            "build_agent_identity_credential",
+            build_agent_identity_credential,
+        )];
         let call = |name: &str| -> Result<Value> {
             let build = declared
                 .iter()
@@ -2014,10 +1968,9 @@ mod tests {
                 }
                 listed += 1;
                 assert_eq!(entry["kind"], json!("call"), "{entry}");
-                let shared = call(entry["name"].as_str().expect("a name"));
-                let first = call(entry["old"].as_str().expect("the first name"));
-                assert!(shared.is_ok(), "{entry}");
-                assert_eq!(shared, first, "{entry}");
+                assert!(entry.get("old").is_none(), "one name only: {entry}");
+                let made = call(entry["name"].as_str().expect("a name"));
+                assert!(made.is_ok(), "{entry}");
             }
         }
         assert!(listed >= 1, "names.json lists no name of this module");

@@ -310,7 +310,7 @@ def _verify(
     with offline_resolution(documents):
         return vouch.verify(
             credential,
-            trusted_roots=[ROOT_DID],
+            trusted_root=[ROOT_DID],
             now=now,
             replay_store=False,
             status_fetch=documents.status_fetch,

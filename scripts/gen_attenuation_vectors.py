@@ -25,7 +25,7 @@ parent, so a later link is compared against the inherited value.
 It also adds the hardening cases for the rules every language shares: a
 dimension written as null or with the wrong type, a malformed parent bound,
 unsafe resources (dot segments, backslash, %2F, %5C, control characters), exact
-integer rate comparison, integer-only budget numbers, the trustedRoots shapes,
+integer rate comparison, integer-only budget numbers, the trustedRoot shapes,
 the strict time grammar, JSON equality in policies, nesting and size guards, and
 a long chain that stays valid because there is no fixed depth limit.
 
@@ -738,18 +738,18 @@ def hardening_cases() -> List[Dict[str, Any]]:
         )
     )
 
-    # trustedRoots is a list of strings; an empty list trusts nobody.
+    # trustedRoot is a list of strings; an empty list trusts nobody.
     for name, roots in (
-        ("trusted_roots_string_malformed", R),
-        ("trusted_roots_non_string_entry_malformed", [7]),
-        ("trusted_roots_object_malformed", {R: "key"}),
+        ("trusted_root_string_malformed", R),
+        ("trusted_root_non_string_entry_malformed", [7]),
+        ("trusted_root_object_malformed", {R: "key"}),
     ):
-        add(_req(name, {"chain": two, "trustedRoots": roots}, MALFORMED))
-    add(_req("trusted_roots_empty_list_untrusted", {"chain": two, "trustedRoots": []}, UNTRUSTED))
+        add(_req(name, {"chain": two, "trustedRoot": roots}, MALFORMED))
+    add(_req("trusted_root_empty_list_untrusted", {"chain": two, "trustedRoot": []}, UNTRUSTED))
     add(
         _req(
-            "trusted_roots_listed_root_valid",
-            {"chain": two, "trustedRoots": ["did:web:other", R]},
+            "trusted_root_listed_root_valid",
+            {"chain": two, "trustedRoot": ["did:web:other", R]},
             VALID,
         )
     )
@@ -896,7 +896,15 @@ def hardening_cases() -> List[Dict[str, Any]]:
         )
     )
     two_json = json.dumps(two)
-    for key in ("trustedRoots", "revokedIndices", "budget", "clockSkewSeconds", "nowIso"):
+    # The trusted root has one name: the old one is refused, never skipped.
+    add(
+        _raw(
+            "trusted_root_old_name_malformed",
+            f'{{"chain": {two_json}, "nowIso": "{NOW}", "trustedRoots": []}}',
+            MALFORMED,
+        )
+    )
+    for key in ("trustedRoot", "revokedIndices", "budget", "clockSkewSeconds", "nowIso"):
         add(
             _raw(
                 f"{key}_null_malformed",
@@ -969,7 +977,7 @@ DESCRIPTION = (
     "are P[nM][nD][T[nH][nM][nS]] with ASCII digits, a month of 30 days and at most 2^53-1 "
     "seconds; budget numbers and revokedIndices are integers 0..2^53-1 and clockSkewSeconds "
     "0..120 (an integral float such as 2.0 counts as 2); a request option that is present "
-    "must be well formed (null included); trustedRoots is a list of strings and an empty list "
+    "must be well formed (null included); trustedRoot is a list of strings and an empty list "
     "trusts nobody; times follow test-vectors/time and compare to the nanosecond; policies "
     "compare in the JSON data model (true is not 1, 9 equals 9.0); there is no fixed depth "
     "limit, a caller's maxDepth still applies, a chain whose JCS form (RFC 8785, UTF-8) is "
@@ -986,7 +994,15 @@ DESCRIPTION = (
 
 
 # Cases replaced by a case with a new name (kept out of the file on rewrite).
-RETIRED = {"rate_same_average_other_window_valid"}
+RETIRED = {
+    "rate_same_average_other_window_valid",
+    "trustedRoots_null_malformed",
+    "trusted_roots_string_malformed",
+    "trusted_roots_non_string_entry_malformed",
+    "trusted_roots_object_malformed",
+    "trusted_roots_empty_list_untrusted",
+    "trusted_roots_listed_root_valid",
+}
 
 
 def render() -> str:

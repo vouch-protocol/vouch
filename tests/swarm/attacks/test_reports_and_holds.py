@@ -147,12 +147,12 @@ class Watched:
         """Whether a guard now refuses ``who``'s free read as paused, in a
         brand-new session."""
         from vouch import Guard
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         guard = Guard(
             rules_for(self.owner.did),
             job_store=self.store(),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
         )
         t = self.attempt(who, chain, "read_file", {"path": "acme-app/src/login.py"})

@@ -10,7 +10,7 @@ namespace VouchProtocol.Core;
 public static partial class Pacing
 {
     /// <summary>A mandate for how much compute may be used, signed by its issuer.</summary>
-    public static string ComputeMandate(VouchAgent issuer, string operatorDid, string period, long envelope,
+    public static string ComputeMandate(AgentIdentity issuer, string operatorDid, string period, long envelope,
         long? perWorkloadCeiling = null, string? providerEnvelopes = null, DateTimeOffset? validFrom = null,
         string? credentialId = null)
     {
@@ -36,7 +36,7 @@ public static partial class Pacing
     }
 
     /// <summary>A receipt for compute given to a workload, signed by the provider.</summary>
-    public static string AllocationReceipt(VouchAgent signerIdentity, string mandate, string workloadId, string period,
+    public static string AllocationReceipt(AgentIdentity signerIdentity, string mandate, string workloadId, string period,
         long magnitude, string? magnitudeCommitment = null, DateTimeOffset? validFrom = null,
         string? credentialId = null)
     {
@@ -67,7 +67,7 @@ public static partial class Pacing
     }
 
     /// <summary>Admit a workload and sign its receipt, or say why not. Keep the new totals.</summary>
-    public static string AdmitWorkload(VouchAgent signerIdentity, string mandate, string mandatePublicKey,
+    public static string AdmitWorkload(AgentIdentity signerIdentity, string mandate, string mandatePublicKey,
         string providerDid, string workloadId, string period, long magnitude, long? tally = null,
         string? admitted = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
@@ -88,7 +88,7 @@ public static partial class Pacing
     }
 
     /// <summary>The operator's own ledger for a period, signed by the operator.</summary>
-    public static string DeclaredComputeLedger(VouchAgent operatorIdentity, string period, IEnumerable<string> entries,
+    public static string DeclaredComputeLedger(AgentIdentity operatorIdentity, string period, IEnumerable<string> entries,
         string? mandate = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
@@ -119,7 +119,7 @@ public static partial class Pacing
     }
 
     /// <summary>A provider's total for one party, signed by the provider.</summary>
-    public static string ProviderAggregate(VouchAgent signerIdentity, string counterparty, string period,
+    public static string ProviderAggregate(AgentIdentity signerIdentity, string counterparty, string period,
         long totalMagnitude, long? workloadCount = null, DateTimeOffset? validFrom = null, string? credentialId = null)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;

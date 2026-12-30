@@ -267,8 +267,8 @@ How both clients call the sidecar:
   set for Node's global agents or for `fetch`. In a browser, the browser's
   own settings apply.
 - The timeout counts for the whole call, from looking up the sidecar's name
-  to the end of the answer. For no time limit, pass `timeout=None` in Python
-  or `timeout: Infinity` in TypeScript. A timeout below 0, or one that is
+  to the end of the answer. For no time limit, pass `timeout_seconds=None` in Python
+  or `timeoutSeconds: Infinity` in TypeScript. A timeout below 0, or one that is
   not a number, is refused when you make the client.
 - An answer that stops before its end, or that is not JSON, is not used. You
   get a `SidecarError` for it.

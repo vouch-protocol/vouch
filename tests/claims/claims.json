@@ -68,7 +68,7 @@
       "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
       "tests": [
         "tests/test_notebook_lessons.py::test_the_first_lesson_allows_and_refuses_what_it_says",
-        "tests/test_notebook_lessons.py::test_the_first_lesson_teaches_the_new_name_and_runs_in_a_throwaway_folder"
+        "tests/test_notebook_lessons.py::test_the_first_lesson_runs_in_a_throwaway_folder"
       ],
       "languages": [
         "python"
@@ -663,7 +663,7 @@
     {
       "id": "cl-signed-time-of-an-expired-request",
       "source": "CHANGELOG.md",
-      "text": "**Read the signed time of an expired request in code.** When a request is refused for its time window and its signature checks out, the verifier now gives the signed end time (expired) or start time (not valid yet), in UTC: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `CredentialVerificationResult`, `WindowTime` on Go's `VerifyOutcome`, and `\"windowTime\"` in the core's decision and fetch-plan answers.",
+      "text": "**Read the signed time of an expired request in code.** When a request is refused for its time window and its signature checks out, the verifier now gives the signed end time (expired) or start time (not valid yet), in UTC: `window_time` on Python's `VerifyOutcome`, `windowTime` on TypeScript's `VerifyOutcome`, `WindowTime` on Go's `VerifyOutcome`, and `\"windowTime\"` in the core's decision and fetch-plan answers.",
       "tests": [
         "tests/test_refusal_help_cases.py::test_the_time_shown_is_the_signed_one",
         "core/vouch-core/tests/window_signature_cause.rs::a_window_refusal_says_whether_the_signature_holds",
@@ -1582,6 +1582,19 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-ros2-old-action-field-name-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A field sent under its old snake_case name is refused, for example `speed_mps was renamed: use speedMps`.",
+      "tests": [
+        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_an_old_field_name_is_refused_with_the_new_one",
+        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_an_old_field_name_is_refused_when_signing",
+        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_an_old_field_name_under_a_grant_never_reaches_the_actuators"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -2732,6 +2745,30 @@
       ]
     },
     {
+      "id": "cl-sidecar-sign-takes-one-spelling-of-each-member",
+      "source": "CHANGELOG.md",
+      "text": "A request that sends `valid_seconds` or `parent_credential` is refused and told the names it takes.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestCallerChoosesValidityAndGetsTheDefaultOtherwise",
+        "go-sidecar/cmd/vouch-sidecar::TestMembersAreCheckedInThePythonOrder"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "cl-core-requests-refuse-trusted-roots",
+      "source": "CHANGELOG.md",
+      "text": "A request that still sends `trustedRoots` is refused as an unknown field.",
+      "tests": [
+        "core/vouch-core/tests/interop_capability.rs::a_request_the_rule_does_not_know_is_refused",
+        "core/vouch-core/tests/interop_verify_steps.rs::settings_are_checked_before_the_credential"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-web-guard-escapes-not-utf8-refused",
       "source": "CHANGELOG.md",
       "text": "A request whose escapes do not spell UTF-8 text is refused the same way.",
@@ -3248,7 +3285,7 @@
       "text": "A timeout below 0, or one that is not a number, is refused when you make the client.",
       "tests": [
         "tests/test_sidecar_client.py::test_a_timeout_that_is_no_number_of_seconds_is_refused",
-        "packages/sdk-ts/tests/sidecar-client-token.test.ts::a timeout of %s is refused when the client is made"
+        "packages/sdk-ts/tests/sidecar-client-token.test.ts::a timeoutSeconds of %s is refused when the client is made"
       ],
       "languages": [
         "python",
@@ -3638,7 +3675,7 @@
       "source": "CHANGELOG.md",
       "text": "An action that sends both spellings of one field, or leaves out a field a limit applies to, is refused.",
       "tests": [
-        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_both_spellings_of_one_field_are_refused",
+        "tests/test_ros2_action_gate.py::TestPayloadIsUnambiguous::test_an_old_field_name_is_refused_with_the_new_one",
         "tests/test_ros2_action_gate.py::TestMissingFieldsAreRefused::test_omitted_speed_and_zone_are_refused"
       ],
       "languages": [
@@ -3652,7 +3689,7 @@
       "tests": [
         "tests/test_signed_refuses.py::test_an_adapter_around_an_agent_uses_its_credential_once_and_only_as_given",
         "tests/test_signed_refuses.py::test_a_credential_a_helper_took_in_never_runs_a_second_call",
-        "packages/sdk-ts/tests/ai-sdk.test.ts::an adapter around an Agent uses its credential once, and only the copy the Agent gave",
+        "packages/sdk-ts/tests/ai-sdk.test.ts::an adapter around an AgentIdentity uses its credential once, and only the copy the AgentIdentity gave",
         "packages/sdk-ts/tests/ai-sdk.test.ts::a credential a helper took in never runs a second call, even one that overlaps"
       ],
       "languages": [
@@ -3797,6 +3834,25 @@
         "tests/test_signed_records.py::test_a_trail_takes_only_what_its_export_can_sign"
       ],
       "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-typescript-renamed-option-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "An option passed under its old name is refused with a TypeError that names the new one, so it is never dropped without a word.",
+      "tests": [
+        "packages/sdk-ts/tests/renamed-options.test.ts::trustedRoots in verify, Verifier and the chain checks",
+        "packages/sdk-ts/tests/renamed-options.test.ts::trustedRoots in the identity chain checks",
+        "packages/sdk-ts/tests/renamed-options.test.ts::parent in the AI SDK and Mastra wrappers",
+        "packages/sdk-ts/tests/renamed-options.test.ts::timeout and hybrid in the sidecar client",
+        "tests/test_renamed_options.py::test_trusted_roots_names_trusted_root",
+        "tests/test_renamed_options.py::test_trusted_roots_names_pinned_keys_in_the_identity_chain_check",
+        "tests/test_renamed_options.py::test_parent_names_parent_credential",
+        "tests/test_renamed_options.py::test_the_sidecar_client_names_its_options"
+      ],
+      "languages": [
+        "typescript",
         "python"
       ]
     },
@@ -4365,9 +4421,9 @@
       "source": "CHANGELOG.md",
       "text": "Fetch the list and pass `StatusCheck.Lists(...)`: `verify` checks the list, and refuses a cancelled credential with the reason `revoked`.",
       "tests": [
-        "sdks/dotnet/VouchCore.Tests/VouchAgentVerifyTests.cs::WhatVerifySaysAboutAStatusList",
-        "sdks/jvm/src/test/java/com/vouchprotocol/core/VouchAgentVerifyTest.java::whatVerifySaysAboutAStatusList",
-        "sdks/swift/Tests/VouchCoreTests/VouchAgentVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
+        "sdks/dotnet/VouchCore.Tests/AgentIdentityVerifyTests.cs::WhatVerifySaysAboutAStatusList",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/AgentIdentityVerifyTest.java::whatVerifySaysAboutAStatusList",
+        "sdks/swift/Tests/VouchCoreTests/AgentIdentityVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
       ],
       "languages": [
         "dotnet",
@@ -7496,6 +7552,18 @@
       ]
     },
     {
+      "id": "cl-passport-with-iss-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "The core refuses a passport handed to it with `iss` the same way.",
+      "tests": [
+        "tests/test_passport_issuer_name.py::test_the_core_refuses_a_passport_with_iss"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-178-refused-log-detail-and-note-are-fixed-words",
       "source": "CHANGELOG.md",
       "text": "The detail and the note on a refused log line are in fixed words.",
@@ -7525,6 +7593,19 @@
         "rust",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-fleet-refusal-names-trusted-root",
+      "source": "CHANGELOG.md",
+      "text": "The fleet check's refusal now reads `root issuer <DID> is not in trusted_root`.",
+      "tests": [
+        "tests/test_fleet.py::test_untrusted_root_rejected",
+        "core/vouch-core/src/fleet.rs::trust_identity_and_proofs_come_first"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9470,9 +9551,9 @@
       "text": "`verify` now refuses a credential that names a status list, with the reason `status_unavailable`, unless you hand the list over.",
       "tests": [
         "sdks/cpp/test/test_agent_verify.cpp::short-lived: refused when nobody looked at its status",
-        "sdks/dotnet/VouchCore.Tests/VouchAgentVerifyTests.cs::WhatVerifySaysAboutAStatusList",
-        "sdks/jvm/src/test/java/com/vouchprotocol/core/VouchAgentVerifyTest.java::whatVerifySaysAboutAStatusList",
-        "sdks/swift/Tests/VouchCoreTests/VouchAgentVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
+        "sdks/dotnet/VouchCore.Tests/AgentIdentityVerifyTests.cs::WhatVerifySaysAboutAStatusList",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/AgentIdentityVerifyTest.java::whatVerifySaysAboutAStatusList",
+        "sdks/swift/Tests/VouchCoreTests/AgentIdentityVerifyTests.swift::testWhatVerifySaysAboutAStatusList"
       ],
       "languages": [
         "cpp",

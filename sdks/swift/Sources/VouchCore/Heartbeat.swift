@@ -97,9 +97,9 @@ private func parsed(_ text: String) throws -> Json {
 private func rules(_ request: [(String, Json)]) throws -> Json {
     do {
         return try parsed(heartbeatRules(requestJson: object(request).text))
-    } catch CoreError.Core(var message) {
+    } catch VouchError.Core(var message) {
         if message.hasPrefix("json error: ") { message.removeFirst("json error: ".count) }
-        throw CoreError.Core(message: message)
+        throw VouchError.Core(message: message)
     }
 }
 
@@ -113,7 +113,7 @@ private func isTrue(_ value: Json?) -> Bool {
 }
 
 private func written(_ value: Json?) throws -> String {
-    guard let text = value?.string else { throw CoreError.Core(message: "the core gave no state") }
+    guard let text = value?.string else { throw VouchError.Core(message: "the core gave no state") }
     return text
 }
 
@@ -121,7 +121,7 @@ private func given(_ text: String, _ what: String) throws -> Json {
     do {
         return try parsed(text)
     } catch {
-        throw CoreError.Core(message: "\(what) is not JSON")
+        throw VouchError.Core(message: "\(what) is not JSON")
     }
 }
 
@@ -140,7 +140,7 @@ private func publicMultikey(_ identity: AgentIdentity) throws -> String {
 
 private func signature(of sign: Json, by identity: AgentIdentity) throws -> Json {
     guard let input = sign["signingInput"]?.string.flatMap({ Data(base64Encoded: $0) }) else {
-        throw CoreError.Core(message: "the core gave nothing to sign")
+        throw VouchError.Core(message: "the core gave nothing to sign")
     }
     return .string(try identity.signBytes(input).base64EncodedString())
 }
@@ -223,13 +223,13 @@ public final class HeartbeatSession {
 
     private func finish(_ out: Json) throws -> String {
         guard let sign = out["sign"], !sign.isNull else {
-            throw CoreError.Core(message: "no heartbeat waits for a signature")
+            throw VouchError.Core(message: "no heartbeat waits for a signature")
         }
         let done = try rules([
             ("fn", .string("agentStep")), ("agent", .string(try written(out["agent"]))),
             ("event", object([("type", .string("signed")), ("signature", try signature(of: sign, by: identity))])),
         ])
-        guard let request = done["request"] else { throw CoreError.Core(message: "the core gave no heartbeat") }
+        guard let request = done["request"] else { throw VouchError.Core(message: "the core gave no heartbeat") }
         state = try written(done["agent"])
         return request.text
     }
@@ -309,13 +309,13 @@ public final class Vitals {
     /// setting cannot be used.
     public init(_ identity: AgentIdentity, every: Double? = nil, settings: String? = nil) throws {
         var all = try given(settings ?? "{}", "settings")
-        guard all.members != nil else { throw CoreError.Core(message: "settings must be a JSON object") }
+        guard all.members != nil else { throw VouchError.Core(message: "settings must be a JSON object") }
         for own in ["did", "ownKey", "refuseOwn", "verificationMethod"] where all[own] != nil {
-            throw CoreError.Core(message: "a vitals service takes \(own) from its identity: leave it out")
+            throw VouchError.Core(message: "a vitals service takes \(own) from its identity: leave it out")
         }
         if let every = every {
             guard every.isFinite, every > 0 else {
-                throw CoreError.Core(message: "every must be a number of seconds above 0")
+                throw VouchError.Core(message: "every must be a number of seconds above 0")
             }
             all = all.with("interval", .number(String(every)))
         }
@@ -392,7 +392,7 @@ public final class Vitals {
     @discardableResult
     public func rotateAgentKey(_ agentDid: String, _ newKey: String) throws -> Bool {
         let answer = try reset(agentDid, ("newKey", .string(newKey)))
-        if let problem = answer["error"]?.string { throw CoreError.Core(message: problem) }
+        if let problem = answer["error"]?.string { throw VouchError.Core(message: problem) }
         return isTrue(answer["wasFrozen"])
     }
 
@@ -429,7 +429,7 @@ public final class Vitals {
 // MARK: - The agent's heartbeats
 
 private func words(_ error: Error) -> String {
-    if case CoreError.Core(let message) = error { return message }
+    if case VouchError.Core(let message) = error { return message }
     return (error as? LocalizedError)?.errorDescription ?? String(describing: error)
 }
 
@@ -536,7 +536,7 @@ private func beatsFor(_ identity: AgentIdentity, _ to: Json) throws -> Beats {
     return beats
 }
 
-public extension VouchAgent {
+public extension AgentIdentity {
     /// One signed heartbeat for the vitals service `to` (its DID). Send it to
     /// the service: `vitals.check(heartbeat)` gives the live pass. With
     /// `retry: true`, the last heartbeat again with a fresh time (after a
@@ -558,7 +558,7 @@ public extension VouchAgent {
         let onTimer = beats.onTimer
         registry.unlock()
         if onTimer {
-            throw CoreError.Core(
+            throw VouchError.Core(
                 message: "This agent's heartbeats run on a timer. Read agent.livePass, or call "
                     + "agent.stopHeartbeats() first.")
         }
@@ -588,14 +588,14 @@ public extension VouchAgent {
         _ to: String, _ every: Double, _ onProblem: ((String) -> Void)?, _ send: @escaping Send
     ) throws {
         guard every.isFinite, every > 0 else {
-            throw CoreError.Core(message: "every must be a number of seconds above 0")
+            throw VouchError.Core(message: "every must be a number of seconds above 0")
         }
         let beats = try beatsFor(self, .string(to))
         registry.lock()
         let taken = beats.onTimer
         beats.onTimer = true
         registry.unlock()
-        if taken { throw CoreError.Core(message: "This agent's heartbeats already run on a timer") }
+        if taken { throw VouchError.Core(message: "This agent's heartbeats already run on a timer") }
         beats.tick(send, onProblem)
         beats.schedule(on: DispatchQueue(label: "com.vouch-protocol.heartbeat"), every: every, send, onProblem)
     }

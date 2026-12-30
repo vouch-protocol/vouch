@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { Agent, Guard, MemoryReplayStore, VitalsJobStore, policyFromObject, requireGuard } from '../src/index';
+import { AgentIdentity, Guard, MemoryReplayStore, VitalsJobStore, policyFromObject, requireGuard } from '../src/index';
 import { issueJobCard, jobCallResource, signJobPause, signJobStop, type JobCheck, type JobTaken } from '../src/job';
 import type { CountedCall } from '../src/job-vitals';
 import { mustHavePythonVitals, pythonVitalsMissing, skipPythonVitals, startPythonVitals, type PythonVitals } from './helpers/vitals-counter';
@@ -62,8 +62,8 @@ afterEach(async () => {
 });
 
 async function family() {
-  const owner = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   running = await startPythonVitals(owner.did);
   const vitals = running;
   const card = await issueJobCard(owner, agent.did, BODY, { storeId: vitals.storeId, target: TARGET });

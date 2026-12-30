@@ -75,12 +75,11 @@ const signed = await signer.sign({
 ## Post-quantum
 
 Use this when you want signatures that will still hold up against future quantum
-computers. `signPostQuantum` (new in the next release; on 5.4.1 use `signHybrid`) gives the credential the usual Ed25519 proof and an
-ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Its
-earlier name, `signHybrid`, still works.
+computers. `signPostQuantum` gives the credential the usual Ed25519 proof and an
+ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key.
 
 ```ts
-// A Signer built this way makes its own ML-DSA-44 key on first use. An Agent
+// A Signer built this way makes its own ML-DSA-44 key on first use. An AgentIdentity
 // signs with the key its identity holds: call agent.signer.signPostQuantum.
 // Call signPostQuantum with the same options shape as sign.
 const signedHybrid = await signer.signPostQuantum({
@@ -109,14 +108,14 @@ Verifying checks that a credential is real, current and hasn't been used before.
 ```ts
 import { Verifier } from '@vouch-protocol-official/sdk';
 
-// verify returns { isValid, passport, error }. Pass the issuer's public key,
+// verify returns { valid, passport, reason }. Pass the issuer's public key,
 // or leave it out to find the key from the issuer's did:key, did:web or did:webvh.
 const result = await Verifier.verify(signed, keys.publicKeyJwk);
 
-if (result.isValid) {
+if (result.valid) {
     console.log('OK', result.passport);
 } else {
-    console.log('Rejected', result.error);
+    console.log('Rejected', result.reason);
 }
 ```
 
@@ -125,9 +124,8 @@ if (result.isValid) {
 - It never says "valid" without checking the proof. With no key and no way to
   find one, it answers "no key to check the signature with".
 - It checks `credentialStatus` by default (`checkStatus: false` turns that off).
-- A credential carrying a delegation chain needs `trustedRoot` (new in the next release; on 5.4.1 use `trustedRoots`): one DID, a list
-  of DIDs, or a map from DID to key. Its earlier name, `trustedRoots`, still
-  works; giving both is refused. A library verifier reads only what it's given.
+- A credential carrying a delegation chain needs `trustedRoot`: one DID, a list
+  of DIDs, or a map from DID to key. A library verifier reads only what it's given.
 - It accepts each credential once.
 
 **Single use.** Vouch Protocol remembers every short-lived credential it accepts
@@ -155,7 +153,7 @@ An agent sends a signed heartbeat every interval, and a vitals service answers
 with a live pass. Both sides run in TypeScript, on the same rules as Python:
 
 ```typescript
-import { Agent, Vitals } from '@vouch-protocol-official/sdk';
+import { AgentIdentity, Vitals } from '@vouch-protocol-official/sdk';
 
 const vitals = new Vitals(vitalsIdentity);
 const livePass = await vitals.check(await agent.heartbeat({ to: vitals.did }));
@@ -265,7 +263,6 @@ const restored = StatusList.fromStateDict(JSON.parse(await redis.get(...)));
 A guard decides whether a call may run. Build a `Guard` from a policy file. It's
 the same engine and the same `vouch-policy.json` the Python guards use.
 
-(`AgentIdentity` is new in the next release; on 5.4.1 use `Agent`)
 
 ```ts
 import { AgentIdentity, Guard, policyFromObject, requireGuard, callResource } from '@vouch-protocol-official/sdk';
@@ -291,7 +288,7 @@ const credential = await agent.sign({
 console.log(await transfer({ amount: 10, to: 'bob', credential }));
 ```
 
-`AgentIdentity` holds an identity and signs with it. `Agent` is the same class under its older name, so code that uses `Agent` keeps working. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
+`AgentIdentity` holds an identity and signs with it. In TypeScript, import `AgentIdentity` from `@vouch-protocol-official/sdk`.
 
 `new Guard()` with nothing in it finds the policy by itself: the file
 `VOUCH_POLICY` names, then `./vouch-policy.json`. `loadPolicy()` reads the same
@@ -487,7 +484,7 @@ const tools = signAiSdkTools({ getWeather }, { signer: agent, target: 'weather-a
 import { AgentIdentity, signMastraTools } from '@vouch-protocol-official/sdk';
 
 const me = await AgentIdentity.create();
-const tools = signMastraTools({ readDay }, { signer: me, parent: grant, resource: 'calendar:{user}/{day}' });
+const tools = signMastraTools({ readDay }, { signer: me, parentCredential: grant, resource: 'calendar:{user}/{day}' });
 ```
 
 ## Traces (OpenTelemetry)

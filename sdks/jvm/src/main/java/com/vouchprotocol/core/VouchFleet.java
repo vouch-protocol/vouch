@@ -14,7 +14,7 @@ import java.util.UUID;
  * Cross-device identity by per-device keys and delegation (the OSS path).
  *
  * The private key never travels. Each device mints its OWN key locally (see
- * {@link VouchAgent#create}), and the user's root identity delegates scoped,
+ * {@link AgentIdentity#create}), and the user's root identity delegates scoped,
  * time-bound, revocable authority to that device's DID via
  * {@link #enrollDevice}. A device signs its own actions with its own key,
  * chained under the root grant, and {@link #verifyDelegatedChain} checks the
@@ -38,18 +38,18 @@ public final class VouchFleet {
      * parent of its own credential, chaining back to the root. The root never
      * sees or holds the device's key.
      */
-    public static String enrollDevice(VouchAgent root, String deviceDid, String action, String target, String resource) {
+    public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource) {
         return enrollDevice(root, deviceDid, action, target, resource, DEFAULT_VALID_SECONDS);
     }
 
-    public static String enrollDevice(VouchAgent root, String deviceDid, String action, String target, String resource, int validSeconds) {
+    public static String enrollDevice(AgentIdentity root, String deviceDid, String action, String target, String resource, int validSeconds) {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
-        String validFrom = VouchAgent.iso(now);
-        String validUntil = VouchAgent.iso(now.plusSeconds(validSeconds));
+        String validFrom = AgentIdentity.iso(now);
+        String validUntil = AgentIdentity.iso(now.plusSeconds(validSeconds));
         String credentialId = "urn:uuid:" + UUID.randomUUID();
         String unsigned = VouchCredentials.build(
                 root.did(), action, target, resource, deviceDid, validFrom, validUntil, credentialId);
-        return Vouch.sign(unsigned, root.seedB64(), VouchAgent.signerMethod(root.did()), validFrom);
+        return Vouch.attachProof(unsigned, root.seedB64(), AgentIdentity.signerMethod(root.did()), validFrom);
     }
 
     /** Reports whether an identifier (a device DID or a credential id) has been revoked. */
@@ -160,7 +160,7 @@ public final class VouchFleet {
             }
         }
         StringBuilder options = new StringBuilder("{\"nowIso\":")
-                .append(VouchCredentials.str(VouchAgent.iso(Instant.now())))
+                .append(VouchCredentials.str(AgentIdentity.iso(Instant.now())))
                 .append(",\"clockSkewSeconds\":").append(clockSkewSeconds)
                 .append(",\"checkStatus\":").append(checkStatus)
                 .append(",\"revoked\":[");

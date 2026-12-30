@@ -5,7 +5,7 @@ import Foundation
 // check (`Guard.checkCall`). The rules are the core's (`job.callIntent`,
 // `job.readCall`), the same in every language.
 
-/// What ``VouchAgent/helper(_:options:)`` can also say.
+/// What ``AgentIdentity/helper(_:options:)`` can also say.
 public struct HelperOptions {
     /// The job card (or the chain down to this agent's grant) to make the
     /// helper under, as JSON. Left out, it is the chain this identity was made
@@ -17,7 +17,7 @@ public struct HelperOptions {
     }
 }
 
-/// What ``VouchAgent/signCall(_:arguments:options:)`` can also say.
+/// What ``AgentIdentity/signCall(_:arguments:options:)`` can also say.
 public struct SignCallOptions {
     /// The guard's target. Left out, it is the card's.
     public var target: String?
@@ -30,7 +30,7 @@ public struct SignCallOptions {
     }
 }
 
-public extension VouchAgent {
+public extension AgentIdentity {
     /// Make a helper: a new identity, kept in memory, with a grant from this
     /// agent for `actions`, under the job card this agent holds.
     ///
@@ -51,14 +51,14 @@ public extension VouchAgent {
     /// may hand on.
     public func helper(_ actions: [String], options: HelperOptions = HelperOptions()) throws -> AgentIdentity {
         if actions.isEmpty || actions.contains(where: { $0.isEmpty }) {
-            throw CoreError.Core(message: "actions must be a list of tool names")
+            throw VouchError.Core(message: "actions must be a list of tool names")
         }
         let chain = try heldChain(options.parentCredential)
         guard case .array(let grants) = chain, let own = grants.last?["credentialSubject"]?["intent"] else {
-            throw CoreError.Core(message: "the grant this agent holds names no intent")
+            throw VouchError.Core(message: "the grant this agent holds names no intent")
         }
         guard grants.first?["credentialSubject"]?["intent"]?["policy"]?["job"] != nil else {
-            throw CoreError.Core(
+            throw VouchError.Core(
                 message: "this agent holds no job card: the first grant of its chain is not one. A helper is made "
                     + "under a job card (vouch job, or owner.job_card(...))")
         }
@@ -70,12 +70,12 @@ public extension VouchAgent {
         }
         let made = try AgentIdentity.create()
         let what: [String: Any] = [
-            "action": names, "target": try VouchAgent.plain(own["target"]),
-            "resource": try VouchAgent.plain(own["resource"]), "delegatee": made.did,
+            "action": names, "target": try AgentIdentity.plain(own["target"]),
+            "resource": try AgentIdentity.plain(own["resource"]), "delegatee": made.did,
         ]
         let grant = try self.made(
             what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text, postQuantum: false)
-        made.held = try VouchAgent.chained(chain, grant)
+        made.held = try AgentIdentity.chained(chain, grant)
         if !(options.parentCredential ?? "").isEmpty { keepChain(chain) }
         return made
     }
@@ -97,7 +97,7 @@ public extension VouchAgent {
     {
         let chain = try heldChain(options.parentCredential)
         guard let given = try? JsonReader.read(arguments) else {
-            throw CoreError.Core(message: "cannot sign '\(action)': the arguments are not JSON")
+            throw VouchError.Core(message: "cannot sign '\(action)': the arguments are not JSON")
         }
         let intent: Json
         do {
@@ -108,14 +108,14 @@ public extension VouchAgent {
                     Json.Member("arguments", given), Json.Member("target", .text(options.target)),
                 ])
             guard let found = made["intent"], found.members != nil else {
-                throw CoreError.Core(message: "the core gave no intent")
+                throw VouchError.Core(message: "the core gave no intent")
             }
             intent = found
-        } catch CoreError.Core(let message) {
-            throw CoreError.Core(message: "cannot sign '\(action)': \(message)")
+        } catch VouchError.Core(let message) {
+            throw VouchError.Core(message: "cannot sign '\(action)': \(message)")
         }
         var what: [String: Any] = [:]
-        for name in ["action", "target", "resource"] { what[name] = try VouchAgent.plain(intent[name]) }
+        for name in ["action", "target", "resource"] { what[name] = try AgentIdentity.plain(intent[name]) }
         let credential = try made(
             what, validSeconds: nil, reputationScore: nil, parentCredential: chain.text, postQuantum: false)
         let request = Json.object([
@@ -127,7 +127,7 @@ public extension VouchAgent {
     }
 }
 
-extension VouchAgent {
+extension AgentIdentity {
     /// A JSON value as Foundation reads it, for the signing request.
     static func plain(_ value: Json?) throws -> Any {
         guard let value = value, !value.isNull else { return NSNull() }

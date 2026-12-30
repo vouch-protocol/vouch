@@ -486,7 +486,7 @@ fn slhdsa128_sign(py: Python<'_>, request: String) -> PyResult<String> {
 }
 
 /// The v1.7 attenuation chain validation on a JSON request text ({"chain",
-/// "trustedRoots", "revokedIndices", "budget", "nowIso",
+/// "trustedRoot", "revokedIndices", "budget", "nowIso",
 /// "clockSkewSeconds"}). Never fails: a malformed request is a
 /// malformed_delegation verdict.
 #[pyfunction]

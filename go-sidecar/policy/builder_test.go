@@ -288,8 +288,6 @@ func TestAMistakeGivesTheFilesMessage(t *testing.T) {
 		{"a number for a duration", NewRules(WithSection("credential", map[string]any{"maxLifetime": 3600})), "<rules>: /credential/maxLifetime: must be a duration"},
 		{"the second rule", base.Allow("a", "**").Allow("b", ""), "<rules>: /rules/0/allow/1/resource: must be a non-empty string"},
 		{"rules as a section", NewRules(WithSection("rules", []any{})), "add rules with Allow(...), one at a time"},
-		{"both spellings", NewRules(WithTrustedRoot(builderDID), WithTrustedRoots(builderDID)), "name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both"},
-		{"both spellings, one empty", NewRules(WithTrustedRoot(), WithTrustedRoots(builderDID)), "name the trusted root once"},
 		{"roots twice", NewRules(WithTrustedRoot(builderDID), WithSection("trust", map[string]any{"roots": []string{builderDID}})), "trust.roots is given twice"},
 		{"issuers twice", NewRules(WithSection("trust", map[string]any{"issuers": []string{}}), WithIssuers(builderDID)), "trust.issuers is given twice"},
 		{"a section twice", NewRules(WithTarget("crm"), WithTarget("other")), `"target" is given twice`},
@@ -376,7 +374,8 @@ func TestAGuardRunsOnRules(t *testing.T) {
 		}
 		return made
 	}
-	for name, root := range map[string]RulesOption{"one": WithTrustedRoot(boss.DID), "plural": WithTrustedRoots(boss.DID)} {
+	{
+		name, root := "one", WithTrustedRoot(boss.DID)
 		gate, err := NewRules(WithTarget("crm"), root).Allow("read", "customers/**").Guard(
 			signer.WithGuardReplayStore(signer.NewMemoryReplayStore(0)), signer.WithGuardClock(time.Now), signer.WithGuardLog(nil))
 		if err != nil {

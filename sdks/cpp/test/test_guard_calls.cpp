@@ -166,7 +166,7 @@ static void guard_reads_certificates(const fs::path& vectors) {
           "\",\"trustDomain\":\"example.org\"}}",
       seed, method, iso(now));
 
-  const vouch::Agent agent = vouch::Agent::load(did, seed, key.at("public_b64").as_text());
+  const vouch::AgentIdentity agent = vouch::AgentIdentity::load(did, seed, key.at("public_b64").as_text());
   const auto credential = [&](const std::string& action, const std::string& resource) {
     return agent.sign(action, "crm", resource);
   };

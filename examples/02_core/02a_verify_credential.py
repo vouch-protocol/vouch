@@ -41,7 +41,7 @@ def main() -> None:
 
     print(f"Case 1 (untampered): valid={is_valid}")
     if passport:
-        print(f" issuer:     {passport.iss}")
+        print(f" issuer:     {passport.issuer}")
         print(f" subject:    {passport.sub}")
         print(f" validUntil: {passport.valid_until}")
         print(f" intent:     {passport.intent}")

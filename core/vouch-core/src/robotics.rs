@@ -343,7 +343,7 @@ pub fn build_robot_identity(
             ))
         }
     };
-    root_of_trust::build_agent_identity(
+    root_of_trust::build_agent_identity_credential(
         issuer_seed,
         robot_did,
         &bound,

@@ -103,7 +103,7 @@ func hybridProofs(t *testing.T, cred map[string]any) (ed, ml map[string]any) {
 
 func TestSignHybridShape(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +157,7 @@ func TestSignHybridShape(t *testing.T) {
 // only one of the two cryptosuites can still check that half.
 func TestDualProofHalvesVerifyIndependently(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestDualProofHalvesVerifyIndependently(t *testing.T) {
 
 func TestVerifyHybridValidCredential(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -197,7 +197,7 @@ func TestVerifyHybridValidCredential(t *testing.T) {
 
 func TestVerifyHybridRejectsTamperedIntent(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	subject := cred["credentialSubject"].(map[string]any)
 	intent := subject["intent"].(map[string]any)
@@ -214,7 +214,7 @@ func TestVerifyHybridRejectsTamperedIntent(t *testing.T) {
 func TestVerifyHybridRejectsWrongEd25519Key(t *testing.T) {
 	s := newTestSigner(t, "")
 	other := newTestSigner(t, "did:web:other.example.com")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	ok, _ := VerifyDualProof(
 		cred, other.PublicKeyEd25519(), s.PublicKeyMLDSA44(),
@@ -227,7 +227,7 @@ func TestVerifyHybridRejectsWrongEd25519Key(t *testing.T) {
 func TestVerifyHybridRejectsWrongMLDSAKey(t *testing.T) {
 	s := newTestSigner(t, "")
 	other := newTestSigner(t, "did:web:other.example.com")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 
 	ok, _ := VerifyDualProof(
 		cred, s.PublicKeyEd25519(), other.PublicKeyMLDSA44(),
@@ -240,7 +240,7 @@ func TestVerifyHybridRejectsWrongMLDSAKey(t *testing.T) {
 // A proof set missing its post-quantum half must not pass the dual verify.
 func TestVerifyDualRejectsMissingMLDSAProof(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	ed, _ := hybridProofs(t, cred)
 	cred["proof"] = []any{ed}
 
@@ -254,7 +254,7 @@ func TestVerifyDualRejectsMissingMLDSAProof(t *testing.T) {
 // verifiable alongside the specified base64url-nopad ("u") form.
 func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	_, ml := hybridProofs(t, cred)
 
 	pv, _ := ml["proofValue"].(string)
@@ -273,7 +273,7 @@ func TestVerifyDualRefusesBase58MLDSAEncoding(t *testing.T) {
 // The pre-alignment mldsa44-jcs-2026 identifier stays verifiable.
 func TestVerifyDualAcceptsLegacyMLDSACryptosuiteID(t *testing.T) {
 	s := newTestSigner(t, "")
-	cred, _ := s.SignHybrid(SignOptions{Intent: validIntent()})
+	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	ed, _ := hybridProofs(t, cred)
 	base := unsecuredDocument(cred)
 
@@ -322,7 +322,7 @@ func TestHybridAndEddsaJcsCoexist(t *testing.T) {
 	}
 
 	// Hybrid path also works on the same signer.
-	credHyb, err := s.SignHybrid(SignOptions{Intent: validIntent()})
+	credHyb, err := s.SignPostQuantum(SignOptions{Intent: validIntent()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -432,7 +432,7 @@ func TestBuildAndVerifyHybridProofDirect(t *testing.T) {
 	// something other than a proof set. The set primitives refuse it; they do
 	// not leave the member out.
 	composite := cred["proof"]
-	pair, err := BuildDualProof(cred, BuildDualProofOptions{
+	pair, err := BuildDualProof(cred, BuildProofSetOptions{
 		Ed25519PrivateKey:         edPriv,
 		MLDSA44PrivateKey:         mlPriv,
 		Ed25519VerificationMethod: "did:web:test.example.com#key-1",
@@ -503,7 +503,7 @@ func TestBuildAndVerifyDualProofDirect(t *testing.T) {
 		},
 	}
 
-	signed, err := SignDual(cred, BuildDualProofOptions{
+	signed, err := SignDual(cred, BuildProofSetOptions{
 		Ed25519PrivateKey:         edPriv,
 		MLDSA44PrivateKey:         mlPriv,
 		Ed25519VerificationMethod: "did:web:test.example.com#key-1",

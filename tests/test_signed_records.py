@@ -253,17 +253,17 @@ def test_verify_refuses_a_credential_signed_elsewhere_with_such_a_number():
     credential = signer.sign(
         {"action": "pay", "target": "bank", "resource": "pay/bob", "memo": 1},
     )
-    assert verify(credential, trusted_roots=[keys.did], replay_store=False).valid
+    assert verify(credential, trusted_root=[keys.did], replay_store=False).valid
     credential["credentialSubject"]["intent"]["memo"] = BIG
     signed = lossy_proof(credential, signer)
     for given in (signed, json.dumps(signed), json.dumps(signed).encode()):
-        assert not verify(given, trusted_roots=[keys.did], replay_store=False).valid
+        assert not verify(given, trusted_root=[keys.did], replay_store=False).valid
     # A record that holds the double 1e20 keeps verifying. A new one is not
     # signed with it, as in JavaScript and Go: RFC 8785 writes it as the
     # whole number.
     as_text = copy.deepcopy(signed)
     as_text["credentialSubject"]["intent"]["memo"] = 1e20
-    assert verify(as_text, trusted_roots=[keys.did], replay_store=False).valid
+    assert verify(as_text, trusted_root=[keys.did], replay_store=False).valid
     with pytest.raises(ValueError, match="the whole number 100000000000000000000 is outside"):
         signer.sign({"action": "pay", "target": "bank", "resource": "pay/bob", "memo": 1e20})
 
@@ -1684,7 +1684,7 @@ def test_a_call_with_a_float_whose_json_is_another_whole_number_is_refused(amoun
 def test_a_guarded_function_refuses_an_amount_past_64_bits():
     from vouch.guard import Call, Guard, call_resource
     from vouch.guard._resource import resource_problem
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     keys, signer = identity()
     guard = Guard(
@@ -1695,7 +1695,7 @@ def test_a_guarded_function_refuses_an_amount_past_64_bits():
             "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
             "checks": {"revocation": False},
         },
-        replay_store=MemoryNonceTracker(),
+        replay_store=MemoryReplayStore(),
     )
     # A credential for the exact text of the amount, as a signer that skips
     # the number check would make it.

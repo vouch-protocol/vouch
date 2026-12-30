@@ -39,7 +39,7 @@ from vouch.job._rules import (  # noqa: E402
 )
 from vouch.job.vitals import VitalsJobStore  # noqa: E402
 from vouch.policy import Rules  # noqa: E402
-from vouch.replay import MemoryNonceTracker  # noqa: E402
+from vouch.replay import MemoryReplayStore  # noqa: E402
 from vouch.servers.vitals.count import VitalsCounter, job_pass_refusal  # noqa: E402
 from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
@@ -123,7 +123,7 @@ class Job:
         return Guard(
             rules,
             job_store=VitalsJobStore.of(self.url, self.card),
-            replay_store=MemoryNonceTracker(),
+            replay_store=MemoryReplayStore(),
             audit=False,
         )
 

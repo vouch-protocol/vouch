@@ -125,7 +125,7 @@ class _Held(VitalsJobStore):
 def _held_guard(job: Job, url: str, barrier: Any, release: Any) -> Any:
     from vouch import Guard
     from vouch.policy import Rules
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
     rules = Rules(target=TARGET, roots=[job.owner.did])
     for action in ("run_tests", "crm_lookup", "deploy"):
@@ -137,7 +137,7 @@ def _held_guard(job: Job, url: str, barrier: Any, release: Any) -> Any:
         barrier=barrier,
         release=release,
     )
-    return Guard(rules, job_store=store, replay_store=MemoryNonceTracker(), audit=False)
+    return Guard(rules, job_store=store, replay_store=MemoryReplayStore(), audit=False)
 
 
 def test_a_stop_between_the_count_and_the_tool_run_refuses_at_both_guards():

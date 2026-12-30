@@ -139,7 +139,7 @@ export default function PostQuantumDemos() {
   const state = useCore([
     'generateEd25519',
     'generateMldsa44',
-    'slhdsa128Generate',
+    'generateSlhdsa128',
     'issueCredential',
     'verifyWithKeys',
   ]);
@@ -180,7 +180,7 @@ export default function PostQuantumDemos() {
         seed: agent.seed_b64,
         ed: agent.public_b64,
         ml: JSON.parse(core!.generateMldsa44()),
-        slh: JSON.parse(core!.slhdsa128Generate()),
+        slh: JSON.parse(core!.generateSlhdsa128()),
         request: {
           issuer: agent.did_key,
           ed25519Seed: agent.seed_b64,

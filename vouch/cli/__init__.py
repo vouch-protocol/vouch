@@ -467,7 +467,7 @@ def _print_did_key_note(file=None) -> None:
 
 def _new_did_key_identity(post_quantum: bool) -> Any:
     """A fresh did:key identity, its DID made from its Ed25519 public key the
-    same way vouch.Agent() makes it."""
+    same way vouch.AgentIdentity() makes it."""
     return generate_identity(None, post_quantum=post_quantum)
 
 
@@ -2576,7 +2576,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             credential,
             public_key=public_key or None,
             **given,
-            trusted_roots=trusted_roots,
+            trusted_root=trusted_roots,
             require_pinned_did_key=not (any_issuer and a_call),
             replay_store=False,
             # A grant is recognised by itself: it names a delegatee.
@@ -2599,7 +2599,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 )
         if (servers or servers_grant) and valid and passport is not None:
             # The policy's target and rules, as a server reading it applies them.
-            refusal = _policy_refusal(policy, passport.intent, passport.iss, bool(servers_grant))
+            refusal = _policy_refusal(policy, passport.intent, passport.issuer, bool(servers_grant))
             if refusal is not None:
                 return _print_refused(refusal, issuer, args.json)
         if public_key:
@@ -2617,7 +2617,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                     "valid": True,
                     "key_source": key_source,
                     "sub": passport.sub,
-                    "iss": passport.iss,
+                    "issuer": passport.issuer,
                     "valid_from": passport.valid_from,
                     "valid_until": passport.valid_until,
                     "credential_id": passport.credential_id,
@@ -2635,7 +2635,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
             else:
                 print("✅ VALID")
                 print(f"   Subject: {_plain(passport.sub)}")
-                print(f"   Issuer:  {_plain(passport.iss)}")
+                print(f"   Issuer:  {_plain(passport.issuer)}")
                 print(f"   Intent:  {json.dumps(passport.intent)}")
                 if grant_delegatee is not None:
                     print(
@@ -2670,7 +2670,7 @@ def cmd_verify(args: argparse.Namespace) -> int:
                 shown = _NOT_TRUSTED_NO_GRANT
             refusal = {"valid": False, "reason": shown}
             if issuer:
-                refusal["iss"] = issuer
+                refusal["issuer"] = issuer
             if reason in _NO_STATUS:
                 refusal["status_lists"] = _status_lists_of(credential)
             _with_help(refusal, shown, reason)
@@ -2986,7 +2986,7 @@ def _print_refused(
         shown: Dict[str, Any] = {"valid": False, "reason": reason}
         print(
             json.dumps(
-                _with_help({**shown, **({"iss": issuer} if issuer else {})}, reason), indent=2
+                _with_help({**shown, **({"issuer": issuer} if issuer else {})}, reason), indent=2
             )
         )
     else:
@@ -5033,7 +5033,7 @@ def cmd_root_recognize(args: argparse.Namespace) -> int:
 
 def cmd_root_issue_identity(args: argparse.Namespace) -> int:
     """Sign an agent identity credential from a recognized issuer."""
-    from vouch.identity.root_of_trust import build_agent_identity
+    from vouch.identity.root_of_trust import build_agent_identity_credential
 
     if not args.subject:
         print("Error: --subject DID is required", file=sys.stderr)
@@ -5059,7 +5059,7 @@ def cmd_root_issue_identity(args: argparse.Namespace) -> int:
         return 1
 
     try:
-        credential = build_agent_identity(
+        credential = build_agent_identity_credential(
             signer,
             subject_did=args.subject,
             attributes=attributes,
@@ -5144,7 +5144,7 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
     operator's own recognized issuer key), never a hardcoded authority.
     """
     from vouch.identity.root_of_trust import (
-        build_agent_identity,
+        build_agent_identity_credential,
         build_identity_bundle,
         generate_did_key_identity,
     )
@@ -5215,7 +5215,9 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
 
     # 5. Attest the agent identity and package the bundle.
     try:
-        identity = build_agent_identity(signer, subject_did=agent_did, attributes=attributes)
+        identity = build_agent_identity_credential(
+            signer, subject_did=agent_did, attributes=attributes
+        )
     except ValueError as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1

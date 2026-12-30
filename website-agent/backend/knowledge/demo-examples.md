@@ -216,7 +216,6 @@ Demo: https://vouch-protocol.org/demos/identity/ . Example file: `examples/demos
 a lost root comes back from shares, and custodians sign together without
 anyone holding the whole key."""
 
-# (new in 4.5.0: `trusted_root=`; on 4.4.1 use `trusted_roots=`)
 import vouch
 from vouch import Signer
 from vouch.identity.fleet import DeviceRegistry, enroll_device, verify_delegated_chain
@@ -381,10 +380,10 @@ grant on, and can be stopped alone while the others keep working."""
 import json
 
 import vouch
-from vouch import Agent
+from vouch import AgentIdentity
 from vouch.delegation.replica import issue_replica_identity
 
-agent = Agent(persist=False)  # the agent you run three copies of
+agent = AgentIdentity(persist=False)  # the agent you run three copies of
 copies = [
     issue_replica_identity(agent, action="read", target="crm", resource="customers")
     for _ in range(3)
@@ -396,7 +395,7 @@ def read(n, revoked=None):
     """Copy n signs a call, and a verifier that trusts the agent checks it."""
     copy, grant = copies[n - 1]
     call = copy.sign(action="read", target="crm", resource="customers/42", parent_credential=grant)
-    return vouch.verify(call, trusted_roots=[agent.did], revoked_list=revoked)
+    return vouch.verify(call, trusted_root=[agent.did], revoked_list=revoked)
 
 
 for n in (1, 2, 3):
@@ -413,7 +412,7 @@ except ValueError as no:
     print("copy 1 deletes: not signed")
 
 # A copy can't hand its grant on.
-helper = Agent(persist=False)
+helper = AgentIdentity(persist=False)
 try:
     copy.sign(
         intent={

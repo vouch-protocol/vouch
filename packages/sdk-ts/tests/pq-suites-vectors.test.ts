@@ -97,7 +97,7 @@ async function throughVerifier(c: Case, request: Obj): Promise<void> {
   for (const name of ['mldsa44PublicKey', 'slhdsa128PublicKey', 'requireSuites']) {
     if (request[name] !== undefined) options[name] = request[name];
   }
-  let result: { isValid: boolean; error?: string } | undefined;
+  let result: { valid: boolean; reason?: string } | undefined;
   let thrown: unknown;
   try {
     result = await Verifier.verify(request.credential as Obj, request.publicKey as string | undefined, 30, options);
@@ -106,8 +106,8 @@ async function throughVerifier(c: Case, request: Obj): Promise<void> {
   }
   if (c.expect.error === 'missing_mldsa44_key') {
     // This SDK answers that one as a refusal with its own text.
-    expect(result!.isValid).toBe(false);
-    expect(result!.error).toContain('missing ML-DSA-44 key');
+    expect(result!.valid).toBe(false);
+    expect(result!.reason).toContain('missing ML-DSA-44 key');
     return;
   }
   if (c.expect.error !== undefined) {
@@ -116,8 +116,8 @@ async function throughVerifier(c: Case, request: Obj): Promise<void> {
     return;
   }
   expect(thrown).toBeUndefined();
-  expect(result!.isValid).toBe(c.expect.valid);
-  if (c.expect.valid === false) expect(result!.error).toBe(c.expect.reason);
+  expect(result!.valid).toBe(c.expect.valid);
+  if (c.expect.valid === false) expect(result!.reason).toBe(c.expect.reason);
 }
 
 function decisionCases(label: string, cases: Case[], requestOf: (c: Case) => Obj): void {
@@ -309,7 +309,7 @@ describe('a Signer with an SLH-DSA key', () => {
 
   test('signs three proofs, and a published key makes its proof required', async () => {
     const { signer, did } = await newSigner();
-    const full = (await signer.signHybrid({ intent: INTENT })) as unknown as Obj;
+    const full = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Obj;
     expect((full.proof as Obj[]).map((p) => p.cryptosuite)).toEqual([...PROOF_SET_SUITES]);
     expect((full.proof as Obj[]).map((p) => (p.verificationMethod as string).split('#')[1])).toEqual([
       'key-1',
@@ -321,30 +321,30 @@ describe('a Signer with an SLH-DSA key', () => {
     const verify = (cred: Obj, doc: Obj, extra: Obj = {}) =>
       Verifier.verify(cred, undefined, 30, { replayStore: false, fetchDidDocument: async () => doc, ...extra });
 
-    expect((await verify(full, all)).isValid).toBe(true);
+    expect((await verify(full, all)).valid).toBe(true);
     // Stripping the SLH-DSA proof, or signing without it, is refused.
     const stripped = { ...full, proof: (full.proof as Obj[]).slice(0, 2) };
-    expect((await verify(stripped, all)).error).toBe(REASON_REQUIRED_SUITE_MISSING);
-    const mlOnly = (await signer.signHybrid({ intent: INTENT, postQuantumSuites: ['mldsa44-jcs-2024'] })) as unknown as Obj;
-    expect((await verify(mlOnly, all)).error).toBe(REASON_REQUIRED_SUITE_MISSING);
-    expect((await verify(mlOnly, two)).isValid).toBe(true);
+    expect((await verify(stripped, all)).reason).toBe(REASON_REQUIRED_SUITE_MISSING);
+    const mlOnly = (await signer.signPostQuantum({ intent: INTENT, postQuantumSuites: ['mldsa44-jcs-2024'] })) as unknown as Obj;
+    expect((await verify(mlOnly, all)).reason).toBe(REASON_REQUIRED_SUITE_MISSING);
+    expect((await verify(mlOnly, two)).valid).toBe(true);
     // A set that carries it cannot be checked without the key.
-    expect((await verify(full, two)).error).toBe('no SLH-DSA key to check the post-quantum proof with');
+    expect((await verify(full, two)).reason).toBe('no SLH-DSA key to check the post-quantum proof with');
     // requireSuites.
-    expect((await verify(mlOnly, two, { requireSuites: ['mldsa44-jcs-2024'] })).isValid).toBe(true);
-    expect((await verify(mlOnly, two, { requireSuites: ['slhdsa128-jcs-2024'] })).error).toBe(
+    expect((await verify(mlOnly, two, { requireSuites: ['mldsa44-jcs-2024'] })).valid).toBe(true);
+    expect((await verify(mlOnly, two, { requireSuites: ['slhdsa128-jcs-2024'] })).reason).toBe(
       REASON_REQUIRED_SUITE_MISSING
     );
     // A tampered credential.
     const tampered = JSON.parse(JSON.stringify(full));
     tampered.credentialSubject.intent.action = 'write';
-    expect((await verify(tampered, all)).error).toBe('the signature does not verify');
+    expect((await verify(tampered, all)).reason).toBe('the signature does not verify');
   }, SLOW);
 
   test('the SLH-DSA key resolver and a pinned key supply the key', async () => {
     const { signer, slh, did } = await newSigner();
-    const full = (await signer.signHybrid({ intent: INTENT })) as unknown as Obj;
-    const dual = (await signer.signHybrid({ intent: INTENT, postQuantumSuites: ['mldsa44-jcs-2024'] })) as unknown as Obj;
+    const full = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Obj;
+    const dual = (await signer.signPostQuantum({ intent: INTENT, postQuantumSuites: ['mldsa44-jcs-2024'] })) as unknown as Obj;
     const edKey = await signer.getPublicKeyMultikey();
     const mlKey = signer.publicKeyMLDSA44Multikey();
     const slhKey = signer.publicKeySLHDSA128Multikey();
@@ -363,33 +363,33 @@ describe('a Signer with an SLH-DSA key', () => {
         return answer as string;
       },
     });
-    expect((await offline(full, resolver(slhKey))).isValid).toBe(true);
+    expect((await offline(full, resolver(slhKey))).valid).toBe(true);
     expect(asked).toEqual([did]);
     // Raw bytes are a key too.
-    expect((await offline(full, resolver(slh.publicKey))).isValid).toBe(true);
+    expect((await offline(full, resolver(slh.publicKey))).valid).toBe(true);
     // Without the resolver the set has a proof nobody can check.
     const noKey = 'no SLH-DSA key to check the post-quantum proof with';
-    expect((await offline(full)).error).toBe(noKey);
+    expect((await offline(full)).reason).toBe(noKey);
     // Another key does not verify, and an answer that is not a key is no key.
     const other = generateSLHDSA128KeyPair().publicKey;
-    expect((await offline(full, resolver(other))).error).toBe('the signature does not verify');
+    expect((await offline(full, resolver(other))).reason).toBe('the signature does not verify');
     for (const junk of [new Uint8Array(31), 'zNotAKey', 7, edKey, null]) {
-      expect((await offline(full, resolver(junk))).error).toBe(noKey);
+      expect((await offline(full, resolver(junk))).reason).toBe(noKey);
     }
     const broken = {
       slhdsa128KeyResolver: () => {
         throw new Error('down');
       },
     };
-    expect((await offline(full, broken)).error).toBe(noKey);
+    expect((await offline(full, broken)).reason).toBe(noKey);
     // A resolved key makes its proof required, as a pinned or handed-over
     // key does: the SLH-DSA proof cannot be stripped from the credential.
-    expect((await offline(dual, resolver(slhKey))).error).toBe(REASON_REQUIRED_SUITE_MISSING);
-    expect((await offline(dual, resolver(null))).isValid).toBe(true);
-    expect((await offline(dual, { ...resolver(slhKey), requireSuites: ['slhdsa128-jcs-2024'] })).error).toBe(
+    expect((await offline(dual, resolver(slhKey))).reason).toBe(REASON_REQUIRED_SUITE_MISSING);
+    expect((await offline(dual, resolver(null))).valid).toBe(true);
+    expect((await offline(dual, { ...resolver(slhKey), requireSuites: ['slhdsa128-jcs-2024'] })).reason).toBe(
       REASON_REQUIRED_SUITE_MISSING
     );
-    expect((await offline(dual, { slhdsa128PublicKey: slhKey })).error).toBe(REASON_REQUIRED_SUITE_MISSING);
+    expect((await offline(dual, { slhdsa128PublicKey: slhKey })).reason).toBe(REASON_REQUIRED_SUITE_MISSING);
 
     // A policy pins the key, and a guard reads the pin.
     const pin = (slhPin: unknown) =>
@@ -409,7 +409,7 @@ describe('a Signer with an SLH-DSA key', () => {
     }
     const call = { action: 'read', resource: 'reports/q3' };
     const sign = (extra: Obj = {}) =>
-      signer.signHybrid({ intent: { action: 'read', target: 'files', resource: 'reports/q3' }, ...extra });
+      signer.signPostQuantum({ intent: { action: 'read', target: 'files', resource: 'reports/q3' }, ...extra });
     const guard = new Guard(pin(slhKey), { replayStore: new MemoryReplayStore() });
     expect((await guard.check(await sign(), call)).allowed).toBe(true);
     expect((await guard.check(await sign({ postQuantumSuites: ['mldsa44-jcs-2024'] }), call)).reason).toBe(
@@ -421,15 +421,15 @@ describe('a Signer with an SLH-DSA key', () => {
 
   test('the post-quantum proofs can be chosen, and bad choices are refused', async () => {
     const { signer } = await newSigner();
-    const only = (await signer.signHybrid({ intent: INTENT, postQuantumSuites: ['slhdsa128-jcs-2024'] })) as unknown as Obj;
+    const only = (await signer.signPostQuantum({ intent: INTENT, postQuantumSuites: ['slhdsa128-jcs-2024'] })) as unknown as Obj;
     expect((only.proof as Obj[]).map((p) => p.cryptosuite)).toEqual(['eddsa-jcs-2022', 'slhdsa128-jcs-2024']);
     for (const bad of [[], ['eddsa-jcs-2022'], ['mldsa44-jcs-2024', 'mldsa44-jcs-2024'], ['x']]) {
-      await expect(signer.signHybrid({ intent: INTENT, postQuantumSuites: bad })).rejects.toThrow();
+      await expect(signer.signPostQuantum({ intent: INTENT, postQuantumSuites: bad })).rejects.toThrow();
     }
     const identity = await generateIdentity('plain.example.com');
     const plain = new Signer({ privateKey: identity.privateKeyJwk, did: identity.did! });
     expect(plain.hasSLHDSA128Key()).toBe(false);
-    await expect(plain.signHybrid({ intent: INTENT, postQuantumSuites: ['slhdsa128-jcs-2024'] })).rejects.toThrow();
+    await expect(plain.signPostQuantum({ intent: INTENT, postQuantumSuites: ['slhdsa128-jcs-2024'] })).rejects.toThrow();
     expect(() => plain.publicKeySLHDSA128()).toThrow();
     // A secret key that does not hold its own public key is refused.
     const spliced = generateSLHDSA128KeyPair().secretKey;

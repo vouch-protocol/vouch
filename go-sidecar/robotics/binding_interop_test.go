@@ -176,7 +176,7 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 		return map[string]any{"confirmed": confirmed, "count": count}
 	case "bundle_custody":
 		p := evidence(c["transfers"], bindingKeyMap(t, c["keys"]))
-		return map[string]any{"ok": CustodyChainOk(p, c["bundleId"].(string), c["originator"].(string))}
+		return map[string]any{"ok": BundleCustodyChainOk(p, c["bundleId"].(string), c["originator"].(string))}
 	case "physical_quorum":
 		keys := map[string]any{}
 		for did, k := range bindingKeyMap(t, c["keys"]) {
@@ -201,7 +201,7 @@ func runBindingCase(t *testing.T, c map[string]any) map[string]any {
 		origin, _ := c["originOwner"].(string)
 		head, _ := c["custodyHead"].(map[string]any)
 		historyOnly, _ := c["historyOnly"].(bool)
-		ok, res := VerifyCustodyChain(bindingList(c["transfers"]), bindingKeyMap(t, c["keys"]), VerifyCustodyChainOptions{
+		ok, res := VerifyOwnershipChain(bindingList(c["transfers"]), bindingKeyMap(t, c["keys"]), VerifyOwnershipChainOptions{
 			RobotDID: c["robotDid"].(string), OriginOwner: origin, CustodyHead: head, HistoryOnly: historyOnly, Now: now,
 		})
 		return map[string]any{"ok": ok, "currentOwner": nilIfEmpty(res.CurrentOwner), "lastOwner": nilIfEmpty(res.LastOwner)}

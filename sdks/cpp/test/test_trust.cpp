@@ -205,7 +205,7 @@ static void roots() {
   const auto agent = rot::generate_did_key_identity();
   CHECK(Json::parse(rot::build_root_of_trust(root_key, "Test root")).find("proof") != nullptr);
   const std::string rec = rot::build_recognized_issuer(root_key, issuer.did);
-  const std::string id = rot::build_agent_identity(issuer, agent.did, "{\"owner\":\"Acme\"}");
+  const std::string id = rot::build_agent_identity_credential(issuer, agent.did, "{\"owner\":\"Acme\"}");
   const std::string now = vouch::detail::iso_now(), later = vouch::detail::iso_now(120);
   const std::string unsigned_action = vouch::build_credential(agent.did, "read", "crm", "customers/1", now, later,
                                                               "urn:uuid:55555555-5555-5555-5555-555555555555");
@@ -227,8 +227,8 @@ static void roots() {
   vouch::TrustBuildOptions none;
   none.valid_seconds = 0;
   CHECK(refusal([&] { rot::build_recognized_issuer(root_key, issuer.did, {}, none); }) != "(no refusal)");
-  CHECK(refusal([&] { rot::build_agent_identity(issuer, issuer.did, "{\"a\":1}"); }) != "(no refusal)");
-  CHECK(refusal([&] { rot::build_agent_identity(issuer, agent.did, "{}"); }) != "(no refusal)");
+  CHECK(refusal([&] { rot::build_agent_identity_credential(issuer, issuer.did, "{\"a\":1}"); }) != "(no refusal)");
+  CHECK(refusal([&] { rot::build_agent_identity_credential(issuer, agent.did, "{}"); }) != "(no refusal)");
 }
 
 int main() {

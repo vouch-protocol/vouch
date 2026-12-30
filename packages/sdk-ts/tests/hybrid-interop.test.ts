@@ -17,7 +17,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 
-import { Verifier, canonicalize, isPq, legacyProofDigest, verifyDualProof, verifyPq } from '../src';
+import { Verifier, canonicalize, isPostQuantum, legacyProofDigest, verifyDualProof, verifyRobotPostQuantum } from '../src';
 import { getMlDsa44 } from '../src/data-integrity-hybrid';
 import { b58decode } from '../src/multikey';
 
@@ -111,11 +111,11 @@ describe('Hybrid cross-implementation interop', () => {
         allowDidResolution: false,
         replayStore: false,
       });
-      expect(outcome.isValid).toBe(vec.expected.valid);
-      expect(outcome.error).toBe(vec.expected.reason);
+      expect(outcome.valid).toBe(vec.expected.valid);
+      expect(outcome.reason).toBe(vec.expected.reason);
     }
     expect(() => verifyDualProof(cred, ed25519PublicKey, mldsa44PublicKey)).toThrow();
-    expect(isPq(cred)).toBe(false);
-    expect(verifyPq(cred, ed25519PublicKey, mldsa44PublicKey)).toBe(false);
+    expect(isPostQuantum(cred)).toBe(false);
+    expect(verifyRobotPostQuantum(cred, ed25519PublicKey, mldsa44PublicKey)).toBe(false);
   });
 });

@@ -81,7 +81,7 @@ public sealed class SidecarClient
         if (!string.IsNullOrEmpty(_token)) return;
         try
         {
-            _token = VouchAgent.CoreStore(new JsonObject { ["fn"] = "sidecarToken" })["token"]?.GetValue<string>();
+            _token = AgentIdentity.CoreStore(new JsonObject { ["fn"] = "sidecarToken" })["token"]?.GetValue<string>();
             _fromFile = _token is not null;
         }
         catch (VouchException e)
@@ -124,7 +124,7 @@ public sealed class SidecarClient
         JsonObject at;
         try
         {
-            at = VouchAgent.CoreRule(new JsonObject
+            at = AgentIdentity.CoreRule(new JsonObject
             {
                 ["fn"] = "sidecarRequest", ["url"] = _url, ["method"] = method, ["path"] = path, ["body"] = body,
                 ["token"] = string.IsNullOrEmpty(_token) ? null : _token, ["savedToken"] = _fromFile,
@@ -146,7 +146,7 @@ public sealed class SidecarClient
             {
                 var ips = new JsonArray();
                 foreach (IPAddress ip in found) ips.Add(ip.ToString());
-                JsonObject kept = VouchAgent.CoreRule(new JsonObject { ["fn"] = "nearbyAddresses", ["ips"] = ips, ["host"] = host }.ToJsonString());
+                JsonObject kept = AgentIdentity.CoreRule(new JsonObject { ["fn"] = "nearbyAddresses", ["ips"] = ips, ["host"] = host }.ToJsonString());
                 if (kept["refusal"] is JsonNode why) throw new SidecarException(0, why.GetValue<string>());
                 found = Parse((JsonArray)kept["ips"]!);
             }

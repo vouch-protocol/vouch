@@ -36,19 +36,19 @@ public final class Vitals {
         }
     }
 
-    private final VouchAgent identity;
+    private final AgentIdentity identity;
     private String state;
 
-    public Vitals(VouchAgent identity) {
+    public Vitals(AgentIdentity identity) {
         this(identity, new Options());
     }
 
-    /** @throws VouchAgent.VouchAgentException a setting cannot be used */
-    public Vitals(VouchAgent identity, Options options) {
+    /** @throws AgentIdentity.AgentIdentityException a setting cannot be used */
+    public Vitals(AgentIdentity identity, Options options) {
         Map<String, Object> settings = new LinkedHashMap<>(options.settings);
         for (String own : new String[] {"did", "ownKey", "refuseOwn", "verificationMethod"}) {
             if (settings.containsKey(own)) {
-                throw new VouchAgent.VouchAgentException(
+                throw new AgentIdentity.AgentIdentityException(
                         "a vitals service takes " + own + " from its identity: leave it out");
             }
         }
@@ -125,7 +125,7 @@ public final class Vitals {
     public boolean rotateAgentKey(String agentDid, String newKey) {
         Map<String, Object> answer = step("type", "reset", "did", agentDid, "newKey", newKey);
         if (answer.get("error") instanceof String) {
-            throw new VouchAgent.VouchAgentException((String) answer.get("error"));
+            throw new AgentIdentity.AgentIdentityException((String) answer.get("error"));
         }
         return Boolean.TRUE.equals(answer.get("wasFrozen"));
     }

@@ -225,24 +225,14 @@ type verifyConfig struct {
 	// used still counts (statusEnds), for a caller with more steps to run.
 	listEnds map[string]time.Time
 	err      error
-	// Which spelling named the trusted root in this call.
-	usedWithTrustedRoot  bool
-	usedWithTrustedRoots bool
 }
 
-// errTrustedRootTwice is what VerifyWith returns when the trusted root is
-// named with both spellings in one call.
-var errTrustedRootTwice = errors.New("name the trusted root once, as WithTrustedRoot or WithTrustedRoots, not both")
-
-// nameRoots records the DIDs a chain may start from. A call that used both
-// spellings is refused, whatever else its options say.
+// nameRoots records the DIDs a chain may start from. Naming none still
+// counts as naming them: nobody is trusted.
 func (c *verifyConfig) nameRoots(dids []string) {
 	c.rootsNamed = true
 	for _, d := range dids {
 		c.addRoot(d)
-	}
-	if c.usedWithTrustedRoot && c.usedWithTrustedRoots {
-		c.err = errTrustedRootTwice
 	}
 }
 
@@ -315,7 +305,7 @@ func WithClockSkew(seconds int64) VerifyOption {
 }
 
 // WithTrustedRoot names who a delegation chain may start from: one DID, or
-// several. This is the name every Vouch Protocol SDK uses (trustedRoot,
+// several. Every Vouch Protocol SDK uses this name (trustedRoot,
 // trusted_root).
 //
 //	ok, passport, err := signer.VerifyWith(cred, signer.WithTrustedRoot("did:web:yourcompany.com"))
@@ -327,34 +317,13 @@ func WithClockSkew(seconds int64) VerifyOption {
 // error.
 //
 // Use it more than once and the DIDs add up. It works together with
-// WithTrustedRootKeys. WithTrustedRoots is the same option under its first
-// name: pick one of the two in a call. A call that uses both returns an
-// error.
+// WithTrustedRootKeys.
 //
 // It names who may start a chain and nothing else. It gives no key, and it
 // does not change which signatures a credential needs (Ed25519 always;
 // ML-DSA-44 and SLH-DSA as the other options ask).
 func WithTrustedRoot(dids ...string) VerifyOption {
-	return func(c *verifyConfig) {
-		c.usedWithTrustedRoot = true
-		c.nameRoots(dids)
-	}
-}
-
-// WithTrustedRoots is WithTrustedRoot under its first name. It does the same
-// thing and keeps working. It names the DIDs a delegation chain may start
-// from. A bare domain is short for its did:web ("yourcompany.com" is
-// "did:web:yourcompany.com"). A credential that carries a chain is refused
-// without trusted roots; a root that is neither a DID nor a domain name makes
-// VerifyWith return an error. A call that uses both WithTrustedRoot and
-// WithTrustedRoots returns an error. Like WithTrustedRoot, it gives no key
-// and does not change which signatures a credential needs (Ed25519 always;
-// ML-DSA-44 and SLH-DSA as the other options ask).
-func WithTrustedRoots(dids ...string) VerifyOption {
-	return func(c *verifyConfig) {
-		c.usedWithTrustedRoots = true
-		c.nameRoots(dids)
-	}
+	return func(c *verifyConfig) { c.nameRoots(dids) }
 }
 
 // WithTrustedRootKeys names trusted roots together with their keys: each DID
@@ -537,7 +506,7 @@ func WithDIDLogFetcher(fetch DIDLogFetcher) VerifyOption {
 // post-quantum proof whether or not the document can be fetched.
 //
 // A document says whose signature this is. Whether you trust that issuer is
-// yours to decide: name your trusted roots (WithTrustedRoots), or compare the
+// yours to decide: name your trusted roots (WithTrustedRoot), or compare the
 // passport's Issuer with your own list. The fetch is yours too: use HTTPS
 // only, follow no redirects, reach public addresses only, set a time limit and
 // a size limit, and refuse a document that names a member twice (see
@@ -1346,7 +1315,7 @@ func (c *verifyConfig) applyTrustedRoots(request map[string]any) {
 	if roots == nil {
 		roots = []string{}
 	}
-	request["trustedRoots"] = roots
+	request["trustedRoot"] = roots
 	if c.chainOutsideRoots {
 		request["chainRequiredOutsideRoots"] = false
 	}
@@ -1379,7 +1348,7 @@ func resolveChainKeyAnswered(did string, rootKeys map[string]ed25519.PublicKey, 
 func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPassport, error) {
 	var p struct {
 		Sub             string           `json:"sub"`
-		Iss             string           `json:"iss"`
+		Issuer          string           `json:"issuer"`
 		ValidFrom       any              `json:"validFrom"`
 		ValidUntil      any              `json:"validUntil"`
 		CredentialID    string           `json:"credentialId"`
@@ -1398,7 +1367,7 @@ func passportFrom(raw json.RawMessage, credential map[string]any) (*CredentialPa
 	}
 	passport := &CredentialPassport{
 		Sub:             p.Sub,
-		Issuer:          p.Iss,
+		Issuer:          p.Issuer,
 		ValidFrom:       asString(p.ValidFrom),
 		ValidUntil:      asString(p.ValidUntil),
 		CredentialID:    p.CredentialID,

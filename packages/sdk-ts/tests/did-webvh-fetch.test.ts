@@ -87,7 +87,7 @@ describe('the default did:webvh fetch', () => {
       intent: { action: 'read', target: 'ledger', resource: 'https://bank.example.com/ledger' },
     });
     const r = await new Verifier().checkVouchCredential(cred, { replayStore: false });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, opts] = fetchMock.mock.calls[0];
     expect(url).toBe('https://example.com/.well-known/did.jsonl');
@@ -112,13 +112,13 @@ describe('states read over the default fetch', () => {
     const verifier = new Verifier();
     for (let i = 0; i < 3; i++) {
       const r = await verifier.checkVouchCredential(await sign(log.did), { replayStore: false });
-      expect(r.isValid, r.error).toBe(true);
+      expect(r.valid, r.reason).toBe(true);
     }
     expect(s.fetched.length).toBe(1);
     const uncached = s.publish(basic('no-cache.example.com', { ttl: 0 }));
     for (let i = 0; i < 2; i++) {
       const r = await verifier.checkVouchCredential(await sign(uncached.did), { replayStore: false });
-      expect(r.isValid, r.error).toBe(true);
+      expect(r.valid, r.reason).toBe(true);
     }
     expect(s.fetched.slice(1)).toEqual(Array(2).fill('https://no-cache.example.com/.well-known/did.jsonl'));
   });
@@ -129,11 +129,11 @@ describe('states read over the default fetch', () => {
     s.publish(log, log.truncated(1));
     const shared = new MemoryVersionRecord();
     let r = await verify(await sign(log.did), undefined, { replayStore: false, didWebvhRecord: shared });
-    expect(r.isValid, r.error).toBe(true);
+    expect(r.valid, r.reason).toBe(true);
     // Another server saw entry 2 and wrote it to the shared record.
     shared.put(log.did, log.entries[1].versionId as string);
     r = await verify(await sign(log.did), undefined, { replayStore: false, didWebvhRecord: shared });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     expect(s.fetched.length).toBe(2);
   });
 
@@ -171,7 +171,7 @@ describe('states read over the default fetch', () => {
     };
     for (let i = 0; i < 2; i++) {
       const r = await verify(await sign(log.did), undefined, { replayStore: false, fetchDidLog });
-      expect(r.isValid, r.error).toBe(true);
+      expect(r.valid, r.reason).toBe(true);
     }
     expect(asked).toBe(2);
     expect(s.fetched).toEqual([]);
@@ -191,13 +191,13 @@ describe('states read over the default fetch', () => {
     const s = serve();
     const log = s.publish(basic());
     const verifier = new Verifier();
-    expect((await verifier.checkVouchCredential(await sign(log.did), { replayStore: false })).isValid).toBe(true);
+    expect((await verifier.checkVouchCredential(await sign(log.did), { replayStore: false })).valid).toBe(true);
     const cred = await sign(log.did);
     const now = new Date().toISOString();
     // The budget starts at 0 and every later reading is far past it.
     vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(10 ** 12);
     const r = await verifier.checkVouchCredential(cred, { replayStore: false, maxFetchMs: 1, now });
-    expect([r.isValid, r.error]).toEqual([false, REASON_NO_KEY]);
+    expect([r.valid, r.reason]).toEqual([false, REASON_NO_KEY]);
     expect(s.fetched.length).toBe(1);
   });
 });

@@ -36,7 +36,7 @@ import base64
 import json
 from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Union
 
-from vouch.job._rules import RESERVED_ARGUMENT as _RESERVED_ARGUMENT
+from vouch.job._rules import CREDENTIAL_ARG as _CREDENTIAL_ARG
 from vouch.job._rules import issue_card as _issue_card
 from vouch.job._rules import new_ids as _new_ids
 from vouch.job._rules import now_text as _now_text
@@ -65,7 +65,7 @@ def _tool_entry(tool: Any) -> Dict[str, Any]:
         arguments = [
             n
             for n, p in parameters.items()
-            if n != _RESERVED_ARGUMENT
+            if n != _CREDENTIAL_ARG
             and p.kind not in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD)
         ]
         return {"name": name, "arguments": arguments}

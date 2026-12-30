@@ -45,7 +45,7 @@ describe('signing under a grant', () => {
     expect((await agent.signer.sign({ intent: CALL, parentCredential: grant })).issuer).toBe(agent.did);
     expect(warned).not.toHaveBeenCalled();
     await expect(agent.signer.sign({ intent: CALL, parentCredential: wide })).rejects.toThrow(REFUSED);
-    await expect(agent.signer.signHybrid({ intent: CALL, parentCredential: wide })).rejects.toThrow(REFUSED);
+    await expect(agent.signer.signPostQuantum({ intent: CALL, parentCredential: wide })).rejects.toThrow(REFUSED);
     expect(() => delegationLinks(wide, CALL, agent.did)).toThrow(REFUSED);
     expect((await checkParentGrants(wide)).refusal).toContain(REFUSED);
 
@@ -131,7 +131,7 @@ describe('signing under a grant', () => {
   test('a post-quantum key makes that proof required', async () => {
     const boss = await identity();
     const agent = await identity();
-    const grant = await boss.signer.signHybrid({ intent: { ...SCOPE, delegatee: agent.did }, validSeconds: 3600 });
+    const grant = await boss.signer.signPostQuantum({ intent: { ...SCOPE, delegatee: agent.did }, validSeconds: 3600 });
     const keyResolver = () => ({ mldsa44: boss.signer.publicKeyMLDSA44() });
     await agent.signer.sign({ intent: CALL, parentCredential: grant, keyResolver });
     expect(warned).not.toHaveBeenCalled();

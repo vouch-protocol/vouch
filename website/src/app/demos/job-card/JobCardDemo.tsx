@@ -184,7 +184,7 @@ function call(core: Core, world: World, who: Member, action: string, args: Json,
         now: iso(new Date()),
         clockSkewSeconds: 30,
         checkStatus: false,
-        trustedRoots: [world.owner.did_key],
+        trustedRoot: [world.owner.did_key],
       }),
     ),
   ) as { valid: boolean; reason: string | null };

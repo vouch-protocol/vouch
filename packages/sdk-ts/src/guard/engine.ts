@@ -81,7 +81,7 @@ import { DETAIL_SIGNED_CALL, jobAnswer, jobCallResource, jobOf, jobRule, jobTime
 import { FileJobStore } from '../job-file';
 import { countsSignedCalls } from '../job-vitals';
 import { TryReporter, type TakesReports } from './reports';
-import type { Agent } from '../agent';
+import type { AgentIdentity } from '../agent';
 import type { Signer } from '../signer';
 import {
   REASON_AUDIT_NOT_WRITTEN,
@@ -508,7 +508,7 @@ export interface GuardOptions {
    * reported call again, and pauses an agent after three real tries. A report
    * never holds up or changes an answer.
    */
-  identity?: Agent | Signer;
+  identity?: AgentIdentity | Signer;
   statusFetch?: JsonFetcher;
   didFetch?: JsonFetcher;
   authoritySource?: AuthoritySource;
@@ -1231,8 +1231,8 @@ export class Guard {
         if (!decision.allowed) op.set(ATTR_REFUSED_ISSUER, refusedIssuer(decision.issuer));
         if (decision.allowed) {
           op.set(ATTR_RULE_ID, showableText(decision.ruleId || undefined, '<rule>'));
-          const passport = decision.passport as { iss?: unknown; credentialId?: unknown } | undefined;
-          op.set(ATTR_DID, showableText(passport?.iss || undefined, '<did>'));
+          const passport = decision.passport as { issuer?: unknown; credentialId?: unknown } | undefined;
+          op.set(ATTR_DID, showableText(passport?.issuer || undefined, '<did>'));
           op.set(ATTR_CREDENTIAL_ID, showableText(passport?.credentialId, '<credential>'));
         }
         return decision;
@@ -1862,7 +1862,7 @@ export class Guard {
         mldsa44PublicKey: pinned.get(claimed)?.mldsa44,
         slhdsa128KeyResolver: (did: string) => pinned.get(did)?.slhdsa128 ?? null,
         slhdsa128PublicKey: pinned.get(claimed)?.slhdsa128,
-        trustedRoots: chainRoots(p.trust),
+        trustedRoot: chainRoots(p.trust),
         requirePostQuantum: p.credential.requirePostQuantum,
         requireSuites: p.credential.requireSuites,
         allowDidResolution: p.network.didResolution,
@@ -1880,11 +1880,11 @@ export class Guard {
     } catch (error) {
       return [deny(REASON_DID_NOT_VERIFY, DETAIL_FAILED, { note: error instanceof Error ? error.name : 'Error' }), undefined, undefined];
     }
-    if (!result.isValid || !result.passport) {
-      let refusal = verifyRefusal(result.error);
+    if (!result.valid || !result.passport) {
+      let refusal = verifyRefusal(result.reason);
       // The copy handed on what it may not: say so (see the core's
       // replica_refusal for what each refusal may name).
-      if (result.error === REASON_REPLICA_CHAIN_TOO_LONG) {
+      if (result.reason === REASON_REPLICA_CHAIN_TOO_LONG) {
         refusal = deny(REASON_DID_NOT_VERIFY, DETAIL_REPLICA, { note: REASON_REPLICA_CHAIN_TOO_LONG });
       }
       // Which proof a grant or a status list was refused over, for the log only.
@@ -1898,12 +1898,12 @@ export class Guard {
         else if (note === undefined && unusable.length > 0) note = LIST_DOES_NOT_FIT;
       }
       // The log says it ended during the check only when that is why it was refused.
-      if ((note === undefined || WINDOW_CAUSES.has(note)) && END_REASONS.has(result.error ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
+      if ((note === undefined || WINDOW_CAUSES.has(note)) && END_REASONS.has(result.reason ?? '') && !hasEnded(credential, started, p.credential.clockSkew)) {
         note = NOTE_ENDED;
       }
       // The help says which check failed when the verifier's answer shows it
       // (a window refusal only when the signature was checked too).
-      const helpCase = verifierHelpCase(result.error, result.cause);
+      const helpCase = verifierHelpCase(result.reason, result.cause);
       // The signed time, which the core gives only when the signature holds.
       const helpTime = result.windowTime;
       return [withExtra(refusal, { note, code: result.code, helpCase, helpTime }), undefined, undefined];
@@ -2574,7 +2574,7 @@ async function registryRefusal(
   passport: Record<string, unknown>,
   budget: number,
 ): Promise<Refused | undefined> {
-  const dids = [passport.iss as string];
+  const dids = [passport.issuer as string];
   for (const link of (passport.delegationChain ?? []) as Array<Record<string, unknown>>) {
     for (const did of [link?.issuer, link?.subject]) {
       if (typeof did === 'string' && did && !dids.includes(did)) dids.push(did);

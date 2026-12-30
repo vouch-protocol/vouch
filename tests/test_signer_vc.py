@@ -208,7 +208,7 @@ def test_delegation_from_proof_set_parent_binds_to_classical_member():
 
     parent = _new_signer("did:web:alice.example.com")
     child = _new_signer("did:web:assistant.example.com")
-    proof_set_parent = parent.sign_hybrid(
+    proof_set_parent = parent.sign_post_quantum(
         intent={
             "action": "plan_trip",
             "target": "destination:Paris",

@@ -294,7 +294,7 @@ class GuardCallsTest {
         Guard guard = new Guard(policy, new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore())
                 .jobStore(store).spiffe(SpiffeBindings.of(Collections.singletonList(signed)))
                 .peerCertificate(new PeerCertificate(bundles())));
-        VouchAgent.SignCallOptions under = new VouchAgent.SignCallOptions().parentCredential(card);
+        AgentIdentity.SignCallOptions under = new AgentIdentity.SignCallOptions().parentCredential(card);
         // Another workload's certificate, with our own ID passed in beside it: refused.
         Decision refused = guard.checkCall(lead.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", under),
                 new Guard.CheckCallOptions().peerSpiffeId(AGENT).peerCertificate(chain("another long-lived workload")));

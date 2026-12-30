@@ -116,10 +116,10 @@ final class GuardCallsTests: XCTestCase {
         XCTAssertEqual(read(no, try chain("a long-lived ECDSA workload"), Date()), "svid_untrusted")
     }
 
-    private func gate(reads: Bool) throws -> (VouchAgent, Guard) {
+    private func gate(reads: Bool) throws -> (AgentIdentity, Guard) {
         let keys = try Vouch.generateEd25519()
         let did = keys.didKey
-        let agent = VouchAgent.load(did: did, seed: keys.seed, publicKey: keys.publicKey)
+        let agent = AgentIdentity.load(did: did, seed: keys.seed, publicKey: keys.publicKey)
         let now = Date()
         let format = ISO8601DateFormatter()
         let binding = """
@@ -139,7 +139,7 @@ final class GuardCallsTests: XCTestCase {
         return (agent, guarded)
     }
 
-    private func credential(_ agent: VouchAgent) throws -> String {
+    private func credential(_ agent: AgentIdentity) throws -> String {
         try agent.sign(action: "read_customer", target: "crm", resource: "customers/7")
     }
 
@@ -201,7 +201,7 @@ final class GuardCallsTests: XCTestCase {
 
     func testAToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate() throws {
         let keys = try Vouch.generateEd25519()
-        let agent = VouchAgent.load(did: keys.didKey, seed: keys.seed, publicKey: keys.publicKey)
+        let agent = AgentIdentity.load(did: keys.didKey, seed: keys.seed, publicKey: keys.publicKey)
         let guarded = try Guard(
             try Rules(target: "crm", trustedRoot: keys.didKey).allow("read_customer", resource: "customers/**"),
             replayStore: MemoryReplayStore(), log: { _ in }, audit: .off)

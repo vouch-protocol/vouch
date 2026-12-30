@@ -266,7 +266,7 @@ public func compileTask(
             Json.Member("fn", .string("grantChain")), Json.Member("parent", parent), Json.Member("grant", grant),
         ])
         let chain = try JsonReader.read(grantChainRules(requestJson: request.text))
-        if let problem = chain["error"]?.string { throw CoreError.Core(message: problem) }
+        if let problem = chain["error"]?.string { throw VouchError.Core(message: problem) }
         grants[member.name] = try Limits.need(chain["ok"]).text
     }
     return TaskPlan(
@@ -451,7 +451,7 @@ public typealias PublishEpoch = (_ state: String) throws -> [Int]?
 public func publishTo(
     _ tools: [AuthorityEpochs], vitals: ((String) throws -> Void)? = nil
 ) throws -> PublishEpoch {
-    guard !tools.isEmpty else { throw CoreError.Core(message: "publishTo needs at least one tool") }
+    guard !tools.isEmpty else { throw VouchError.Core(message: "publishTo needs at least one tool") }
     return { state in
         var held: [Int] = []
         var failure: Error?
@@ -532,7 +532,7 @@ public final class IssuingEpochs: @unchecked Sendable {
     @discardableResult
     public func start(_ workerDid: String) throws -> Int {
         if IssuingEpochs.locked(lock, { started.contains(Array(workerDid.utf8)) }) {
-            throw CoreError.Core(message: "this worker was already started; raise its epoch with cancel")
+            throw VouchError.Core(message: "this worker was already started; raise its epoch with cancel")
         }
         let wasUnsure = unsure(workerDid)
         if wasUnsure {
@@ -681,9 +681,9 @@ public func buildDecisionRecord(
 /// The record with the governor's proof.
 public func signDecisionRecord(_ record: String, governor: RecordSigner) throws -> String {
     let document = try JsonReader.read(record)
-    guard document["proof"] == nil else { throw CoreError.Core(message: "the record is signed already") }
+    guard document["proof"] == nil else { throw VouchError.Core(message: "the record is signed already") }
     guard document["governor"]?.string == governor.did else {
-        throw CoreError.Core(message: "the signer is not the record's governor")
+        throw VouchError.Core(message: "the signer is not the record's governor")
     }
     return try Limits.signed(governor, document, now: nil).text
 }

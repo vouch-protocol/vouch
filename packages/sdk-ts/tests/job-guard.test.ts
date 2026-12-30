@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  Agent,
+  AgentIdentity,
   Guard,
   MemoryReplayStore,
   Signer,
@@ -29,11 +29,11 @@ const BODY = {
 };
 
 /** Policy sections that replace the fixture's own, made from the owner. */
-type More = (owner: Agent) => Promise<Record<string, unknown>>;
+type More = (owner: AgentIdentity) => Promise<Record<string, unknown>>;
 
 async function family(withStore = true, audit?: unknown, more?: More) {
-  const owner = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const owner = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const store = new MemoryJobStore();
   const card = await issueJobCard(owner, agent.did, BODY, { storeId: store.storeId, target: 'acme-dev' });
   const cardId = String((card.credentialSubject as { intent: { resource: string } }).intent.resource).slice(4);
@@ -255,7 +255,7 @@ describe('owners, entries and the package entry', () => {
     const { store, sign, tool, card } = await family();
     const prod = { env: 'prod' };
     await code(tool('deploy')({ ...prod, credential: await sign('deploy', prod) }));
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     await expect(stranger.signJobApproval(card, store.read().requests[0])).rejects.toThrow();
     await expect(stranger.signJobStop(card)).rejects.toThrow();
   });

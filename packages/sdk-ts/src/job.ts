@@ -16,7 +16,7 @@
  * the SDK uses the other functions here itself.
  */
 
-import type { Agent } from './agent';
+import type { AgentIdentity } from './agent';
 import { ruleCall } from './core';
 import { attachSignature, prepareProof } from './data-integrity';
 import { MLDSA44_CRYPTOSUITE_ID } from './data-integrity-hybrid';
@@ -237,7 +237,7 @@ export function jobCardIntent(opts: {
  * @throws Error the body is not a card the core reads.
  */
 export async function issueJobCard(
-  owner: Agent | Signer,
+  owner: AgentIdentity | Signer,
   agentDid: string,
   body: JobCardBody,
   opts: { storeId: string; target: string; cardId?: string; now?: Date },
@@ -272,7 +272,7 @@ export async function issueJobCard(
  * then ML-DSA-44 when the card names the owner's ML-DSA-44 key.
  */
 async function ownerSigned(
-  owner: Agent | Signer,
+  owner: AgentIdentity | Signer,
   card: unknown,
   doc: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
@@ -303,7 +303,7 @@ async function ownerSigned(
  * @throws Error `owner` is not the card's owner, or the request is not one the core takes.
  */
 export async function signJobApproval(
-  owner: Agent | Signer,
+  owner: AgentIdentity | Signer,
   card: VouchCredential | Record<string, unknown>,
   request: JobRequest | Record<string, unknown>,
   seconds?: number,
@@ -325,7 +325,7 @@ export async function signJobApproval(
  * @throws Error `owner` is not the card's owner.
  */
 export async function signJobStop(
-  owner: Agent | Signer,
+  owner: AgentIdentity | Signer,
   card: VouchCredential | Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const { stop } = jobRule<{ stop: Record<string, unknown> }>('job.stopBuild', { card });
@@ -349,7 +349,7 @@ export async function signJobStop(
  * @throws Error `owner` is not the card's owner, `resume` names no pause, or a value is not one the core takes.
  */
 export async function signJobPause(
-  owner: Agent | Signer,
+  owner: AgentIdentity | Signer,
   card: VouchCredential | Record<string, unknown>,
   did: string,
   opts: { pause?: string; resume?: boolean; seconds?: number } = {},

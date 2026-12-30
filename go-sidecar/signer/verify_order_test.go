@@ -68,7 +68,7 @@ func TestVerifyWithAsksForTheIssuerAfterItsRootGrantVerifies(t *testing.T) {
 	cred := orderChain(t, root, leaf, false)
 
 	var asked []string
-	ok, _, err := VerifyWith(cred, WithTrustedRoots(root.DID()), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
+	ok, _, err := VerifyWith(cred, WithTrustedRoot(root.DID()), WithKeyResolver(recordingResolver(leaf, &asked)), WithoutReplayStore())
 	if !ok || err != nil {
 		t.Fatalf("verify = %v, %v; want true, nil", ok, err)
 	}
@@ -76,7 +76,7 @@ func TestVerifyWithAsksForTheIssuerAfterItsRootGrantVerifies(t *testing.T) {
 		t.Fatalf("keys asked for = %v, want the root, then the issuer", asked)
 	}
 	// A genuine chain with no key for the issuer is a caller error, as before.
-	if _, _, err := VerifyWith(cred, WithTrustedRoots(root.DID()), WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
+	if _, _, err := VerifyWith(cred, WithTrustedRoot(root.DID()), WithoutReplayStore()); !errors.Is(err, ErrNoVerificationKey) {
 		t.Fatalf("err = %v, want ErrNoVerificationKey", err)
 	}
 }
@@ -93,7 +93,7 @@ func TestVerifyWithBrokenChainAndBrokenIssuerProofIsDecidedByTheChain(t *testing
 	}
 	now, _ := base["now"].(string)
 	var roots []string
-	for _, r := range base["trustedRoots"].([]any) {
+	for _, r := range base["trustedRoot"].([]any) {
 		roots = append(roots, asString(r))
 	}
 	cred := jsonRoundTrip(t, base["credential"].(map[string]any))
@@ -151,14 +151,14 @@ func TestVerifyWithLooksUpNothingBelowAGrantThatFails(t *testing.T) {
 			return nil, errors.New("no network in tests")
 		}
 		ok, _, err := VerifyWith(cred,
-			WithTrustedRoots(root.DID()),
+			WithTrustedRoot(root.DID()),
 			WithKeyResolver(resolver),
 			WithDIDLogFetcher(fetch),
 			WithoutReplayStore())
 		if ok || err != nil {
 			t.Fatalf("%s: verify = %v, %v; want false, nil", middleDID, ok, err)
 		}
-		_, _, reason, _ := VerifyWithReason(cred, WithTrustedRoots(root.DID()), WithoutReplayStore())
+		_, _, reason, _ := VerifyWithReason(cred, WithTrustedRoot(root.DID()), WithoutReplayStore())
 		if reason != reasonSignatureInvalid {
 			t.Fatalf("%s: reason = %q, want %q", middleDID, reason, reasonSignatureInvalid)
 		}

@@ -1098,9 +1098,9 @@ def create_vitals_app(
                 return proof
         return None
 
-    from vouch.replay import MemoryNonceTracker
+    from vouch.replay import MemoryReplayStore
 
-    unfreeze_replay = MemoryNonceTracker()
+    unfreeze_replay = MemoryReplayStore()
 
     @app.get("/job-freezes/{did:path}")
     async def job_freeze(did: str, request: Request) -> JSONResponse:

@@ -157,7 +157,7 @@ function b64(bytes: Uint8Array): string {
  * ```
  */
 export function generateSLHDSA128KeyPair(): HybridKeyPair {
-  const made = JSON.parse(core().slhdsa128Generate()) as { publicKey: string; secretKey: string };
+  const made = JSON.parse(core().generateSlhdsa128()) as { publicKey: string; secretKey: string };
   return {
     publicKey: new Uint8Array(Buffer.from(made.publicKey, 'base64')),
     secretKey: new Uint8Array(Buffer.from(made.secretKey, 'base64')),

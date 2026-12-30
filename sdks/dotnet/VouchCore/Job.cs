@@ -14,7 +14,7 @@ namespace VouchProtocol.Core;
 /// <remarks>
 /// You give your agent one prompt. A job card says what the agent, and every
 /// helper it makes, is free to do, may do only so many times, and must ask you
-/// about first. You sign it once, with <see cref="VouchAgent.JobCard"/>. Every
+/// about first. You sign it once, with <see cref="AgentIdentity.JobCard"/>. Every
 /// call goes through a guard (<see cref="GuardOptions.JobStore"/>), which checks
 /// it against the card and counts it in one place (<see cref="IJobStore"/>), so
 /// the whole family shares one set of limits. Every rule is the core's, so .NET
@@ -182,7 +182,7 @@ public static class Job
     }
 
     /// <summary>A protocol time (<c>YYYY-MM-DDTHH:MM:SSZ</c>) for a moment.</summary>
-    internal static string Time(DateTimeOffset moment) => VouchAgent.Iso(moment);
+    internal static string Time(DateTimeOffset moment) => AgentIdentity.Iso(moment);
 
     /// <summary>A protocol time, the clock's when none is given.</summary>
     internal static string Time(string? now) => now ?? Time(DateTimeOffset.UtcNow);
@@ -721,7 +721,7 @@ public sealed class FileJobStore : IJobStore
 }
 
 /// <summary>
-/// What <see cref="VouchAgent.JobCard"/> needs: who the card is for, the agent's
+/// What <see cref="AgentIdentity.JobCard"/> needs: who the card is for, the agent's
 /// tools, the guard's target, and who says yes. The rest can be left out.
 /// </summary>
 public sealed class JobCardOptions
@@ -777,7 +777,7 @@ public sealed class JobCardOptions
     public bool KeyLocked { get; init; }
 }
 
-public partial class VouchAgent
+public partial class AgentIdentity
 {
     /// <summary>
     /// Sign a job card for the agent <see cref="JobCardOptions.To"/>, with this identity

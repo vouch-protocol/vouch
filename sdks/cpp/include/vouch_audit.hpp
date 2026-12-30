@@ -214,7 +214,7 @@ inline std::string check_execution(const std::string& params_json) {
 
 // May this chain of limited permissions do this action? The request is
 // {"chain": [link text], "context": text, "now"?, "clockSkewSeconds"?,
-// "rootIssuer"? | "trustedRoots"?, "maxCaveats"?}; the answer is {"ok",
+// "rootIssuer"? | "trustedRoot"?, "maxCaveats"?}; the answer is {"ok",
 // "reason"}. key_of gives an issuer's key (a Multikey, or "" for none: a
 // did:key then uses the key it holds). revoked says whether a link id or a
 // DID is revoked; left out, nothing is. A lookup that throws refuses.

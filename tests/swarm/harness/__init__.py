@@ -457,7 +457,7 @@ class Swarm:
     def make_guards(self) -> None:
         from vouch import Guard
         from vouch.policy import Rules
-        from vouch.replay import MemoryNonceTracker
+        from vouch.replay import MemoryReplayStore
 
         rules = Rules(target=TARGET, roots=[self.owner.did])
         for action in ACTIONS:
@@ -473,7 +473,7 @@ class Swarm:
                     rules,
                     job_store=store,
                     clock=self.clock,
-                    replay_store=MemoryNonceTracker(),
+                    replay_store=MemoryReplayStore(),
                     audit=False,
                     identity=self.guard_ids[len(self.guards)] if self.settings.job_passes else None,
                 )

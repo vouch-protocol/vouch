@@ -46,7 +46,7 @@ SLH = "slhdsa128-jcs-2024"
 #: after them and is each language's own.
 NO_PQ_KEY = "{did} holds no post-quantum key, so it cannot sign with one"
 #: The first words when the SLH-DSA key a proof set names is not held, as
-#: Agent.sign_post_quantum says them.
+#: AgentIdentity.sign_post_quantum says them.
 NO_SLH_KEY = "{did} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one"
 
 
@@ -101,7 +101,7 @@ def not_a_did_to_sign_with(did: Any) -> bool:
 def keys_problem(keys: Dict[str, Any]) -> bool:
     """Whether the parts of K do not belong together, or its DID is one no
     verifier takes: what ``load`` refuses."""
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
     from vouch.keys import IdentityError, _check_stored_key, _ed25519_jwk_pair
 
     if not_a_did_to_sign_with(keys.get("did")):
@@ -112,7 +112,7 @@ def keys_problem(keys: Dict[str, Any]) -> bool:
         private_jwk, public_jwk = _ed25519_jwk_pair(seed)
         if json.loads(public_jwk)["x"] != base64.urlsafe_b64encode(public).rstrip(b"=").decode():
             return True
-        Agent.load(private_jwk, keys["did"])
+        AgentIdentity.load(private_jwk, keys["did"])
         for key in files.pair_of(keys).additional_keys:
             _check_stored_key(key)
     except (ValueError, TypeError, KeyError, IdentityError):
@@ -189,14 +189,14 @@ def _post_quantum(signer: Any, keys: Dict[str, Any], asked: Any) -> None:
     chosen = signer._post_quantum_suites(None if asked is True else asked)
     if hybrid.CRYPTOSUITE_MLDSA44 in chosen and "mldsa44SecretKey" not in keys:
         raise ValueError(NO_PQ_KEY.format(did=keys["did"]))
-    signer.sign = functools.partial(signer.sign_hybrid, suites=list(chosen))
+    signer.sign = functools.partial(signer.sign_post_quantum, post_quantum_suites=list(chosen))
 
 
 def sign(request: Dict[str, Any], raw: bool = False) -> Dict[str, Any]:
     """``{"fn": "sign", "keys", "now", "sign", "postQuantum"}``. With ``raw``,
     the credential keeps its id and proof values."""
     from vouch._lifetime import check_valid_seconds
-    from vouch.agent import Agent
+    from vouch.agent import AgentIdentity
 
     keys, given = request["keys"], request["sign"]
     if keys_problem(keys):
@@ -204,7 +204,7 @@ def sign(request: Dict[str, Any], raw: bool = False) -> Dict[str, Any]:
     asked = request.get("postQuantum", False)
     with issuance.frozen_clock(_now()):
         try:
-            agent = Agent.from_keypair(
+            agent = AgentIdentity.from_keypair(
                 files.pair_of(keys),
                 default_expiry_seconds=given.get("defaultValidSeconds", 300),
             )

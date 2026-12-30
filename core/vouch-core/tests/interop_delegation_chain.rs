@@ -23,13 +23,13 @@ fn cases() -> Vec<Value> {
     v["cases"].as_array().expect("cases").clone()
 }
 
-/// The trusted roots the case names (`trustedRoots`); older vectors without
+/// The trusted roots the case names (`trustedRoot`); older vectors without
 /// the field trust the chain's own starting point.
 fn root_of(case: &Value) -> Vec<String> {
-    if let Some(roots) = case.get("trustedRoots").and_then(|r| r.as_array()) {
+    if let Some(roots) = case.get("trustedRoot").and_then(|r| r.as_array()) {
         return roots
             .iter()
-            .map(|r| r.as_str().expect("trustedRoots are strings").to_string())
+            .map(|r| r.as_str().expect("trustedRoot are strings").to_string())
             .collect();
     }
     let chain = &case["credential"]["credentialSubject"]["delegationChain"];
@@ -169,7 +169,7 @@ fn broken_chain_and_broken_issuer_proof_report_the_chain_reason() {
     let now = case["now"].as_str().unwrap();
     let roots = root_of(&case);
     let opts = vouch_core::delegation::ChainOptions {
-        trusted_roots: Some(&roots),
+        trusted_root: Some(&roots),
         ..Default::default()
     };
     let (r, reason) = credentials::verify_explained(&cred, &key, now, 30, &opts).unwrap();
@@ -251,7 +251,7 @@ fn post_quantum_grant_cases_match_reference() {
     assert!(cases.len() >= 8);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let roots: Vec<String> = case["trustedRoots"]
+        let roots: Vec<String> = case["trustedRoot"]
             .as_array()
             .unwrap()
             .iter()
@@ -265,7 +265,7 @@ fn post_quantum_grant_cases_match_reference() {
             );
         }
         let opts = ChainOptions {
-            trusted_roots: Some(&roots),
+            trusted_root: Some(&roots),
             mldsa_keys: Some(&keys),
             require_pq: case["requirePostQuantum"].as_bool().unwrap(),
             ..Default::default()

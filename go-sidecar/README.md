@@ -163,9 +163,9 @@ Each session makes a session key in memory and names it in its signed first hear
 
 The module carries more than the sidecar:
 
-- `signer`: sign and verify credentials on the Rust core. A verifier given no key source accepts a did:key issuer only once it is named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`); `WithoutPinnedDidKey()` is for a host that decides issuer trust itself. `WithRequireSuites` names the proofs a credential must carry, and `WithSLHDSA128PublicKey` / `WithSLHDSA128KeyResolver` supply SLH-DSA keys. `WithDIDDocumentFetcher` reads a `did:web` DID document and `WithDIDLogFetcher` a `did:webvh` log: the keys come from there, and a post-quantum key listed there for signing makes that proof required. (`WithTrustedRoot` is new in 4.5.0; on 4.4.1 use `WithTrustedRoots`)
+- `signer`: sign and verify credentials on the Rust core. A verifier given no key source accepts a did:key issuer only once it is named (`WithPublicKey`, `WithKeyResolver`, `WithTrustedRootKeys` or `WithTrustedRoot`); `WithoutPinnedDidKey()` is for a host that decides issuer trust itself. `WithRequireSuites` names the proofs a credential must carry, and `WithSLHDSA128PublicKey` / `WithSLHDSA128KeyResolver` supply SLH-DSA keys. `WithDIDDocumentFetcher` reads a `did:web` DID document and `WithDIDLogFetcher` a `did:webvh` log: the keys come from there, and a post-quantum key listed there for signing makes that proof required.
 - `signer.LoadAgentIdentity(signer.Config{UseSaved: true})` opens the identity `vouch init` saved. `signer.AgentIdentityFromBackend` signs with a key held in a key service.
-- The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold (new in 4.5.0; on 4.4.1 use `TrustedRoots`). `SignPostQuantum` signs with Ed25519 and ML-DSA-44 (new in 4.5.0; on 4.4.1 use `SignHybrid`), and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is (new in 4.5.0; on 4.4.1 use `BuildAgentIdentity`), with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set. The first names keep working and give the same answer: `WithTrustedRoots`, `TrustedRoots`, `SignHybrid`, `BuildAgentIdentity`, `AgentIdentityOptions` and `BuildDualProofOptions`. Use one spelling of the trusted root in a call: a call that gives both is refused.
+- The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with one Ed25519 signature. `BuildProofSetOptions` holds the keys of a proof set.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
 - `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it. `WithGuardAuthority` (new in the next release) gives it your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
 - Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
@@ -521,7 +521,7 @@ under := must(helper.Sign(signer.SignOptions{
     Action: "read", Target: "files", Resource: "reports/q4", ParentChain: chain}))
 ok, _, err = signer.VerifyWith(under,
     signer.WithPublicKey(helper.PublicKey()),
-    signer.WithTrustedRoots(owner.DID())) // also spelled WithTrustedRoot from 4.5.0
+    signer.WithTrustedRoot(owner.DID()))
 fmt.Println(ok, err)
 
 // Get JSON from the web safely: HTTPS only, public hosts only, size limits
@@ -703,11 +703,11 @@ leaf := must(device.Sign(signer.SignOptions{Action: "read", Target: "files", Res
     ParentChain: []map[string]any{grant}}))
 keys := map[string][]byte{root.DID(): root.PublicKey()}
 out := signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoots: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 devices.Revoke(device.DID())
 out = signer.VerifyDelegatedChain([]map[string]any{grant, leaf}, signer.VerifyDelegatedChainOptions{
-    TrustedRoots: keys, Revoked: devices.IsRevoked})
+    TrustedRoot: keys, Revoked: devices.IsRevoked})
 fmt.Println(out.OK, out.Reason)
 
 // Each permission in a chain must be no wider than the one before
@@ -901,7 +901,7 @@ issuer := must(signer.NewAgentIdentity(""))
 agent := must(signer.NewAgentIdentity(""))
 recognized := must(signer.BuildRecognizedIssuer(org.Signer(), signer.RecognizedIssuerOptions{
     IssuerDID: issuer.DID(), RecognizedActions: []string{signer.ActionIssueAgentIdentity}, ValidSeconds: 3600}))
-who := must(signer.BuildAgentIdentity(issuer.Signer(), signer.AgentIdentityOptions{
+who := must(signer.BuildAgentIdentityCredential(issuer.Signer(), signer.BuildAgentIdentityCredentialOptions{
     SubjectDID: agent.DID(), Attributes: map[string]any{"name": "billing bot"}, ValidSeconds: 3600}))
 chain := signer.VerifyIdentityChain(signer.VerifyIdentityChainOptions{
     IdentityCredential: who, RecognizedIssuerCredential: recognized, TrustedRoot: org.DID(), RequiredAction: signer.ActionIssueAgentIdentity})
@@ -925,7 +925,7 @@ fmt.Println(must(signer.VerifyProof(cred, s.PublicKeyEd25519(), s.PublicKeyMLDSA
 // The same on any JSON document, with keys you hold
 edPub, edKey, _ := ed25519.GenerateKey(nil)
 mlPub, mlKey, _ := mldsa44.GenerateKey(nil)
-doc := must(signer.SignDual(map[string]any{"issuer": "did:web:example.com"}, signer.BuildDualProofOptions{
+doc := must(signer.SignDual(map[string]any{"issuer": "did:web:example.com"}, signer.BuildProofSetOptions{
     Ed25519PrivateKey: edKey, MLDSA44PrivateKey: mlKey,
     Ed25519VerificationMethod: "did:web:example.com#key-1", MLDSA44VerificationMethod: "did:web:example.com#key-2"}))
 fmt.Println(must(signer.VerifyDualProof(doc, edPub, mlPub)))

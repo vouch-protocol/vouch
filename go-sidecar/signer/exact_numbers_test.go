@@ -324,7 +324,7 @@ func TestAFloatReadStatusListCountsAsNotFetched(t *testing.T) {
 		creds := statusChain(t, p, nil, held.entry)
 		exact, plain, edited := listWith(t, p.a, held.list)
 		opts := func(list map[string]any) VerifyDelegatedChainOptions {
-			return VerifyDelegatedChainOptions{TrustedRoots: fleetRoots(p.root), StatusFetcher: serve(list), WithoutReplay: true}
+			return VerifyDelegatedChainOptions{TrustedRoot: fleetRoots(p.root), StatusFetcher: serve(list), WithoutReplay: true}
 		}
 		wantFleet(t, VerifyDelegatedChain(creds, opts(exact)), "")
 		wantFleet(t, VerifyDelegatedChain(creds, opts(plain)), "credential 1 failed verification")

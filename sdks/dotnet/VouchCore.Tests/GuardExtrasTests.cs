@@ -167,7 +167,7 @@ public partial class GuardVectorTests
                 else if (kind == "verify")
                 {
                     var request = new JsonObject { ["credential"] = one["credential"]!.DeepClone(), ["now"] = one["now"]!.DeepClone() };
-                    if (one["trustedRoots"] is JsonNode roots) request["trustedRoots"] = roots.DeepClone();
+                    if (one["trustedRoot"] is JsonNode roots) request["trustedRoot"] = roots.DeepClone();
                     string answer = Vouch.VerifyDecision(request.ToJsonString());
                     JsonNode said = JsonNode.Parse(answer)!;
                     bool valid = said["valid"]!.GetValue<bool>();
@@ -297,7 +297,7 @@ public partial class GuardVectorTests
             {
                 ["issuerDid"] = did,
                 ["seed"] = by["seed_b64"]!.GetValue<string>(),
-                ["verificationMethod"] = VouchAgent.SignerMethod(did),
+                ["verificationMethod"] = AgentIdentity.SignerMethod(did),
                 ["created"] = Time(DateTime.UtcNow),
                 ["credentialId"] = "urn:uuid:state-" + epoch,
                 ["authorityEpoch"] = epoch,

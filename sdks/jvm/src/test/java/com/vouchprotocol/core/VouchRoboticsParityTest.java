@@ -154,6 +154,6 @@ class VouchRoboticsParityTest {
         assertEquals("uu7jnZnVYqG02Itr8xA6oRgXRg1qHsG7kfqitrEi-jXo",
                 VouchRobotics.configHash("{\"b\":1,\"a\":[2,\"x\"]}"));
         assertEquals("false",
-                VouchRobotics.isPq("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"));
+                VouchRobotics.isPostQuantum("{\"proof\":{\"cryptosuite\":\"eddsa-jcs-2022\"}}"));
     }
 }

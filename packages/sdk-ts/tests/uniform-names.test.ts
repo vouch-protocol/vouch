@@ -1,12 +1,8 @@
 /**
- * One name for one thing: the names every Vouch Protocol SDK shares.
- *
- * Each shared name stands beside an earlier TypeScript name that keeps
- * working. For each pair: both spellings give the same answer, for a good
- * input and for a bad one; giving both is refused; an empty list trusts
- * nobody. The identity chain check is the one place where `trustedRoot` and
- * the earlier key map go together, because there they are two different
- * things.
+ * The names every Vouch Protocol SDK shares, attacked: for a good input and a
+ * bad one, each call gives the answer it should. An empty list trusts nobody.
+ * The identity chain check is the one place where `trustedRoot` and the key
+ * map go together, because they are two different things.
  */
 
 import * as crypto from 'crypto';
@@ -20,14 +16,12 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import * as sdk from '../src';
 import {
-  Agent,
   AgentIdentity,
   Credential,
   SidecarClient,
   Signer,
   VERSION,
   Verifier,
-  buildAgentIdentity,
   buildAgentIdentityCredential,
   buildRecognizedIssuer,
   enrollDevice,
@@ -44,9 +38,6 @@ import {
 } from '../src';
 import type {
   AiSdkSignOptions,
-  BuildAgentIdentityCredentialOptions,
-  BuildAgentIdentityOptions,
-  CredentialVerificationResult,
   SidecarClientConfig,
   SidecarSignOptions,
   TrustedRoot,
@@ -58,11 +49,9 @@ import type {
   VouchCredential,
 } from '../src';
 import { TRUSTED_ROOT_NEEDS_KEY } from '../src/fleet';
-import { oneOf, trustedRootOf } from '../src/names';
 
 type Obj = Record<string, unknown>;
 
-const BOTH_ROOTS = 'name the trusted root once, as trustedRoot or trustedRoots, not both';
 const ED = 'eddsa-jcs-2022';
 const ML = 'mldsa44-jcs-2024';
 const SLH = 'slhdsa128-jcs-2024';
@@ -83,15 +72,15 @@ function suitesOf(credential: unknown): string[] {
   return proofs.map((p) => (p as Obj).cryptosuite as string);
 }
 
-/** A result as it prints, with the shared names read too. */
-function answer(result: CredentialVerificationResult): Obj {
+/** A result as it prints. */
+function answer(result: VerifyOutcome): Obj {
   return { json: JSON.stringify(result), valid: result.valid, reason: result.reason };
 }
 
 /** A root, an agent, a grant from the root, and an action the agent signed under it. */
 async function chained() {
-  const root = await Agent.create(undefined, { persist: false });
-  const agent = await Agent.create(undefined, { persist: false });
+  const root = await AgentIdentity.create(undefined, { persist: false });
+  const agent = await AgentIdentity.create(undefined, { persist: false });
   const grant = (await root.delegate({
     action: 'read',
     target: 'reports',
@@ -107,43 +96,12 @@ async function chained() {
   return { root, agent, grant, action };
 }
 
-describe('oneOf, the reader of an option with two names', () => {
-  test('gives the value under whichever name it came', () => {
-    expect(oneOf('new', 1, 'old', undefined)).toBe(1);
-    expect(oneOf('new', undefined, 'old', 2)).toBe(2);
-    expect(oneOf('new', undefined, 'old', undefined)).toBeUndefined();
-  });
-
-  test('hands null and empty values through: they count as given', () => {
-    expect(oneOf('new', null, 'old', undefined)).toBeNull();
-    expect(oneOf('new', undefined, 'old', null)).toBeNull();
-    expect(oneOf<unknown[]>('new', [], 'old', undefined)).toEqual([]);
-    expect(oneOf('new', false, 'old', undefined)).toBe(false);
-    expect(oneOf('new', 0, 'old', undefined)).toBe(0);
-  });
-
-  test('refuses both, whatever they hold', () => {
-    const text = 'give this once, as new or old, not both';
-    expect(() => oneOf('new', 1, 'old', 1)).toThrow(new TypeError(text));
-    expect(() => oneOf('new', null, 'old', 1)).toThrow(new TypeError(text));
-    expect(() => oneOf('new', false, 'old', false)).toThrow(TypeError);
-    expect(() => oneOf<unknown>('new', [], 'old', {})).toThrow(TypeError);
-  });
-
-  test('the trusted root has its own sentence', () => {
-    expect(trustedRootOf({ trustedRoot: 'a' })).toBe('a');
-    expect(trustedRootOf({ trustedRoots: ['a'] })).toEqual(['a']);
-    expect(trustedRootOf({})).toBeUndefined();
-    expect(() => trustedRootOf({ trustedRoot: 'a', trustedRoots: ['a'] })).toThrow(new TypeError(BOTH_ROOTS));
-  });
-});
-
 describe('trustedRoot in verify: who may start a delegation chain', () => {
   const CASES: Array<{
     name: string;
     now: string;
     credential: Obj;
-    trustedRoots?: string[];
+    trustedRoot?: string[];
     expected: string | null;
   }> = JSON.parse(
     fs.readFileSync(path.join(__dirname, '..', '..', '..', 'test-vectors', 'delegation-chain', 'vector.json'), 'utf8')
@@ -155,143 +113,93 @@ describe('trustedRoot in verify: who may start a delegation chain', () => {
   });
 
   for (const c of CASES) {
-    test(`both names give the same answer: ${c.name}`, async () => {
+    test(`the chain cases: ${c.name}`, async () => {
       const now = new Date(c.now);
-      const oldChain = await verifyDelegationChain(c.credential, { now, trustedRoots: c.trustedRoots });
-      expect(oldChain).toBe(c.expected);
-      expect(await verifyDelegationChain(c.credential, { now, trustedRoot: c.trustedRoots })).toBe(oldChain);
+      const chain = await verifyDelegationChain(c.credential, { now, trustedRoot: c.trustedRoot });
+      expect(chain).toBe(c.expected);
 
       const rest = { now, allowDidResolution: false, replayStore: false } as const;
-      const old = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoots: c.trustedRoots });
-      const made = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoot: c.trustedRoots });
-      expect(answer(made)).toEqual(answer(old));
+      const listed = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoot: c.trustedRoot });
 
       // One root can be written as one DID, with no list around it.
-      if (c.trustedRoots?.length === 1) {
-        const one = c.trustedRoots[0];
-        expect(await verifyDelegationChain(c.credential, { now, trustedRoot: one })).toBe(oldChain);
+      if (c.trustedRoot?.length === 1) {
+        const one = c.trustedRoot[0];
+        expect(await verifyDelegationChain(c.credential, { now, trustedRoot: one })).toBe(chain);
         const single = await Verifier.verify(c.credential, undefined, 30, { ...rest, trustedRoot: one });
-        expect(answer(single)).toEqual(answer(old));
+        expect(answer(single)).toEqual(answer(listed));
       }
     });
   }
 
-  test('one DID, a list and a map all trust the root, under both names', async () => {
+  test('one DID, a list and a map all trust the root', async () => {
     const { root, agent, action } = await chained();
     const forms: TrustedRoot[] = [root.did, [root.did], { [root.did]: root.publicKeyJwk }];
     for (const form of forms) {
-      const made = await verify(action, agent.publicKeyJwk, { trustedRoot: form, replayStore: false });
-      expect(made.isValid, made.error).toBe(true);
-      const old = await verify(action, agent.publicKeyJwk, { trustedRoots: form as never, replayStore: false });
-      expect(answer(made)).toEqual(answer(old));
+      const result = await verify(action, agent.publicKeyJwk, { trustedRoot: form, replayStore: false });
+      expect(result.valid, result.reason).toBe(true);
     }
   });
 
-  test('another root is refused the same way under both names', async () => {
+  test('another root is refused', async () => {
     const { agent, action } = await chained();
     const stranger = await generateDidKeyIdentity();
     for (const form of [stranger.did, [stranger.did], { [stranger.did]: stranger.publicKeyJwk }] as TrustedRoot[]) {
-      const made = await verify(action, agent.publicKeyJwk, { trustedRoot: form, replayStore: false });
-      const old = await verify(action, agent.publicKeyJwk, { trustedRoots: form as never, replayStore: false });
-      expect(made.isValid).toBe(false);
-      expect(made.code).toBe('untrusted_principal');
-      expect(answer(made)).toEqual(answer(old));
+      const result = await verify(action, agent.publicKeyJwk, { trustedRoot: form, replayStore: false });
+      expect(result.valid).toBe(false);
+      expect(result.code).toBe('untrusted_principal');
     }
   });
 
-  test('a tampered credential is refused the same way under both names', async () => {
+  test('a tampered credential is refused', async () => {
     const { root, agent, action } = await chained();
     const tampered = JSON.parse(JSON.stringify(action)) as Obj;
     ((tampered.credentialSubject as Obj).intent as Obj).resource = 'reports/payroll';
-    const made = await verify(tampered, agent.publicKeyJwk, { trustedRoot: root.did, replayStore: false });
-    const old = await verify(tampered, agent.publicKeyJwk, { trustedRoots: [root.did], replayStore: false });
-    expect(made.isValid).toBe(false);
-    expect(answer(made)).toEqual(answer(old));
+    const result = await verify(tampered, agent.publicKeyJwk, { trustedRoot: root.did, replayStore: false });
+    expect(result.valid).toBe(false);
   });
 
-  test('the wrong key for the issuer is refused the same way under both names', async () => {
+  test('the wrong key for the issuer is refused', async () => {
     const { root, action } = await chained();
     const other = await generateDidKeyIdentity();
-    const made = await verify(action, other.publicKeyJwk, { trustedRoot: root.did, replayStore: false });
-    const old = await verify(action, other.publicKeyJwk, { trustedRoots: [root.did], replayStore: false });
-    expect(made.isValid).toBe(false);
-    expect(answer(made)).toEqual(answer(old));
+    const result = await verify(action, other.publicKeyJwk, { trustedRoot: root.did, replayStore: false });
+    expect(result.valid).toBe(false);
   });
 
   test('an empty list trusts nobody', async () => {
     const { agent, action } = await chained();
-    const made = await verify(action, agent.publicKeyJwk, { trustedRoot: [], replayStore: false });
-    const old = await verify(action, agent.publicKeyJwk, { trustedRoots: [], replayStore: false });
-    expect(made.isValid).toBe(false);
-    expect(made.code).toBe('untrusted_principal');
-    expect(answer(made)).toEqual(answer(old));
-    expect(await verifyDelegationChain(action as never, { trustedRoot: [] })).toBe(
-      await verifyDelegationChain(action as never, { trustedRoots: [] })
-    );
+    const result = await verify(action, agent.publicKeyJwk, { trustedRoot: [], replayStore: false });
+    expect(result.valid).toBe(false);
+    expect(result.code).toBe('untrusted_principal');
+    expect(await verifyDelegationChain(action as never, { trustedRoot: [] })).not.toBeNull();
     // An empty map too.
     const map = await verify(action, agent.publicKeyJwk, { trustedRoot: {}, replayStore: false });
-    expect(map.isValid).toBe(false);
+    expect(map.valid).toBe(false);
   });
 
-  test('Credential.verify takes the root under both names', async () => {
-    for (const name of ['trustedRoot', 'trustedRoots'] as const) {
-      const { root, agent, action } = await chained();
-      const roots = name === 'trustedRoot' ? { trustedRoot: root.did } : { trustedRoots: [root.did] };
-      const cred = new Credential(action);
-      const first = await cred.verify(agent.publicKeyJwk as never, roots);
-      expect(first.isValid, first.error).toBe(true);
-      // The same credential a second time is a replay.
-      expect((await cred.verify(agent.publicKeyJwk as never, roots)).isValid).toBe(false);
-    }
-  });
-
-  test('Credential.verify refuses another root, and both names at once', async () => {
+  test('Credential.verify takes the root', async () => {
     const { root, agent, action } = await chained();
+    const cred = new Credential(action);
+    const roots = { trustedRoot: root.did };
+    const first = await cred.verify(agent.publicKeyJwk as never, roots);
+    expect(first.valid, first.reason).toBe(true);
+    // The same credential a second time is a replay.
+    expect((await cred.verify(agent.publicKeyJwk as never, roots)).valid).toBe(false);
+  });
+
+  test('Credential.verify refuses another root', async () => {
+    const { agent, action } = await chained();
     const stranger = await generateDidKeyIdentity();
     const cred = new Credential(action);
     const refused = await cred.verify(agent.publicKeyJwk as never, { trustedRoot: stranger.did });
-    expect(refused.isValid).toBe(false);
+    expect(refused.valid).toBe(false);
     expect(refused.code).toBe('untrusted_principal');
-    await expect(
-      cred.verify(agent.publicKeyJwk as never, { trustedRoot: root.did, trustedRoots: [root.did] })
-    ).rejects.toThrow(new TypeError(BOTH_ROOTS));
   });
 
-  test('left out, a chained credential is refused as before', async () => {
+  test('left out, a chained credential is refused', async () => {
     const { agent, action } = await chained();
     const result = await verify(action, agent.publicKeyJwk, { replayStore: false });
-    expect(result.isValid).toBe(false);
+    expect(result.valid).toBe(false);
     expect(result.code).toBe('untrusted_principal');
-  });
-
-  test('both names in one call are refused, before the credential is read', async () => {
-    const { root, agent, action } = await chained();
-    const both: VerifyOptions = { trustedRoot: root.did, trustedRoots: [root.did] };
-    await expect(verify(action, agent.publicKeyJwk, both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    await expect(Verifier.verify(action, agent.publicKeyJwk, 30, both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    await expect(new Verifier().checkVouchCredential(action, both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    await expect(verifyDelegationChain(action as never, both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    await expect(agent.verify(action, both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    // Text that is no credential would be a refusal. The two names come first.
-    await expect(verify('not a credential', undefined, both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    await expect(verifyDelegationChain('not a credential', both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    // Two empty lists, or a null beside a list, are still both given.
-    await expect(verify(action, agent.publicKeyJwk, { trustedRoot: [], trustedRoots: [] })).rejects.toThrow(TypeError);
-    await expect(
-      verify(action, agent.publicKeyJwk, { trustedRoot: null as never, trustedRoots: [root.did] })
-    ).rejects.toThrow(TypeError);
-    // The refusal used nothing up: the credential still verifies once.
-    expect((await verify(action, agent.publicKeyJwk, { trustedRoot: root.did })).isValid).toBe(true);
-  });
-
-  test('undefined under one name is not given', async () => {
-    const { root, agent, action } = await chained();
-    const result = await verify(action, agent.publicKeyJwk, {
-      trustedRoot: undefined,
-      trustedRoots: [root.did],
-      replayStore: false,
-    });
-    expect(result.isValid, result.error).toBe(true);
   });
 
   test('a Set is a list and a Map is a map, in verify and the Verifier', async () => {
@@ -299,19 +207,19 @@ describe('trustedRoot in verify: who may start a delegation chain', () => {
     const key = JSON.parse(root.publicKeyJwk);
     for (const form of [new Set([root.did]), new Map([[root.did, key]])]) {
       const result = await verify(action, agent.publicKeyJwk, { trustedRoot: form as never, replayStore: false });
-      expect(result.isValid, result.error).toBe(true);
+      expect(result.valid, result.reason).toBe(true);
       const made = await new Verifier({ trustedRoot: form as never }).checkVouchCredential(action, {
         replayStore: false,
       });
-      expect(made.isValid, made.error).toBe(true);
+      expect(made.valid, made.reason).toBe(true);
     }
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const other = await verify(action, agent.publicKeyJwk, {
       trustedRoot: new Set([stranger.did]) as never,
       replayStore: false,
     });
-    expect(other.isValid).toBe(false);
-    const text = 'trustedRoots must be a {did: key} map or a list of DIDs';
+    expect(other.valid).toBe(false);
+    const text = 'trustedRoot must be a {did: key} map or a list of DIDs';
     for (const bad of [5, true]) {
       await expect(verify(action, agent.publicKeyJwk, { trustedRoot: bad as never })).rejects.toThrow(
         new TypeError(text)
@@ -320,45 +228,36 @@ describe('trustedRoot in verify: who may start a delegation chain', () => {
     }
   });
 
-  test('a list entry that is no DID is an error under both names', async () => {
+  test('a list entry that is no DID is an error', async () => {
     const { agent, action } = await chained();
     await expect(verify(action, agent.publicKeyJwk, { trustedRoot: [5 as never] })).rejects.toThrow(TypeError);
-    await expect(verify(action, agent.publicKeyJwk, { trustedRoots: [5 as never] })).rejects.toThrow(TypeError);
     await expect(verify(action, agent.publicKeyJwk, { trustedRoot: 'not a did' })).rejects.toThrow(/DID or a domain/);
-    await expect(verify(action, agent.publicKeyJwk, { trustedRoots: ['not a did'] })).rejects.toThrow(
+    await expect(verify(action, agent.publicKeyJwk, { trustedRoot: ['not a did'] })).rejects.toThrow(
       /DID or a domain/
     );
   });
 
-  test('AgentIdentity.verify takes the shared name', async () => {
+  test('AgentIdentity.verify takes the root', async () => {
     const { root, agent, action } = await chained();
     const checker = await AgentIdentity.create(undefined, { persist: false });
-    const made = await checker.verify(action, {
+    const result = await checker.verify(action, {
       publicKey: agent.publicKeyJwk,
       trustedRoot: root.did,
       replayStore: false,
     });
-    const old = await checker.verify(action, {
-      publicKey: agent.publicKeyJwk,
-      trustedRoots: [root.did],
-      replayStore: false,
-    });
-    expect(made.isValid, made.error).toBe(true);
-    expect(answer(made)).toEqual(answer(old));
+    expect(result.valid, result.reason).toBe(true);
   });
 });
 
 describe('trustedRoot on a Verifier', () => {
-  test('a map under both names gives the same verifier', async () => {
+  test('a map trusts the roots it names', async () => {
     const { root, action } = await chained();
     const stranger = await generateDidKeyIdentity();
     const roots = { [root.did]: JSON.parse(root.publicKeyJwk) };
     const wrong = { [stranger.did]: JSON.parse(stranger.publicKeyJwk) };
     for (const map of [roots, wrong]) {
-      const made = await new Verifier({ trustedRoot: map }).checkVouchCredential(action, { replayStore: false });
-      const old = await new Verifier({ trustedRoots: map }).checkVouchCredential(action, { replayStore: false });
-      expect(made.isValid).toBe(map === roots);
-      expect(answer(made)).toEqual(answer(old));
+      const result = await new Verifier({ trustedRoot: map }).checkVouchCredential(action, { replayStore: false });
+      expect(result.valid).toBe(map === roots);
     }
   });
 
@@ -366,13 +265,13 @@ describe('trustedRoot on a Verifier', () => {
     const { root, action } = await chained();
     for (const form of [root.did, [root.did]] as Array<VerifierConfig['trustedRoot']>) {
       const result = await new Verifier({ trustedRoot: form }).checkVouchCredential(action, { replayStore: false });
-      expect(result.isValid, result.error).toBe(true);
+      expect(result.valid, result.reason).toBe(true);
     }
     const stranger = await generateDidKeyIdentity();
     const refused = await new Verifier({ trustedRoot: [stranger.did] }).checkVouchCredential(action, {
       replayStore: false,
     });
-    expect(refused.isValid).toBe(false);
+    expect(refused.valid).toBe(false);
     expect(refused.code).toBe('untrusted_principal');
   });
 
@@ -382,52 +281,32 @@ describe('trustedRoot on a Verifier', () => {
     const verifier = new Verifier({ trustedRoot: root.did });
     verifier.addTrustedRoot(other.did!, other.publicKeyJwk);
     const result = await verifier.checkVouchCredential(action, { replayStore: false });
-    expect(result.isValid, result.error).toBe(true);
+    expect(result.valid, result.reason).toBe(true);
   });
 
   test('an empty list or map trusts nobody', async () => {
     const { action } = await chained();
-    const configs: VerifierConfig[] = [{ trustedRoot: [] }, { trustedRoot: {} }, { trustedRoots: {} }];
+    const configs: VerifierConfig[] = [{ trustedRoot: [] }, { trustedRoot: {} }];
     const answers: Obj[] = [];
     for (const config of configs) {
       const result = await new Verifier(config).checkVouchCredential(action, { replayStore: false });
-      expect(result.isValid).toBe(false);
+      expect(result.valid).toBe(false);
       expect(result.code).toBe('untrusted_principal');
       answers.push(answer(result));
     }
-    expect(answers[0]).toEqual(answers[2]);
-    expect(answers[1]).toEqual(answers[2]);
+    expect(answers[0]).toEqual(answers[1]);
   });
 
-  test("a call's own trustedRoot replaces the verifier's, as trustedRoots does", async () => {
+  test("a call's own trustedRoot replaces the verifier's", async () => {
     const { root, action } = await chained();
     const stranger = await generateDidKeyIdentity();
     const verifier = new Verifier({ trustedRoot: [stranger.did] });
-    const made = await verifier.checkVouchCredential(action, { trustedRoot: root.did, replayStore: false });
-    const old = await verifier.checkVouchCredential(action, { trustedRoots: [root.did], replayStore: false });
-    expect(made.isValid, made.error).toBe(true);
-    expect(answer(made)).toEqual(answer(old));
-    // null says "none for this call" under both names.
+    const result = await verifier.checkVouchCredential(action, { trustedRoot: root.did, replayStore: false });
+    expect(result.valid, result.reason).toBe(true);
+    // null says "none for this call".
     const trusting = new Verifier({ trustedRoot: root.did });
     const none = await trusting.checkVouchCredential(action, { trustedRoot: null as never, replayStore: false });
-    const noneOld = await trusting.checkVouchCredential(action, { trustedRoots: null as never, replayStore: false });
-    expect(none.isValid).toBe(false);
-    expect(answer(none)).toEqual(answer(noneOld));
-  });
-
-  test('both names are refused when the verifier is made', async () => {
-    const { root } = await chained();
-    const key = JSON.parse(root.publicKeyJwk);
-    expect(() => new Verifier({ trustedRoot: root.did, trustedRoots: { [root.did]: key } })).toThrow(
-      new TypeError(BOTH_ROOTS)
-    );
-    expect(() => new Verifier({ trustedRoot: [], trustedRoots: {} })).toThrow(new TypeError(BOTH_ROOTS));
-  });
-
-  test('the earlier name takes the map alone, as before', async () => {
-    const { root } = await chained();
-    expect(() => new Verifier({ trustedRoots: [root.did] as never })).toThrow();
-    expect(() => new Verifier({ trustedRoots: root.did as never })).toThrow();
+    expect(none.valid).toBe(false);
   });
 
   test('a bad DID or key is an error when the verifier is made', () => {
@@ -436,16 +315,13 @@ describe('trustedRoot on a Verifier', () => {
     expect(() => new Verifier({ trustedRoot: { 'did:web:a.example': '{"kty":"RSA"}' } })).toThrow(
       /not a usable Ed25519 public key/
     );
-    expect(() => new Verifier({ trustedRoots: { 'did:web:a.example': '{"kty":"RSA"}' } })).toThrow(
-      /not a usable Ed25519 public key/
-    );
   });
 });
 
 describe('trustedRoot in the fleet check: who may issue the first credential', () => {
   async function fleet() {
-    const root = await Agent.create(undefined, { persist: false });
-    const device = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = await enrollDevice(root, {
       deviceDid: device.did,
       action: 'charge',
@@ -470,7 +346,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
     leaf: r.leaf?.credentialId,
   });
 
-  test('a map under both names gives the same answer, for a good chain and a bad one', async () => {
+  test('a map accepts the good chain and no other', async () => {
     const { root, grant, action } = await fleet();
     const stranger = await generateDidKeyIdentity();
     const tampered = JSON.parse(JSON.stringify(action)) as Obj;
@@ -481,10 +357,8 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
         [grant, action],
         [grant, tampered],
       ]) {
-        const made = await verifyDelegatedChain(chain, { trustedRoot: map, replayStore: false });
-        const old = await verifyDelegatedChain(chain, { trustedRoots: map, replayStore: false });
-        expect(shown(made)).toEqual(shown(old));
-        expect(made.ok).toBe(map === maps[0] && chain[1] === action);
+        const result = await verifyDelegatedChain(chain, { trustedRoot: map, replayStore: false });
+        expect(result.ok).toBe(map === maps[0] && chain[1] === action);
       }
     }
   });
@@ -499,7 +373,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
     }
     // The answer is the one the map gives.
     const keyed = await verifyDelegatedChain([grant, action], {
-      trustedRoots: { [root.did]: root.publicKeyJwk },
+      trustedRoot: { [root.did]: root.publicKeyJwk },
       replayStore: false,
     });
     const keyless = await verifyDelegatedChain([grant, action], { trustedRoot: root.did, replayStore: false });
@@ -512,7 +386,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
     for (const form of [stranger.did, [stranger.did], [device.did]] as TrustedRoot[]) {
       const result = await verifyDelegatedChain([grant, action], { trustedRoot: form, replayStore: false });
       expect(result.ok).toBe(false);
-      expect(result.reason).toContain('is not in trustedRoots');
+      expect(result.reason).toContain('is not in trustedRoot');
       expect(result.code).toBe('untrusted_principal');
     }
   });
@@ -526,8 +400,8 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
   });
 
   test('a root whose key cannot be found is refused, and nothing is fetched', async () => {
-    const root = await Agent.create('root.example', { persist: false });
-    const device = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create('root.example', { persist: false });
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = await enrollDevice(root, { deviceDid: device.did, action: 'a', target: 't', resource: 'r/' });
     const action = await device.sign({ action: 'a', target: 't', resource: 'r/1', parentCredential: grant });
     // Even a DID document served for the root is never asked for.
@@ -572,35 +446,21 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
   test('an empty list trusts nobody, like an empty map', async () => {
     const { grant, action } = await fleet();
     const list = await verifyDelegatedChain([grant, action], { trustedRoot: [], replayStore: false });
-    const map = await verifyDelegatedChain([grant, action], { trustedRoots: {}, replayStore: false });
+    const map = await verifyDelegatedChain([grant, action], { trustedRoot: {}, replayStore: false });
     const none = await verifyDelegatedChain([grant, action], { replayStore: false });
     expect(list.ok).toBe(false);
     expect(shown(list)).toEqual(shown(map));
     expect(shown(list)).toEqual(shown(none));
   });
 
-  test('both names are refused, before any credential is read', async () => {
-    const { root, grant, action } = await fleet();
-    const both: VerifyDelegatedChainOptions = {
-      trustedRoot: root.did,
-      trustedRoots: { [root.did]: root.publicKeyJwk },
-    };
-    await expect(verifyDelegatedChain([grant, action], both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    // An empty chain would be a refusal. The two names come first.
-    await expect(verifyDelegatedChain([], both)).rejects.toThrow(new TypeError(BOTH_ROOTS));
-    await expect(verifyDelegatedChain([grant, action], { trustedRoot: [], trustedRoots: {} })).rejects.toThrow(
-      TypeError
-    );
-  });
-
-  test('the earlier name takes the map alone, as before', async () => {
-    const { root, grant, action } = await fleet();
+  test('a list that is not a map of keys is refused for a DID with no key', async () => {
+    const { grant, action } = await fleet();
     const result = await verifyDelegatedChain([grant, action], {
-      trustedRoots: [root.did] as never,
+      trustedRoot: ['did:web:nobody.example'],
       replayStore: false,
     });
     expect(result.ok).toBe(false);
-    expect(result.reason).toContain('is not in trustedRoots');
+    expect(result.reason).toBe(TRUSTED_ROOT_NEEDS_KEY);
   });
 
   test('a list entry that is not text is an error', async () => {
@@ -611,7 +471,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
   test('a value that is not text, a list or a map is an error, before the chain is read', async () => {
     // As in Python: the same TypeError verify gives.
     const { grant, action } = await fleet();
-    const text = 'trustedRoots must be a {did: key} map or a list of DIDs';
+    const text = 'trustedRoot must be a {did: key} map or a list of DIDs';
     for (const bad of [5, 5.5, true, false, () => 'did:key:z6Mk']) {
       for (const chain of [[grant, action], []]) {
         await expect(verifyDelegatedChain(chain, { trustedRoot: bad as never })).rejects.toThrow(new TypeError(text));
@@ -619,11 +479,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
     }
     await expect(
       verifyDelegatedChain([grant, action], { trustedRoot: new Map([[5, 'key']]) as never })
-    ).rejects.toThrow(new TypeError('trustedRoots keys must be DIDs (strings)'));
-    // The earlier name takes the map alone, as before.
-    const old = await verifyDelegatedChain([grant, action], { trustedRoots: 5 as never, replayStore: false });
-    expect(old.ok).toBe(false);
-    expect(old.reason).toContain('is not in trustedRoots');
+    ).rejects.toThrow(new TypeError('trustedRoot keys must be DIDs (strings)'));
   });
 
   test('a Set is a list and a Map is a map, as in Python', async () => {
@@ -635,7 +491,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
       expect(result.rootDid).toBe(root.did);
     }
     // Another root in a Set is still nobody we trust.
-    const stranger = await Agent.create(undefined, { persist: false });
+    const stranger = await AgentIdentity.create(undefined, { persist: false });
     const other = await verifyDelegatedChain([grant, action], {
       trustedRoot: new Set([stranger.did]) as never,
       replayStore: false,
@@ -690,7 +546,7 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
     // pinned the same way, so every form gives the same answer, as in Python.
     const keys = await generateDidKeyIdentity();
     const root = new Signer({ privateKey: keys.privateKeyJwk, did: keys.did });
-    const device = await Agent.create(undefined, { persist: false });
+    const device = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.signPostQuantum({
       intent: { action: 'charge', target: 'api.bank', resource: 'https://api.bank/invoices', delegatee: device.did },
     });
@@ -706,7 +562,6 @@ describe('trustedRoot in the fleet check: who may issue the first credential', (
       { trustedRoot: keys.did },
       { trustedRoot: [keys.did] },
       { trustedRoot: map },
-      { trustedRoots: map },
     ];
     for (const form of forms) {
       const result = await verifyDelegatedChain([grant, action], {
@@ -741,15 +596,13 @@ describe('pinnedKeys in the identity chain check: keys you already hold', () => 
     return { rootDid: rootKeys.did!, agentDid: agentKeys.did!, agent, recognized, identity, keys };
   }
 
-  test('both names give the same answer, for good keys and bad ones', async () => {
+  test('good keys pass and bad ones do not', async () => {
     const { rootDid, agentDid, recognized, identity, keys } = await identityChain();
     const stranger = await generateIdentity();
     const wrong = { ...keys, [rootDid]: stranger.publicKeyJwk };
     for (const map of [keys, wrong, {}]) {
-      const made = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, pinnedKeys: map });
-      const old = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, trustedRoots: map });
-      expect(made).toEqual(old);
-      expect(made.ok).toBe(map === keys);
+      const result = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, pinnedKeys: map });
+      expect(result.ok).toBe(map === keys);
     }
     const good = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, pinnedKeys: keys });
     expect(good.agentDid).toBe(agentDid);
@@ -762,51 +615,32 @@ describe('pinnedKeys in the identity chain check: keys you already hold', () => 
     expect(result.ok).toBe(false);
   });
 
-  test('trustedRoot goes together with the key map, under either name', async () => {
+  test('trustedRoot goes together with the key map', async () => {
     const { rootDid, recognized, identity, keys } = await identityChain();
     // The one root you trust, and the keys you hold: two different things.
-    const withOld = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, trustedRoots: keys });
-    const withNew = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, pinnedKeys: keys });
-    expect(withOld.ok, withOld.reason).toBe(true);
-    expect(withNew.ok, withNew.reason).toBe(true);
+    const result = await verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, pinnedKeys: keys });
+    expect(result.ok, result.reason).toBe(true);
   });
 
-  test('the key map under both names is refused, before any credential is read', async () => {
-    const { rootDid, recognized, identity, keys } = await identityChain();
-    const both: VerifyIdentityChainOptions = { trustedRoot: rootDid, pinnedKeys: keys, trustedRoots: keys };
-    const text = 'give this once, as pinnedKeys or trustedRoots, not both';
-    await expect(verifyIdentityChain(identity, recognized, both)).rejects.toThrow(new TypeError(text));
-    await expect(verifyIdentityChain({}, {}, both)).rejects.toThrow(new TypeError(text));
-    await expect(
-      verifyIdentityChain(identity, recognized, { trustedRoot: rootDid, pinnedKeys: {}, trustedRoots: {} })
-    ).rejects.toThrow(TypeError);
-  });
-
-  test('the keys are used for the action credential too, under both names', async () => {
+  test('the keys are used for the action credential too', async () => {
     const { rootDid, agent, recognized, identity, keys } = await identityChain();
     const stranger = await generateIdentity('agent.example');
     const fromStranger = await Signer.fromKeypair(stranger).sign({ action: 'read', target: 't', resource: 'r' });
     const genuine = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     for (const actionCredential of [genuine, fromStranger] as unknown as Obj[]) {
       const rest = { trustedRoot: rootDid, actionCredential, replayStore: false } as const;
-      const made = await verifyIdentityChain(identity, recognized, { ...rest, pinnedKeys: keys });
-      const old = await verifyIdentityChain(identity, recognized, { ...rest, trustedRoots: keys });
-      expect(made.ok).toBe(actionCredential === (genuine as unknown));
-      expect(made.ok).toBe(old.ok);
-      expect(made.reason).toBe(old.reason);
-      expect(made.action?.credentialId).toBe(old.action?.credentialId);
+      const result = await verifyIdentityChain(identity, recognized, { ...rest, pinnedKeys: keys });
+      expect(result.ok).toBe(actionCredential === (genuine as unknown));
     }
   });
 
-  test('an agent the key map leaves out is refused the same way under both names', async () => {
+  test('an agent the key map leaves out is refused', async () => {
     const { rootDid, agentDid, agent, recognized, identity, keys } = await identityChain();
     const { [agentDid]: _left, ...withoutAgent } = keys;
     const actionCredential = (await agent.sign({ action: 'read', target: 't', resource: 'r' })) as unknown as Obj;
     const rest = { trustedRoot: rootDid, actionCredential, allowDidResolution: false, replayStore: false } as const;
-    const made = await verifyIdentityChain(identity, recognized, { ...rest, pinnedKeys: withoutAgent });
-    const old = await verifyIdentityChain(identity, recognized, { ...rest, trustedRoots: withoutAgent });
-    expect(made.ok).toBe(false);
-    expect(made).toEqual(old);
+    const result = await verifyIdentityChain(identity, recognized, { ...rest, pinnedKeys: withoutAgent });
+    expect(result.ok).toBe(false);
   });
 
   test('the revocation callback is still asked', async () => {
@@ -825,15 +659,7 @@ describe('pinnedKeys in the identity chain check: keys you already hold', () => 
   });
 });
 
-describe('buildAgentIdentityCredential, the shared name of buildAgentIdentity', () => {
-  test('is the same function, with the same options type', () => {
-    expect(buildAgentIdentityCredential).toBe(buildAgentIdentity);
-    expect(sdk.buildAgentIdentityCredential).toBe(sdk.buildAgentIdentity);
-    const options: BuildAgentIdentityCredentialOptions = { subjectDid: 'did:web:a.example', attributes: {} };
-    const same: BuildAgentIdentityOptions = options;
-    expect(same).toBe(options);
-  });
-
+describe('buildAgentIdentityCredential', () => {
   test('makes an AgentIdentityCredential with one signature, Ed25519', async () => {
     const issuer = Signer.fromKeypair(await generateDidKeyIdentity());
     const credential = await buildAgentIdentityCredential(issuer, {
@@ -845,7 +671,7 @@ describe('buildAgentIdentityCredential, the shared name of buildAgentIdentity', 
   });
 });
 
-describe('signPostQuantum and attachProofSet, the shared names on a Signer', () => {
+describe('signPostQuantum and attachProofSet on a Signer', () => {
   const INTENT = { action: 'read', target: 'reports', resource: 'reports/q3' };
   // One SLH-DSA signature takes a few seconds, so these tests make few of them and get more time.
   const SLOW = 120_000;
@@ -867,19 +693,17 @@ describe('signPostQuantum and attachProofSet, the shared names on a Signer', () 
     expect(suitesOf(await withSlh.sign({ intent: INTENT }))).toEqual([ED]);
   });
 
-  test('without an SLH-DSA key: Ed25519 and ML-DSA-44, under both names', async () => {
+  test('without an SLH-DSA key: Ed25519 and ML-DSA-44', async () => {
     const { plain } = await signers();
     expect(suitesOf(await plain.signPostQuantum({ intent: INTENT }))).toEqual([ED, ML]);
-    expect(suitesOf(await plain.signHybrid({ intent: INTENT }))).toEqual([ED, ML]);
   });
 
   test(
-    'with an SLH-DSA key: Ed25519, ML-DSA-44 and SLH-DSA, under both names, and it verifies',
+    'with an SLH-DSA key: Ed25519, ML-DSA-44 and SLH-DSA, and it verifies',
     async () => {
       const { keys, slh, withSlh } = await signers();
       const credential = await withSlh.signPostQuantum({ intent: INTENT });
       expect(suitesOf(credential)).toEqual([ED, ML, SLH]);
-      expect(suitesOf(await withSlh.signHybrid({ intent: INTENT }))).toEqual([ED, ML, SLH]);
 
       const options: VerifyOptions = {
         mldsa44PublicKey: withSlh.publicKeyMLDSA44(),
@@ -888,35 +712,33 @@ describe('signPostQuantum and attachProofSet, the shared names on a Signer', () 
         replayStore: false,
       };
       const good = await verify(credential, keys.publicKeyJwk, options);
-      expect(good.isValid, good.error).toBe(true);
+      expect(good.valid, good.reason).toBe(true);
       // A changed credential does not verify, and neither does another issuer's key.
       const tampered = JSON.parse(JSON.stringify(credential)) as Obj;
       ((tampered.credentialSubject as Obj).intent as Obj).resource = 'reports/payroll';
-      expect((await verify(tampered, keys.publicKeyJwk, options)).isValid).toBe(false);
+      expect((await verify(tampered, keys.publicKeyJwk, options)).valid).toBe(false);
       const other = await generateDidKeyIdentity();
-      expect((await verify(credential, other.publicKeyJwk, options)).isValid).toBe(false);
+      expect((await verify(credential, other.publicKeyJwk, options)).valid).toBe(false);
       // Without the SLH-DSA key the set is not accepted either.
       const noSlh = await verify(credential, keys.publicKeyJwk, { ...options, slhdsa128PublicKey: undefined });
-      expect(noSlh.isValid).toBe(false);
+      expect(noSlh.valid).toBe(false);
     },
     SLOW
   );
 
   test(
-    'the suites option picks them by name, under both names',
+    'the suites option picks them by name',
     async () => {
       const { withSlh } = await signers();
       // Ed25519 with SLH-DSA alone.
       expect(suitesOf(await withSlh.signPostQuantum({ intent: INTENT, postQuantumSuites: [SLH] }))).toEqual([ED, SLH]);
-      expect(suitesOf(await withSlh.signHybrid({ intent: INTENT, postQuantumSuites: [SLH] }))).toEqual([ED, SLH]);
       // Ed25519 with ML-DSA-44 alone, from a signer that also holds an SLH-DSA key.
       expect(suitesOf(await withSlh.signPostQuantum({ intent: INTENT, postQuantumSuites: [ML] }))).toEqual([ED, ML]);
-      expect(suitesOf(await withSlh.signHybrid({ intent: INTENT, postQuantumSuites: [ML] }))).toEqual([ED, ML]);
     },
     SLOW
   );
 
-  test('a bad request is refused the same way under both names', async () => {
+  test('a bad request is refused', async () => {
     const { plain, keys } = await signers();
     const refusal = async (run: () => Promise<unknown>): Promise<string> => {
       try {
@@ -935,77 +757,60 @@ describe('signPostQuantum and attachProofSet, the shared names on a Signer', () 
     for (const options of bad) {
       const made = await refusal(() => plain.signPostQuantum(options as never));
       expect(made).not.toBe('accepted');
-      expect(made).toBe(await refusal(() => plain.signHybrid(options as never)));
     }
     const backend = Signer.fromBackend(keys.did, keys.publicKeyJwk, () => new Uint8Array(64));
     const made = await refusal(() => backend.signPostQuantum({ intent: INTENT }));
     expect(made).not.toBe('accepted');
-    expect(made).toBe(await refusal(() => backend.signHybrid({ intent: INTENT })));
   });
 
-  test('a subclass that changes signHybrid changes signPostQuantum too', async () => {
+  test('a subclass that changes a signing call changes what the signer does', async () => {
     const { keys } = await signers();
     const calls: string[] = [];
     class Counting extends Signer {
-      override async signHybrid(opts: Parameters<Signer['signHybrid']>[0]): Promise<VouchCredential> {
-        calls.push('signHybrid');
-        return super.signHybrid(opts);
+      override async signPostQuantum(opts: Parameters<Signer['signPostQuantum']>[0]): Promise<VouchCredential> {
+        calls.push('signPostQuantum');
+        return super.signPostQuantum(opts);
       }
-      override async attachProofHybrid(
-        credential: Obj,
-        opts?: Parameters<Signer['attachProofHybrid']>[1]
-      ): Promise<Obj> {
-        calls.push('attachProofHybrid');
-        return super.attachProofHybrid(credential, opts);
+      override async attachProofSet(credential: Obj, opts?: Parameters<Signer['attachProofSet']>[1]): Promise<Obj> {
+        calls.push('attachProofSet');
+        return super.attachProofSet(credential, opts);
       }
     }
     const signer = new Counting({ privateKey: keys.privateKeyJwk, did: keys.did });
     await signer.signPostQuantum({ intent: INTENT });
     await signer.attachProofSet({ id: 'urn:x' });
-    expect(calls).toEqual(['signHybrid', 'attachProofHybrid']);
+    expect(calls).toEqual(['signPostQuantum', 'attachProofSet']);
   });
 
   test(
-    'attachProofSet adds the same signatures as attachProofHybrid',
+    'attachProofSet adds the signatures the signer holds keys for',
     async () => {
       const { plain, withSlh, slh, keys } = await signers();
       const document = { '@context': ['https://www.w3.org/ns/credentials/v2'], id: 'urn:uuid:1', issuer: keys.did };
       const created = new Date('2026-12-24T09:00:00Z');
       // Without an SLH-DSA key: Ed25519 and ML-DSA-44.
       expect(suitesOf(await plain.attachProofSet(document, { created }))).toEqual([ED, ML]);
-      expect(suitesOf(await plain.attachProofHybrid(document, { created }))).toEqual([ED, ML]);
       // With one: all three. The suites option can leave SLH-DSA out.
       const made = await withSlh.attachProofSet(document, { created });
-      const old = await withSlh.attachProofHybrid(document, { created });
       expect(suitesOf(made)).toEqual([ED, ML, SLH]);
-      expect(suitesOf(old)).toEqual([ED, ML, SLH]);
       expect(suitesOf(await withSlh.attachProofSet(document, { created, suites: [ML] }))).toEqual([ED, ML]);
-      expect(suitesOf(await withSlh.attachProofHybrid(document, { created, suites: [ML] }))).toEqual([ED, ML]);
-
-      // The same options reach the same place: the proofs name the same keys,
-      // and the Ed25519 proof is the same bytes for the same document and time.
-      const methods = (c: Obj): unknown[] => (c.proof as Obj[]).map((p) => p.verificationMethod);
-      expect(methods(made)).toEqual(methods(old));
-      expect((made.proof as Obj[])[0]).toEqual((old.proof as Obj[])[0]);
 
       // The set verifies with the three keys. It does not once the document
       // changes, or without the SLH-DSA key.
       const ed25519 = crypto.createPublicKey({ key: JSON.parse(keys.publicKeyJwk), format: 'jwk' });
       const setKeys = { mldsa44PublicKey: withSlh.publicKeyMLDSA44(), slhdsa128PublicKey: slh.publicKey };
       expect(verifyProofSet(made, ed25519, setKeys)).toBe(true);
-      expect(verifyProofSet(old, ed25519, setKeys)).toBe(true);
       expect(verifyProofSet({ ...made, id: 'urn:uuid:2' }, ed25519, setKeys)).toBe(false);
       expect(verifyProofSet(made, ed25519, { mldsa44PublicKey: setKeys.mldsa44PublicKey })).toBe(false);
     },
     SLOW
   );
 
-  test('attachProofSet replaces an earlier proof, and a bad choice is refused as before', async () => {
+  test('attachProofSet replaces an earlier proof, and a bad choice is refused', async () => {
     const { plain } = await signers();
     const signed = await plain.attachProof({ id: 'urn:x' });
     expect(suitesOf(await plain.attachProofSet(signed))).toEqual([ED, ML]);
     await expect(plain.attachProofSet({ id: 'urn:x' }, { suites: [] })).rejects.toThrow(/postQuantumSuites names/);
-    await expect(plain.attachProofHybrid({ id: 'urn:x' }, { suites: [] })).rejects.toThrow(/postQuantumSuites names/);
     await expect(plain.attachProofSet({ id: 'urn:x' }, { suites: [SLH] })).rejects.toThrow(/holds no SLH-DSA/);
   });
 });
@@ -1040,67 +845,23 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
     });
   }
 
-  test('postQuantum asks for the same signatures as hybrid', async () => {
-    expect(
-      await pathsFor([
-        { postQuantum: true },
-        { hybrid: true },
-        { postQuantum: false },
-        { hybrid: false },
-        {},
-        undefined,
-      ])
-    ).toEqual(['/sign/hybrid', '/sign/hybrid', '/sign', '/sign', '/sign', '/sign']);
+  test('postQuantum asks for the post-quantum signatures', async () => {
+    expect(await pathsFor([{ postQuantum: true }, { postQuantum: false }, {}, undefined])).toEqual([
+      '/sign/hybrid',
+      '/sign',
+      '/sign',
+      '/sign',
+    ]);
   });
 
-  test('hybrid true beside postQuantum is refused, and nothing is sent', async () => {
-    const text = 'give this once, as postQuantum or hybrid, not both';
-    const sent = await withSidecar(async (url, paths) => {
-      const client = new SidecarClient({ url, token: 'tok' });
-      for (const both of [
-        { postQuantum: true, hybrid: true },
-        { postQuantum: false, hybrid: true },
-        { postQuantum: true, hybrid: 1 as unknown as boolean },
-        { postQuantum: false, hybrid: 'true' as unknown as boolean },
-      ]) {
-        await expect(client.sign({ action: 'read' }, both)).rejects.toThrow(new TypeError(text));
-      }
-      return paths;
-    });
-    expect(sent).toEqual([]);
-  });
-
-  test('hybrid false counts as left out, as in Python', async () => {
+  test('postQuantum null counts as left out, and any value that reads as true asks', async () => {
     expect(
       await pathsFor([
-        { postQuantum: true, hybrid: false },
-        { postQuantum: false, hybrid: false },
-      ])
-    ).toEqual(['/sign/hybrid', '/sign']);
-  });
-
-  test('postQuantum null counts as left out, as None does in Python', async () => {
-    const left = null as unknown as boolean;
-    expect(
-      await pathsFor([
-        { postQuantum: left, hybrid: true },
-        { postQuantum: left, hybrid: false },
-        { postQuantum: left },
-      ])
-    ).toEqual(['/sign/hybrid', '/sign', '/sign']);
-  });
-
-  test('any hybrid value that reads as true asks for the post-quantum signatures', async () => {
-    expect(
-      await pathsFor([
-        { hybrid: 1 as unknown as boolean },
-        { hybrid: 'true' as unknown as boolean },
-        { hybrid: 'yes' as unknown as boolean },
-        { hybrid: 0 as unknown as boolean },
-        { hybrid: '' as unknown as boolean },
+        { postQuantum: null as unknown as boolean },
         { postQuantum: 1 as unknown as boolean },
+        { postQuantum: '' as unknown as boolean },
       ])
-    ).toEqual(['/sign/hybrid', '/sign/hybrid', '/sign/hybrid', '/sign', '/sign', '/sign/hybrid']);
+    ).toEqual(['/sign', '/sign/hybrid', '/sign']);
   });
 
   /** How long a client waits on each call, in milliseconds. */
@@ -1113,21 +874,21 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
     });
   }
 
-  test('timeoutSeconds counts in seconds, timeout in milliseconds', async () => {
+  test('timeoutSeconds counts in seconds', async () => {
     expect(await waitOf({ timeoutSeconds: 2 })).toBe(2000);
-    expect(await waitOf({ timeout: 2000 })).toBe(2000);
     expect(await waitOf({ timeoutSeconds: 0.5 })).toBe(500);
     expect(await waitOf({})).toBe(10000);
-    expect(await waitOf({ timeoutSeconds: undefined, timeout: 1500 })).toBe(1500);
+    expect(await waitOf({ timeoutSeconds: undefined })).toBe(10000);
+    expect(await waitOf({ timeoutSeconds: Infinity })).toBe(Infinity);
   });
 
-  test('both names are refused when the client is made', () => {
-    const text = 'give this once, as timeoutSeconds or timeout, not both';
-    expect(() => new SidecarClient({ token: 'tok', timeoutSeconds: 10, timeout: 10000 })).toThrow(new TypeError(text));
-    expect(() => new SidecarClient({ token: 'tok', timeoutSeconds: 1, timeout: 99 })).toThrow(new TypeError(text));
+  test('a wait that is not a number of 0 or more is refused when the client is made', () => {
+    for (const bad of [-1, NaN, '10']) {
+      expect(() => new SidecarClient({ token: 'tok', timeoutSeconds: bad as never })).toThrow(RangeError);
+    }
   });
 
-  test('a call that outlasts the wait fails the same way under both names', async () => {
+  test('a call that outlasts the wait fails', async () => {
     const held: http.ServerResponse[] = [];
     const server = http.createServer((_request, response) => {
       held.push(response);
@@ -1135,10 +896,8 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
     try {
       const url = `http://127.0.0.1:${(server.address() as net.AddressInfo).port}`;
-      for (const config of [{ timeoutSeconds: 0.02 }, { timeout: 20 }] as SidecarClientConfig[]) {
-        const client = new SidecarClient({ url, token: 'tok', ...config });
-        await expect(client.health()).rejects.toThrow(/did not answer within 0\.02 seconds/);
-      }
+      const client = new SidecarClient({ url, token: 'tok', timeoutSeconds: 0.02 });
+      await expect(client.health()).rejects.toThrow(/did not answer within 0\.02 seconds/);
     } finally {
       for (const response of held) response.destroy();
       server.closeAllConnections();
@@ -1147,12 +906,12 @@ describe('postQuantum and timeoutSeconds on the sidecar client', () => {
   });
 });
 
-describe('parentCredential on the tool helpers, the shared name of parent', () => {
+describe('parentCredential on the tool helpers', () => {
   type Tool = { execute: (input: unknown, options: unknown) => Promise<unknown> };
 
   async function people() {
-    const root = await Agent.create(undefined, { persist: false });
-    const agent = await Agent.create(undefined, { persist: false });
+    const root = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const grant = await root.delegate({
       action: 'readDay',
       target: 'calendar',
@@ -1176,72 +935,46 @@ describe('parentCredential on the tool helpers, the shared name of parent', () =
     ['signAiSdkTools', signAiSdkTools],
     ['signMastraTools', signMastraTools],
   ] as const) {
-    test(`${label}: both names sign under the grant and refuse a call outside it`, async () => {
+    test(`${label}: signs under the grant and refuses a call outside it`, async () => {
       const { root, agent, grant } = await people();
-      const outcomes: Obj[] = [];
-      for (const named of [{ parentCredential: grant }, { parent: grant }] as Array<Partial<AiSdkSignOptions>>) {
-        const ran: string[] = [];
-        const signed: Obj[] = [];
-        const tools = signTools(
-          { readDay: readDay(ran) },
-          {
-            signer: agent,
-            resource: 'calendar:{user}/{day}',
-            onSigned: (c) => signed.push(c as unknown as Obj),
-            ...named,
-          }
-        ) as unknown as { readDay: Tool };
-        const inside = await tools.readDay.execute({ user: 'alice', day: 'mon' }, {});
-        const outside = await tools.readDay.execute({ user: 'bob', day: 'mon' }, {});
-        expect(inside).toBe('free on mon');
-        expect(String(outside)).toContain('Refused by Vouch Protocol, so the tool did not run');
-        expect(ran).toEqual(['alice/mon']);
-        // The one credential is signed under the grant: its chain starts at the root.
-        expect(signed).toHaveLength(1);
-        const chain = (signed[0].credentialSubject as Obj).delegationChain as Obj[];
-        expect(chain.map((link) => link.issuer)).toEqual([root.did]);
-        const checked = await verify(signed[0], agent.publicKeyJwk, { trustedRoot: root.did, replayStore: false });
-        expect(checked.isValid, checked.error).toBe(true);
-        outcomes.push({ inside, outside: String(outside).replace(/urn:uuid:[0-9a-f-]+/g, 'urn:uuid:x') });
-      }
-      expect(outcomes[0]).toEqual(outcomes[1]);
-    });
-
-    test(`${label}: both names are refused, before any tool is signed`, async () => {
-      const { agent, grant } = await people();
       const ran: string[] = [];
-      expect(() =>
-        signTools({ readDay: readDay(ran) }, { signer: agent, parentCredential: grant, parent: grant })
-      ).toThrow(new TypeError('give this once, as parentCredential or parent, not both'));
-      expect(ran).toEqual([]);
+      const signed: Obj[] = [];
+      const tools = signTools(
+        { readDay: readDay(ran) },
+        {
+          signer: agent,
+          resource: 'calendar:{user}/{day}',
+          onSigned: (c) => signed.push(c as unknown as Obj),
+          parentCredential: grant,
+        }
+      ) as unknown as { readDay: Tool };
+      const inside = await tools.readDay.execute({ user: 'alice', day: 'mon' }, {});
+      const outside = await tools.readDay.execute({ user: 'bob', day: 'mon' }, {});
+      expect(inside).toBe('free on mon');
+      expect(String(outside)).toContain('Refused by Vouch Protocol, so the tool did not run');
+      expect(ran).toEqual(['alice/mon']);
+      // The one credential is signed under the grant: its chain starts at the root.
+      expect(signed).toHaveLength(1);
+      const chain = (signed[0].credentialSubject as Obj).delegationChain as Obj[];
+      expect(chain.map((link) => link.issuer)).toEqual([root.did]);
+      const checked = await verify(signed[0], agent.publicKeyJwk, { trustedRoot: root.did, replayStore: false });
+      expect(checked.valid, checked.reason).toBe(true);
     });
   }
 
-  test('both names given after the tools were signed: the tool does not run', async () => {
-    const { agent, grant } = await people();
-    const ran: string[] = [];
-    const options: AiSdkSignOptions = { signer: agent, parentCredential: grant, resource: 'calendar:{user}/{day}' };
-    const tools = signAiSdkTools({ readDay: readDay(ran) }, options) as unknown as { readDay: Tool };
-    options.parent = grant;
-    const out = await tools.readDay.execute({ user: 'alice', day: 'mon' }, {});
-    expect(String(out)).toContain('give this once, as parentCredential or parent, not both');
-    expect(ran).toEqual([]);
-  });
 });
 
-describe('valid and reason, the shared names of the answer of verify', () => {
+describe('valid and reason on the answer of verify', () => {
   test('an accepted credential: valid is true and there is no reason', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     const result: VerifyOutcome = await verify(credential, agent.publicKeyJwk, { replayStore: false });
-    expect(result.isValid).toBe(true);
     expect(result.valid).toBe(true);
     expect(result.reason).toBeUndefined();
-    expect(result.error).toBeUndefined();
   });
 
-  test('a refused credential: valid is false and reason is the error', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+  test('a refused credential: valid is false and reason says why', async () => {
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     const other = await generateDidKeyIdentity();
     const results = [
@@ -1251,15 +984,13 @@ describe('valid and reason, the shared names of the answer of verify', () => {
       Verifier.checkStructureOnly({}),
     ];
     for (const result of results) {
-      expect(result.isValid).toBe(false);
       expect(result.valid).toBe(false);
-      expect(typeof result.error).toBe('string');
-      expect(result.reason).toBe(result.error);
+      expect(typeof result.reason).toBe('string');
     }
   });
 
-  test('a credential shown twice: the second answer has both names too', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+  test('a credential shown twice is refused the second time', async () => {
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     expect((await verify(credential, agent.publicKeyJwk)).valid).toBe(true);
     const again = await verify(credential, agent.publicKeyJwk);
@@ -1269,68 +1000,32 @@ describe('valid and reason, the shared names of the answer of verify', () => {
   });
 
   test('the structure-only check has them too', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     const good = Verifier.checkStructureOnly(credential);
     expect(good.valid).toBe(true);
     expect(good.reason).toBeUndefined();
   });
 
-  test('they are not listed, so a printed or copied result is as it was', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
+  test('a printed or copied result keeps valid and reason', async () => {
+    const agent = await AgentIdentity.create(undefined, { persist: false });
     const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
     const other = await generateDidKeyIdentity();
     const good = await verify(credential, agent.publicKeyJwk, { replayStore: false });
     const bad = await verify(credential, other.publicKeyJwk, { replayStore: false });
-    expect(Object.keys(good).sort()).toEqual(['isValid', 'issuerKey', 'passport']);
-    expect(Object.keys(bad)).not.toContain('valid');
-    expect(Object.keys(bad)).not.toContain('reason');
+    expect(Object.keys(good).sort()).toEqual(['issuerKey', 'passport', 'valid']);
     for (const result of [good, bad]) {
-      const printed = JSON.parse(JSON.stringify(result)) as Obj;
-      expect('valid' in printed).toBe(false);
-      expect('reason' in printed).toBe(false);
-      expect(printed.isValid).toBe(result.isValid);
+      for (const copy of [{ ...result }, JSON.parse(JSON.stringify(result)) as VerifyOutcome, structuredClone(result)]) {
+        expect(copy.valid).toBe(result.valid);
+        expect(copy.reason).toBe(result.reason);
+      }
     }
-    // An equality check written before the shared names still holds.
-    expect(bad).toEqual({ isValid: false, passport: null, error: bad.error, help: bad.help });
-  });
-
-  test('a copied result keeps isValid only, so only valid === true accepts', async () => {
-    const agent = await Agent.create(undefined, { persist: false });
-    const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
-    const other = await generateDidKeyIdentity();
-    const bad = await verify(credential, other.publicKeyJwk, { replayStore: false });
-    const good = await verify(credential, agent.publicKeyJwk, { replayStore: false });
-    for (const copy of [{ ...bad }, JSON.parse(JSON.stringify(bad)) as CredentialVerificationResult, structuredClone(bad)]) {
-      expect(copy.isValid).toBe(false);
-      expect(copy.valid).toBeUndefined();
-      expect(copy.valid === true).toBe(false);
-    }
-    const copied = { ...good };
-    expect(copied.isValid).toBe(true);
-    expect(copied.valid).toBeUndefined();
-    expect(good.valid === true).toBe(true);
-  });
-
-  test('the two names of a field never differ', async () => {
-    const other = await generateDidKeyIdentity();
-    const agent = await Agent.create(undefined, { persist: false });
-    const credential = await agent.sign({ action: 'read', target: 't', resource: 'r' });
-    const result = await verify(credential, other.publicKeyJwk, { replayStore: false });
-    // Code that edits a result it was handed keeps both names in step.
-    result.error = 'changed';
-    expect(result.reason).toBe('changed');
-    result.reason = 'changed again';
-    expect(result.error).toBe('changed again');
-    result.valid = true;
-    expect(result.isValid).toBe(true);
-    result.isValid = false;
-    expect(result.valid).toBe(false);
+    expect(bad).toEqual({ valid: false, passport: null, reason: bad.reason, help: bad.help });
   });
 });
 
-describe('the types take the shared names', () => {
-  test('each shared name fits its type, and a wrong value does not', () => {
+describe('the types of these names', () => {
+  test('each name fits its type, and a wrong value does not', () => {
     // Compile-time: the type check of this file (tsconfig.tests.json) fails
     // if a line below stops fitting, or if a line marked as an error compiles.
     const key = 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK';
@@ -1338,39 +1033,30 @@ describe('the types take the shared names', () => {
       { trustedRoot: 'did:web:a.example' },
       { trustedRoot: ['a.example', 'did:web:b.example'] },
       { trustedRoot: { 'did:web:a.example': key } },
-      { trustedRoots: ['did:web:a.example'] },
     ];
     const verifierConfigs: VerifierConfig[] = [
       { trustedRoot: 'did:web:a.example' },
       { trustedRoot: ['did:web:a.example'] },
       { trustedRoot: { 'did:web:a.example': { kty: 'OKP', crv: 'Ed25519', x: 'x' } } },
-      { trustedRoots: { 'did:web:a.example': '{}' } },
     ];
     const fleetOptions: VerifyDelegatedChainOptions[] = [
       { trustedRoot: 'did:web:a.example' },
       { trustedRoot: ['did:web:a.example'] },
       { trustedRoot: { 'did:web:a.example': key } },
-      { trustedRoots: { 'did:web:a.example': key } },
     ];
     const identityOptions: VerifyIdentityChainOptions[] = [
       { trustedRoot: 'did:web:a.example', pinnedKeys: { 'did:web:a.example': key } },
-      { trustedRoot: 'did:web:a.example', trustedRoots: { 'did:web:a.example': key } },
     ];
-    const sidecarOptions: SidecarSignOptions[] = [{ postQuantum: true }, { hybrid: true }];
-    const clientConfigs: SidecarClientConfig[] = [{ timeoutSeconds: 10 }, { timeout: 10000 }];
-    const toolOptions: Array<Pick<AiSdkSignOptions, 'parentCredential' | 'parent'>> = [
-      { parentCredential: {} },
-      { parent: {} },
-    ];
-    // A result built by hand still fits: the shared names are optional.
-    const outcome: VerifyOutcome = { isValid: true, passport: null };
-    const result: CredentialVerificationResult = outcome;
+    const sidecarOptions: SidecarSignOptions[] = [{ postQuantum: true }];
+    const clientConfigs: SidecarClientConfig[] = [{ timeoutSeconds: 10 }];
+    const toolOptions: Array<Pick<AiSdkSignOptions, 'parentCredential'>> = [{ parentCredential: {} }];
+    const result: VerifyOutcome = { valid: true, passport: null };
     const version: string = VERSION;
 
     // @ts-expect-error a trusted root is a DID, a list of DIDs or a map
     const wrongRoot: VerifyOptions = { trustedRoot: 5 };
-    // @ts-expect-error the earlier name on a Verifier takes the map alone
-    const wrongConfig: VerifierConfig = { trustedRoots: ['did:web:a.example'] };
+    // @ts-expect-error a trusted root is text, a list of text or a map
+    const wrongConfig: VerifierConfig = { trustedRoot: 5 };
     // @ts-expect-error the keys you hold are a map
     const wrongKeys: VerifyIdentityChainOptions = { trustedRoot: 'did:web:a.example', pinnedKeys: ['a'] };
     // @ts-expect-error the switch is true or false
@@ -1378,12 +1064,12 @@ describe('the types take the shared names', () => {
     // @ts-expect-error the wait is a number of seconds
     const wrongWait: SidecarClientConfig = { timeoutSeconds: '10' };
 
-    expect(verifyOptions).toHaveLength(4);
-    expect(verifierConfigs).toHaveLength(4);
-    expect(fleetOptions).toHaveLength(4);
-    expect(identityOptions).toHaveLength(2);
-    expect([sidecarOptions, clientConfigs, toolOptions].map((list) => list.length)).toEqual([2, 2, 2]);
-    expect(result).toBe(outcome);
+    expect(verifyOptions).toHaveLength(3);
+    expect(verifierConfigs).toHaveLength(3);
+    expect(fleetOptions).toHaveLength(3);
+    expect(identityOptions).toHaveLength(1);
+    expect([sidecarOptions, clientConfigs, toolOptions].map((list) => list.length)).toEqual([1, 1, 1]);
+    expect(result.valid).toBe(true);
     expect(typeof version).toBe('string');
     expect([wrongRoot, wrongConfig, wrongKeys, wrongSwitch, wrongWait]).toHaveLength(5);
   });
@@ -1426,12 +1112,8 @@ describe('look-alike names stay apart', () => {
     expect('verifyDual' in sdk).toBe(false);
   });
 
-  test('the earlier names are all still there', () => {
-    expect(typeof Signer.prototype.signHybrid).toBe('function');
-    expect(typeof Signer.prototype.attachProofHybrid).toBe('function');
+  test('calls that do different things keep their own names', () => {
     expect(typeof Signer.prototype.attachProof).toBe('function');
-    expect(typeof sdk.buildAgentIdentity).toBe('function');
-    expect(Signer.prototype.signPostQuantum).not.toBe(Signer.prototype.signHybrid);
     // The status check of a credential and the robotics check keep their own names.
     expect(sdk.verifyCredentialStatus).not.toBe(sdk.checkCredentialStatus);
     // Keys alone, and keys with a did:key.

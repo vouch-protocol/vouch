@@ -26,7 +26,7 @@ class HeartbeatTest {
 
     private static final String ELSEWHERE = "did:web:vitals.example.com";
 
-    private final List<VouchAgent> made = new ArrayList<>();
+    private final List<AgentIdentity> made = new ArrayList<>();
 
     private AgentIdentity agent() {
         AgentIdentity agent = AgentIdentity.create(null);
@@ -36,7 +36,7 @@ class HeartbeatTest {
 
     @AfterEach
     void stop() {
-        made.forEach(VouchAgent::stopHeartbeats);
+        made.forEach(AgentIdentity::stopHeartbeats);
     }
 
     private static HeartbeatRefused refused(Vitals vitals, String heartbeat) {
@@ -51,7 +51,7 @@ class HeartbeatTest {
     }
 
     private static String message(Runnable run) {
-        return assertThrows(VouchAgent.VouchAgentException.class, run::run).getMessage();
+        return assertThrows(AgentIdentity.AgentIdentityException.class, run::run).getMessage();
     }
 
     @Test
@@ -187,7 +187,7 @@ class HeartbeatTest {
             return Base64.getDecoder().decode(
                     Heartbeats.ed25519Sign(keys.seedB64(), Base64.getEncoder().encodeToString(input)));
         };
-        VouchAgent a = VouchAgent.fromBackend(keys.did(), Heartbeats.multikey(keys), sign);
+        AgentIdentity a = AgentIdentity.fromBackend(keys.did(), Heartbeats.multikey(keys), sign);
         made.add(a);
         Vitals vitals = new Vitals(agent());
         HeartbeatSession session = new HeartbeatSession(a, vitals.did());
