@@ -20,6 +20,18 @@ from _attack_world import LOOKUP_LIMIT, World, check, sign_call  # noqa: E402
 HELPERS = 100
 
 
+#: Seconds a guard waits for the counter. A hundred calls at once, with the
+#: guards and the counter in one test process on a busy test machine, can take
+#: longer than the 2 seconds a guard waits by default. A guard that gets no
+#: answer refuses the call (tests/swarm/attacks/test_offline.py); here the
+#: question is the shared limit, so the guards wait as long as the burst takes.
+BURST_WAIT = 20
+
+
+def _guards(w, n=4):
+    return [w.guard(store=w.job_store(timeout=BURST_WAIT)) for _ in range(n)]
+
+
 def _fire(w, guards, calls):
     """Every planned call at once: (agent, chain, action, arguments)."""
     signed = [(sign_call(a, c, w.card, action, args), action, args) for a, c, action, args in calls]
@@ -36,7 +48,7 @@ def _fire(w, guards, calls):
 
 def test_a_hundred_helpers_looking_up_a_hundred_customers_get_twenty():
     with World() as w:
-        guards = [w.guard() for _ in range(4)]
+        guards = _guards(w)
         helpers = [w.helper() for _ in range(HELPERS)]
         calls = [(h, c, "crm_lookup", {"customer_id": f"C{n}"}) for n, (h, c) in enumerate(helpers)]
         decisions = _fire(w, guards, calls)
@@ -49,7 +61,7 @@ def test_a_hundred_helpers_looking_up_a_hundred_customers_get_twenty():
 
 def test_a_hundred_helpers_sending_an_email_get_one():
     with World() as w:
-        guards = [w.guard() for _ in range(4)]
+        guards = _guards(w)
         helpers = [w.helper(actions=("send_email",)) for _ in range(HELPERS)]
         calls = [(h, c, "send_email", {"to": "asha@acme.com"}) for h, c in helpers]
         decisions = _fire(w, guards, calls)
@@ -59,7 +71,7 @@ def test_a_hundred_helpers_sending_an_email_get_one():
 
 def test_a_hundred_showings_of_one_signed_call_count_once():
     with World() as w:
-        guards = [w.guard() for _ in range(4)]
+        guards = _guards(w)
         arguments = {"customer_id": "C1"}
         credential = sign_call(w.lead, [w.card], w.card, "crm_lookup", arguments)
         start = threading.Barrier(HELPERS)
@@ -80,7 +92,7 @@ def test_helpers_made_by_helpers_share_the_same_limit():
     from _attack_world import identity
 
     with World() as w:
-        guards = [w.guard() for _ in range(4)]
+        guards = _guards(w)
         calls = []
         for n in range(20):
             helper, chain = w.helper()

@@ -31,7 +31,7 @@ import logging
 import threading
 import time
 from collections import OrderedDict
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch.job._rules import now_text, rule
@@ -60,9 +60,15 @@ MAX_FAMILY_NOTED = 100_000
 PAUSE_AFTER = 3
 #: The most agents and calls whose tries are kept in memory at once.
 MAX_TRIES_KEPT = 10_000
-#: Seconds after an agent is told a line is full during which its calls on
-#: that line are still taken as sent before it heard: in flight, not tries.
+#: Seconds after an agent is told a line is full during which the calls it
+#: signs on that line are still taken as sent before it heard: in flight, not
+#: tries. A call is judged by when it was signed, so a call signed in time is
+#: never a try, however long it takes to arrive.
 TOLD_GRACE = 5
+#: How far back the counter believes the time a call says it was signed.
+#: A call that says it was signed longer ago than this is taken as signed
+#: this long ago, so backdating buys an agent at most this many seconds.
+SIGNED_TRUST = 60
 #: The most notes one requests read gives the owner (the core's limit).
 MAX_NOTES = 200
 
@@ -861,15 +867,20 @@ class VitalsCounter:
         if taken is None:
             code = words.get("code") or "refused"
             return 422, {"ok": False, "reasons": [code], "decision": words}
-        self._full_try(words, self._store.checked())
+        self._full_try(words, self._store.checked(), credential)
         return self._signed("count", body, taken, words)
 
     # -- tries and pauses --------------------------------------------------
 
-    def _full_try(self, words: Mapping[str, Any], checked: Optional[Mapping[str, Any]]) -> None:
+    def _full_try(
+        self,
+        words: Mapping[str, Any],
+        checked: Optional[Mapping[str, Any]],
+        credential: Any = None,
+    ) -> None:
         """Note a call on a full line. The first time an agent is told a line
-        of its card is full is an honest mistake; each signed call on that
-        line after that, with any arguments, is a try (``job.isTry``). The
+        of its card is full is an honest mistake; each call on that line it
+        signed after that, with any arguments, is a try (``job.isTry``). The
         mark is per agent and card line, kept in the signed pause log."""
         if checked is None or words.get("code") != "job_full" or self._pause_after is None:
             return
@@ -879,10 +890,14 @@ class VitalsCounter:
             return
         now = self._clock()
         first = self.pauses.told(card, caller, line, now_text(now))
-        # Calls the agent sent before it heard the line is full are honest:
-        # only one that reaches the counter TOLD_GRACE seconds after it was
-        # told counts, by the counter's own clock, whatever the call says.
-        told = first is not None and (now - _moment_of(first)).total_seconds() > TOLD_GRACE
+        # Calls the agent signed before it heard the line is full are honest,
+        # however late they arrive: only one signed TOLD_GRACE seconds after
+        # it was told counts. The signed time is believed back to
+        # SIGNED_TRUST seconds before now, and never past now.
+        told = (
+            first is not None
+            and (_signed_at(credential, now) - _moment_of(first)).total_seconds() > TOLD_GRACE
+        )
         if not rule("job.isTry", code="job_full", told=told)["try"]:
             return
         self.note_tries(
@@ -996,6 +1011,22 @@ class VitalsCounter:
 
 def _moment_of(text: str) -> datetime:
     return datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
+def _signed_at(credential: Any, now: datetime) -> datetime:
+    """When the call says it was signed (its ``validFrom``, which the check
+    already found signed and in force), kept within SIGNED_TRUST seconds
+    before ``now`` and never after it. ``now`` when it says nothing usable."""
+    said = credential.get("validFrom") if isinstance(credential, Mapping) else None
+    if not isinstance(said, str):
+        return now
+    try:
+        moment = datetime.fromisoformat(said.replace("Z", "+00:00"))
+    except ValueError:
+        return now
+    if moment.tzinfo is None:
+        return now
+    return max(now - timedelta(seconds=SIGNED_TRUST), min(moment, now))
 
 
 def _full_line(words: Mapping[str, Any], checked: Mapping[str, Any]) -> Optional[str]:

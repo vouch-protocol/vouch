@@ -56,9 +56,9 @@ TALLY_MEMBERS = 5
 #: Tries in all under one card at which the owner is told, each step once.
 #: Past the last step, the owner is told again at each further multiple of it.
 TALLY_STEPS = (10, 25, 50, 100)
-#: How many times ``pause_after`` tries in all, across the whole job and not
-#: yet the reason of a pause, pause the lead: so a lead that makes a fresh
-#: helper for each try is paused too.
+#: How many times ``pause_after`` tries outside the card in all, across the
+#: whole job and not yet the reason of a pause, pause the lead: so a lead
+#: that makes a fresh helper for each try is paused too.
 LEAD_TIMES = TALLY_MEMBERS
 #: Seconds after a rule's pause in which more tries by the paused agent do
 #: not pause the family: calls the agent made before it was paused may still
@@ -68,6 +68,15 @@ PAUSED_GRACE = 5
 RESUME_COMMAND = (
     "vouch job resume {did} {pause} --vitals <this vitals URL> --card <the job's card file>"
 )
+
+
+def _counts_for_lead(entry: Mapping[str, Any]) -> bool:
+    """Whether a try counts toward its lead's pause: a call outside the card
+    that a guard or the counter saw. A call on a full line does not: a fresh
+    helper is told once for free anyway, so counting those against the lead
+    would catch no one who makes a helper per try, and would pause the lead
+    of a busy honest family whose many helpers each hit a full line."""
+    return entry.get("by") != "self" and entry.get("code") != "job_full"
 
 
 def _now() -> str:
@@ -177,7 +186,7 @@ class JobPauses:
             self._counted.add(key)
             for one in {did, branch}:
                 self._tries.setdefault((card, one), {})[key] = dict(entry)
-            if entry["by"] != "self":
+            if _counts_for_lead(entry):
                 self._lead_tries.setdefault((card, lead), {})[key] = dict(entry)
             return
         if set(entry) == {"told", "did", "card", "at"}:
@@ -465,7 +474,7 @@ class JobPauses:
             for entry in new:
                 for one in {did, entry["branch"]}:
                     self._tries.setdefault((card, one), {})[entry["try"]] = entry
-                if entry["by"] != "self":
+                if _counts_for_lead(entry):
                     self._lead_tries.setdefault((card, lead), {})[entry["try"]] = entry
             self._tally(card)
             due = [

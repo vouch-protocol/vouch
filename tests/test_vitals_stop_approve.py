@@ -53,6 +53,9 @@ def test_a_stop_during_load_refuses_the_next_call_at_every_guard():
         stopped_at: List[float] = []
         results: List[Tuple[int, float, Any]] = []
         lock = threading.Lock()
+        # The stop goes out once calls are going through, however slow the
+        # machine is to start them.
+        going = threading.Event()
 
         def one(n: int) -> None:
             guard = guards[n % 3]
@@ -62,8 +65,11 @@ def test_a_stop_during_load_refuses_the_next_call_at_every_guard():
             decision = check(guard, credential, action, **args)
             with lock:
                 results.append((n % 3, started, decision))
+            if decision.allowed:
+                going.set()
 
         def stopper() -> None:
+            assert going.wait(60), "no call went through before the stop"
             time.sleep(0.3)
             owner_store(job, url).stop(sign_stop(job.owner, job.card), job.card)
             stopped_at.append(time.monotonic())

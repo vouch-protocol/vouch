@@ -11,7 +11,8 @@ nothing.
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+import time
+from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional
 
 import pytest
@@ -446,6 +447,92 @@ def test_tries_from_many_helpers_pause_none_of_them_below_the_threshold():
         # Each told once and one try: nobody is paused.
         assert not job.counter.pauses.active()
         assert all(run(guard, job, h).allowed for h in helpers)
+
+
+def test_a_busy_honest_family_on_a_full_line_never_pauses_its_lead():
+    """Twenty helpers each told the line is full and each trying once more:
+    twenty tries in all, more than the lead's limit, and nobody is paused.
+    Only tries outside the card count against the lead."""
+    job = Job()
+    lead = Member(job.lead, [job.card])
+    helpers = [lead.helper() for _ in range(20)]
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, lead, "send_email", to="asha@acme.com").allowed
+        for h in helpers:
+            for _ in range(2):
+                assert run(guard, job, h, "send_email", to="asha@acme.com").code == "job_full"
+        assert not job.counter.pauses.active()
+        assert run(guard, job, lead).allowed
+        assert all(run(guard, job, h).allowed for h in helpers)
+
+
+def test_a_slow_burst_signed_before_the_agent_heard_is_never_tries_grace(monkeypatch):
+    """A burst of calls signed at once, before any answer came back, that
+    reaches the counter long after the agent was told the line is full: none
+    of it is a try, however late it lands."""
+    job = Job()
+    lead = Member(job.lead, [job.card])
+    shift = [timedelta(0)]
+    real = job.counter._clock
+    monkeypatch.setattr(job.counter, "_clock", lambda: real() + shift[0])
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        monkeypatch.setattr(guard, "_clock", lambda: real() + shift[0])
+        burst = [lead.sign(job, "send_email", to="asha@acme.com") for _ in range(8)]
+        assert check(guard, burst[0], "send_email", to="asha@acme.com").allowed
+        assert check(guard, burst[1], "send_email", to="asha@acme.com").code == "job_full"
+        # The rest lands 50 seconds later, by the counter's and the guard's clocks.
+        shift[0] = timedelta(seconds=50)
+        for credential in burst[2:]:
+            assert check(guard, credential, "send_email", to="asha@acme.com").code == "job_full"
+        assert not job.counter.pauses.active()
+        assert run(guard, job, lead).allowed
+
+
+def test_calls_signed_after_the_agent_heard_are_tries_grace(monkeypatch):
+    """A call signed after the grace that follows "full" is a try, so the
+    third pauses the agent: being slow to arrive excuses only what was signed
+    in time."""
+    monkeypatch.setattr("vouch.servers.vitals.count.TOLD_GRACE", 1)
+    job = Job()
+    lead = Member(job.lead, [job.card])
+    with serving(job.app) as url:
+        guard = job.guard(url)
+        assert run(guard, job, lead, "send_email", to="asha@acme.com").allowed
+        assert run(guard, job, lead, "send_email", to="asha@acme.com").code == "job_full"
+        # Signed times are whole seconds: wait until a new call is signed
+        # more than a second after the agent was told.
+        time.sleep(2.2)
+        for _ in range(2):
+            assert run(guard, job, lead, "send_email", to="asha@acme.com").code == "job_full"
+        assert not job.counter.pauses.active()
+        assert run(guard, job, lead, "send_email", to="asha@acme.com").code == "job_full"
+        assert refused_paused(run(guard, job, lead))
+        (held,) = job.counter.pauses.active()
+        assert held["did"] == job.lead.did and len(held["why"]["tries"]) == 3
+
+
+def test_a_signed_time_is_believed_only_so_far():
+    from vouch.servers.vitals.count import SIGNED_TRUST, _signed_at
+
+    now = datetime(2026, 12, 30, 12, 0, 0, tzinfo=timezone.utc)
+    at = _signed_at({"validFrom": "2026-12-30T11:59:50Z"}, now)
+    assert at == now - timedelta(seconds=10)
+    # Backdated: believed back to SIGNED_TRUST seconds only.
+    assert _signed_at({"validFrom": "2026-12-30T10:00:00Z"}, now) == now - timedelta(
+        seconds=SIGNED_TRUST
+    )
+    # Never after now, and nothing usable is now.
+    assert _signed_at({"validFrom": "2026-12-30T12:05:00Z"}, now) == now
+    for said in (
+        {},
+        {"validFrom": 7},
+        {"validFrom": "soon"},
+        {"validFrom": "2026-12-30T11:59"},
+        None,
+    ):
+        assert _signed_at(said, now) == now
 
 
 # ---------------------------------------------------------------------------

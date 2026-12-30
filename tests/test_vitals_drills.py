@@ -38,7 +38,6 @@ from vouch.guard import Call, Guard  # noqa: E402
 from vouch.heartbeat.session import HeartbeatSession  # noqa: E402
 from vouch.heartbeat.vitals import HeartbeatVitals  # noqa: E402
 from vouch.job import MemoryJobStore, sign_stop  # noqa: E402
-from vouch.servers.vitals import count as vitals_count  # noqa: E402
 from vouch.servers.vitals.count import VitalsCounter  # noqa: E402
 from vouch.servers.vitals.server import create_vitals_app  # noqa: E402
 
@@ -82,18 +81,21 @@ def _lookup(job: Job, guard: Guard, n: int) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def test_three_servers_share_one_limit_and_one_use_of_each_call(monkeypatch):
-    # The 100 lookups are one burst sent before the agent hears the line is
-    # full. On a busy machine the burst can take longer than the counter's
-    # grace, and the late ones would then count as tries and pause the agent.
-    # This drill checks the shared count, so the grace covers the burst.
-    monkeypatch.setattr(vitals_count, "TOLD_GRACE", 600)
+def test_three_servers_share_one_limit_and_one_use_of_each_call():
+    # The 100 lookups are one burst, all signed before the agent hears the
+    # line is full. However long the burst takes to land, none of it is a try.
     job = Job()
     port = free_port()
     with serving_on(job.app, port) as url:
         guards = _guards(job, url)
+        burst = [job.sign("crm_lookup", customer_id=f"C{n}") for n in range(100)]
+
+        def land(n: int) -> Any:
+            return check(guards[n % GUARDS], burst[n], "crm_lookup", customer_id=f"C{n}")
+
         with ThreadPoolExecutor(max_workers=12) as pool:
-            decisions = list(pool.map(lambda n: _lookup(job, guards[n % GUARDS], n), range(100)))
+            decisions = list(pool.map(land, range(100)))
+        assert not job.counter.pauses.active()
         allowed = [d for d in decisions if d.allowed]
         assert len(allowed) == LIMIT
         assert counted(job) == LIMIT
@@ -157,8 +159,14 @@ def test_the_counter_down_and_back_never_lets_the_limit_be_passed():
     assert counted(job) == 12
     # Back on the same address, with the same store: the limit holds.
     with serving_on(job.app, port):
+        # One burst, all signed before any of it is answered.
+        burst = {m: job.sign("crm_lookup", customer_id=f"C{m}") for m in range(n, n + 40)}
+
+        def land(m: int) -> Any:
+            return check(guards[m % GUARDS], burst[m], "crm_lookup", customer_id=f"C{m}")
+
         with ThreadPoolExecutor(max_workers=9) as pool:
-            later = list(pool.map(lambda m: _lookup(job, guards[m % GUARDS], m), range(n, n + 40)))
+            later = list(pool.map(land, range(n, n + 40)))
         assert sum(d.allowed for d in later) == LIMIT - 12
         assert {d.code for d in later if not d.allowed} == {"job_full"}
         assert check(guards[0], job.sign("run_tests"), "run_tests").allowed
