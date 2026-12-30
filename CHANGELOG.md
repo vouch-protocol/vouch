@@ -19,7 +19,7 @@ Also new in 5.0.0:
 - **Clearer answers.** When a guard says no, it now says which check failed and what to do next.
 - **One name for each thing,** in every language. The older second names are gone.
 
-The new numbers: Python `vouch-protocol` 5.0.0, the TypeScript SDK `@vouch-protocol-official/sdk` 6.0.0 (npm already has an old 5.0.0), `@vouch-protocol-official/mcp-guard` 5.0.0, `@vouch-protocol-official/core-wasm` 5.0.0, the Rust crate `vouch-core` 5.0.0, .NET, Java and Swift 5.0.0, and the MCP signer `vouch-mcp-signer` 5.0.0.
+The new numbers: Python `vouch-protocol` 5.0.0, the TypeScript SDK `@vouch-protocol-official/sdk` 6.0.0 (npm already has an old 5.0.0), `@vouch-protocol-official/mcp-guard` 5.0.0, `@vouch-protocol-official/core-wasm` 5.0.0, the Rust crate `vouch-core` 5.0.0, .NET, Java and Swift 5.0.0, the MCP signer `vouch-mcp-signer` 5.0.0, and the Go sidecar 1.0.0.
 
 ### Upgrading from 4.x
 
@@ -32,7 +32,7 @@ Most people need only the first three steps.
 3. **Pin both keys of each signer you trust.** A signer prints its ML-DSA key with `vouch whoami --mldsa-key`. Put both keys in your policy file: `"trust": {"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}}`.
 4. **Host your DID document again,** if you have a `did:web` identity: `vouch did-document --out did.json`. The new file lists the ML-DSA key.
 5. **Run `vouch bind` again,** if your agent sends a SPIFFE workspace binding.
-6. **Rename the old names in your code.** Find them with `grep -rnwE "Agent|VouchAgent|trusted_roots|mldsa44\w*" .` and use `AgentIdentity`, `trusted_root` and `mldsa...` instead. The full list is below.
+6. **Rename the old names in your code.** Find the most common ones with `grep -rnE "\bAgent\b|VouchAgent|trusted_?[Rr]oots|[Mm][Ll][Dd][Ss][Aa]44" .` and use `AgentIdentity`, `trusted_root` and `mldsa...` instead. It also shows the names of signature types, such as `mldsa44-jcs-2024`, which stay as they are. The list below has every old name, so check it for the rest.
 7. **Need more time?** You can stay on Ed25519 alone for now. Sign with `post_quantum=False` (TypeScript `postQuantum: false`). Check with `"credential": {"requirePostQuantum": false}` in your policy file. For the sidecars, write `"signing": {"hybrid": false}`.
 
 ### Every change, in detail

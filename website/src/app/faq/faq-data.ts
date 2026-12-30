@@ -1949,7 +1949,7 @@ Choosing the lawful ground, the notice, encrypting the data itself, erasure, chi
 - **The middle number** (4.**3** to 4.**4**) means something new arrived: a new flag, a new check, or a change in what signatures look like. It can also tighten a security check on purpose, so a record made the old, weaker way is refused. The release notes list every such change under "Security-relevant behaviour", and every call that needs a new setting under "Changed". Read them before you upgrade.
 - **The first number** (**4** to **5**) means the everyday parts changed shape: how you sign, verify or name keys. Plan the upgrade.
 
-Each package has its own number. The Python package, the TypeScript SDK and the Go sidecar move together on the middle number. So a 4.4 release can ship as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+Each package has its own number, and only a package that changed gets a new one. So 5.0.0 shipped as Python 5.0.0, TypeScript SDK 6.0.0 and Go sidecar 1.0.0, and 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
 An example: 4.4 adds new commands, such as \`vouch revoke\` and \`vouch connect\`. So it's not a 4.3.1. Signing and verifying work the same way, so it's not a 5.0.
 

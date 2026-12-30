@@ -118,6 +118,8 @@ Your key is not locked. An agent that reads it can sign as you.
 
 "This agent" is the helper, and its DID ends differently in yours. The last line shows because this run used `vouch init --no-passphrase`.
 
+You also see a note on stderr: `AgentIdentity minted identity did:key:... (did:key, in memory only, not persisted)`. It is about the helper. A helper is made for one run and never saved, so this note is expected.
+
 ### Step 6: watch a call outside the card get refused
 
 A guard stands in front of your tools and checks every call. It trusts cards you sign, so it pins both of your keys.
@@ -153,7 +155,7 @@ Delete customer 1: REFUSED: The job card says this action needs the owner's yes 
 
 Three lookups go through. The 4th is over the card's limit, and the delete needs your yes, so the guard refuses both. The guard also writes one line per call to its log (stderr), such as `DENY ... job limit reached`.
 
-The whole thing is one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run `vouch init` once, then `python quickstart_5min.py`.
+All of it is in one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run `vouch init` once, then `python examples/quickstart_5min.py`.
 
 ### The same in TypeScript
 

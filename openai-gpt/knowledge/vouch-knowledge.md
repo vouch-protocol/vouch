@@ -323,6 +323,8 @@ Your key is not locked. An agent that reads it can sign as you.
 
 "This agent" is the helper, and its DID ends differently in yours. The last line shows because this run used `vouch init --no-passphrase`.
 
+You also see a note on stderr: `AgentIdentity minted identity did:key:... (did:key, in memory only, not persisted)`. It is about the helper. A helper is made for one run and never saved, so this note is expected.
+
 #### Step 6: watch a call outside the card get refused
 
 A guard stands in front of your tools and checks every call. It trusts cards you sign, so it pins both of your keys.
@@ -358,7 +360,7 @@ Delete customer 1: REFUSED: The job card says this action needs the owner's yes 
 
 Three lookups go through. The 4th is over the card's limit, and the delete needs your yes, so the guard refuses both. The guard also writes one line per call to its log (stderr), such as `DENY ... job limit reached`.
 
-The whole thing is one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run `vouch init` once, then `python quickstart_5min.py`.
+All of it is in one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run `vouch init` once, then `python examples/quickstart_5min.py`.
 
 #### The same in TypeScript
 
@@ -3340,7 +3342,7 @@ services:
             - vouch-sidecar
 
     vouch-sidecar:
-        image: ghcr.io/vouch-protocol/sidecar:0.8.0
+        image: ghcr.io/vouch-protocol/sidecar:1.0.0
         user: "1000:1000" # your own user and group ids, from `id -u` and `id -g`
         command: --did did:web:agent.example.com --key /keys/agent.json --policy /policy/vouch-policy.json
         volumes:
@@ -3357,7 +3359,7 @@ runs as your own user.
 each release (such as `0.3.0`) and `latest`. It works on Intel and Arm machines
 and runs one binary. It's signed with cosign and a build provenance record. Check
 an image with
-`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch`.
+`gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:1.0.0 --repo vouch-protocol/vouch`.
 
 The sidecar listens on `127.0.0.1` by default. The app shares the sidecar's
 network here, so it reaches the sidecar at `http://127.0.0.1:8877`, and nothing
@@ -3392,7 +3394,7 @@ spec:
         - name: llm-app
           image: your-llm-app
         - name: vouch-sidecar
-          image: ghcr.io/vouch-protocol/sidecar:0.8.0
+          image: ghcr.io/vouch-protocol/sidecar:1.0.0
           args: ["--did", "did:web:agent.example.com", "--key", "/keys/agent.json", "--policy", "/etc/vouch/vouch-policy.json"]
           volumeMounts:
               - name: vouch-key
@@ -14314,7 +14316,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \
   -v "$PWD:/policy:ro" \
-  ghcr.io/vouch-protocol/sidecar:0.8.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:1.0.0 --host 0.0.0.0
 ```
 
 Inside a container, the sidecar listens on all addresses so the port mapping can reach it. So it needs `VOUCH_SIDECAR_TOKEN`.
@@ -16202,8 +16204,21 @@ right:
   change to keep working. This is rare. Plan the upgrade.
 
 Each package keeps its own number, and only a package that changed gets a new
-one. 4.4.1 shipped as Python 4.4.1, TypeScript SDK 5.4.1 and mcp-guard 4.4.1.
-4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+one. 5.0.0 shipped as Python 5.0.0, TypeScript SDK 6.0.0, mcp-guard 5.0.0 and
+Go sidecar 1.0.0. Every other package shipped as 5.0.0. 4.4.1 shipped as Python
+4.4.1, TypeScript SDK 5.4.1 and mcp-guard 4.4.1. 4.4 shipped as Python 4.4.0,
+TypeScript SDK 5.4.0 and sidecar 0.8.0.
+
+What 5.0.0 changed: post-quantum signatures are now the default. Every new
+identity has two keys, Ed25519 and ML-DSA. So every credential and every grant
+carries two signatures, and the checks ask for both. It also added job cards, an
+audit trail by default and every feature in every language. Each thing now has
+one name.
+
+Why 5.0? You have to act to keep working. Each saved identity needs both keys:
+run `vouch init`, and it tells you what to do. Then pin both keys of each signer
+you trust in your policy file. Old second names are gone too. The CHANGELOG's
+"Upgrading from 4.x" section lists every step.
 
 What 4.4.1 changed: it works with the newest MCP (the 2.x MCP SDKs for Python
 and TypeScript), and a signed function no longer runs unsigned. When a call
@@ -16227,8 +16242,8 @@ made four robotics checks stricter:
 
 Recommend pinning to the middle number:
 
-- `pip install "vouch-protocol~=4.4.0"` (accepts 4.4.x)
-- `npm install @vouch-protocol-official/sdk@~5.4.0` (accepts 5.4.x)
+- `pip install "vouch-protocol~=5.0.0"` (accepts 5.0.x)
+- `npm install @vouch-protocol-official/sdk@~6.0.0` (accepts 6.0.x)
 
 Upgrade verifiers before signers. Pacing records and escrow receipts from a 4.3
 signer need a 4.3 verifier. A 4.3 server accepts calls and grants signed on 4.4,

@@ -158,6 +158,8 @@ Your key is not locked. An agent that reads it can sign as you.
 
 "This agent" is the helper, and its DID ends differently in yours. The last line shows because this run used \`vouch init --no-passphrase\`.
 
+You also see a note on stderr: \`AgentIdentity minted identity did:key:... (did:key, in memory only, not persisted)\`. It is about the helper. A helper is made for one run and never saved, so this note is expected.
+
 ## Step 6: watch a call outside the card get refused
 
 A guard stands in front of your tools and checks every call. It trusts cards you sign, so it pins both of your keys.
@@ -193,7 +195,7 @@ Delete customer 1: REFUSED: The job card says this action needs the owner's yes 
 
 Three lookups go through. The 4th is over the card's limit, and the delete needs your yes, so the guard refuses both. The guard also writes one line per call to its log (stderr), such as \`DENY ... job limit reached\`.
 
-The whole thing is one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run \`vouch init\` once, then \`python quickstart_5min.py\`.
+All of it is in one file: [examples/quickstart_5min.py](https://github.com/vouch-protocol/vouch/blob/main/examples/quickstart_5min.py). Run \`vouch init\` once, then \`python examples/quickstart_5min.py\`.
 
 ## The same in TypeScript
 
@@ -714,12 +716,12 @@ Pick your platform. Each section installs a package, puts some JSON in canonical
 
 ### Install
 
-VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v4.4.0\` release), so you don't build the Rust core yourself.
+VouchCore comes through Swift Package Manager, from its own repository, \`vouch-protocol/vouch-swift\`. The native code comes ready-built (an XCFramework on the \`swift-v5.0.0\` release), so you don't build the Rust core yourself.
 
 In Xcode, choose File, then Add Package Dependencies, and paste \`https://github.com/vouch-protocol/vouch-swift.git\`. Or add it to your \`Package.swift\`:
 
 \`\`\`swift
-.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "4.4.0"),
+.package(url: "https://github.com/vouch-protocol/vouch-swift", from: "5.0.0"),
 // then depend on the product:
 .product(name: "VouchCore", package: "vouch-swift"),
 \`\`\`
@@ -765,7 +767,7 @@ Then add it to your project from the local repository:
 \`\`\`kotlin
 // build.gradle.kts
 repositories { mavenLocal(); mavenCentral() }
-dependencies { implementation("io.github.vouch-protocol:vouch-core:4.4.0") }
+dependencies { implementation("io.github.vouch-protocol:vouch-core:5.0.0") }
 \`\`\`
 
 The native library for your machine is inside the jar, so it loads with no extra setup.
@@ -5611,7 +5613,7 @@ The sidecar is published as a ready-made image for Intel and Arm machines:
 docker pull ghcr.io/vouch-protocol/sidecar:latest
 \`\`\`
 
-Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:0.8.0\`. Pin a version in production. The image holds one binary and runs as a non-root user.
+Each release also has its own version tag, such as \`ghcr.io/vouch-protocol/sidecar:1.0.0\`. Pin a version in production. The image holds one binary and runs as a non-root user.
 
 This is the one sidecar. The Python \`vouch sidecar\` and the TypeScript \`vouch-sidecar-ts\` commands find this binary and start it. You can also point \`VOUCH_SIDECAR_BIN\` at one you already have, or download the binary for your platform from a \`sidecar-v*\` release on GitHub.
 
@@ -5630,7 +5632,7 @@ docker run --rm -p 127.0.0.1:8877:8877 \\
   -e VOUCH_SIDECAR_TOKEN -e VOUCH_POLICY=/policy/vouch-policy.json \\
   -v "$HOME/.vouch/keys:/home/vouch/.vouch/keys:ro" \\
   -v "$PWD:/policy:ro" \\
-  ghcr.io/vouch-protocol/sidecar:0.8.0 --host 0.0.0.0
+  ghcr.io/vouch-protocol/sidecar:1.0.0 --host 0.0.0.0
 \`\`\`
 
 \`vouch init\` saves identity files so only you can read them. That's why the container runs as your own user. It finds the identity in the mounted folder the same way the sidecar does on your machine.
@@ -5652,7 +5654,7 @@ services:
       - vouch-sidecar
 
   vouch-sidecar:
-    image: ghcr.io/vouch-protocol/sidecar:0.8.0
+    image: ghcr.io/vouch-protocol/sidecar:1.0.0
     user: "1000:1000" # your own user and group ids, from \`id -u\` and \`id -g\`
     environment:
       HOME: /home/vouch
@@ -5667,7 +5669,7 @@ Would you rather keep your app on its own network? Start the sidecar with \`--ho
 Every published image is signed with cosign and carries a record of how it was built. To check an image came from this repository's release workflow:
 
 \`\`\`bash
-gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:0.8.0 --repo vouch-protocol/vouch
+gh attestation verify oci://ghcr.io/vouch-protocol/sidecar:1.0.0 --repo vouch-protocol/vouch
 \`\`\`
 
 To build the image yourself, run \`docker build -t vouch-sidecar .\` inside the \`go-sidecar\` folder.
@@ -6411,18 +6413,18 @@ Signing, verifying and naming keys work the same way, so it isn't a 5.0 either.
 
 ## Each package has its own number
 
-The Python package, the Rust core, the .NET, JVM and Swift wrappers, the TypeScript SDK, the WebAssembly build and the Go sidecar each carry their own version. A release moves all of them together on the middle number. For example, 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
+The Python package, the Rust core, the .NET, JVM and Swift wrappers, the TypeScript SDK, the WebAssembly build and the Go sidecar each carry their own version. Only a package that changed gets a new number. For example, 5.0.0 shipped as Python 5.0.0, TypeScript SDK 6.0.0 and Go sidecar 1.0.0, and 4.4 shipped as Python 4.4.0, TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
 ## How to pin
 
 Pin to the middle number and let bug fixes in:
 
 \`\`\`bash
-pip install "vouch-protocol~=4.4.0"
-npm install @vouch-protocol-official/sdk@~5.4.0
+pip install "vouch-protocol~=5.0.0"
+npm install @vouch-protocol-official/sdk@~6.0.0
 \`\`\`
 
-\`~=4.4.0\` (pip) accepts 4.4.1, 4.4.2 and later 4.4 releases. \`~5.4.0\` (npm) accepts 5.4.1, 5.4.2 and later 5.4 releases. Both wait for you to choose the next middle number.
+\`~=5.0.0\` (pip) accepts 5.0.1, 5.0.2 and later 5.0 releases. \`~6.0.0\` (npm) accepts 6.0.1, 6.0.2 and later 6.0 releases. Both wait for you to choose the next middle number.
 
 ## Upgrade verifiers first
 

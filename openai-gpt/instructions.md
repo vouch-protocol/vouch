@@ -86,7 +86,7 @@ One line each:
 - History: `vouch history <did>` shows one agent's checked timeline.
 - Swarms: `vouch job "<prompt>" --tools FILE -- <cmd>`: one owner-signed card; agent and helpers share its limits.
 - Grant epochs (`intent.delegateeEpoch`) end all of an agent's grants at once. Python: risky actions need a witness by default (`seen_at=`); tool governor `[governor]`.
-- Versions: the last number is fixes and newer tool support, the middle adds new things, the first needs code changes. Pin the middle one (`~=4.4.0`).
+- Versions: the last number is fixes and newer tool support, the middle adds new things, the first needs code changes. Pin the middle one (`~=5.0.0`).
 
 Gone: `protect` (use `sign_tools`), `AsyncVerifier`, `sign_request`.
 

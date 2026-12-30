@@ -9,7 +9,7 @@ import (
 )
 
 // Stopping an agent, or one grant, at this server from code, and letting it
-// in again (new in 5.0.0). The terminal does the same: `vouch revoke`.
+// in again (new in sidecar 1.0.0). The terminal does the same: `vouch revoke`.
 //
 // The change goes to the server's revoked list, the file next to its policy
 // or the one checks.revokedList names, through the Rust core's writer: the
