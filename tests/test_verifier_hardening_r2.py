@@ -43,15 +43,13 @@ def _now() -> str:
 
 def test_a_handed_over_ed25519_key_keeps_the_lookup_requirement():
     s, k = _pq()
-    ml = k.mldsa44_keypair()[0]
+    ml = k.mldsa_keypair()[0]
     res = {k.did: ml}.get
     classical, proof_set = s.sign(INTENT), s.sign_post_quantum(INTENT)
     ed = s.get_public_key_multikey()
-    out = vouch.verify(classical, public_key=ed, mldsa44_key_resolver=res, replay_store=False)
+    out = vouch.verify(classical, public_key=ed, mldsa_key_resolver=res, replay_store=False)
     assert out.valid is False and out.reason == "a post-quantum proof is required"
-    assert vouch.verify(
-        proof_set, public_key=ed, mldsa44_key_resolver=res, replay_store=False
-    ).valid
+    assert vouch.verify(proof_set, public_key=ed, mldsa_key_resolver=res, replay_store=False).valid
 
 
 @pytest.mark.parametrize("answer", ["raises", "junk"])
@@ -64,14 +62,14 @@ def test_a_failed_or_junk_lookup_refuses(answer):
         return b"x" * 10
 
     out = vouch.verify(
-        s.sign(INTENT), trusted_root=[k.did], mldsa44_key_resolver=res, replay_store=False
+        s.sign(INTENT), trusted_root=[k.did], mldsa_key_resolver=res, replay_store=False
     )
     assert out.valid is False
     # A lookup that answers nothing requires nothing.
     assert vouch.verify(
         s.sign(INTENT),
         trusted_root=[k.did],
-        mldsa44_key_resolver=lambda d: None,
+        mldsa_key_resolver=lambda d: None,
         replay_store=False,
     ).valid
 
@@ -79,7 +77,7 @@ def test_a_failed_or_junk_lookup_refuses(answer):
 def test_a_policy_pin_holds_against_a_callers_key():
     s, k = _pq()
     other, _ = _pq()
-    pin = {"ed25519": s.get_public_key_multikey(), "mldsa44": s.public_key_mldsa44_multikey()}
+    pin = {"ed25519": s.get_public_key_multikey(), "mldsa": s.public_key_mldsa_multikey()}
     pol = {"version": 1, "trust": {"keys": {k.did: pin}}}
     out = vouch.verify(
         s.sign(INTENT), policy=pol, public_key=s.get_public_key_multikey(), replay_store=False
@@ -107,7 +105,7 @@ def test_a_classical_list_does_not_decide_for_a_pinned_or_looked_up_issuer():
 
     url = "https://company.example/status/1"
     s, k = _pq()
-    ml = k.mldsa44_keypair()[0]
+    ml = k.mldsa_keypair()[0]
     sl = StatusList(status_list_id=url)
     idx = sl.allocate_index()
     entry = build_status_list_entry(status_list_credential=url, status_list_index=idx)
@@ -116,8 +114,8 @@ def test_a_classical_list_does_not_decide_for_a_pinned_or_looked_up_issuer():
     clean.allocate_index()
     classical = vouch.Signer(private_key=k.private_key_jwk, did=k.did).sign_status_list(clean)
     for settings in (
-        {"mldsa44_public_key": ml},
-        {"mldsa44_key_resolver": {k.did: ml}.get},
+        {"mldsa_public_key": ml},
+        {"mldsa_key_resolver": {k.did: ml}.get},
     ):
         out = vouch.verify(
             cred,
@@ -181,7 +179,7 @@ def test_max_bytes_applies_to_bytes():
 
 
 @pytest.mark.parametrize(
-    "member", ["trustedRoot", "trustedKeys", "publicKey", "mldsa44Keys", "slhdsa128Keys"]
+    "member", ["trustedRoot", "trustedKeys", "publicKey", "mldsaKeys", "slhdsa128Keys"]
 )
 def test_these_members_written_as_null_are_errors(member):
     s = vouch.Signer.from_keypair(vouch.generate_identity())

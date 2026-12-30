@@ -23,6 +23,11 @@ public final class RootOfTrust {
         public Instant created;
         public String credentialStatusJson;
         public String credentialId;
+        /**
+         * Sign with the signer's ML-DSA key too. Default: true. False signs with
+         * the Ed25519 key alone, as a signer with no ML-DSA key must.
+         */
+        public boolean postQuantum = true;
     }
 
     /** What a chain is checked with. */
@@ -32,6 +37,17 @@ public final class RootOfTrust {
         public String requiredAction = ACTION_ISSUE_AGENT_IDENTITY;
         /** DID to Ed25519 public key (base64): the keys you already hold. */
         public Map<String, String> pinnedKeys;
+        /**
+         * DID to ML-DSA public key (base64), as {@link AgentIdentity#mldsaPublicKeyB64()}
+         * gives it. A did:key names only its Ed25519 key, so pin each ML-DSA key
+         * here.
+         */
+        public Map<String, String> mldsaKeys;
+        /**
+         * Default: true. False accepts the Ed25519 proof alone from a signer whose
+         * ML-DSA key is not pinned. A proof set is still checked in full.
+         */
+        public boolean requirePostQuantum = true;
         public long clockSkewSeconds = 30;
         public Predicate<String> isRevoked;
         /** Where an accepted action is remembered. Null: this process's. */
@@ -97,7 +113,8 @@ public final class RootOfTrust {
         return TrustNative.ask(TrustNative::root, request, Vouch.VouchException::new);
     }
 
-    // Build the unsigned credential in the core, then sign it with one signature.
+    // Build the unsigned credential in the core, then sign it: both proofs, or
+    // the Ed25519 proof alone with postQuantum false.
     private static String build(AgentIdentity signer, Map<String, Object> request, BuildOptions options) {
         BuildOptions o = options == null ? new BuildOptions() : options;
         request.put("op", "build");
@@ -111,8 +128,18 @@ public final class RootOfTrust {
             request.put("credentialStatus", status);
         }
         Object credential = ask(request).get("credential");
-        return Vouch.attachProof(GuardNative.write(credential), signer.seedB64(), AgentIdentity.signerMethod(signer.did()),
-                ProtocolTime.formatProtocolTime(o.created != null ? o.created : Instant.now()));
+        return signer.signBuilt(credential, ProtocolTime.formatProtocolTime(o.created != null ? o.created : Instant.now()),
+                o.postQuantum, "set postQuantum = false in the BuildOptions");
+    }
+
+    // The ML-DSA pins as the core takes them: DID to "u..." Multikey.
+    private static Map<String, Object> mldsaMultikeys(Map<String, String> keys) {
+        Map<String, Object> out = map();
+        if (keys == null) return out;
+        for (Map.Entry<String, String> entry : keys.entrySet()) {
+            out.put(entry.getKey(), Multikey.encodeMldsaPublic(Base64.getDecoder().decode(entry.getValue())));
+        }
+        return out;
     }
 
     private static ChainResult refuse(String reason) {
@@ -139,6 +166,7 @@ public final class RootOfTrust {
     public static ChainResult verifyIdentityChain(
             String identityCredential, String recognizedIssuerCredential, String trustedRoot, ChainOptions options) {
         ProtocolTime.checkClockSkew(options.clockSkewSeconds);
+        Map<String, Object> mldsaKeys = mldsaMultikeys(options.mldsaKeys);
         Object identity = TrustNative.read(identityCredential);
         Object recognized = TrustNative.read(recognizedIssuerCredential);
         Object root = options.rootCredential == null ? null : TrustNative.read(options.rootCredential);
@@ -151,7 +179,8 @@ public final class RootOfTrust {
                 "trustedRoot", trustedRoot == null ? "" : trustedRoot,
                 "hasAction", options.actionCredential != null, "requiredAction", options.requiredAction,
                 "clockSkewSeconds", options.clockSkewSeconds, "keys", keys,
-                "checkRevoked", options.isRevoked != null, "revoked", revoked);
+                "checkRevoked", options.isRevoked != null, "revoked", revoked,
+                "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys);
         if (root != null) request.put("root", root);
 
         Used used = null;
@@ -175,7 +204,7 @@ public final class RootOfTrust {
                 revoked.put(which, options.isRevoked.test(
                         "identity".equals(which) ? identityCredential : recognizedIssuerCredential));
             } else if ("action".equals(kind) && options.actionCredential != null) {
-                used = decideAction(options);
+                used = decideAction(options, mldsaKeys);
                 request.put("action", map("valid", used != null, "issuer", used == null ? null : used.issuer));
             } else {
                 return refuse("malformed_request");
@@ -210,9 +239,10 @@ public final class RootOfTrust {
     }
 
     // The core's decision on the action credential, null when it does not verify.
-    private static Used decideAction(ChainOptions options) {
+    private static Used decideAction(ChainOptions options, Map<String, Object> mldsaKeys) {
         Map<String, Object> request = map("credential", options.actionCredential, "now", TrustNative.micros(null),
-                "clockSkewSeconds", options.clockSkewSeconds, "statusLists", map(), "checkStatus", true);
+                "clockSkewSeconds", options.clockSkewSeconds, "statusLists", map(), "checkStatus", true,
+                "requirePostQuantum", options.requirePostQuantum, "mldsaKeys", mldsaKeys);
         try {
             if (options.pinnedKeys != null && !options.pinnedKeys.isEmpty()) {
                 Map<String, Object> trusted = map();

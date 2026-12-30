@@ -75,7 +75,8 @@ async def main():
 
     print("✅ Vouch Protocol Credential Generated!")
     print(f"   Issuer: {credential['issuer'][:30]}...")
-    print(f"   Proof:  {credential['proof']['cryptosuite']}")
+    # Two proofs: Ed25519 and the post-quantum ML-DSA one.
+    print(f"   Proofs: {', '.join(p['cryptosuite'] for p in credential['proof'])}")
     print("   (This credential is a signed passport stamped with the action)")
 
     # ---------------------------------------------------------
@@ -86,11 +87,15 @@ async def main():
 
     print("🔒 Gatekeeper received the credential. Verifying...")
 
-    # The Gatekeeper needs the agent's public key to verify the signature. A
-    # did:key carries it inside the DID, so verify finds it on its own. For a
-    # did:web identity it would fetch
-    # https://<domain>/.well-known/did.json. Here we pass the key directly.
-    is_valid, passport = vouch.verify(credential, public_key=agent.public_key_jwk)
+    # The Gatekeeper needs the agent's two public keys to verify the two
+    # signatures. A did:key carries only the Ed25519 key inside the DID, so the
+    # ML-DSA key is handed over too. For a did:web identity verify would fetch
+    # both from https://<domain>/.well-known/did.json. Here we pass them directly.
+    is_valid, passport = vouch.verify(
+        credential,
+        public_key=agent.public_key_jwk,
+        mldsa_public_key=agent.signer.public_key_mldsa_multikey(),
+    )
 
     if is_valid:
         print("✅ VERIFIED! The signature is authentic.")

@@ -34,6 +34,7 @@ from mcp.client.stdio import stdio_client  # noqa: E402
 from mcp.shared import exceptions as _exceptions  # noqa: E402
 
 from vouch import AgentIdentity, _operator_grant, autosign, timefmt  # noqa: E402
+from vouch.keys import generate_identity  # noqa: E402
 from vouch.cli import main as cli_main  # noqa: E402
 from vouch.cli._connect import _where as saved_where  # noqa: E402
 from vouch.guard._resource import CREDENTIAL_META_KEY  # noqa: E402
@@ -116,7 +117,13 @@ class Place:
         caller = os.environ.get("PYTHONPATH", "")
         monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in (str(ROOT), caller) if p))
         # The key itself is in the environment, so no test reads a real home.
-        self.me = AgentIdentity(persist=False, allow_key_export=True)
+        # `vouch connect` runs as a program of its own, which signs with both
+        # proofs, so the agent holds an ML-DSA key too. Its identity is saved
+        # in this home, where a signer made from VOUCH_KEY finds that key.
+        self.me = AgentIdentity.from_keypair(
+            generate_identity(post_quantum=True), allow_key_export=True
+        )
+        self.me.save(key_dir=str(self.home / "keys"))
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
         monkeypatch.setenv("VOUCH_DID", self.me.did)
         self.owner = AgentIdentity(persist=False)
@@ -124,14 +131,29 @@ class Place:
         self.hand()
         monkeypatch.setenv("VOUCH_GRANT", str(self.grant))
         (self.server / "server.py").write_text(SERVER)
+        # A did:key names its Ed25519 key alone, so the server pins the
+        # agent's ML-DSA key beside it. The owner's grant has the Ed25519
+        # proof alone, which this server accepts.
         policy = {
             "version": 1,
-            "trust": {"roots": [self.owner.did]},
+            "trust": {"roots": [self.owner.did], "keys": self.pins(self.me)},
+            "credential": {"requirePostQuantum": False},
             "checks": {"revocation": False},
             "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}],
         }
         self.write(self.server / "vouch-policy.json", policy)
         monkeypatch.chdir(self.server)
+
+    @staticmethod
+    def pins(*identities):
+        """The trust.keys pins of both keys of each identity."""
+        return {
+            who.did: {
+                "ed25519": who.signer.get_public_key_multikey(),
+                "mldsa": who.signer.public_key_mldsa_multikey(),
+            }
+            for who in identities
+        }
 
     @staticmethod
     def write(path, document):
@@ -3341,6 +3363,7 @@ def test_an_identity_made_while_the_assistant_runs_counts(place, run):
     assert run("--save", "--target", "files", *place.command)[0] == 0
     for name in ("VOUCH_KEY", "VOUCH_DID"):
         place.env.delenv(name)
+    shutil.rmtree(place.home / "keys")  # and no identity is saved either
     held = saved.read("files")
     del held["settings"]["VOUCH_DID"]  # no identity was named
     place.write(Path(saved.file_of("files")), held)
@@ -3826,9 +3849,13 @@ def certified(place):
     where.mkdir()
     site = Site(where)
     site.save("server", site.ca.svid(dns=["localhost"], uris=[], **site.times))
-    # This test's agent works in alice's workspace.
-    site.bindings[0] = issue_binding(place.me.signer, "spiffe://example.org/alice")
+    # This test's agent works in alice's workspace. The agent signs with both
+    # proofs and the server pins its ML-DSA key, so its binding carries both too.
+    site.bindings[0] = issue_binding(
+        place.me.signer, "spiffe://example.org/alice", post_quantum=True
+    )
     site.policy["trust"]["issuers"][0] = place.me.did
+    site.policy["trust"]["keys"] = Place.pins(place.me)
     server = FastMCP(
         "files",
         guard=site.guard(),

@@ -32,7 +32,13 @@ def _identity():
 
 @pytest.fixture
 def own(monkeypatch):
-    ident, signer = _identity()
+    from vouch.keys import KeyManager
+
+    # The identity is saved with its ML-DSA key, so a signer made from
+    # VOUCH_KEY finds that key when it is asked to sign post-quantum.
+    ident = generate_identity(post_quantum=True)
+    KeyManager().save_identity(ident)
+    signer = Signer.from_keypair(ident)
     monkeypatch.setenv("VOUCH_KEY", ident.private_key_jwk)
     monkeypatch.setenv("VOUCH_DID", ident.did)
     monkeypatch.setattr(notary, "_AAT_CHAIN", None)
@@ -354,7 +360,7 @@ def test_intent_freshness_applies_the_policys_post_quantum_rules(own):
     _, escrow = _identity()
     pin = {
         "ed25519": agent.get_public_key_multikey(),
-        "mldsa44": agent.public_key_mldsa44_multikey(),
+        "mldsa": agent.public_key_mldsa_multikey(),
     }
     notary._use_policy(
         {
@@ -416,12 +422,15 @@ def test_arguments_that_hold_json_work_over_a_connection(own, as_text):
     are the same either way."""
     from test_guard_mcp_credential_forms import over_mcp
 
-    did, _ = own
+    did, me = own
     _, root = _identity()
     worker, _ = _identity()
     allow = [{"action": "read", "target": "files", "resource": "reports/**"}]
     rules = [{"did": did, "allow": allow}, {"did": worker.did, "allow": allow}]
-    trust = {"roots": [root.did], "issuers": [did]}
+    # Over a connection this server signs with both proofs, its default. A
+    # did:key names its Ed25519 key alone, so the policy pins its ML-DSA key.
+    pin = {"ed25519": me.get_public_key_multikey(), "mldsa": me.public_key_mldsa_multikey()}
+    trust = {"roots": [root.did], "issuers": [did], "keys": {did: pin}}
     notary._use_policy(
         {"version": 1, "trust": trust, "signing": {"allowGrants": True}, "rules": rules}
     )

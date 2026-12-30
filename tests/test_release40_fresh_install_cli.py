@@ -64,6 +64,7 @@ def test_init_writes_a_key_file_that_vouch_key_reads(keystore, capsys, monkeypat
     assert credential["issuer"] == did
 
 
+@pytest.mark.post_quantum_default  # init makes both keys, so a second init has none to add
 def test_init_again_keeps_the_key_file(keystore, capsys):
     _init(capsys, "--no-passphrase")
     path = _key_file(keystore)

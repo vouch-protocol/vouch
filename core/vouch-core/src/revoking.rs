@@ -200,7 +200,7 @@ const NOT_A_WHAT: &str = "give an agent's DID, a grant, or the grant's file as a
 const GIVE: &str = "Give an agent's DID, a grant, or the grant's file as a path";
 
 /// The entry for a grant (or the last grant of a chain). `file` is where it
-/// was read from. With `pins` (the policy's pinned keys), the grant must
+/// was read from. With `pins` (what [`pinned_keys`] reads), the grant must
 /// hold its issuer's signature.
 fn granted(
     held: &Value,
@@ -234,7 +234,11 @@ fn granted(
         ));
     };
     if let Some(pins) = pins {
-        if let Some(problem) = signed_problem(grant, pins) {
+        // The grant is checked as the policy's guard checks it: a policy that
+        // takes a classical proof alone takes it here too.
+        let require_post_quantum = pins.get(POST_QUANTUM).and_then(Value::as_bool) != Some(false);
+        let keys = pins.get(KEYS).unwrap_or(&Value::Null);
+        if let Some(problem) = signed_problem(grant, keys, require_post_quantum) {
             let which = match file {
                 Some(file) => format!("the grant in {file}"),
                 None => "that grant".to_string(),
@@ -279,9 +283,9 @@ fn granted(
 /// Why `grant` does not hold its issuer's signature, or cannot be checked,
 /// or None when it does. Its dates do not matter: it is checked at the time
 /// it starts. The keys are those `pins` gives (`{did: {"ed25519",
-/// "mldsa44", "slhdsa128"}}`, the policy's `trust.keys`), and else the DID's
+/// "mldsa", "slhdsa128"}}`, the policy's `trust.keys`), and else the DID's
 /// own (a did:key). As `signed_problem` in vouch/policy/revoking.py.
-pub fn signed_problem(grant: &Value, pins: &Value) -> Option<String> {
+pub fn signed_problem(grant: &Value, pins: &Value, require_post_quantum: bool) -> Option<String> {
     let Some(start) = grant.get("validFrom").and_then(Value::as_str) else {
         return Some("it has no start date".into());
     };
@@ -291,17 +295,18 @@ pub fn signed_problem(grant: &Value, pins: &Value) -> Option<String> {
     let mut keys = [Map::new(), Map::new(), Map::new()];
     if let Some(pins) = pins.as_object() {
         for (did, pin) in pins {
-            for (at, suite) in ["ed25519", "mldsa44", "slhdsa128"].iter().enumerate() {
+            for (at, suite) in ["ed25519", "mldsa", "slhdsa128"].iter().enumerate() {
                 if let Some(key) = pin.get(*suite).filter(|k| k.is_string()) {
                     keys[at].insert(did.clone(), key.clone());
                 }
             }
         }
     }
-    let [ed25519, mldsa44, slhdsa128] = keys;
+    let [ed25519, mldsa, slhdsa128] = keys;
     let request = json!({
         "credential": grant, "now": start, "checkStatus": false, "credentialRole": "grant",
-        "resolvedKeys": ed25519, "mldsa44Keys": mldsa44, "slhdsa128Keys": slhdsa128,
+        "resolvedKeys": ed25519, "mldsaKeys": mldsa, "slhdsa128Keys": slhdsa128,
+        "requirePostQuantum": require_post_quantum,
     });
     match crate::decision::decide_json(&request) {
         Ok(decided) if decided["valid"] == json!(true) => None,
@@ -315,8 +320,13 @@ pub fn signed_problem(grant: &Value, pins: &Value) -> Option<String> {
     }
 }
 
-/// The keys a policy pins, as [`signed_problem`] takes them, or null when
-/// the text is no policy.
+/// Where [`pinned_keys`] puts the keys, as [`signed_problem`] takes them.
+const KEYS: &str = "keys";
+/// Where [`pinned_keys`] puts the policy's `credential.requirePostQuantum`.
+const POST_QUANTUM: &str = "requirePostQuantum";
+
+/// The keys a policy pins, and whether it requires the post-quantum proof,
+/// or null when the text is no policy.
 pub fn pinned_keys(policy_text: &str) -> Value {
     let Ok(loaded) = crate::policy::load(policy_text, "the policy") else {
         return Value::Null;
@@ -325,10 +335,10 @@ pub fn pinned_keys(policy_text: &str) -> Value {
     for (did, key) in &loaded.trust.keys {
         pins.insert(
             did.clone(),
-            json!({"ed25519": key.ed25519, "mldsa44": key.mldsa44, "slhdsa128": key.slhdsa128}),
+            json!({"ed25519": key.ed25519, "mldsa": key.mldsa, "slhdsa128": key.slhdsa128}),
         );
     }
-    Value::Object(pins)
+    json!({KEYS: pins, POST_QUANTUM: loaded.credential.require_post_quantum})
 }
 
 /// The issuer's DID, written as text or as `{"id": ...}`.

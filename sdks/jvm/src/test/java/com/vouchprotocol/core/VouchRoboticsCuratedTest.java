@@ -96,7 +96,7 @@ class VouchRoboticsCuratedTest {
         params.put("robotDid", obj("access_request_credential").get("issuer"));
 
         String result = VouchRobotics.authorizeAccess(
-                Json.write(params), stdB64(obj("access_operator_key")), stdB64(obj("access_robot_key")));
+                Json.write(params), stdB64(obj("access_operator_key")), stdB64(obj("access_robot_key")), Classical.RULE);
         assertTrue(result.contains("\"ok\":true"),
                 "the Python-minted grant and request should authorize in the JVM: " + result);
     }
@@ -106,11 +106,21 @@ class VouchRoboticsCuratedTest {
     @Test
     void verifyFusedAttestationInteropVector() {
         String subject = VouchRobotics.verifyFusedAttestation(
-                Json.write(obj("fused_perception_attestation")), stdB64(obj("robot_public_key_jwk")),
-                "did:web:robot.example.com");
+                Json.write(obj("fused_perception_attestation")), stdB64(obj("robot_public_key_jwk")), null,
+                "did:web:robot.example.com", Classical.RULE);
         assertNotEquals("null", subject,
                 "the Python-minted fused-perception attestation should verify in the JVM: " + subject);
         assertTrue(subject.contains("fusionMethod"), "subject should carry the fusion method: " + subject);
+    }
+
+    @Test
+    void verifyFusedAttestationShortFormKeepsTheDefaultRule() {
+        // The vector carries the Ed25519 proof alone: the three-argument form
+        // checks it under the default rule, both proofs, so it does not verify.
+        String subject = VouchRobotics.verifyFusedAttestation(
+                Json.write(obj("fused_perception_attestation")), stdB64(obj("robot_public_key_jwk")),
+                "did:web:robot.example.com");
+        assertEquals("null", subject, "an Ed25519-only attestation must not verify under the default rule: " + subject);
     }
 
     // ---- wear attestation and attenuation -------------------------------------
@@ -123,7 +133,7 @@ class VouchRoboticsCuratedTest {
         Map<String, Object> latest = (Map<String, Object>) chain.get(chain.size() - 1);
 
         String subject = VouchRobotics.verifyWearAttestation(
-                Json.write(latest), stdB64(obj("robot_public_key_jwk")), "did:web:robot.example.com");
+                Json.write(latest), stdB64(obj("robot_public_key_jwk")), "did:web:robot.example.com", Classical.RULE);
         assertNotEquals("null", subject,
                 "the latest Python-minted wear attestation should verify in the JVM: " + subject);
     }
@@ -140,6 +150,7 @@ class VouchRoboticsCuratedTest {
         Map<String, Object> req = new LinkedHashMap<>();
         req.put("params", params);
         req.put("publicKey", key);
+        req.put("requirePostQuantum", false);
         req.put("now", VECTOR.get("wear_now"));
         Map<String, Object> ok = Json.parseObject(VouchRobotics.call("verify_wear_chain", Json.write(req)));
         assertEquals(Boolean.TRUE, ok.get("ok"), "the whole fresh history should verify: " + ok);
@@ -189,7 +200,7 @@ class VouchRoboticsCuratedTest {
         params.put("now", NOW_IN_WINDOW);
 
         String subject = VouchRobotics.verifyConsentEvidence(
-                Json.write(params), stdB64(obj("robot_public_key_jwk")));
+                Json.write(params), stdB64(obj("robot_public_key_jwk")), Classical.RULE);
         assertNotEquals("null", subject,
                 "the Python-minted consent evidence should verify in the JVM: " + subject);
         assertTrue(subject.contains("explicit-consent"),
@@ -205,7 +216,7 @@ class VouchRoboticsCuratedTest {
         params.put("agentDid", "did:web:agent.example.com");
 
         String result = VouchRobotics.verifyContinuityChain(
-                Json.write(params), stdB64(obj("embodiment_agent_key")));
+                Json.write(params), stdB64(obj("embodiment_agent_key")), Classical.RULE);
         assertTrue(result.contains("\"ok\":true"),
                 "the Python-minted continuity chain should verify in the JVM: " + result);
     }
@@ -227,7 +238,7 @@ class VouchRoboticsCuratedTest {
         params.put("originActor", VECTOR.get("custody_origin_actor"));
         params.put("taskId", VECTOR.get("custody_task_id"));
 
-        String result = VouchRobotics.verifyHandoffChain(Json.write(params));
+        String result = VouchRobotics.verifyHandoffChain(Json.write(params), Classical.RULE);
         assertTrue(result.contains("\"ok\":true"),
                 "the Python-minted custody chain should verify in the JVM: " + result);
     }

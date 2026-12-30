@@ -213,8 +213,9 @@ class IssuedList:
         return self.signed_at + timedelta(seconds=VALID_SECONDS)
 
     def sign(self, signer: Any) -> None:
-        """Sign the list as it is now, with the one proof `vouch delegate` puts
-        on a grant, and write the file to publish."""
+        """Sign the list as it is now, with the proofs `vouch delegate` puts on
+        a grant (Ed25519 and ML-DSA when the signer holds that key), and write
+        the file to publish."""
         from vouch.policy._edit import replace_text
 
         now = timefmt.utc_now()

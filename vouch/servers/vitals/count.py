@@ -388,6 +388,21 @@ class VitalsCounter:
         restart never lifts a pause. None keeps them in memory.
       pause_after: the tries (``job.isTry``) from one agent under one card
         after which it is paused. None never pauses on tries.
+      owner_keys: the owners' pinned keys, as a policy's ``trust.keys``
+        holds them: ``{did: {"ed25519": "z...", "mldsa": "u..."}}``. An
+        owner pinned with an ML-DSA key must sign its cards, yeses, stops
+        and reads with that key too. Calls are counted only under the cards
+        of an owner pinned this way: see below. An owner with no pin has its
+        reads, yeses and stops checked under the ML-DSA key its card names.
+
+    The agents' own calls and grants are counted with their Ed25519 proof
+    alone, since helpers made at run time have no ML-DSA key anyone could
+    pin. The counter's guard keeps the post-quantum default and lets such a
+    call through only under a card whose owner is pinned with both keys,
+    and only when the card names that same ML-DSA key. A call under the
+    card of an owner with no ML-DSA pin is refused: pin it with
+    ``vouch vitals --mldsa-key DID=KEY``. An agent that signs with both
+    keys is still refused here, because its ML-DSA key is not known.
     """
 
     def __init__(
@@ -403,6 +418,7 @@ class VitalsCounter:
         families_file: Optional[str] = None,
         pauses_file: Optional[str] = None,
         pause_after: Optional[int] = PAUSE_AFTER,
+        owner_keys: Optional[Mapping[str, Mapping[str, str]]] = None,
     ) -> None:
         from vouch.replay import MemoryReplayStore
         from vouch.servers.vitals.pauses import JobPauses
@@ -415,6 +431,7 @@ class VitalsCounter:
         self.vitals = signer.get_did()
         self._seed = key.private_bytes_raw().hex()
         self._owners: List[str] = sorted({o for o in owners if isinstance(o, str) and o})
+        self._owner_keys = _owner_pins(owner_keys, self._owners)
         # Set by the vitals app: whether an agent's job passes are frozen.
         self.job_frozen: Optional[Callable[[str], bool]] = None
         self.pauses = JobPauses(
@@ -434,7 +451,6 @@ class VitalsCounter:
         self._revocation = revocation
         self._guards: "OrderedDict[str, Any]" = OrderedDict()
         self._guards_lock = threading.Lock()
-        self._reader: Any = None
         self._kept: "OrderedDict[str, _Kept]" = OrderedDict()
         self._kept_lock = threading.Lock()
         #: The family view (``vouch.servers.vitals.family.FamilyWatch``),
@@ -449,16 +465,14 @@ class VitalsCounter:
         """The counter's own guard for one target: every action, under a card
         from a trusted owner, counted in the one store."""
         from vouch.guard import Guard
-        from vouch.policy import Rules
 
         with self._guards_lock:
             guard = self._guards.get(target)
             if guard is not None:
                 self._guards.move_to_end(target)
                 return guard
-            rules = Rules(target=target, roots=list(self._owners)).allow("*", resource="job:*/*")
             guard = Guard(
-                rules,
+                self.count_rules(target),
                 replay_store=self._replay,
                 clock=self._clock,
                 revocation_registry=self._revocation,
@@ -469,6 +483,59 @@ class VitalsCounter:
             while len(self._guards) > MAX_TARGETS:
                 self._guards.popitem(last=False)
             return guard
+
+    def count_rules(self, target: str) -> Any:
+        """The rules a call under a card is counted under at ``target``:
+        every action, under a card from a trusted owner.
+
+        The post-quantum default stays on. The card carries both proofs,
+        checked under the owner's pinned keys. The agent's own call and
+        grants are taken with Ed25519 alone only because the guard lets
+        such a call through under a card whose owner is pinned with both
+        keys, when the card names that same ML-DSA key. A card from an
+        owner with no ML-DSA pin counts nothing."""
+        from vouch.policy import Rules
+
+        credential: Dict[str, Any] = {}
+        if all("mldsa" in self._owner_keys.get(o, {}) for o in self._owners):
+            credential["requirePostQuantumJobCards"] = True
+        rules = Rules(target=target, roots=list(self._owners), credential=credential)
+        for did, pin in self._owner_keys.items():
+            rules = rules.trust_key(did, pin["ed25519"], pin.get("mldsa"))
+        return rules.allow("*", resource="job:*/*")
+
+    def owner_rules(self, card: Any, target: str) -> Optional[Any]:
+        """The rules that take the card owner's own signed word at
+        ``target`` (a read of the card's requests or family, an unfreeze),
+        or None when the card is not one whose owner can be checked here.
+
+        The owner's ML-DSA proof is checked under the owner's pinned keys,
+        else under the ML-DSA key the card names, once the card's own proofs
+        hold under that key. The post-quantum default stays on, so the word
+        of an owner with no ML-DSA key known either way, which carries the
+        Ed25519 proof alone, is refused. A known ML-DSA key always needs its
+        proof."""
+        from vouch.exceptions import PolicyError
+        from vouch.policy import Rules
+
+        if not isinstance(card, Mapping):
+            return None
+        owner = _issuer(card)
+        if not isinstance(owner, str) or owner not in self._owners:
+            return None
+        pin = self._owner_keys.get(owner)
+        named = (_job_of(card) or {}).get("mldsaPublicKey")
+        if pin is None and isinstance(named, str) and owner.startswith("did:key:"):
+            pin = {"ed25519": owner[len("did:key:") :], "mldsa": named}
+        try:
+            rules = Rules(target=target, issuers=[owner])
+            if pin is not None:
+                rules = rules.trust_key(owner, pin["ed25519"], pin.get("mldsa"))
+            if not _card_holds(card, rules.policy()):
+                return None
+        except (PolicyError, ValueError, TypeError):
+            return None
+        return rules
 
     def _card_counted_here(self, credential: Mapping[str, Any], target: str) -> bool:
         """True when the call's chain starts at a job card that names one of
@@ -676,20 +743,25 @@ class VitalsCounter:
         self._tell("stopped", digest)
         return self._signed("stop", body, {"answer": "stopped"}, None)
 
-    def _owner_read(self, credential: Any, card_id: str) -> Optional[str]:
-        """The owner's DID when ``credential`` is a fresh owner-signed read of
-        the requests of card ``card_id`` at this vitals service, else None.
-        Each read is used once."""
+    def _owner_read(self, credential: Any, card: Mapping[str, Any]) -> Optional[str]:
+        """The owner's DID when ``credential`` is a fresh read of the
+        requests of ``card`` at this vitals service, signed by the card's
+        owner (:meth:`owner_rules`), else None. Each read is used once."""
         from vouch.guard import Call, Guard
-        from vouch.policy import Rules
 
-        if self._reader is None:
-            rules = Rules(target=self.vitals, issuers=list(self._owners)).allow(
-                READ_ACTION, resource="requests/*"
-            )
-            self._reader = Guard(rules, replay_store=self._replay, clock=self._clock, audit=False)
-        decision = self._reader.check(
-            credential, Call(action=READ_ACTION, resource=f"requests/{card_id}")
+        if not isinstance(credential, Mapping) or _issuer(credential) != _issuer(card):
+            return None
+        rules = self.owner_rules(card, self.vitals)
+        if rules is None:
+            return None
+        reader = Guard(
+            rules.allow(READ_ACTION, resource="requests/*"),
+            replay_store=self._replay,
+            clock=self._clock,
+            audit=False,
+        )
+        decision = reader.check(
+            dict(credential), Call(action=READ_ACTION, resource=f"requests/{_card_id(card)}")
         )
         return _issuer(credential) if decision.allowed else None
 
@@ -709,7 +781,7 @@ class VitalsCounter:
         digest, refused = self._card_here(card)
         if refused is not None:
             return refused
-        reader = self._owner_read(body.get("read"), _card_id(card))
+        reader = self._owner_read(body.get("read"), card)
         if reader is None or reader != _issuer(card):
             return 403, _no("not_the_owners_read")
         held = self._store._store.read()
@@ -1129,6 +1201,77 @@ def _one_per_line(waiting: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         else:
             mine["count"] += 1
     return out
+
+
+def _card_holds(card: Mapping[str, Any], policy: Any) -> bool:
+    """True when the card's own proofs hold under the keys ``policy`` pins
+    (the owner's), and under its post-quantum rule. Its dates do not matter
+    here: it is checked at the time it starts."""
+    from vouch.verifier import Verifier
+
+    try:
+        moment = parse_protocol_time(card.get("validFrom"))  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return False
+    pins = policy.trust.keys
+
+    def finder(suite: str) -> Callable[[str], Any]:
+        return lambda did: getattr(pins[did], suite) if did in pins else None
+
+    outcome = Verifier.verify(
+        dict(card),
+        as_grant=True,
+        check_status=False,
+        allow_did_resolution=True,
+        key_resolver=finder("ed25519"),
+        mldsa_key_resolver=finder("mldsa"),
+        slhdsa128_key_resolver=finder("slhdsa128"),
+        require_pinned_did_key=False,
+        replay_store=False,
+        now=moment,
+        require_post_quantum=policy.credential.require_post_quantum,
+    )
+    return bool(outcome.valid)
+
+
+def _owner_pins(
+    given: Optional[Mapping[str, Mapping[str, str]]], owners: Sequence[str]
+) -> Dict[str, Dict[str, str]]:
+    """``owner_keys`` checked: each a trusted owner's pin, with an Ed25519
+    Multikey and, when given, an ML-DSA one, as the policy file takes them.
+
+    Raises:
+      ValueError: a pin is for someone who is not an owner, or is not one
+        the policy file would load.
+    """
+    from vouch.exceptions import PolicyError
+    from vouch.policy import Rules
+
+    if given is None:
+        return {}
+    if not isinstance(given, Mapping):
+        raise ValueError('owner_keys maps each owner\'s DID to {"ed25519": ..., "mldsa": ...}')
+    pins: Dict[str, Dict[str, str]] = {}
+    rules = Rules()
+    for did, pin in given.items():
+        if did not in owners:
+            raise ValueError(f"owner_keys names {did!r}, which is not one of the owners")
+        if (
+            not isinstance(pin, Mapping)
+            or not set(pin) <= {"ed25519", "mldsa"}
+            or not isinstance(pin.get("ed25519"), str)
+            or not isinstance(pin.get("mldsa", ""), str)
+        ):
+            raise ValueError(
+                f'owner_keys for {did}: give {{"ed25519": "z...", "mldsa": "u..."}}, '
+                "the mldsa key when the owner has one"
+            )
+        pins[did] = {k: pin[k] for k in ("ed25519", "mldsa") if k in pin}
+        try:
+            rules = rules.trust_key(did, pins[did]["ed25519"], pins[did].get("mldsa"))
+        except PolicyError as e:
+            raise ValueError(f"owner_keys for {did}: {e}") from None
+    return pins
 
 
 def _card_id(card: Mapping[str, Any]) -> str:

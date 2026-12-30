@@ -22,9 +22,7 @@ use crate::rule_request::{
     object, optional_text, present, protocol_time, read_json_text, record_text, refuse, refused,
     required, text_member,
 };
-use crate::task_policy::{
-    to_sign, By, AMOUNTS_KEY, ARGUMENTS_KEY, MAX_TASK_SECONDS, MAX_USES,
-};
+use crate::task_policy::{to_sign, By, AMOUNTS_KEY, ARGUMENTS_KEY, MAX_TASK_SECONDS, MAX_USES};
 
 /// Where a task grant records the worker's authority epoch.
 pub(crate) const GRANT_EPOCH_KEY: &str = "delegateeEpoch";
@@ -220,6 +218,7 @@ pub(crate) fn prepare_call_json(request: &Value) -> Result<Value> {
         &act_at,
         &crate::issuance::new_credential_id()?,
         &options,
+        None,
     )?;
     out["reasonedAction"] = to_sign(reasoned, &by.method, &by.created()?)?;
     out["intent"] = intent;

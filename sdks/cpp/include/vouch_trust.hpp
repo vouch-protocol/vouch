@@ -158,7 +158,7 @@ inline detail::Json proof_ask(const detail::Json& request) { return ask<VouchErr
 namespace multikey {
 
 struct Decoded {
-  std::string algorithm;  // "Ed25519", "ML-DSA-44" or "SLH-DSA-SHA2-128s"
+  std::string algorithm;  // "Ed25519", "ML-DSA-44", "ML-DSA-65", "ML-DSA-87" or "SLH-DSA-SHA2-128s"
   std::vector<uint8_t> public_key;
 };
 
@@ -169,7 +169,12 @@ inline std::string encode(const std::string& algorithm, const std::vector<uint8_
   return detail::proof_ask(request).at("multikey").as_text();
 }
 inline std::string encode_ed25519_public(const std::vector<uint8_t>& key) { return encode("Ed25519", key); }
-inline std::string encode_mldsa44_public(const std::vector<uint8_t>& key) { return encode("ML-DSA-44", key); }
+// An ML-DSA public key of any level: its length says which (1312 bytes for
+// ML-DSA-44, 1952 for ML-DSA-65, 2592 for ML-DSA-87).
+inline std::string encode_mldsa_public(const std::vector<uint8_t>& key) {
+  const char* level = key.size() == 1952 ? "ML-DSA-65" : key.size() == 2592 ? "ML-DSA-87" : "ML-DSA-44";
+  return encode(level, key);
+}
 inline std::string encode_slhdsa128_public(const std::vector<uint8_t>& key) {
   return encode("SLH-DSA-SHA2-128s", key);
 }
@@ -620,10 +625,15 @@ struct VouchFleet {
 
 // -- Root of trust ------------------------------------------------------------
 
-// Who signs a trust credential: a DID and its 32-byte Ed25519 seed (base64).
+// Who signs a trust credential: a DID, its 32-byte Ed25519 seed, and its
+// ML-DSA key pair, all in standard base64. The ML-DSA key signs the second
+// proof every trust credential carries by default; without it, set
+// TrustBuildOptions::post_quantum = false.
 struct TrustSigner {
   std::string did;
   std::string seed_b64;
+  std::string mldsa_secret_b64;
+  std::string mldsa_public_b64;
 };
 
 struct TrustBuildOptions {
@@ -632,6 +642,8 @@ struct TrustBuildOptions {
   std::string created;        // empty: now
   std::string credential_status_json;
   std::string credential_id;  // empty: a fresh UUID
+  // Both proofs, Ed25519 and ML-DSA. false signs with the Ed25519 key alone.
+  bool post_quantum = true;
 };
 
 struct IdentityChainResult {
@@ -650,6 +662,14 @@ struct IdentityChainOptions {
   std::string required_action = "issueAgentIdentity";
   // DID to Ed25519 public key (base64): the keys you already hold.
   std::map<std::string, std::string> pinned_keys;
+  // DID to ML-DSA public key (base64). A did:key names only its Ed25519 key,
+  // so pin the ML-DSA key of the root, the issuer and the agent here. A
+  // pinned key's proof is always required.
+  std::map<std::string, std::string> mldsa_keys;
+  // Refuse a credential of the chain, or the action, without its ML-DSA
+  // proof. On by default; false accepts the Ed25519 proof alone from an
+  // issuer whose ML-DSA key is not pinned.
+  bool require_post_quantum = true;
   int64_t clock_skew_seconds = 30;
   std::function<bool(const std::string& credential_json)> is_revoked;
   // Where an accepted action credential is remembered. Null: this process's.
@@ -685,7 +705,8 @@ inline detail::Json text_list(const std::vector<std::string>& values) {
   return out;
 }
 
-// Build the unsigned credential in the core, then sign it with one signature.
+// Build the unsigned credential in the core, then sign it there: both proofs
+// by default, the Ed25519 one alone with post_quantum false.
 inline std::string build(const TrustSigner& signer, detail::Json request, const TrustBuildOptions& options) {
   const std::string from = options.valid_from.empty() ? vouch::detail::iso_now() : options.valid_from;
   request.set("op", detail::Json::text("build"));
@@ -698,21 +719,45 @@ inline std::string build(const TrustSigner& signer, detail::Json request, const 
     request.set("credentialStatus", detail::Json::parse(options.credential_status_json));
   }
   const detail::Json built = vouch::detail::ask<VouchError>(vouch_root_of_trust_rules, request);
-  const std::string created = options.created.empty() ? vouch::detail::iso_now() : options.created;
-  char* err = nullptr;
-  return vouch::detail::take(
-      vouch_sign(vouch::detail::cstr(built.at("credential").dump()), vouch::detail::cstr(signer.seed_b64),
-                 vouch::detail::cstr(vouch::detail::signer_method(signer.did)), vouch::detail::cstr(created), &err),
-      err);
+  detail::Json keys = detail::Json::object();
+  keys.set("did", detail::Json::text(signer.did));
+  keys.set("ed25519Seed", detail::Json::text(signer.seed_b64));
+  if (!signer.mldsa_secret_b64.empty()) keys.set("mldsaSecretKey", detail::Json::text(signer.mldsa_secret_b64));
+  if (!signer.mldsa_public_b64.empty()) keys.set("mldsaPublicKey", detail::Json::text(signer.mldsa_public_b64));
+  detail::Json sign = detail::Json::object();
+  sign.set("op", detail::Json::text("sign"));
+  sign.set("credential", built.at("credential"));
+  sign.set("keys", std::move(keys));
+  sign.set("created", detail::Json::text(options.created.empty() ? vouch::detail::iso_now() : options.created));
+  sign.set("postQuantum", detail::Json::boolean(options.post_quantum));
+  try {
+    return vouch::detail::ask<VouchError>(vouch_root_of_trust_rules, sign).at("credential").dump();
+  } catch (const VouchError& e) {
+    const std::string said = e.what();
+    if (said.find("holds no post-quantum key") == std::string::npos) throw;
+    throw VouchError(said + ": give the signer its ML-DSA key, or set post_quantum = false in TrustBuildOptions "
+                            "to sign with the Ed25519 key alone");
+  }
+}
+
+// The ML-DSA keys as the core takes them: DID to "u" Multikey.
+inline detail::Json mldsa_multikeys(const std::map<std::string, std::string>& keys) {
+  detail::Json out = detail::Json::object();
+  for (const auto& entry : keys) {
+    out.set(entry.first, detail::Json::text(multikey::encode_mldsa_public(vouch::detail::base64_bytes(entry.second))));
+  }
+  return out;
 }
 
 }  // namespace detail_
 
-// A fresh did:key identity.
+// A fresh did:key identity, with an ML-DSA-44 key for its second proof.
 inline TrustSigner generate_did_key_identity() {
-  char* err = nullptr;
-  const detail::Json pair = detail::Json::parse(vouch::detail::take(vouch_generate_ed25519(&err), err));
-  return {pair.at("did_key").as_text(), pair.at("seed_b64").as_text()};
+  detail::Json request = detail::Json::object();
+  request.set("fn", detail::Json::text("create"));
+  const detail::Json keys = vouch::detail::ask<VouchError>(vouch_identity_rules, request).at("keys");
+  return {keys.at("did").as_text(), keys.at("ed25519Seed").as_text(), keys.at("mldsaSecretKey").as_text(),
+          keys.at("mldsaPublicKey").as_text()};
 }
 
 // The root's own credential. An empty scope is ["ai-agent", "robot"].
@@ -763,9 +808,11 @@ inline std::string raw_key_for(const std::string& did, const std::map<std::strin
 }
 
 // The core's decision on the action credential, one signature of its issuer.
-inline bool decide_action(const IdentityChainOptions& options, std::string* issuer, std::string* key,
-                          double* expires_at, bool* single_use) {
+inline bool decide_action(const IdentityChainOptions& options, const detail::Json& mldsa_keys, std::string* issuer,
+                          std::string* key, double* expires_at, bool* single_use) {
   detail::Json request = detail::Json::object();
+  request.set("requirePostQuantum", detail::Json::boolean(options.require_post_quantum));
+  request.set("mldsaKeys", mldsa_keys);
   request.set("credential", detail::Json::text(options.action_credential));
   request.set("now", detail::Json::text(vouch::detail::iso_now()));
   request.set("clockSkewSeconds", detail::Json::integer(options.clock_skew_seconds));
@@ -815,6 +862,8 @@ inline IdentityChainResult verify_identity_chain(const std::string& identity_cre
                                                  const std::string& trusted_root,
                                                  const IdentityChainOptions& options = IdentityChainOptions()) {
   check_clock_skew(options.clock_skew_seconds);
+  // A pinned key that is not an ML-DSA key is the caller's mistake: it throws.
+  const detail::Json mldsa_keys = detail_::mldsa_multikeys(options.mldsa_keys);
   const auto refuse = [](const std::string& reason) {
     IdentityChainResult out;
     out.reason = reason;
@@ -836,6 +885,8 @@ inline IdentityChainResult verify_identity_chain(const std::string& identity_cre
     request.set("keys", detail::Json::array());
     request.set("checkRevoked", detail::Json::boolean(static_cast<bool>(options.is_revoked)));
     request.set("revoked", detail::Json::object());
+    request.set("requirePostQuantum", detail::Json::boolean(options.require_post_quantum));
+    request.set("mldsaKeys", mldsa_keys);
 
     detail::Json keys = detail::Json::array();
     detail::Json revoked = detail::Json::object();
@@ -865,7 +916,7 @@ inline IdentityChainResult verify_identity_chain(const std::string& identity_cre
       } else if (kind == "action" && !options.action_credential.empty()) {
         std::string issuer;
         const bool valid =
-            detail_::decide_action(options, &issuer, &action_key, &action_expires, &action_single_use);
+            detail_::decide_action(options, mldsa_keys, &issuer, &action_key, &action_expires, &action_single_use);
         detail::Json verdict = detail::Json::object();
         verdict.set("valid", detail::Json::boolean(valid));
         verdict.set("issuer", valid ? detail::Json::text(issuer) : detail::Json());

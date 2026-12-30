@@ -43,6 +43,7 @@ def issue_replica_identity(
     replica: Optional[Any] = None,
     valid_seconds: int = 86400,
     credential_status: Optional[Dict[str, Any]] = None,
+    post_quantum: bool = True,
     parent_credential: Optional[Any] = None,
 ) -> Tuple[Any, Any]:
     """Make a replica identity of `parent` and the grant it acts under.
@@ -62,6 +63,8 @@ def issue_replica_identity(
       valid_seconds: how long the grant lasts.
       credential_status: a status list entry, so the parent can revoke the
         grant later.
+      post_quantum: sign the grant with both proofs, Ed25519 and ML-DSA (the
+        default). False signs it with the Ed25519 proof alone.
       parent_credential: the grant or grant chain the parent holds.
 
     Returns:
@@ -102,11 +105,14 @@ def issue_replica_identity(
     }
     if under.parent is None:
         grant: Any = own.sign(
-            intent=intent, valid_seconds=valid_seconds, credential_status=credential_status
+            intent=intent,
+            valid_seconds=valid_seconds,
+            credential_status=credential_status,
+            post_quantum=post_quantum,
         )
         replica._held = [grant]
         return replica, grant
-    options: Dict[str, Any] = {"valid_seconds": valid_seconds}
+    options: Dict[str, Any] = {"valid_seconds": valid_seconds, "post_quantum": post_quantum}
     if credential_status is not None:
         options["credential_status"] = credential_status
     made = under.grant(own, intent, **options)
@@ -175,6 +181,15 @@ def replica_chain_problem(passport: Any, credential: Any = None) -> Optional[str
         if found and _rule("replicaRuleBroken", intents=found) is not None:
             return REASON_REPLICA_CHAIN_TOO_LONG
     return None
+
+
+def _new_did_key_signer() -> Any:
+    """A new did:key identity's Signer. It holds the identity's ML-DSA key
+    too, as every new identity does, so it signs with both proofs."""
+    from vouch.keys import generate_identity
+    from vouch.signer import Signer
+
+    return Signer.from_keypair(generate_identity())
 
 
 __all__ = [

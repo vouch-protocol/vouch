@@ -37,6 +37,7 @@ import {
 import type { VouchCredential } from '../src';
 import { encodedSize } from '../src/attenuation';
 import { b58encode } from '../src/multikey';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, unknown>;
 
@@ -53,7 +54,7 @@ function party(): Party {
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const multikey = encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
   const did = `did:key:${multikey}`;
-  return { did, multikey, signer: new Signer({ privateKey: jwk as never, did }) };
+  return { did, multikey, signer: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: jwk as never, did }) };
 }
 
 function grantIntent(delegatee: string, extra: Obj = {}): Obj {

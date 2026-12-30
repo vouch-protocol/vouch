@@ -2,6 +2,7 @@ package com.vouchprotocol.core;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.time.Instant;
@@ -35,15 +36,16 @@ class VouchLocaleTest {
             assertTrue(Math.abs(Instant.parse(view.validFrom()).getEpochSecond() - now) < 60, view.validFrom());
             assertTrue(Math.abs(Instant.parse(view.validUntil()).getEpochSecond() - 60 - now) < 60, view.validUntil());
             assertEquals("https://files/x\u0001", view.resource());
-            assertTrue(AgentIdentity.verifyWith(signed, root.publicKeyB64()));
-            device.trust(root.did(), root.publicKeyB64());
+            assertTrue(AgentIdentity.verifyWith(signed, root.publicKeyB64(), root.mldsaPublicKeyB64()));
+            device.trust(root.did(), root.publicKeyB64(), root.mldsaPublicKeyB64());
             assertTrue(device.verify(signed));
-            assertFalse(device.verify(root.sign("read", "files", "https://files/x", -120)));
+            assertThrows(AgentIdentity.AgentIdentityException.class, () -> root.sign("read", "files", "https://files/x", -120));
 
             String grant = VouchFleet.enrollDevice(root, device.did(), "read", "files", "https://files");
             String action = device.sign("read", "files", "https://files/x");
             VouchFleet.ChainResult result = VouchFleet.verifyDelegatedChain(
-                    List.of(grant, action), Map.of(root.did(), root.publicKeyB64()));
+                    List.of(grant, action), Map.of(root.did(), root.publicKeyB64()), null, 30, null, null, null, true,
+                    null, Map.of(root.did(), root.mldsaPublicKeyB64(), device.did(), device.mldsaPublicKeyB64()), true);
             assertTrue(result.ok, result.reason);
         } finally {
             Locale.setDefault(before);

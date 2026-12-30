@@ -633,7 +633,7 @@ public extension AgentIdentity {
     /// arguments?, hints?}`) become the card with no model. The card's screen
     /// goes to ``JobCardOptions/approve``, and only true signs. With no
     /// `approve` nothing is signed: a library never waits for someone to type.
-    /// Returns the signed card, as JSON. An identity that keeps an ML-DSA-44 key
+    /// Returns the signed card, as JSON. An identity that keeps an ML-DSA key
     /// names it in the card and signs with both proofs.
     ///
     /// ```swift
@@ -705,12 +705,12 @@ public extension AgentIdentity {
             Json.Member("ownerDid", .string(did)), Json.Member("agentDid", .string(to)),
             Json.Member("target", .string(target)),
         ]
-        // The card names the owner's ML-DSA-44 key, so its yeses and stops need both proofs.
-        if let own = ownMldsa44() {
+        // The card names the owner's ML-DSA key, so its yeses and stops need both proofs.
+        if let own = ownMldsa() {
             guard let raw = Data(base64Encoded: own.publicKey) else {
-                throw VouchError.Core(message: "the ML-DSA-44 public key cannot be read")
+                throw VouchError.Core(message: "the ML-DSA public key cannot be read")
             }
-            issue.append(Json.Member("mldsa44PublicKey", .string(try Multikey.encodeMldsa44Public(raw))))
+            issue.append(Json.Member("mldsaPublicKey", .string(try Multikey.encodeMldsaPublic(raw))))
         }
         let issued = try Job.ask("job.issue", issue)
         guard let intent = issued["intent"], let validFrom = issued["validFrom"]?.string,
@@ -738,7 +738,7 @@ public extension AgentIdentity {
             Json.Member("now", .string(Job.now())), Json.Member("seed", .string(try ownerSeedHex())),
         ]
         if let seconds = seconds { ask.append(Json.Member("seconds", .number(String(seconds)))) }
-        if let own = ownMldsa44() { ask.append(Json.Member("mldsa44SecretKey", .string(own.secret))) }
+        if let own = ownMldsa() { ask.append(Json.Member("mldsaSecretKey", .string(own.secret))) }
         guard let approval = try Job.ask("approval.build", ask)["approval"] else {
             throw VouchError.Core(message: "the core gave no approval")
         }
@@ -756,7 +756,7 @@ public extension AgentIdentity {
         var ask = [
             Json.Member("card", try Job.object(card, "the card")), Json.Member("seed", .string(try ownerSeedHex())),
         ]
-        if let own = ownMldsa44() { ask.append(Json.Member("mldsa44SecretKey", .string(own.secret))) }
+        if let own = ownMldsa() { ask.append(Json.Member("mldsaSecretKey", .string(own.secret))) }
         let made = try Job.ask("job.stopBuild", ask)
         guard let stop = made["stop"] else { throw VouchError.Core(message: "the core gave no stop") }
         return stop.text

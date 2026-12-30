@@ -89,12 +89,13 @@ public sealed class JobPassTests
         Assert.Null(Job.PassContext("{}"));
     }
 
-    // A guard of its own each time, so no check is a replay of another.
+    // A guard of its own each time, so no check is a replay of another. The
+    // shared vectors sign with the Ed25519 key alone.
     private static Guard NewGuard(JsonNode credential)
     {
         JsonNode issuer = credential["credentialSubject"]!["delegationChain"]![0]!["parentCredential"]!["issuer"]!;
         string owner = Text(issuer is JsonObject named ? named["id"] : issuer);
-        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner + "\"]},"
+        Policy policy = Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner + "\"]},\"credential\":{\"requirePostQuantum\":false},"
             + "\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"run_tests\",\"resource\":\"job:*/*\"}]}]}");
         return new Guard(policy, new GuardOptions
         {

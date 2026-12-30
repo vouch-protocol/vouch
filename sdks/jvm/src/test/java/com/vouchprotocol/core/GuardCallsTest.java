@@ -204,12 +204,16 @@ class GuardCallsTest {
         Guard.Options options = new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore())
                 .spiffe(SpiffeBindings.of(Collections.singletonList(signed)));
         if (reads) options.peerCertificate(new PeerCertificate(bundles()));
-        out.guard = new Guard(new Rules().target("crm").trustedRoot(did).allow("read_customer", "customers/**"), options);
+        // The workload here holds an Ed25519 key alone, so this guard accepts that.
+        out.guard = new Guard(new Rules().target("crm").trustedRoot(did).allow("read_customer", "customers/**")
+                .section("credential", Collections.singletonMap("requirePostQuantum", false)), options);
         return out;
     }
 
     private static String credential(AgentIdentity agent, String action, String resource) {
-        return agent.sign(action, "crm", resource);
+        // Both proofs when the agent has an ML-DSA key, else Ed25519 alone.
+        return agent.sign(action, "crm", resource,
+                new AgentIdentity.SignOptions().postQuantum(agent.mldsaPublicKeyB64() != null));
     }
 
     private static boolean ask(Gate gate, String passed, String workload) throws IOException {
@@ -272,10 +276,10 @@ class GuardCallsTest {
 
     @Test
     void aSignedJobCallReadsTheCertificateAndNeverThePassedId() throws IOException {
-        Map<String, Object> keys = JsonReader.objectStrict(Vouch.generateEd25519());
-        String seed = (String) keys.get("seed_b64");
-        String did = (String) keys.get("did_key");
-        AgentIdentity lead = AgentIdentity.load(did, seed, (String) keys.get("public_b64"));
+        // The guard pins both of the lead's keys, so the call and the binding below carry both proofs.
+        AgentIdentity lead = AgentIdentity.create(null);
+        String did = lead.did();
+        String seed = lead.seedB64();
         AgentIdentity owner = AgentIdentity.create(null);
         Instant now = Instant.ofEpochSecond(Instant.now().getEpochSecond());
         String binding = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
@@ -284,17 +288,19 @@ class GuardCallsTest {
                 + "\"validFrom\":\"" + now.minusSeconds(60) + "\",\"validUntil\":\"" + now.plusSeconds(3600) + "\","
                 + "\"credentialSubject\":{\"id\":\"" + did + "\",\"spiffeId\":\"" + AGENT
                 + "\",\"trustDomain\":\"example.org\"}}";
-        String signed = Vouch.attachProof(binding, seed, did + "#" + did.substring("did:key:".length()), now.toString());
+        String method = did + "#" + did.substring("did:key:".length());
+        String signed = Vouch.signDual(binding, seed, lead.mldsaSecretKeyB64(), lead.mldsaPublicKeyB64(), method,
+                did + "#key-2", now.toString());
         MemoryJobStore store = new MemoryJobStore();
         String card = JobGuardTest.issueCard(owner, did, "{\"title\":\"Look up customers\",\"endsIn\":3600,"
                 + "\"lines\":[{\"action\":\"crm_lookup\"}]}", store.storeId());
         Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
-                + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+                + owner.did() + "\"],\"keys\":" + PinnedKeys.text(owner, lead) + "},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
         Guard guard = new Guard(policy, new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore())
                 .jobStore(store).spiffe(SpiffeBindings.of(Collections.singletonList(signed)))
                 .peerCertificate(new PeerCertificate(bundles())));
-        AgentIdentity.SignCallOptions under = new AgentIdentity.SignCallOptions().parentCredential(card);
+        AgentIdentity.SignCallOptions under = new AgentIdentity.SignCallOptions().parentCredential(card).postQuantum(true);
         // Another workload's certificate, with our own ID passed in beside it: refused.
         Decision refused = guard.checkCall(lead.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", under),
                 new Guard.CheckCallOptions().peerSpiffeId(AGENT).peerCertificate(chain("another long-lived workload")));
@@ -347,7 +353,8 @@ class GuardCallsTest {
     @Test
     void aToolThatExistsButIsNotAllowedAndAResourceOutsideTheTemplate() {
         AgentIdentity agent = AgentIdentity.create(null, 300);
-        Guard open = new Guard(new Rules().target("crm").trustedRoot(agent.did()).allow("read_customer", "customers/**"),
+        Guard open = new Guard(PinnedKeys.pin(
+                new Rules().target("crm").trustedRoot(agent.did()).allow("read_customer", "customers/**"), agent),
                 new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore()));
         assertTrue(open.checkToolCall(params("read_customer", 7, credential(agent, "read_customer", "customers/7")),
                 "customers/{id}").allowed());

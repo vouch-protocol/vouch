@@ -168,6 +168,7 @@ public partial class GuardVectorTests
                 {
                     var request = new JsonObject { ["credential"] = one["credential"]!.DeepClone(), ["now"] = one["now"]!.DeepClone() };
                     if (one["trustedRoot"] is JsonNode roots) request["trustedRoot"] = roots.DeepClone();
+                    if (one["requirePostQuantum"] is JsonNode required) request["requirePostQuantum"] = required.DeepClone();
                     string answer = Vouch.VerifyDecision(request.ToJsonString());
                     JsonNode said = JsonNode.Parse(answer)!;
                     bool valid = said["valid"]!.GetValue<bool>();
@@ -217,7 +218,7 @@ public partial class GuardVectorTests
     private static readonly Call Read = new("read_customer", "customers/7");
 
     private static Rules RulesFor(AgentIdentity agent)
-        => new Rules("crm", issuers: agent.Did).Allow("read_customer", "customers/**");
+        => new Rules("crm", issuers: agent.Did, sections: PinnedKeys.Sections(agent)).Allow("read_customer", "customers/**");
 
     private static string Signed(AgentIdentity agent) => agent.Sign("read_customer", "crm", "customers/7");
 
@@ -271,7 +272,7 @@ public partial class GuardVectorTests
         Assert.False(gate.CheckOpenAIToolCall(tool, Signed(stranger), "customers/{id}").Allowed);
         foreach (string card in new[] { "", "{}", "not json" }) Assert.False(gate.CheckAgentCard(card).Allowed);
 
-        var graph = new Guard(new Rules("crm", issuers: agent.Did).Allow("hasura.request", "graphql/orders"), new GuardOptions { Log = _ => { } });
+        var graph = new Guard(new Rules("crm", issuers: agent.Did, sections: PinnedKeys.Sections(agent)).Allow("hasura.request", "graphql/orders"), new GuardOptions { Log = _ => { } });
         var webhook = new HasuraWebhook(graph, "graphql/orders");
         string good = agent.Sign("hasura.request", "crm", "graphql/orders");
         Assert.Equal(401, webhook.Authenticate(new[] { ("Vouch-Credential", good.Replace("graphql/orders", "graphql/others")) }).Status);

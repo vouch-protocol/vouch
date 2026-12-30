@@ -622,13 +622,23 @@ pub use extras::{
 /// Nothing is allowed unless a rule allows it, and every error is a no.
 ///
 /// ```
+/// use serde_json::json;
+/// use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
 /// use vouch_core::sdk::{AgentIdentity, Call, Guard, Rules};
 ///
 /// # fn read_customer(id: u32) -> String { format!("customer {id}") }
 /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
 /// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
 /// let boss = AgentIdentity::create()?;
-/// let rules = Rules::new("crm").trusted_root(boss.did());
+/// // The boss signs with an Ed25519 key and an ML-DSA key. A did:key names
+/// // only the Ed25519 key, so the policy pins the ML-DSA key beside it.
+/// let mldsa = boss.mldsa_public_key().ok_or("no ML-DSA key")?;
+/// let keys = json!({boss.did(): {
+///     "ed25519": encode_ed25519_public(&boss.public_key())?,
+///     "mldsa": encode_mldsa_public(&mldsa)?,
+/// }});
+/// let policy = json!({"version": 1, "target": "crm", "trust": {"roots": [boss.did()], "keys": keys}});
+/// let rules = Rules::from_json(&policy.to_string())?;
 /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
 ///
 /// let credential = boss.sign("read_customer", "crm", "customers/7")?;
@@ -876,12 +886,21 @@ impl Guard {
     /// [`Self::check_tool_call`], and what the tool acts on.
     ///
     /// ```
+    /// use serde_json::json;
+    /// use vouch_core::multikey::{encode_ed25519_public, encode_mldsa_public};
     /// use vouch_core::sdk::{AgentIdentity, Guard, Rules, ToolOptions};
     ///
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// # std::env::set_current_dir(std::env::temp_dir())?; // for the audit file
     /// let agent = AgentIdentity::create()?;
-    /// let rules = Rules::new("crm").trusted_root(agent.did());
+    /// // A did:key names only the Ed25519 key, so the policy pins the ML-DSA key.
+    /// let mldsa = agent.mldsa_public_key().ok_or("no ML-DSA key")?;
+    /// let keys = json!({agent.did(): {
+    ///     "ed25519": encode_ed25519_public(&agent.public_key())?,
+    ///     "mldsa": encode_mldsa_public(&mldsa)?,
+    /// }});
+    /// let policy = json!({"version": 1, "target": "crm", "trust": {"roots": [agent.did()], "keys": keys}});
+    /// let rules = Rules::from_json(&policy.to_string())?;
     /// let gate = Guard::new(rules.allow("read_customer", "customers/**")?)?;
     ///
     /// let credential = agent.sign("read_customer", "crm", "customers/7")?;
@@ -2472,13 +2491,24 @@ mod tests {
         }
     }
 
+    /// No rules yet, for `target`, with `root` trusted. A did:key names only
+    /// its Ed25519 key, so its ML-DSA key is pinned beside it.
+    fn trusting(target: &str, root: &crate::sdk::AgentIdentity) -> crate::sdk::Rules {
+        let ml = root.mldsa_public_key().unwrap();
+        let pinned = json!({
+            "ed25519": crate::multikey::encode_ed25519_public(&root.public_key()).unwrap(),
+            "mldsa": crate::multikey::encode_mldsa_public(&ml).unwrap(),
+        });
+        let text = json!({"version": 1, "target": target, "trust": {"keys": {root.did(): pinned}}});
+        crate::sdk::Rules::from_json(&text.to_string())
+            .unwrap()
+            .trusted_root(root.did())
+    }
+
     #[test]
     fn a_revoked_did_is_refused_and_a_list_that_cannot_be_read_is_no_answer() {
         let agent = crate::sdk::AgentIdentity::create().unwrap();
-        let rules = crate::sdk::Rules::new("crm")
-            .trusted_root(agent.did())
-            .allow("read", "a/**")
-            .unwrap();
+        let rules = trusting("crm", &agent).allow("read", "a/**").unwrap();
         let registry = Arc::new(RevocationRegistry::new());
         let asked = registry.clone();
         let options = alone().revocation_registry(move |did| asked.is_revoked(did));
@@ -2504,10 +2534,7 @@ mod tests {
     #[test]
     fn an_amount_is_asked_for_only_when_all_else_passed() {
         let agent = crate::sdk::AgentIdentity::create().unwrap();
-        let rules = crate::sdk::Rules::new("bank")
-            .trusted_root(agent.did())
-            .allow("pay", "a/**")
-            .unwrap();
+        let rules = trusting("bank", &agent).allow("pay", "a/**").unwrap();
         let gate = Guard::with_options(rules, alone()).unwrap();
         let asked = AtomicUsize::new(0);
         let amount = || {

@@ -75,7 +75,7 @@ final class JobPassTests: XCTestCase {
         let parent = credential["credentialSubject"]!["delegationChain"]!.array[0]["parentCredential"]!
         let owner = try XCTUnwrap(parent["issuer"]?.string ?? parent["issuer"]?["id"]?.string)
         let policy = """
-            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"checks":{"revocation":false},
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"run_tests","resource":"job:*/*"}]}]}
             """
         return try Guard(

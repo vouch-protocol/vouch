@@ -534,7 +534,7 @@ def test_a_saved_post_quantum_key_is_asked_only_of_its_own_proofs(capsys, monkey
             }
         )
         for one, shown in (
-            (other, [other.get_public_key_multikey(), other.public_key_mldsa44_multikey()]),
+            (other, [other.get_public_key_multikey(), other.public_key_mldsa_multikey()]),
         )
     }
     monkeypatch.setattr(did_web, "resolve_did_web_sync", lambda did, *a, **k: documents[did])

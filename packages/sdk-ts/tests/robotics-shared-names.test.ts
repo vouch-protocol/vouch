@@ -30,6 +30,7 @@ import * as pq from '../src/robotics/pq';
 import { checkCredentialStatus, checkRobotCredentialStatus, KEYS_NEEDED } from '../src/robotics/revocation';
 import * as rootIdentity from '../src/robotics/root-identity';
 import { ACTION_ISSUE_ROBOT_IDENTITY } from '../src/robotics/root-identity';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
 
 type Obj = Record<string, any>;
 
@@ -50,7 +51,7 @@ const ROBOT = 'did:web:robot.example.com';
 async function party(domain?: string): Promise<{ signer: Signer; x: Uint8Array; did: string }> {
   const kp = domain ? await generateIdentity(domain) : await generateDidKeyIdentity();
   const did = kp.did as string;
-  const signer = new Signer({ privateKey: kp.privateKeyJwk, did });
+  const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: kp.privateKeyJwk, did });
   const x = raw((JSON.parse(kp.publicKeyJwk) as { x: string }).x);
   return { signer, x, did };
 }
@@ -90,7 +91,7 @@ describe('shared vectors', () => {
   it('the post-quantum vector, and a changed copy', () => {
     const cred = MAIN.pq_robot_identity_credential as Obj;
     const ed = JSON.stringify(MAIN.robot_public_key_jwk);
-    const ml = MAIN.robot_mldsa44_public_multikey as string;
+    const ml = MAIN.robot_mldsa_public_multikey as string;
     expect(pq.isPostQuantum(cred)).toBe(true);
     expect(pq.verifyRobotPostQuantum(cred, ed, ml)).toBe(true);
     const tampered = structuredClone(cred);
@@ -111,7 +112,7 @@ describe('builders', () => {
     delete body.proof;
     const signed = await pq.signRobotPostQuantum(body, robot.signer);
     expect((signed.proof as Obj[]).map((p) => p.cryptosuite)).toEqual([pq.CLASSICAL_CRYPTOSUITE, pq.PQ_CRYPTOSUITE]);
-    const ml = robot.signer.publicKeyMLDSA44();
+    const ml = robot.signer.publicKeyMLDSA();
     const edJwk = JSON.stringify({ kty: 'OKP', crv: 'Ed25519', x: Buffer.from(robot.x).toString('base64url') });
     expect(pq.verifyRobotPostQuantum(signed, edJwk, ml)).toBe(true);
     const other = await party('other.example.com');

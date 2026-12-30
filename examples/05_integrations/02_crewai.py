@@ -76,10 +76,17 @@ print("=" * 60)
 print("PART 3: CrewAI WITH Vouch Protocol")
 print("=" * 60)
 
-# Each agent gets its own Ed25519 identity (a did:key kept in memory)
+# Each agent gets its own identity (a did:key kept in memory) with two keys:
+# Ed25519, and ML-DSA for post-quantum proofs.
 researcher = vouch.AgentIdentity(persist=False)
 writer = vouch.AgentIdentity(persist=False)
 reviewer = vouch.AgentIdentity(persist=False)
+
+# A did:key names only its Ed25519 key, so the verifier also keeps each agent's
+# ML-DSA key, by DID, to check the post-quantum proofs.
+crew_mldsa_keys = {
+    agent.did: agent.signer.public_key_mldsa_multikey() for agent in (researcher, writer, reviewer)
+}
 
 print(f"\n   Researcher DID: {researcher.did[:45]}...")
 print(f"   Writer DID:     {writer.did[:45]}...")
@@ -151,7 +158,9 @@ agents = [
     ("Reviewer", review_credential),
 ]
 for name, credential in agents:
-    is_valid, passport = vouch.verify(credential, trusted_root=[researcher.did])
+    is_valid, passport = vouch.verify(
+        credential, trusted_root=[researcher.did], mldsa_key_resolver=crew_mldsa_keys.get
+    )
     if is_valid and passport:
         chain_depth = len(passport.delegation_chain)
         print(
@@ -181,14 +190,22 @@ forged_credential = writer.sign(
 
 # The Writer can only sign with its own key, so the credential names the Writer
 # as the issuer. A check that expects the Reviewer rejects it.
-is_valid, passport = vouch.verify(forged_credential, public_key=reviewer.public_key_jwk)
+is_valid, passport = vouch.verify(
+    forged_credential,
+    public_key=reviewer.public_key_jwk,
+    mldsa_public_key=crew_mldsa_keys[reviewer.did],
+)
 print("\n   Verify against the Reviewer's public key:")
 print(f"   Valid? {is_valid}")
 if not is_valid:
     print("   REJECTED - the signature is from the Writer's key, not the Reviewer's")
 
 # Verify against the Writer's key: it reveals who really signed.
-is_valid, passport = vouch.verify(forged_credential, public_key=writer.public_key_jwk)
+is_valid, passport = vouch.verify(
+    forged_credential,
+    public_key=writer.public_key_jwk,
+    mldsa_public_key=crew_mldsa_keys[writer.did],
+)
 if is_valid and passport:
     print(f"\n   Cross-check: the credential was actually signed by DID={passport.issuer[:40]}...")
     print("   That is the Writer, not the Reviewer. Impersonation caught.")

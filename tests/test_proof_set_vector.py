@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-pytest.importorskip("pqcrypto.sign.ml_dsa_44", reason="post-quantum package not installed")
 
 from vouch.crypto import data_integrity_hybrid as H
 from vouch.crypto import multikey
@@ -30,7 +29,7 @@ def test_proof_set_case(case):
     outcome = Verifier.verify(
         case["credential"],
         public_key=VECTOR["publicKey"],
-        mldsa44_public_key=VECTOR["mldsa44PublicKey"],
+        mldsa_public_key=VECTOR["mldsaPublicKey"],
         now=NOW,
         replay_store=False,  # vector logic, not replay
     )
@@ -43,9 +42,9 @@ def test_verify_dual_agrees_on_sets(case):
     if not isinstance(proof, list):
         return
     ed = _coerce_ed25519_public_key(VECTOR["publicKey"])
-    ml = multikey.decode(VECTOR["mldsa44PublicKey"])[1]
+    ml = multikey.decode(VECTOR["mldsaPublicKey"])[1]
     try:
-        got = H.verify_dual(case["credential"], ed25519_public_key=ed, mldsa44_public_key=ml)
+        got = H.verify_dual(case["credential"], ed25519_public_key=ed, mldsa_public_key=ml)
     except ValueError:
         got = False
     # The set's own rules hold here too: every proof is for assertionMethod and

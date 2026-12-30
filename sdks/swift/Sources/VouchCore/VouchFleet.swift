@@ -5,9 +5,9 @@ import Foundation
 /// The private key never travels. Each device mints its OWN key locally (see
 /// ``AgentIdentity/create(domain:defaultExpirySeconds:)``), and the user's root
 /// identity delegates scoped, time-bound, revocable authority to that
-/// device's DID via ``enrollDevice(root:deviceDid:action:target:resource:validSeconds:)``.
+/// device's DID via ``enrollDevice(root:deviceDid:action:target:resource:validSeconds:postQuantum:)``.
 /// A device signs its own actions with its own key, chained under the root
-/// grant, and ``verifyDelegatedChain(_:trustedRoot:revoked:clockSkewSeconds:requireAction:requireTarget:requireResource:checkStatus:statusListsJson:)``
+/// grant, and ``verifyDelegatedChain(_:trustedRoot:revoked:clockSkewSeconds:requireAction:requireTarget:requireResource:checkStatus:statusListsJson:mldsaKeys:requirePostQuantum:)``
 /// checks the whole chain. Losing a device means revoking one delegation,
 /// not rotating the whole identity, and no key is ever copied between
 /// devices.
@@ -22,10 +22,12 @@ public enum VouchFleet {
     /// returned grant authorizes deviceDid to act within the given scope; the
     /// device, holding its own key, signs its actions with this grant as the
     /// parent of its own credential, chaining back to the root. The root
-    /// never sees or holds the device's key.
+    /// never sees or holds the device's key. The grant carries the Ed25519
+    /// proof and the post-quantum proof; `postQuantum: false` signs it with the
+    /// Ed25519 key alone, as a root with no ML-DSA key must.
     public static func enrollDevice(
         root: AgentIdentity, deviceDid: String, action: String, target: String, resource: String,
-        validSeconds: Int64 = defaultValidSeconds
+        validSeconds: Int64 = defaultValidSeconds, postQuantum: Bool = true
     ) throws -> String {
         let now = Date()
         let validFrom = AgentIdentity.iso(now)
@@ -35,7 +37,8 @@ public enum VouchFleet {
             issuerDid: root.did, action: action, target: target, resource: resource,
             delegatee: deviceDid, validFrom: validFrom, validUntil: validUntil, credentialId: credentialId
         )
-        return try Vouch.attachProof(unsigned, seed: root.seedData, verificationMethod: AgentIdentity.signerMethod(root.did), created: validFrom)
+        return try root.signBuilt(unsigned, created: validFrom, postQuantum: postQuantum,
+                                  optOut: "pass postQuantum: false")
     }
 
     /// Reports whether an identifier (a device DID or a credential id) has been revoked.
@@ -91,8 +94,14 @@ public enum VouchFleet {
     /// because a did:key carries its own key. Any other DID given without its
     /// key, or a did:key whose key does not read back, is refused, because a
     /// fleet root is always a key you hold: give its key in the map. An empty
-    /// list trusts nobody, so nothing passes. Each credential is checked with
-    /// one signature (Ed25519).
+    /// list trusts nobody, so nothing passes.
+    ///
+    /// Each credential needs its Ed25519 proof and its ML-DSA proof. A did:key
+    /// names only its Ed25519 key, so pin each ML-DSA key in `mldsaKeys` (DID
+    /// to the raw public key, as ``AgentIdentity/mldsaPublicKey`` gives it).
+    /// `requirePostQuantum: false` accepts the Ed25519 proof alone from an
+    /// issuer whose ML-DSA key is not pinned; a proof set is still checked in
+    /// full.
     public static func verifyDelegatedChain(
         _ credentials: [String],
         trustedRoot: TrustedRoot,
@@ -102,7 +111,9 @@ public enum VouchFleet {
         requireTarget: String? = nil,
         requireResource: String? = nil,
         checkStatus: Bool = true,
-        statusListsJson: String? = nil
+        statusListsJson: String? = nil,
+        mldsaKeys: [String: Data]? = nil,
+        requirePostQuantum: Bool = true
     ) -> ChainResult {
         var keys = trustedRoot.keys ?? [:]
         if trustedRoot.keys == nil {
@@ -117,7 +128,8 @@ public enum VouchFleet {
         return verifyUnderKeys(
             credentials, keys: keys, revoked: revoked, clockSkewSeconds: clockSkewSeconds,
             requireAction: requireAction, requireTarget: requireTarget, requireResource: requireResource,
-            checkStatus: checkStatus, statusListsJson: statusListsJson)
+            checkStatus: checkStatus, statusListsJson: statusListsJson, mldsaKeys: mldsaKeys,
+            requirePostQuantum: requirePostQuantum)
     }
 
     private static func verifyUnderKeys(
@@ -129,7 +141,9 @@ public enum VouchFleet {
         requireTarget: String?,
         requireResource: String?,
         checkStatus: Bool,
-        statusListsJson: String?
+        statusListsJson: String?,
+        mldsaKeys: [String: Data]?,
+        requirePostQuantum: Bool
     ) -> ChainResult {
         // The core takes revoked identifiers as a list: ask the callback about
         // every identifier the check looks at.
@@ -144,7 +158,9 @@ public enum VouchFleet {
             requireTarget: requireTarget,
             requireResource: requireResource,
             checkStatus: checkStatus,
-            statusListsJson: statusListsJson
+            statusListsJson: statusListsJson,
+            mldsaKeys: mldsaKeys,
+            requirePostQuantum: requirePostQuantum
         )
         let result: FleetResult
         do {

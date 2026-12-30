@@ -22,7 +22,7 @@ func TestVerifyPqGivesTheIssuerVectorAnswer(t *testing.T) {
 	}
 	var v struct {
 		PublicKey string `json:"publicKey"`
-		MLDSA44   string `json:"mldsa44PublicKey"`
+		MLDSA44   string `json:"mldsaPublicKey"`
 		Cases     []struct {
 			Name       string         `json:"name"`
 			Credential map[string]any `json:"credential"`

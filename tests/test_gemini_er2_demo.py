@@ -16,6 +16,9 @@ from types import SimpleNamespace
 
 import pytest
 
+# The demo runs as a person would run it: with the real post-quantum defaults.
+pytestmark = pytest.mark.post_quantum_default
+
 pytest.importorskip("mujoco")
 types = pytest.importorskip("google.genai.types")
 

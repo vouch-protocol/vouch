@@ -76,8 +76,8 @@ final class ThreeDoorsTests: XCTestCase {
         let under = SignOptions(parentCredential: grant)
         let action = try copy.sign(action: "read", target: "crm", resource: "customers/7", options: under)
         let verifier = try AgentIdentity.create()
-        verifier.trust(did: parent.did, publicKey: parent.publicKey)
-        verifier.trust(did: copy.did, publicKey: copy.publicKey)
+        verifier.trust(did: parent.did, publicKey: parent.publicKey, mldsaPublicKey: parent.mldsaPublicKey)
+        verifier.trust(did: copy.did, publicKey: copy.publicKey, mldsaPublicKey: copy.mldsaPublicKey)
         XCTAssertTrue(try verifier.verify(action, status: .byCaller).valid)
 
         // Wider than the grant, handed on, or signed by someone else: refused.
@@ -121,7 +121,12 @@ final class ThreeDoorsTests: XCTestCase {
         let remote = try AgentIdentity.fromBackend(
             did: held.did, publicKey: Multikey.encodeEd25519Public(held.publicKey),
             sign: { try Vouch.sign(seed: seedData, message: $0) })
-        let (copy, grant) = try remote.issueReplica(action: "read", target: "crm", resource: "customers")
+        // A key held elsewhere signs the grant with the Ed25519 key alone, once told to.
+        XCTAssertThrowsError(try remote.issueReplica(action: "read", target: "crm", resource: "customers")) {
+            XCTAssertTrue("\($0)".contains("postQuantum: false"), "\($0)")
+        }
+        let (copy, grant) = try remote.issueReplica(
+            action: "read", target: "crm", resource: "customers", options: ReplicaOptions(postQuantum: false))
         XCTAssertNoThrow(try copy.sign(
             action: "read", target: "crm", resource: "customers/1", options: SignOptions(parentCredential: grant)))
     }

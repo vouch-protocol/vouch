@@ -86,33 +86,54 @@ final class VouchRules {
     /**
      * A robot tools rule that signs ({@link RobotTools}). The request gets the
      * member {@code who}, {@code {"did": did, "seed": <seed in standard
-     * base64>}}. The seed is written as base64 bytes straight into the
-     * request's UTF-8 bytes, so no text of it is ever made, and every copy
-     * made here is wiped after the call. The caller wipes {@code seed}.
+     * base64>}} and, when the signer's ML-DSA key pair is given,
+     * {@code "mldsaSecretKey"} and {@code "mldsaPublicKey"}. The keys are
+     * written as base64 bytes straight into the request's UTF-8 bytes, so no
+     * text of the seed or the secret key is ever made, and every copy made here
+     * is wiped after the call. The caller wipes {@code seed} and
+     * {@code mldsaSecret}.
      */
-    static Map<String, Object> robotToolsSigned(Map<String, ?> request, String who, String did, byte[] seed) {
+    static Map<String, Object> robotToolsSigned(Map<String, ?> request, String who, String did, byte[] seed,
+            byte[] mldsaSecret, byte[] mldsaPublic) {
         if (request.containsKey(who)) {
             throw new IllegalArgumentException("the request already has " + who);
         }
         byte[] rest = NativeText.check(GuardNative.write(request)).getBytes(StandardCharsets.UTF_8);
         byte[] head = ("{" + NativeText.check(GuardNative.write(who)) + ":{\"did\":"
-                + NativeText.check(GuardNative.write(did)) + ",\"seed\":\"").getBytes(StandardCharsets.UTF_8);
-        byte[] b64 = Base64.getEncoder().encode(seed);
+                + NativeText.check(GuardNative.write(did))).getBytes(StandardCharsets.UTF_8);
+        String[] names = {"seed", "mldsaSecretKey", "mldsaPublicKey"};
+        byte[][] keys = {seed, mldsaSecret, mldsaPublic};
+        byte[][] labels = new byte[keys.length][];
+        byte[][] b64 = new byte[keys.length][];
         Memory memory = null;
         try {
             if (rest.length < 2 || rest[0] != '{' || rest[rest.length - 1] != '}') {
                 throw new IllegalArgumentException("the request must be a JSON object");
             }
             boolean more = rest.length > 2;
-            // head, the base64 seed, "}, the rest after its "{" (or "}" when empty), NUL.
-            long size = head.length + b64.length + 2L + (more ? rest.length : 1) + 1;
+            // head, each key's name, base64 and closing quote, "}", the rest
+            // after its "{" (or "}" when empty), NUL.
+            long size = head.length + 1L + (more ? rest.length : 1) + 1;
+            for (int i = 0; i < keys.length; i++) {
+                if (keys[i] != null) {
+                    labels[i] = (",\"" + names[i] + "\":\"").getBytes(StandardCharsets.UTF_8);
+                    b64[i] = Base64.getEncoder().encode(keys[i]);
+                    size += labels[i].length + b64[i].length + 1L;
+                }
+            }
             memory = new Memory(size);
             long at = 0;
             memory.write(at, head, 0, head.length);
             at += head.length;
-            memory.write(at, b64, 0, b64.length);
-            at += b64.length;
-            memory.setByte(at++, (byte) '"');
+            for (int i = 0; i < keys.length; i++) {
+                if (keys[i] != null) {
+                    memory.write(at, labels[i], 0, labels[i].length);
+                    at += labels[i].length;
+                    memory.write(at, b64[i], 0, b64[i].length);
+                    at += b64[i].length;
+                    memory.setByte(at++, (byte) '"');
+                }
+            }
             memory.setByte(at++, (byte) '}');
             if (more) {
                 memory.setByte(at++, (byte) ',');
@@ -128,12 +149,15 @@ final class VouchRules {
             if (memory != null) {
                 memory.clear();
             }
-            Arrays.fill(b64, (byte) 0);
+            for (byte[] copy : b64) {
+                if (copy != null) {
+                    Arrays.fill(copy, (byte) 0);
+                }
+            }
             Arrays.fill(rest, (byte) 0);
         }
     }
 
-    /** {@code watermarkEmbed} writes over {@code data}. */
     static Map<String, Object> bytes(Map<String, ?> request, byte[] data) {
         PointerByReference err = new PointerByReference();
         Pointer result = Loaded.LIB.vouch_media_bytes(

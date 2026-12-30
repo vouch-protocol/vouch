@@ -31,7 +31,7 @@ using a consistent frame across the grant and the navigation solution.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
@@ -87,6 +87,7 @@ def build_geoscoped_grant(
     physical_scope: Optional[Dict[str, Any]] = None,
     parent_grant_id: Optional[str] = None,
     valid_from: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed EphemerisScopedGrantCredential granting `holder_did` authority
@@ -95,7 +96,12 @@ def build_geoscoped_grant(
     also ends in time, so `valid_seconds` is required. Optionally bounded by a
     `physical_scope` (same shape as a lease scope). Set `parent_grant_id` when
     sub-granting.
+
+    ``post_quantum`` (True by default) signs the grant with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     if not grant_id:
         raise RoboticsError("grant_id is required")
     if isinstance(valid_seconds, bool) or not isinstance(valid_seconds, int) or valid_seconds <= 0:
@@ -121,6 +127,7 @@ def build_geoscoped_grant(
                 "parentGrantId": parent_grant_id,
                 "validSeconds": valid_seconds,
                 **({"created": _iso(valid_from)} if valid_from is not None else {}),
+                **how,
             },
         },
     )
@@ -132,6 +139,8 @@ def verify_geoscoped_grant(
     *,
     parent_region: Optional[Dict[str, Any]] = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an EphemerisScopedGrantCredential offline: the issuer's proof, bound
@@ -142,7 +151,13 @@ def verify_geoscoped_grant(
     `parent_region` is supplied) that this grant's region lies inside it.
     Does NOT evaluate holder position; call `geoscope_permits` at each
     action. Returns (ok, credentialSubject). No network call.
+
+    The grant must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the issuer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     subject = _core.check(
         "verify_geoscoped_grant",
         {
@@ -150,7 +165,8 @@ def verify_geoscoped_grant(
                 "credential": credential,
                 "publicKeys": _core.key_map(public_key, _core.issuers_of([credential])),
                 "parentRegion": parent_region,
-            }
+            },
+            **rule,
         },
         now,
     )
@@ -166,6 +182,8 @@ def verify_geoscoped_sub_grant(
     root_keys: Any,
     holder_keys: Any = None,
     now: Optional[datetime] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a geoscoped sub-grant against its parent grant credential
@@ -187,7 +205,13 @@ def verify_geoscoped_sub_grant(
     that is no broader (see
     :func:`vouch.profiles.robotics.capability.attenuates`).
     Returns (ok, credentialSubject). No network call.
+
+    The sub-grant and its parent each must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives their issuer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    their issuer's ML-DSA key is in ``mldsa_keys``.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(credential, dict) or not isinstance(parent, dict):
         return False, None
     params: Dict[str, Any] = {
@@ -197,7 +221,7 @@ def verify_geoscoped_sub_grant(
     }
     if holder_keys is not None:
         params["holderKeys"] = _core.key_map(holder_keys, _core.issuers_of([credential]))
-    subject = _core.check("verify_geoscoped_sub_grant", {"params": params}, now)
+    subject = _core.check("verify_geoscoped_sub_grant", {"params": params, **rule}, now)
     if not isinstance(subject, dict):
         return False, None
     return True, subject

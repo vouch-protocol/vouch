@@ -21,7 +21,7 @@ public final class VerifyOptions {
 
     // Read by Vouch.verifyWithKeys, in this package.
     String publicKeyB64;
-    String mldsa44PublicKeyB64;
+    String mldsaPublicKeyB64;
     String slhdsa128PublicKeyB64;
     String now;
     long clockSkewSeconds = 30;
@@ -29,7 +29,9 @@ public final class VerifyOptions {
     List<String> trustedRootDids = Collections.emptyList();
     /** The root DIDs with their keys, or null when they came without keys. */
     Map<String, String> trustedRootKeys;
-    boolean requirePostQuantum;
+    boolean requirePostQuantum = true;
+    /** ML-DSA keys (base64) of grant issuers, by DID. */
+    Map<String, String> mldsaKeys = Collections.emptyMap();
 
     /** The issuer's Ed25519 public key, base64. Required. */
     public VerifyOptions publicKeyB64(String publicKeyB64) {
@@ -37,9 +39,9 @@ public final class VerifyOptions {
         return this;
     }
 
-    /** The issuer's ML-DSA-44 public key, base64. Giving it makes the ML-DSA-44 signature required. Default: none. */
-    public VerifyOptions mldsa44PublicKeyB64(String mldsa44PublicKeyB64) {
-        this.mldsa44PublicKeyB64 = mldsa44PublicKeyB64;
+    /** The issuer's ML-DSA public key (ML-DSA-44 or ML-DSA-65), base64. Giving it makes the ML-DSA signature required. Default: none. */
+    public VerifyOptions mldsaPublicKeyB64(String mldsaPublicKeyB64) {
+        this.mldsaPublicKeyB64 = mldsaPublicKeyB64;
         return this;
     }
 
@@ -84,9 +86,19 @@ public final class VerifyOptions {
         return roots(Collections.emptyList(), keysByDid == null ? new LinkedHashMap<>() : new LinkedHashMap<>(keysByDid));
     }
 
-    /** Ask for a post-quantum signature (ML-DSA-44 or SLH-DSA) on the credential and on every grant. Default: false. */
+    /** Ask for a post-quantum signature (ML-DSA or SLH-DSA) on the credential and on every grant. Default: true. Set it to false to accept a credential with the Ed25519 signature alone. */
     public VerifyOptions requirePostQuantum(boolean requirePostQuantum) {
         this.requirePostQuantum = requirePostQuantum;
+        return this;
+    }
+
+    /**
+     * ML-DSA public keys (base64) of grant issuers, by DID: a grant whose issuer
+     * has a key here has its ML-DSA signature checked. A did:key names only its
+     * Ed25519 key, so pin each ML-DSA key here. Default: none.
+     */
+    public VerifyOptions mldsaKeys(Map<String, String> keysByDid) {
+        this.mldsaKeys = keysByDid == null ? Collections.emptyMap() : new LinkedHashMap<>(keysByDid);
         return this;
     }
 

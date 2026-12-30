@@ -177,14 +177,25 @@ GRANT_SCOPE: Dict[str, Any] = {'maxSpeedMps': 1.0, 'allowedZones': ['cell-3']}
 
 
 def new_planner() -> Tuple[Signer, str, Dict[str, Any]]:
-    """Make a fresh did:key identity. Returns ``(signer, did, key_record)``."""
+    """
+    Make a fresh did:key identity. Returns ``(signer, did, key_record)``.
+
+    It holds both keys, Ed25519 and ML-DSA, as a new identity does by
+    default. ``key_record`` keeps them as a Vouch Protocol key file, under
+    ``key_file``.
+    """
+    from vouch.keys import keyfile
+
     keypair = generate_identity()
-    record = {'did': keypair.did, 'private_key_jwk': keypair.private_key_jwk}
-    return Signer(private_key=keypair.private_key_jwk, did=keypair.did), keypair.did, record
+    record = {'did': keypair.did, 'key_file': keyfile.dumps(keyfile.from_key_pair(keypair))}
+    return Signer.from_keypair(keypair), keypair.did, record
 
 
 def _signer(record: Dict[str, Any]) -> Signer:
-    return Signer(private_key=record['private_key_jwk'], did=record['did'])
+    from vouch.keys.source import KeySpec, load_keys
+
+    private_jwk, _did, mldsa, _slhdsa = load_keys(KeySpec('inline', record['key_file']))
+    return Signer(private_key=private_jwk, did=record['did'], mldsa_keypair=mldsa)
 
 
 def load_planner(path: str) -> Tuple[Signer, str]:
@@ -213,6 +224,21 @@ def load_keys(path: str) -> Dict[str, Signer]:
 def trusted_planners_json(did: str, public_key: str = '') -> str:
     """Return the ``request.trusted_planners_json`` value that trusts one planner."""
     return json.dumps({did: public_key})
+
+
+def mldsa_keys_json(*signers: Optional[Signer]) -> str:
+    """
+    Return the ``request.mldsa_keys_json`` value that lists each signer's ML-DSA key.
+
+    A did:key names only its Ed25519 key, so the gate is told the ML-DSA key
+    of every planner, operator and delegated planner. A signer with no
+    ML-DSA key is left out.
+    """
+    keys = {}
+    for signer in signers:
+        if signer is not None and signer.has_saved_mldsa_key():
+            keys[signer.get_did()] = signer.public_key_mldsa_multikey()
+    return json.dumps(keys)
 
 
 def build_cases(
@@ -733,10 +759,10 @@ class GateSelfTest(_RclpyNode):
         }
 
 
-def _keygen(path: str, operators_out: str = '') -> int:
-    _, did, record = new_planner()
-    _, operator_did, operator = new_planner()
-    _, _, delegate = new_planner()
+def _keygen(path: str, operators_out: str = '', mldsa_keys_out: str = '') -> int:
+    planner, did, record = new_planner()
+    operator_signer, operator_did, operator = new_planner()
+    delegate_signer, _, delegate = new_planner()
     record['operator'] = operator
     record['delegate'] = delegate
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -745,6 +771,9 @@ def _keygen(path: str, operators_out: str = '') -> int:
     if operators_out:
         with open(operators_out, 'w', encoding='utf-8') as handle:
             handle.write(trusted_planners_json(operator_did))
+    if mldsa_keys_out:
+        with open(mldsa_keys_out, 'w', encoding='utf-8') as handle:
+            handle.write(mldsa_keys_json(planner, operator_signer, delegate_signer))
     print(trusted_planners_json(did))
     return 0
 
@@ -800,6 +829,11 @@ def main(argv: Optional[List[str]] = None) -> None:
         default='',
         help='also write the trusted-operator JSON for the gate to this file',
     )
+    keygen.add_argument(
+        '--mldsa-keys-out',
+        default='',
+        help="also write the gate's request.mldsa_keys_json (every ML-DSA key) to this file",
+    )
     run = sub.add_parser('run', help='send the cases to a running gate')
     run.add_argument('--planner', required=True, help='planner key file from keygen')
     run.add_argument('--proposed-topic', default='planner/proposed_action')
@@ -822,7 +856,7 @@ def main(argv: Optional[List[str]] = None) -> None:
         known = known[:end]
     args = parser.parse_args(known)
     if args.command == 'keygen':
-        sys.exit(_keygen(args.path, args.operators_out))
+        sys.exit(_keygen(args.path, args.operators_out, args.mldsa_keys_out))
     sys.exit(_run(args))
 
 
@@ -838,6 +872,7 @@ __all__ = [
     'load_keys',
     'load_planner',
     'main',
+    'mldsa_keys_json',
     'new_planner',
     'trusted_planners_json',
     'write_revoked_status_list',

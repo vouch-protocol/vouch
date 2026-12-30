@@ -23,7 +23,7 @@ m/s; the caller is responsible for using one consistent frame.
 from __future__ import annotations
 
 import math
-from typing import Any, Dict, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, Mapping, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.robotics.identity import RoboticsError
 from vouch._corecall import message
@@ -153,13 +153,19 @@ def build_presence_attestation(
     measured_range_m: float,
     tolerance_m: float,
     claimed_velocity: Optional[Vec3] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed attestation binding a handshake `nonce`, the peer's claimed
     position (and optional velocity), and the verifier's measured range and
     tolerance. Signed by the verifying node, so the record is attributable and
     location-committed.
+
+    ``post_quantum`` (True by default) signs the attestation with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     if not nonce:
         raise RoboticsError("nonce is required (binds the attestation to one handshake)")
     if len(claimed_position) != 3:
@@ -180,6 +186,7 @@ def build_presence_attestation(
                 "claimedVelocity": None
                 if claimed_velocity is None
                 else [float(v) for v in claimed_velocity],
+                **how,
             },
         },
     )
@@ -194,6 +201,8 @@ def verify_presence_attestation(
     seen_nonces: Optional[Set[str]] = None,
     max_tolerance_m: float = DEFAULT_MAX_TOLERANCE_M,
     issuer_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "Tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a presence attestation offline.
@@ -208,9 +217,15 @@ def verify_presence_attestation(
     cannot widen its own error bar. Malformed geometry returns (False, None).
     No network call.
 
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the issuer's ML-DSA key.
+    ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the issuer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     from vouch.profiles.robotics.freshness import require_nonce_rule
 
     if type(max_tolerance_m) not in (int, float) or not math.isfinite(max_tolerance_m):
@@ -229,7 +244,8 @@ def verify_presence_attestation(
                 "maxToleranceM": max_tolerance_m,
                 "expectedNonce": expected_nonce,
                 "seenNonces": None if seen_nonces is None else sorted(seen_nonces),
-            }
+            },
+            **rule,
         },
     )
     if not isinstance(subject, dict):

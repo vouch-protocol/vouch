@@ -142,8 +142,8 @@ inline std::string seed_hex(const std::string& b64) {
 }
 
 // Whether an identity's post-quantum keys hold an ML-DSA-44 pair.
-inline bool has_mldsa44(const Json& keys) {
-  return !text_member(keys, "mldsa44SecretKey").empty() && !text_member(keys, "mldsa44PublicKey").empty();
+inline bool has_mldsa(const Json& keys) {
+  return !text_member(keys, "mldsaSecretKey").empty() && !text_member(keys, "mldsaPublicKey").empty();
 }
 
 }  // namespace detail
@@ -757,12 +757,12 @@ inline std::string AgentIdentity::sign_job_card(const std::string& prompt, const
   issue.set("ownerDid", Json::text(did_));
   issue.set("agentDid", Json::text(options.to));
   issue.set("target", Json::text(options.target));
-  // With an ML-DSA-44 key of its own, the owner names it on the card, and the
+  // With an ML-DSA key of its own, the owner names it on the card, and the
   // card carries two proofs. A key held elsewhere signs with Ed25519 alone.
-  const bool post_quantum = !backend_ && job::detail::has_mldsa44(*extra_);
+  const bool post_quantum = !backend_ && job::detail::has_mldsa(*extra_);
   if (post_quantum) {
-    const std::vector<uint8_t> key = detail::base64_bytes(extra_->at("mldsa44PublicKey").as_text());
-    issue.set("mldsa44PublicKey", Json::text(multikey::encode_mldsa44_public(key)));
+    const std::vector<uint8_t> key = detail::base64_bytes(extra_->at("mldsaPublicKey").as_text());
+    issue.set("mldsaPublicKey", Json::text(multikey::encode_mldsa_public(key)));
   }
   const Json issued = job::detail::ask("job.issue", std::move(issue));
 
@@ -791,8 +791,8 @@ inline std::string AgentIdentity::sign_job_card(const std::string& prompt, const
   if (post_quantum) {
     // The core makes one proof per key given, so an SLH-DSA key stays out.
     sign.set("postQuantum", Json::boolean(true));
-    sign.set("mldsa44SecretKey", extra_->at("mldsa44SecretKey"));
-    sign.set("mldsa44PublicKey", extra_->at("mldsa44PublicKey"));
+    sign.set("mldsaSecretKey", extra_->at("mldsaSecretKey"));
+    sign.set("mldsaPublicKey", extra_->at("mldsaPublicKey"));
   }
   std::string text = sign.dump();
   char* err = nullptr;
@@ -815,8 +815,8 @@ inline std::string AgentIdentity::sign_job_approval(const std::string& card_json
   std::string seed = job::detail::seed_hex(seed_b64_);
   request.set("seed", Json::text(seed));
   std::fill(seed.begin(), seed.end(), '\0');
-  // The core uses this only when the card names the owner's ML-DSA-44 key.
-  if (job::detail::has_mldsa44(*extra_)) request.set("mldsa44SecretKey", extra_->at("mldsa44SecretKey"));
+  // The core uses this only when the card names the owner's ML-DSA key.
+  if (job::detail::has_mldsa(*extra_)) request.set("mldsaSecretKey", extra_->at("mldsaSecretKey"));
   return job::detail::ask("approval.build", std::move(request)).at("approval").dump();
 }
 
@@ -830,7 +830,7 @@ inline std::string AgentIdentity::sign_job_stop(const std::string& card_json) co
   std::string seed = job::detail::seed_hex(seed_b64_);
   request.set("seed", Json::text(seed));
   std::fill(seed.begin(), seed.end(), '\0');
-  if (job::detail::has_mldsa44(*extra_)) request.set("mldsa44SecretKey", extra_->at("mldsa44SecretKey"));
+  if (job::detail::has_mldsa(*extra_)) request.set("mldsaSecretKey", extra_->at("mldsaSecretKey"));
   return job::detail::ask("job.stopBuild", std::move(request)).at("stop").dump();
 }
 

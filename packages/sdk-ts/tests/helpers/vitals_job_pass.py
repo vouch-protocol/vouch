@@ -15,6 +15,10 @@ def _did_key(did: str) -> Optional[str]:
 
 
 def main() -> int:
+    # The TypeScript side runs with the opt-out, so this service does too.
+    import classical_defaults
+
+    classical_defaults.apply()
     import threading
     import time
 

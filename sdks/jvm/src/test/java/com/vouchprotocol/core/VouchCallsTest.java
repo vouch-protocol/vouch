@@ -124,8 +124,9 @@ class VouchCallsTest {
                 int before = sent.size();
                 ran++;
                 try {
+                    // The shared agent holds the Ed25519 key alone.
                     agent.call(session, (String) call.get("tool"), arguments, (String) call.get("target"),
-                            parent == null ? null : GuardNative.write(parent));
+                            parent == null ? null : GuardNative.write(parent), false);
                 } catch (CallNotSentException | IllegalArgumentException e) {
                     assertTrue(refused, name + ": " + e.getMessage());
                     assertEquals(before, sent.size(), name);

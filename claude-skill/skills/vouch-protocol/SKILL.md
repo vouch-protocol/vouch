@@ -23,7 +23,7 @@ Invoke when the user:
 - Mentions Vouch by name or package (`vouch-protocol`, `@vouch-protocol-official/core-wasm`, `vouch-sidecar`)
 - Wants to add agent identity to their LangChain / LangGraph / CrewAI / MCP / AutoGen / Goose / Vertex AI flow
 - Asks about Verifiable Credentials, Data Integrity proofs, or DIDs in the context of AI agents
-- Needs post-quantum signatures for regulated deployments (an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof on the same credential)
+- Asks about post-quantum signatures (from 5.0.0 every credential carries an `eddsa-jcs-2022` proof plus an `mldsa44-jcs-2024` proof by default)
 - Is building a multi-agent system and needs delegation chains
 - Asks how to revoke compromised agent credentials
 - Is debugging cross-language credential verification
@@ -121,7 +121,7 @@ A Vouch credential is a JSON object that:
 
 1. Names an agent (`did:web:agent.example.com` or `did:key:z6Mk...`)
 2. Names the action (`intent.action`, `intent.target`, `intent.resource`)
-3. Carries a Data Integrity proof (Ed25519), or a proof set adding an ML-DSA-44 proof
+3. Carries two Data Integrity proofs by default, Ed25519 and ML-DSA-44 (post-quantum)
 4. Optionally lists a delegation chain back to the human principal
 5. Optionally references a `credentialStatus` for per-credential revocation
 
@@ -212,34 +212,35 @@ revocation is its own check: give a guard a `RevocationRegistry`
 
 ### "How do I add post-quantum signatures?"
 
-Use the post-quantum profile. The post-quantum library is bundled with
-`pip install vouch-protocol`, so there is nothing else to install. Then:
-
+They are already on (from 5.0.0). `sign` and `delegate` add an `eddsa-jcs-2022`
+proof (Ed25519, 64 bytes) and an `mldsa44-jcs-2024` proof (ML-DSA-44, 2,420
+bytes) over the same document, and an SLH-DSA proof too when the signer holds
+that key. Verifiers expect both.
 
 ```python
 from vouch import Verifier
 
-signed = agent.signer.sign_post_quantum(
+signed = agent.signer.sign(
     action="submit_claim",
     target="claim:HC-001",
     resource="https://insurance.example.com/claims/HC-001",
 )
 # The verifier needs the ML-DSA-44 key too. A did:web DID lists it in its DID
-# document (`vouch did-document --post-quantum`); for a local check, pass it.
+# document; for a did:key or a local check, pass it.
 ok, passport = Verifier.verify(
     signed,
     public_key=agent.public_key_jwk,
-    mldsa44_public_key=agent.signer.public_key_mldsa44(),
+    mldsa_public_key=agent.signer.public_key_mldsa(),
 )
 ```
 
-`sign_post_quantum` adds an
-ML-DSA-44 proof, and an SLH-DSA proof too when the signer holds that key. Here
-the signer holds no SLH-DSA key, so the `proof` becomes an array of two Data
-Integrity proofs over the same document: an `eddsa-jcs-2022` proof (Ed25519 signature, 64 bytes, base58btc
-proofValue) and an `mldsa44-jcs-2024` proof (ML-DSA-44 signature, 2,420 bytes,
-base64url-nopad proofValue). Each verifies on its own, and both must verify for
-the credential to be accepted.
+- Ed25519 only: `post_quantum=False` when signing, and
+  `require_post_quantum=False` (policy `"credential": {"requirePostQuantum": false}`)
+  when verifying.
+- A did:key signer: pin both keys (`trust.keys`: `{"ed25519": ..., "mldsa": ...}`).
+- ML-DSA-65 is an option (`vouch init --post-quantum-suite mldsa65-jcs-2024`).
+  ML-DSA-87 is refused until the W3C draft defines it.
+- ML-DSA keys are written in base64url (`u`). `z` ones are refused.
 
 See `reference/post-quantum.md` for the migration narrative.
 

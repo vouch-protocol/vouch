@@ -150,8 +150,7 @@ def split_identity(
     Raises:
       ValueError: bad parameters, a key that does not check out, or an
         identity holding a key type this release does not know (it would be
-        left out of the backup). The keys are checked without the
-        post-quantum package, so a backup can be made where it is missing.
+        left out of the backup).
     """
     if isinstance(keypair, str):
         private_jwk, did, keys, others = keypair, None, [], []

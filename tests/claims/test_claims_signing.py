@@ -20,7 +20,11 @@ def cross_verified(xresults):
             {
                 "id": f"crossverify.{impl}",
                 "op": "decision",
-                "input": {"credential": cred, "now": cred["validFrom"]},
+                "input": {
+                    "credential": cred,
+                    "now": cred["validFrom"],
+                    "requirePostQuantum": False,
+                },
             }
         )
     return signed, xlang.run_all(cases)

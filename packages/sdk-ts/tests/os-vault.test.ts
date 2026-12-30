@@ -19,7 +19,7 @@ import {
   EncryptedFileKeyStore,
   IdentityDamagedError,
   MLDSA44,
-  MLDSA44_KEY_ID,
+  MLDSA_KEY_ID,
   NoVaultError,
   StoredIdentity,
   Vault,
@@ -27,8 +27,8 @@ import {
   VaultLock,
   sidecarVault,
 } from '../src/keystore';
-import { generateMLDSA44KeyPair } from '../src/data-integrity-hybrid';
-import { encodeMLDSA44Public } from '../src/multikey';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { encodeMLDSAPublic } from '../src/multikey';
 import { generateIdentity } from '../src/signer';
 
 class FakeVault implements Vault {
@@ -59,12 +59,12 @@ function folder(): string {
 
 async function identity(domain?: string): Promise<StoredIdentity> {
   const made = await generateIdentity(domain);
-  const pq = generateMLDSA44KeyPair();
+  const pq = generateMLDSAKeyPair();
   return {
     did: made.did ?? `did:key:${made.publicKeyMultikey}`,
     privateKeyJwk: made.privateKeyJwk,
     publicKeyJwk: made.publicKeyJwk,
-    additionalKeys: [{ id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(pq.publicKey), privateKey: pq.secretKey }],
+    additionalKeys: [{ id: MLDSA_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSAPublic(pq.publicKey), privateKey: pq.secretKey }],
   };
 }
 

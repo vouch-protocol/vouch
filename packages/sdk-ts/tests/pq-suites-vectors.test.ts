@@ -20,7 +20,6 @@ import * as path from 'path';
 import {
   Guard,
   MemoryReplayStore,
-  PROOF_SET_SUITES,
   REASON_REQUIRED_SUITE_MISSING,
   SLHDSA128_CRYPTOSUITE_ID,
   Signer,
@@ -42,6 +41,8 @@ import { core } from '../src/core';
 import { didWebToUrl } from '../src/did-resolve';
 import { decodeSlhDsaProofValue } from '../src/data-integrity-hybrid';
 import { SLHDSA128 } from '../src/multikey';
+import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { REASON_PQ_KEY_NOT_BASE64URL } from '../src/multikey';
 
 type Obj = Record<string, unknown>;
 interface Case {
@@ -73,7 +74,7 @@ function throughCore(c: Case, request: Obj): void {
   }
   if (c.expect.error !== undefined) {
     expect(answer, `answered ${JSON.stringify(answer)}`).toBeUndefined();
-    expect(error!.includes('missing_mldsa44_key')).toBe(c.expect.error === 'missing_mldsa44_key');
+    expect(error!.includes('missing_mldsa_key')).toBe(c.expect.error === 'missing_mldsa_key');
     return;
   }
   expect(error).toBeUndefined();
@@ -94,7 +95,7 @@ async function throughVerifier(c: Case, request: Obj): Promise<void> {
       return JSON.parse(JSON.stringify(doc));
     },
   };
-  for (const name of ['mldsa44PublicKey', 'slhdsa128PublicKey', 'requireSuites']) {
+  for (const name of ['mldsaPublicKey', 'slhdsa128PublicKey', 'requireSuites']) {
     if (request[name] !== undefined) options[name] = request[name];
   }
   let result: { valid: boolean; reason?: string } | undefined;
@@ -104,10 +105,10 @@ async function throughVerifier(c: Case, request: Obj): Promise<void> {
   } catch (e) {
     thrown = e;
   }
-  if (c.expect.error === 'missing_mldsa44_key') {
+  if (c.expect.error === 'missing_mldsa_key') {
     // This SDK answers that one as a refusal with its own text.
     expect(result!.valid).toBe(false);
-    expect(result!.reason).toContain('missing ML-DSA-44 key');
+    expect(result!.reason).toContain('missing ML-DSA key');
     return;
   }
   if (c.expect.error !== undefined) {
@@ -227,20 +228,20 @@ describe('proof set helpers on all three proofs', () => {
     key: { kty: 'OKP', crv: 'Ed25519', x: Buffer.from(raw('publicKey')).toString('base64url') },
     format: 'jwk',
   });
-  const ml = raw('mldsa44PublicKey');
+  const ml = raw('mldsaPublicKey');
   const slh = raw('slhdsa128PublicKey');
 
   test('every proof needs its key', () => {
-    expect(proofSuites(credential)).toEqual([...PROOF_SET_SUITES]);
-    expect(verifyProofSet(credential, ed, { mldsa44PublicKey: ml, slhdsa128PublicKey: slh })).toBe(true);
-    expect(verifyProofSet(credential, ed, { mldsa44PublicKey: ml })).toBe(false);
+    expect(proofSuites(credential)).toEqual(['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'slhdsa128-jcs-2024']);
+    expect(verifyProofSet(credential, ed, { mldsaPublicKey: ml, slhdsa128PublicKey: slh })).toBe(true);
+    expect(verifyProofSet(credential, ed, { mldsaPublicKey: ml })).toBe(false);
     expect(verifyProofSet(credential, ed, { slhdsa128PublicKey: slh })).toBe(false);
     expect(verifyDualProof(credential, ed, ml)).toBe(false);
     const other = b64((SLH.otherKeys as Record<string, string>).publicKey_b64);
-    expect(verifyProofSet(credential, ed, { mldsa44PublicKey: ml, slhdsa128PublicKey: other })).toBe(false);
+    expect(verifyProofSet(credential, ed, { mldsaPublicKey: ml, slhdsa128PublicKey: other })).toBe(false);
     const short = JSON.parse(JSON.stringify(credential));
     short.proof[2].proofValue = short.proof[2].proofValue.slice(0, -4);
-    expect(() => verifyProofSet(short, ed, { mldsa44PublicKey: ml, slhdsa128PublicKey: slh })).toThrow();
+    expect(() => verifyProofSet(short, ed, { mldsaPublicKey: ml, slhdsa128PublicKey: slh })).toThrow();
   });
 
   // Arrays that are and are not a proof set, through the set primitives.
@@ -263,7 +264,7 @@ describe('proof set helpers on all three proofs', () => {
         proof: c.members.map((m) => own.find((p) => p.cryptosuite === m) ?? extra[m]),
       };
       const keys = {
-        mldsa44PublicKey: c.keys.includes('mldsa44-jcs-2024') ? ml : undefined,
+        mldsaPublicKey: c.keys.includes('mldsa44-jcs-2024') ? ml : undefined,
         slhdsa128PublicKey: c.keys.includes('slhdsa128-jcs-2024') ? slh : undefined,
       };
       expect(verifyProofSet(candidate, ed, keys)).toBe(c.valid);
@@ -273,7 +274,7 @@ describe('proof set helpers on all three proofs', () => {
 
   test('the requireSuites reason is fixed', () => {
     expect(REQUIRE.reason).toBe(REASON_REQUIRED_SUITE_MISSING);
-    expect(REQUIRE.suites).toEqual([...PROOF_SET_SUITES]);
+    expect(REQUIRE.suites).toEqual(['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'slhdsa128-jcs-2024']);
     expect((REQUIRE.cases as unknown[]).length).toBeGreaterThanOrEqual(30);
   });
 });
@@ -284,14 +285,14 @@ describe('a Signer with an SLH-DSA key', () => {
   async function newSigner() {
     const identity = await generateIdentity('slh.example.com');
     const slh = generateSLHDSA128KeyPair();
-    const signer = new Signer({ privateKey: identity.privateKeyJwk, did: identity.did!, slhdsa128SecretKey: slh.secretKey });
+    const signer = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: identity.privateKeyJwk, did: identity.did!, slhdsa128SecretKey: slh.secretKey });
     return { signer, slh, did: identity.did! };
   }
 
   async function documentOf(signer: Signer, did: string, slots: string[]) {
     const keys: Record<string, string> = {
       'key-1': await signer.getPublicKeyMultikey(),
-      'key-2': signer.publicKeyMLDSA44Multikey(),
+      'key-2': signer.publicKeyMLDSAMultikey(),
       'key-3': signer.publicKeySLHDSA128Multikey(),
     };
     return {
@@ -310,7 +311,7 @@ describe('a Signer with an SLH-DSA key', () => {
   test('signs three proofs, and a published key makes its proof required', async () => {
     const { signer, did } = await newSigner();
     const full = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Obj;
-    expect((full.proof as Obj[]).map((p) => p.cryptosuite)).toEqual([...PROOF_SET_SUITES]);
+    expect((full.proof as Obj[]).map((p) => p.cryptosuite)).toEqual(['eddsa-jcs-2022', 'mldsa44-jcs-2024', 'slhdsa128-jcs-2024']);
     expect((full.proof as Obj[]).map((p) => (p.verificationMethod as string).split('#')[1])).toEqual([
       'key-1',
       'key-2',
@@ -346,7 +347,7 @@ describe('a Signer with an SLH-DSA key', () => {
     const full = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Obj;
     const dual = (await signer.signPostQuantum({ intent: INTENT, postQuantumSuites: ['mldsa44-jcs-2024'] })) as unknown as Obj;
     const edKey = await signer.getPublicKeyMultikey();
-    const mlKey = signer.publicKeyMLDSA44Multikey();
+    const mlKey = signer.publicKeyMLDSAMultikey();
     const slhKey = signer.publicKeySLHDSA128Multikey();
     const asked: string[] = [];
     const offline = (cred: Obj, extra: Obj = {}) =>
@@ -354,7 +355,7 @@ describe('a Signer with an SLH-DSA key', () => {
         replayStore: false,
         allowDidResolution: false,
         keyResolver: () => edKey,
-        mldsa44KeyResolver: () => mlKey,
+        mldsaKeyResolver: () => mlKey,
         ...extra,
       });
     const resolver = (answer: unknown) => ({
@@ -397,14 +398,19 @@ describe('a Signer with an SLH-DSA key', () => {
         {
           version: 1,
           target: 'files',
-          trust: { keys: { [did]: { ed25519: edKey, mldsa44: mlKey, slhdsa128: slhPin } } },
+          trust: { keys: { [did]: { ed25519: edKey, mldsa: mlKey, slhdsa128: slhPin } } },
           checks: { revocation: false },
           rules: [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }],
         },
         { env: {} }
       );
     expect(pin(slhKey).trust.keys.get(did)?.slhdsa128).toBe(slhKey);
-    for (const bad of [edKey, 'u' + 'A'.repeat(46), slhKey.slice(0, -1), 'z' + slhKey.slice(1), 7, null]) {
+    // A key in base58btc ("z") is refused for its spelling.
+    // So is an Ed25519 key, which is written that way.
+    for (const z of ['z' + slhKey.slice(1), edKey]) {
+      expect(() => pin(z)).toThrow(`/slhdsa128: ${REASON_PQ_KEY_NOT_BASE64URL}`);
+    }
+    for (const bad of ['u' + 'A'.repeat(46), slhKey.slice(0, -1), 7, null]) {
       expect(() => pin(bad)).toThrow(/\/slhdsa128: is not an SLH-DSA-SHA2-128s Multikey/);
     }
     const call = { action: 'read', resource: 'reports/q3' };
@@ -427,13 +433,13 @@ describe('a Signer with an SLH-DSA key', () => {
       await expect(signer.signPostQuantum({ intent: INTENT, postQuantumSuites: bad })).rejects.toThrow();
     }
     const identity = await generateIdentity('plain.example.com');
-    const plain = new Signer({ privateKey: identity.privateKeyJwk, did: identity.did! });
+    const plain = new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: identity.privateKeyJwk, did: identity.did! });
     expect(plain.hasSLHDSA128Key()).toBe(false);
     await expect(plain.signPostQuantum({ intent: INTENT, postQuantumSuites: ['slhdsa128-jcs-2024'] })).rejects.toThrow();
     expect(() => plain.publicKeySLHDSA128()).toThrow();
     // A secret key that does not hold its own public key is refused.
     const spliced = generateSLHDSA128KeyPair().secretKey;
     spliced.set(generateSLHDSA128KeyPair().publicKey, 32);
-    expect(() => new Signer({ privateKey: identity.privateKeyJwk, did: identity.did!, slhdsa128SecretKey: spliced })).toThrow();
+    expect(() => new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: identity.privateKeyJwk, did: identity.did!, slhdsa128SecretKey: spliced })).toThrow();
   }, SLOW);
 });

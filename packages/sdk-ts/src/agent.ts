@@ -19,10 +19,13 @@
  * private key is not handed back unless `allowKeyExport: true` is set; signing
  * always works through the AgentIdentity.
  *
- * Post-quantum proofs (`agent.signer.signPostQuantum`) are made with the ML-DSA-44
- * key the identity holds, so verifiers that know the identity can check them. A
- * new identity holds one from the start, and it is saved with the identity. An
- * identity loaded without one says how to get one.
+ * Post-quantum by default: a new identity holds an ML-DSA key (ML-DSA-44, or
+ * ML-DSA-65 with `postQuantumSuite: 'mldsa65-jcs-2024'`) from the start, saved
+ * with the identity, and `sign` and `delegate` add an ML-DSA proof next to the
+ * Ed25519 proof: two separate proofs in a `proof` array. `postQuantum: false`
+ * signs with Ed25519 alone. An identity with no post-quantum key refuses to
+ * sign by default and says how to add one. `verify` refuses a credential with
+ * the Ed25519 proof alone unless asked not to (`requirePostQuantum: false`).
  */
 
 import * as crypto from 'crypto';
@@ -33,8 +36,8 @@ import {
   IdentityExistsError,
   IdentityNotFoundError,
   KeyStore,
-  MLDSA44,
-  MLDSA44_KEY_ID,
+  isMlDsaAlgorithm,
+  MLDSA_KEY_ID,
   NoVaultError,
   openKeystore,
   SLHDSA128,
@@ -42,10 +45,11 @@ import {
   type StoredKey,
 } from './keystore';
 import { DID_ENV, PASSPHRASE_ENV, didKeyFor, keySpec, loadPrivateKey } from './keysource';
-import { generateMLDSA44KeyPair, isMlDsaCryptosuite, SLHDSA128_CRYPTOSUITE_ID } from './data-integrity-hybrid';
+import { MLDSA44_CRYPTOSUITE_ID, mldsaLevelOfSuite } from './data-integrity-hybrid';
 import { ed25519KeyFromDidKey } from './did-resolve';
 import { grantChain, grantResourceProblem } from './grant-chain';
-import { encodeMLDSA44Public } from './multikey';
+import { encodeMLDSAPublic, mldsaAlgorithmOfLength } from './multikey';
+import { POST_QUANTUM_DEFAULTS, signsPostQuantum, underCardPostQuantum } from './pq-defaults';
 import { callMcpTool, type McpCallOptions, type McpClient } from './mcp-call';
 import {
   heartbeat as makeHeartbeat,
@@ -88,6 +92,12 @@ export interface AgentCreateOptions {
   password?: string;
   /** Allow reading the raw private key back (default false). */
   allowKeyExport?: boolean;
+  /**
+   * The level of the identity's ML-DSA key, by its suite:
+   * `mldsa44-jcs-2024` (ML-DSA-44, the default) or `mldsa65-jcs-2024`
+   * (ML-DSA-65). `mldsa87-jcs-2024` is refused while it is switched off.
+   */
+  postQuantumSuite?: string;
 }
 
 /** Options for {@link AgentIdentity.delegate}. */
@@ -103,6 +113,11 @@ export interface AgentDelegateOptions {
   reputationScore?: number;
   /** The grant (or grant chain) this agent holds, to pass on part of it. */
   parentCredential?: VouchCredential | VouchCredential[];
+  /**
+   * Add the post-quantum proof (true by default), like `sign`. `false` signs
+   * the grant with Ed25519 alone (a verifier then needs `requirePostQuantum: false`).
+   */
+  postQuantum?: boolean;
 }
 
 /** A grant, or a grant chain (root first). */
@@ -257,18 +272,20 @@ export class AgentIdentity {
       if (saved) return AgentIdentity.fromSaved(saved, resolved, opts);
     }
 
-    const gen = await generateIdentity(domain);
+    // The level is checked before anything is made.
+    mldsaLevelOfSuite(opts?.postQuantumSuite ?? MLDSA44_CRYPTOSUITE_ID);
+    const gen = await generateIdentity(domain, {
+      postQuantum: POST_QUANTUM_DEFAULTS.newIdentity,
+      postQuantumSuite: opts?.postQuantumSuite,
+    });
     const did = gen.did ?? `did:key:${gen.publicKeyMultikey}`;
     // The identity holds its post-quantum key from the start, so it is saved with it.
-    const made = generateMLDSA44KeyPair();
     const identity: StoredIdentity = {
       privateKeyJwk: gen.privateKeyJwk,
       publicKeyJwk: gen.publicKeyJwk,
       did,
-      additionalKeys: [
-        { id: MLDSA44_KEY_ID, alg: MLDSA44, publicKey: encodeMLDSA44Public(made.publicKey), privateKey: made.secretKey },
-      ],
     };
+    if (gen.additionalKeys.length > 0) identity.additionalKeys = gen.additionalKeys;
     const agent = new AgentIdentity(identity, opts?.defaultExpirySeconds, opts?.allowKeyExport ?? false);
 
     let kept = false;
@@ -423,12 +440,14 @@ export class AgentIdentity {
       const key = loadPrivateKey(spec);
       const did = (process.env[DID_ENV] ?? '').trim() || key.did || didKeyFor(key.privateKeyJwk);
       const opened = AgentIdentity.load(key.privateKeyJwk, did, { allowKeyExport: false });
-      if (key.mldsa44 === undefined) return opened;
+      if (key.mldsa === undefined) return opened;
+      const alg = mldsaAlgorithmOfLength(key.mldsa.publicKey.length);
+      if (alg === undefined) throw new IdentityError('VOUCH_KEY: the ML-DSA public key has no known length');
       const extra: StoredKey = {
-        id: MLDSA44_KEY_ID,
-        alg: MLDSA44,
-        publicKey: encodeMLDSA44Public(key.mldsa44.publicKey),
-        privateKey: key.mldsa44.secretKey,
+        id: MLDSA_KEY_ID,
+        alg,
+        publicKey: encodeMLDSAPublic(key.mldsa.publicKey),
+        privateKey: key.mldsa.secretKey,
       };
       return new AgentIdentity({ ...opened.identity, additionalKeys: [extra] }, undefined, false);
     }
@@ -633,8 +652,11 @@ export class AgentIdentity {
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
    * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins both of the owner's keys: calls under the owner's card
+   * // then need the Ed25519 proof alone, as helpers and signCall sign them.
+   * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
-   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
    *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
    * }), { jobStore: store, audit: false });
    * const helper = await lead.helper({ actions: ['crm_lookup'], parentCredential: card });
@@ -643,7 +665,17 @@ export class AgentIdentity {
    * console.log((await guard.checkCall(request)).allowed); // true
    * ```
    */
-  async helper(opts: { actions: string[]; parentCredential?: ParentCredential }): Promise<AgentIdentity> {
+  async helper(opts: {
+    actions: string[];
+    parentCredential?: ParentCredential;
+    /**
+     * Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by
+     * default: a helper is made while the job runs, so no guard knows its
+     * ML-DSA key. Its calls are let through with Ed25519 alone only under a
+     * card whose owner the guard pins with both keys.
+     */
+    postQuantum?: boolean;
+  }): Promise<AgentIdentity> {
     const actions = (opts as { actions?: unknown } | undefined)?.actions;
     if (
       !Array.isArray(actions) ||
@@ -652,6 +684,7 @@ export class AgentIdentity {
     ) {
       throw new Error('actions must be a list of tool names, such as ["crm_lookup"]');
     }
+    const postQuantum = underCardPostQuantum(opts.postQuantum);
     const chain = await this.heldChain(opts.parentCredential);
     const rootPolicy = (chain[0]?.credentialSubject as { intent?: { policy?: unknown } } | undefined)?.intent
       ?.policy;
@@ -671,7 +704,7 @@ export class AgentIdentity {
     };
     const grant = await signChecked(
       this.signerInstance,
-      { intent: intent as never, parentCredential: chain },
+      { intent: intent as never, parentCredential: chain, postQuantum },
       chain,
     );
     heldChains.set(made, grantChain(chain, grant));
@@ -690,7 +723,11 @@ export class AgentIdentity {
    * card's). What comes back is the signed call, `{action, arguments,
    * credential}`: send it to the tool's server as it is, which checks it with
    * `guard.checkCall(request)` and then runs the tool with exactly these
-   * arguments. The card is found as {@link helper} finds it.
+   * arguments. The card is found as {@link helper} finds it. The call is
+   * signed with the Ed25519 key alone by default, as {@link helper}'s grant
+   * is: a guard lets it through under a card whose owner it pins with both
+   * keys. Give `postQuantum: true` for an agent whose ML-DSA key the guard
+   * pins, since a pinned key always needs its proof.
    *
    * @throws Error this agent holds no job card, the action is not on the card
    *   or not in this agent's grant, or an argument has no JSON form.
@@ -704,8 +741,11 @@ export class AgentIdentity {
    * const store = new MemoryJobStore();
    * const tools = [{ name: 'crm_lookup', arguments: ['customer_id'] }];
    * const card = await owner.jobCard('Look up 20 customers', { to: lead.did, tools, target: 'shop', store, approve: () => true });
+   * // The guard pins both of the owner's keys: calls under the owner's card
+   * // then need the Ed25519 proof alone, as helpers and signCall sign them.
+   * const owned = { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() };
    * const guard = new Guard(policyFromObject({
-   *   version: 1, target: 'shop', trust: { roots: [owner.did] },
+   *   version: 1, target: 'shop', trust: { roots: [owner.did], keys: { [owner.did]: owned } },
    *   rules: [{ did: '*', allow: [{ action: 'crm_lookup', resource: '**' }] }],
    * }), { jobStore: store, audit: false });
    * const request = await lead.signCall('crm_lookup', { customer_id: 'C1' }, { parentCredential: card });
@@ -716,7 +756,7 @@ export class AgentIdentity {
   async signCall(
     action: string,
     args: Record<string, unknown> = {},
-    opts: { target?: string; parentCredential?: ParentCredential } = {},
+    opts: { target?: string; parentCredential?: ParentCredential; postQuantum?: boolean } = {},
   ): Promise<SignedCall> {
     const chain = await this.heldChain(opts.parentCredential);
     let given: Record<string, unknown>;
@@ -729,7 +769,11 @@ export class AgentIdentity {
     } catch (error) {
       throw new Error(`cannot sign '${action}': ${error instanceof Error ? error.message : String(error)}`);
     }
-    const credential = await this.sign({ intent: intent as never, parentCredential: chain });
+    const credential = await this.sign({
+      intent: intent as never,
+      parentCredential: chain,
+      postQuantum: underCardPostQuantum(opts.postQuantum),
+    });
     this.keep(chain, opts.parentCredential);
     return { action, arguments: given, credential };
   }
@@ -894,6 +938,7 @@ export class AgentIdentity {
             validSeconds: opts.validSeconds,
             reputationScore: opts.reputationScore,
             parentCredential: under.parent,
+            postQuantum: signsPostQuantum(opts.postQuantum),
           },
           under.parent,
         ),
@@ -904,9 +949,14 @@ export class AgentIdentity {
   }
 
   /**
-   * Verify a credential. Uses this agent's own key for its own credentials,
-   * and the post-quantum keys it holds for the post-quantum proofs they carry,
+   * Verify a credential. Uses this agent's own keys for its own credentials,
    * otherwise resolves by DID (did:key) or uses an explicit key.
+   *
+   * Post-quantum by default: a credential with the Ed25519 proof alone is
+   * refused. `requirePostQuantum: false` accepts one, unless the issuer's
+   * ML-DSA key is known (given, held by this agent, looked up, or published
+   * in its DID document): a known key always requires its proof. So this
+   * agent's own credential cut down to the Ed25519 proof is always refused.
    */
   async verify(
     credential: VouchCredential | Record<string, unknown> | string,
@@ -914,17 +964,25 @@ export class AgentIdentity {
   ): Promise<VerifyOutcome> {
     const { publicKey, clockSkewSeconds, ...rest } = opts ?? {};
     const skew = clockSkewSeconds ?? 30;
-    if (publicKey === undefined && issuerOf(credential) === this.did) {
-      // A key that is handed over makes its proof required, so only for the
-      // proofs the credential carries.
-      const carried = suitesOf(credential);
-      const held = (alg: string) => this.identity.additionalKeys?.find((row) => row.alg === alg)?.publicKey;
-      const own: VerifyOptions = { ...rest };
-      if (carried.some(isMlDsaCryptosuite)) own.mldsa44PublicKey ??= held(MLDSA44);
-      if (carried.includes(SLHDSA128_CRYPTOSUITE_ID)) own.slhdsa128PublicKey ??= held(SLHDSA128);
-      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, own);
+    const rows = this.identity.additionalKeys ?? [];
+    const ownMl = rows.find((row) => isMlDsaAlgorithm(row.alg))?.publicKey;
+    const ownSlh = rows.find((row) => row.alg === SLHDSA128)?.publicKey;
+    const options: VerifyOptions = { ...rest };
+    // The grants in a chain that this agent issued are checked with the keys
+    // it holds, so a grant of its own cut down to the Ed25519 proof is refused.
+    // With a key given, the caller has said whose key to use: none is added.
+    const asked = rest.mldsaKeyResolver;
+    if (ownMl !== undefined && publicKey === undefined) {
+      options.mldsaKeyResolver = (did) => (did === this.did ? ownMl : asked?.(did));
     }
-    return verify(credential, publicKey, { ...rest, clockSkewSeconds: skew });
+    if (publicKey === undefined && issuerOf(credential) === this.did) {
+      // Each key this agent holds is known, so its proof is required: a
+      // credential of its own with the Ed25519 proof alone is refused.
+      if (ownMl !== undefined) options.mldsaPublicKey ??= ownMl;
+      if (ownSlh !== undefined) options.slhdsa128PublicKey ??= ownSlh;
+      return Verifier.verify(credential, this.identity.publicKeyJwk, skew, options);
+    }
+    return verify(credential, publicKey, { ...options, clockSkewSeconds: skew });
   }
 
   /**
@@ -985,19 +1043,6 @@ function issuerOf(
   }
 }
 
-/** The cryptosuites a credential's proofs name, as far as it can be read. The verifier judges the proofs. */
-function suitesOf(credential: VouchCredential | Record<string, unknown> | string): string[] {
-  try {
-    const cred = (typeof credential === 'string' ? JSON.parse(credential) : credential) as Record<string, unknown>;
-    const proofs = Array.isArray(cred.proof) ? cred.proof : [cred.proof];
-    return proofs
-      .map((proof) => (proof as { cryptosuite?: unknown } | null | undefined)?.cryptosuite)
-      .filter((suite): suite is string => typeof suite === 'string');
-  } catch {
-    return [];
-  }
-}
-
 /**
  * Why an identity cannot sign post-quantum, and what to do. The command works
  * on key files, so an identity kept anywhere else is saved to one first. Each
@@ -1012,7 +1057,7 @@ function noPostQuantumKey(did: string, store: KeyStore | undefined): string {
       : `To keep this DID, save it to a key file with agent.save(), add one with ${command}, then ` +
         'open it again with AgentIdentity.fromStore.';
   return `${did} holds no post-quantum key, so it cannot sign with one. ${add} ` +
-    'A new identity made with AgentIdentity.create() holds one from the start.';
+    'A new identity made with AgentIdentity.create() holds one from the start. Or sign with postQuantum: false.';
 }
 
 function publicJwkFromPrivate(privateKeyJwk: string): string {

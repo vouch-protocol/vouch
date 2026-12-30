@@ -15,7 +15,7 @@
   },
   "implementation_test_procedure": [
     "1. Parse vector.json. Extract signed_credential, now and expected.",
-    "2. Verify signed_credential at now with ed25519.public_key_b64 and mldsa44.public_key_b64. The verifier MUST refuse it with the reason in expected.reason.",
+    "2. Verify signed_credential at now with ed25519.public_key_b64 and mldsa.public_key_b64. The verifier MUST refuse it with the reason in expected.reason.",
     "3. Verify it again without the ML-DSA-44 key. The verifier MUST refuse it the same way.",
     "4. Optional pipeline check: remove proof.proofValue from a deep copy of signed_credential, JCS-canonicalize it, SHA-256 the result, and confirm it matches expected_canonical_sha256_b64."
   ]

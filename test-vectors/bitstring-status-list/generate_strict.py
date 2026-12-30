@@ -646,7 +646,12 @@ def _check_credentials():
             return copy.deepcopy(lists[url])
 
         got = check_credential_status(
-            case["credential"], fetch, None, now, clock_skew_seconds=0
+            case["credential"],
+            fetch,
+            None,
+            now,
+            clock_skew_seconds=0,
+            require_post_quantum=False,
         ).reason
         if got != case["expected"]:
             raise SystemExit(
@@ -663,7 +668,8 @@ def main() -> None:
             "profile_cases: apply the strict profile to (credentialStatus, statusListCredential) "
             'and read the bit; expected is {"bit": bool} or {"error": true}. A statusSize '
             "on the entry or the list other than a JSON number equal to 1 (1 or 1.0) is an error. "
-            "credential_cases: the full status check for a credential at 'now' with clock skew 0: "
+            "credential_cases: the full status check for a credential at 'now' with clock skew 0 "
+            "and requirePostQuantum false (the lists carry the Ed25519 proof alone): "
             "fetch each entry's list from statusLists (a URL that is missing there fails to fetch), "
             "require list.issuer == credential.issuer (string or {id}), the list's validity window, "
             "with no null bounds, and every proof with proofPurpose assertionMethod, a "
@@ -676,6 +682,7 @@ def main() -> None:
         "version": "1.1",
         "now": NOW,
         "clockSkewSeconds": 0,
+        "requirePostQuantum": False,
         "max_decoded_bytes": 16 * 1024 * 1024,
         "min_bits": 131072,
         "issuer": ISSUER,

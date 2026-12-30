@@ -67,6 +67,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Revoking.self
         _ = RootOfTrust.verifyIdentityChain(identityCredential:recognizedIssuerCredential:trustedRoot:options:)
         _ = Rules.allow(_:resource:target:did:tier:id:except:)
+        _ = Rules.trustKey(_:ed25519:mldsa:)
         _ = SidecarClient.self
         _ = SpiffeBindings.self
         _ = StatusList.self
@@ -75,7 +76,7 @@ final class FeatureNamesTests: XCTestCase {
         _ = Vouch.attachProof(_:seed:verificationMethod:created:)
         _ = Vouch.authorityStateRules(_:)
         _ = Vouch.canonicalize(_:)
-        _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsa44PublicKey:now:clockSkewSeconds:)
+        _ = Vouch.checkCredentialStatus(_:statusListsJson:issuerPublicKey:issuerMldsaPublicKey:now:clockSkewSeconds:)
         _ = Vouch.help(forReason:detail:)
         _ = Vouch.recoverySplitIdentity(_:threshold:shares:)
         _ = Vouch.slhdsa128Sign(secretKey:message:)

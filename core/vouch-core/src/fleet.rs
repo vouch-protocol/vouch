@@ -105,6 +105,16 @@ pub struct FleetOptions<'a> {
     /// its leaf. `None` means no depth limit (there is no default one). The
     /// size budget ([`attenuation::MAX_CHAIN_BYTES`]) always holds.
     pub max_depth: Option<usize>,
+    /// ML-DSA public keys by DID: the issuers whose ML-DSA key you pinned. A
+    /// did:key names only its Ed25519 key, so a post-quantum credential or
+    /// grant needs its issuer's ML-DSA key here. A credential whose issuer
+    /// has a key here must carry a valid ML-DSA proof under it, even with
+    /// `require_post_quantum` off.
+    pub mldsa_keys: Option<&'a BTreeMap<String, Vec<u8>>>,
+    /// Refuse a credential, or a grant embedded in one, that carries no
+    /// post-quantum proof. Every SDK sets it by default; `false` accepts
+    /// Ed25519-only chains from issuers whose ML-DSA key is not known.
+    pub require_post_quantum: bool,
 }
 
 /// The outcome of verifying a fleet chain.
@@ -260,6 +270,8 @@ fn verification_code(
     let entry = |key: &Vec<u8>| decision::KeyEntry::Ed25519(key.clone());
     let mut input = decision::DecisionInput::new(cred.clone(), opts.now_iso);
     input.clock_skew_seconds = opts.clock_skew_seconds;
+    input.require_post_quantum = opts.require_post_quantum;
+    input.mldsa_keys = opts.mldsa_keys.cloned().unwrap_or_default();
     input.public_key = given.map(entry);
     input.trusted_root = Some(decision::TrustedRoot {
         dids: opts.trusted_root.keys().cloned().collect(),
@@ -438,6 +450,8 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
     let chain_opts = ChainOptions {
         trusted_root: Some(&root_dids),
         grant_keys: Some(opts.trusted_root),
+        mldsa_keys: opts.mldsa_keys,
+        require_pq: opts.require_post_quantum,
         max_depth: opts.max_depth,
         ..Default::default()
     };
@@ -481,10 +495,12 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
         let Some(key) = key else {
             return failed();
         };
-        let verdict = credentials::verify_with_keys(
+        let mldsa = opts.mldsa_keys.and_then(|keys| keys.get(&issuer));
+        let verdict = credentials::verify_with_keys_required(
             cred,
             &key,
-            None,
+            mldsa.map(Vec::as_slice),
+            opts.require_post_quantum,
             opts.now_iso,
             opts.clock_skew_seconds,
             &ChainOptions {
@@ -496,17 +512,18 @@ pub fn verify_delegated_chain(credentials: &[Value], opts: &FleetOptions) -> Fle
             Ok((r, _)) if r.is_valid() => {}
             Ok((r, _)) => {
                 // A post-quantum proof with only an Ed25519 key given for its
-                // issuer: the reference raises MissingMLDSA44KeyError, once
+                // issuer: the reference raises MissingMLDSAKeyError, once
                 // the key is a usable Ed25519 key (an unusable one fails first).
                 if given.is_some()
+                    && mldsa.is_none()
                     && crate::keys::strict_verifying_key(&key).is_ok()
                     && r.time_valid
                     && !r.proof_valid
                     && post_quantum_proof(cred)
                 {
                     return FleetResult {
-                        code: code_in_chain(decision::MISSING_MLDSA44_KEY, role),
-                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA-44 key"))
+                        code: code_in_chain(decision::MISSING_MLDSA_KEY, role),
+                        ..FleetResult::fail(format!("credential {index} needs an ML-DSA key"))
                     };
                 }
                 return failed();
@@ -734,6 +751,8 @@ mod tests {
                 check_status: true,
                 status_lists: None,
                 max_depth: None,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         )
     }
@@ -1274,7 +1293,7 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn a_post_quantum_root_grant_needs_its_mldsa_key() {
         let f = fleet();
-        let ml = crate::pq::MlDsa44KeyPair::generate().unwrap();
+        let ml = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
         let body = crate::credentials::build_vouch_credential(&opts(
             &f.root,
             intent(
@@ -1311,7 +1330,7 @@ mod tests {
                 &roots(&[&f.root]),
                 &[]
             )),
-            "credential 0 needs an ML-DSA-44 key"
+            "credential 0 needs an ML-DSA key"
         );
         // A trusted key that is not a usable Ed25519 key fails first, as in
         // the reference.
@@ -1352,6 +1371,8 @@ mod tests {
                     check_status: true,
                     status_lists: None,
                     max_depth: None,
+                    mldsa_keys: None,
+                    require_post_quantum: false,
                 },
             )
         };
@@ -1413,6 +1434,8 @@ mod tests {
             check_status: true,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         };
         assert_eq!(
             verify_delegated_chain(&creds, &base).reason.as_deref(),

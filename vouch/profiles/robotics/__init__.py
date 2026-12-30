@@ -314,6 +314,7 @@ from vouch.profiles.robotics.fusion import (
     verify_fused_attestation,
     verify_fusion_inputs,
 )
+from vouch.profiles.robotics._core import proof_reference
 from vouch.profiles.robotics.wear import (
     WEAR_ATTESTATION_TYPE,
     attenuate_for_wear,
@@ -633,6 +634,7 @@ __all__ = [
     "build_wear_attestation",
     "verify_wear_attestation",
     "verify_wear_chain",
+    "proof_reference",
     "attenuate_for_wear",
     # bystander consent (consent basis bound to a robot capture, privacy-preserving)
     "CONSENT_EVIDENCE_TYPE",

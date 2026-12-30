@@ -21,17 +21,22 @@ import base64
 import copy
 import json
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
-from vouch import Signer
-from vouch.crypto import data_integrity
-from vouch.profiles.robotics import blackbox, bundle, custody, lifecycle, localization
-from vouch.profiles.robotics import perception_consensus as pc
-from vouch.profiles.robotics import physical_quorum, quorum_trust
-from vouch.profiles.robotics._verify import (
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "tests"))
+
+import _classical  # noqa: E402
+
+from vouch import Signer  # noqa: E402
+from vouch.crypto import data_integrity  # noqa: E402
+from vouch.profiles.robotics import blackbox, bundle, custody, lifecycle, localization  # noqa: E402
+from vouch.profiles.robotics import perception_consensus as pc  # noqa: E402
+from vouch.profiles.robotics import physical_quorum, quorum_trust  # noqa: E402
+from vouch.profiles.robotics._verify import (  # noqa: E402
     WINDOW_FROM_REQUIRED,
     WINDOW_IF_PRESENT,
     WINDOW_REQUIRED,
@@ -111,6 +116,9 @@ def _entry_hash(body):
 
 
 def main():
+    # The cases are about binding a proof to its issuer, with the Ed25519 proof
+    # alone, as every language runs them.
+    _classical.apply_here()
     web = Party(1, "did:web:issuer.example.com")
     other = Party(2, "did:web:other.example.com")
     dk = Party(3)  # did:key

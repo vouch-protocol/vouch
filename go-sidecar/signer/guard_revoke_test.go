@@ -220,7 +220,7 @@ func revokeParty(t *testing.T) *signer.Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60})
+	s, err := signer.New(signer.Config{DID: did, Ed25519Seed: key.Seed(), DefaultExpirySeconds: 60, MLDSAPrivateKey: signer.MLDSATestKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,6 +247,9 @@ func newRevokeServer(t *testing.T, checks map[string]any) *revokeServer {
 		"version": 1, "target": "files",
 		"trust": map[string]any{"issuers": []any{s.agent.DID()}},
 		"rules": []any{map[string]any{"did": s.agent.DID(), "allow": []any{map[string]any{"action": "read", "resource": "reports/**"}}}},
+		// The agent here signs with its Ed25519 key alone; the core reads
+		// this file itself when it confirms a grant before revoking it.
+		"credential": map[string]any{"requirePostQuantum": false},
 	}
 	if checks != nil {
 		doc["checks"] = checks

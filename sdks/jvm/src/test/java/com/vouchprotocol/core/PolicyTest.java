@@ -306,7 +306,7 @@ class PolicyTest {
     void anAgentRevokedBesideTheRealFileIsRefusedThroughAnyPath(@TempDir Path dir) throws Exception {
         assumeTrue(!Platform.isWindows());
         AgentIdentity agent = AgentIdentity.create(null);
-        String policy = new Rules().target("files").issuers(agent.did()).allow("read", "reports/**").toJson();
+        String policy = PinnedKeys.pin(new Rules().target("files"), agent).issuers(agent.did()).allow("read", "reports/**").toJson();
         // By its text, current/../shared is dir/shared: the same policy, and nobody is revoked there.
         Files.createSymbolicLink(dir.resolve("current"), Files.createDirectories(dir.resolve("releases/one")));
         for (String folder : Arrays.asList("releases/shared", "shared")) {

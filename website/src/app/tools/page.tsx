@@ -88,7 +88,7 @@ const GROUPS: Group[] = [
             },
             {
                 name: 'Post-quantum proof sets',
-                blurb: 'Add a post-quantum key, and each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
+                blurb: 'Each credential carries an Ed25519 proof and an ML-DSA-44 proof over the same bytes by default. --slh-dsa adds a hash-based SLH-DSA key (FIPS 205) for an optional third proof. A verifier names the proofs it requires with requireSuites in the policy file.',
                 start: 'vouch init --add-post-quantum-key --slh-dsa',
                 href: '/help/#hybrid-pq',
                 hrefLabel: 'The guide →',

@@ -28,6 +28,7 @@ import { Under, deepFreeze, grantFor, grantedIntent, signChecked } from '../oper
 import { fillTemplate } from '../template';
 import type { SignOptions, VouchCredential } from '../types';
 import { refuseRenamed } from '../renamed';
+import { signsPostQuantum } from '../pq-defaults';
 
 /** Anything that signs an intent: an `AgentIdentity` or a `Signer`. */
 export interface IntentSigner {
@@ -68,6 +69,13 @@ export interface AiSdkSignOptions {
   amount?: string | ((input: Record<string, unknown>) => unknown);
   /** How long each call's credential stays valid, in seconds. */
   validSeconds?: number;
+  /**
+   * Sign each call with the ML-DSA key too (default true): two proofs,
+   * Ed25519 and ML-DSA. `false` signs with the Ed25519 key alone. A signer
+   * with no ML-DSA key does not run the call, and the refusal says how to
+   * add one.
+   */
+  postQuantum?: boolean;
   /** Receives each credential, with the tool's name. */
   onSigned?: (credential: VouchCredential, toolName: string) => void;
   /**
@@ -284,6 +292,8 @@ export function signToolRecord<T extends Record<string, unknown>>(
   if (options.onRefused !== undefined && options.onRefused !== 'answer' && options.onRefused !== 'throw') {
     throw new TypeError("onRefused is 'answer' or 'throw'");
   }
+  // Checked once, when the tools are wrapped: a bad value is the caller's mistake, not a refused call.
+  signsPostQuantum(options.postQuantum);
   const out: Record<string, unknown> = {};
   for (const [name, entry] of Object.entries(tools)) {
     if (!entry || typeof entry !== 'object') {
@@ -383,5 +393,6 @@ function callRequest(
   const request: SignOptions = { intent: intent as SignOptions['intent'] };
   if (parent !== undefined) request.parentCredential = parent as SignOptions['parentCredential'];
   if (options.validSeconds !== undefined) request.validSeconds = options.validSeconds;
+  request.postQuantum = signsPostQuantum(options.postQuantum);
   return request;
 }

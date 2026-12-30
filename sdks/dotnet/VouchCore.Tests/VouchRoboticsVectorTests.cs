@@ -77,7 +77,7 @@ public class VouchRoboticsVectorTests
         {
             case "odd_credential":
                 return Parse(VouchRobotics.VerifyOddCredential(P(("credential", c["credential"]), ("publicKeys", c["keys"]),
-                    ("robotDid", c["robotDid"]), ("trustedOperators", c["trustedOperators"]), ("now", now))))!.AsObject();
+                    ("robotDid", c["robotDid"]), ("trustedOperators", c["trustedOperators"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "check_in_domain":
             {
                 var r = Parse(VouchRobotics.CheckInDomain(P(("domain", c["domain"]), ("observed", c["observed"]))))!.AsObject();
@@ -90,33 +90,33 @@ public class VouchRoboticsVectorTests
             case "odd_conformance":
             {
                 var r = Parse(VouchRobotics.VerifyOddConformance(P(("credential", c["credential"]), ("publicKeys", c["keys"]),
-                    ("domain", c["domain"]), ("now", now))))!.AsObject();
+                    ("domain", c["domain"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
                 got["ok"] = Clone(r["ok"]);
                 got["inDomain"] = r["subject"] is JsonObject s ? Clone(s["inDomain"]) : null;
                 return got;
             }
             case "human_handover":
                 return Parse(VouchRobotics.VerifyHumanHandover(P(("credential", c["credential"]), ("publicKeys", c["keys"]),
-                    ("scope", c["scope"]), ("now", now))))!.AsObject();
+                    ("scope", c["scope"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "handover_ack":
                 return Parse(VouchRobotics.VerifyHandoverAck(P(("credential", c["credential"]), ("publicKeys", c["keys"]),
-                    ("handover", c["handover"]), ("now", now))))!.AsObject();
+                    ("handover", c["handover"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "validity_witness":
                 return Parse(VouchRobotics.VerifyValidityWitness(P(("witness", c["witness"]), ("signedRoot", c["signedRoot"]),
                     ("publicKeys", c["keys"]), ("credentialId", c["credentialId"]), ("verifierEpoch", c["verifierEpoch"]),
                     ("tier", c["tier"]), ("maxEpochGap", c["maxEpochGap"]), ("seenEpoch", c["seenEpoch"]),
-                    ("now", JsonValue.Create(DefaultNow)))))!.AsObject();
+                    ("now", JsonValue.Create(DefaultNow))), postQuantumJson: Classical.Rule))!.AsObject();
             case "snapshot_freshness":
                 return Parse(VouchRobotics.EvaluateSnapshotFreshness(P(("tier", c["tier"]), ("credentialStatus", c["credentialStatus"]),
                     ("snapshot", c["snapshot"]), ("credentialIssuer", c["credentialIssuer"]), ("publicKeys", c["keys"]),
-                    ("now", now))))!.AsObject();
+                    ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "status_check":
             {
                 var p = new JsonObject { ["credential"] = Clone(c["credential"]), ["statusList"] = Clone(c["statusList"]), ["now"] = Clone(now) };
                 if (c["keys"] is not null) p["publicKeys"] = Clone(c["keys"]);
                 try
                 {
-                    got["result"] = Clone(Parse(VouchRobotics.CheckCredentialStatusSigned(p.ToJsonString()))!["result"]);
+                    got["result"] = Clone(Parse(VouchRobotics.CheckCredentialStatusSigned(p.ToJsonString(), postQuantumJson: Classical.Rule))!["result"]);
                     got["error"] = false;
                 }
                 catch (VouchException)
@@ -137,21 +137,21 @@ public class VouchRoboticsVectorTests
             }
             case "passport_issuer":
             {
-                var r = Parse(VouchRobotics.VerifyPassportSummary(P(("passport", c["credential"]), ("publicKeys", c["keys"]), ("now", now))))!.AsObject();
+                var r = Parse(VouchRobotics.VerifyPassportSummary(P(("passport", c["credential"]), ("publicKeys", c["keys"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
                 got["ok"] = Clone(r["ok"]);
                 got["issuer"] = r["summary"] is JsonObject s ? Clone(s["issuer"]) : null;
                 return got;
             }
             case "swarm_membership":
                 return Parse(VouchRobotics.VerifySwarmMembership(P(("credential", c["credential"]), ("publicKeys", c["keys"]),
-                    ("swarmId", c["swarmId"]), ("coordinatorDid", c["coordinatorDid"]), ("now", now))))!.AsObject();
+                    ("swarmId", c["swarmId"]), ("coordinatorDid", c["coordinatorDid"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "collective_action":
                 return Parse(VouchRobotics.VerifyCollectiveAction(P(("credential", c["credential"]), ("publicKeys", c["keys"]),
-                    ("memberships", c["memberships"]), ("now", now))))!.AsObject();
+                    ("memberships", c["memberships"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "control_chain":
             {
                 var r = Parse(VouchRobotics.VerifyControlChain(P(("handoffs", c["handoffs"]), ("publicKeys", c["keys"]),
-                    ("robotDid", c["robotDid"]), ("originController", c["originController"]), ("now", now))))!.AsObject();
+                    ("robotDid", c["robotDid"]), ("originController", c["originController"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
                 r["controllerAt"] = Clone(Parse(VouchRobotics.ControllerAt(P(("handoffs", c["handoffs"]),
                     ("at", JsonValue.Create("2026-01-01T00:00:10Z")))))!["controller"]);
                 r["continuous"] = Clone(Parse(VouchRobotics.CheckControlContinuity(P(("handoffs", c["handoffs"]))))!["ok"]);
@@ -226,11 +226,16 @@ public class VouchRoboticsVectorTests
                         ?? throw new MissingMethodException(Pascal(fn));
                     outJson = (string)m.Invoke(null, new object[] { Convert.ToBase64String(seed), prm.ToJsonString() })!;
                 }
+                else if (typeof(VouchRobotics).GetMethod(Pascal(fn), new[] { typeof(string) }) is { } plain)
+                {
+                    outJson = (string)plain.Invoke(null, new object[] { prm.ToJsonString() })!;
+                }
                 else
                 {
-                    var m = typeof(VouchRobotics).GetMethod(Pascal(fn), new[] { typeof(string) })
+                    // A check of signatures: the vector is signed with the Ed25519 key alone, so the opt-out.
+                    var m = typeof(VouchRobotics).GetMethod(Pascal(fn), new[] { typeof(string), typeof(string) })
                         ?? throw new MissingMethodException(Pascal(fn));
-                    outJson = (string)m.Invoke(null, new object[] { prm.ToJsonString() })!;
+                    outJson = (string)m.Invoke(null, new object?[] { prm.ToJsonString(), Classical.Rule })!;
                 }
                 got = JsonNode.Parse(outJson);
             }
@@ -265,54 +270,54 @@ public class VouchRoboticsVectorTests
                 if (c["keys"]!.AsObject().Count == 0 && trusted is null) return null;
                 got["quarantined"] = Parse(VouchRobotics.IsQuarantined(P(("credentials", c["credentials"]), ("publicKeys", c["keys"]),
                     ("targetDid", c["targetDid"]), ("threshold", c["threshold"]), ("members", c["members"]),
-                    ("window", c["window"]), ("dedupeByKey", c["dedupeByKey"]), ("trustedIssuers", trusted), ("now", now))));
+                    ("window", c["window"]), ("dedupeByKey", c["dedupeByKey"]), ("trustedIssuers", trusted), ("now", now)), postQuantumJson: Classical.Rule));
                 return got;
             case "trust_update":
                 got["accepted"] = Clone(Parse(VouchRobotics.AcceptTrustStateUpdate(P(("updates", c["updates"]), ("anchors", c["anchors"]),
                     ("currentEpoch", c["currentEpoch"]), ("threshold", c["threshold"]), ("accepted", new JsonArray()),
-                    ("now", now))))!["accepted"]);
+                    ("now", now)), postQuantumJson: Classical.Rule))!["accepted"]);
                 return got;
             case "key_continuity":
                 got["confirmed"] = Parse(VouchRobotics.VerifyKeyContinuity(P(("predelegation", c["predelegation"]),
                     ("authorityKeys", c["authorityKeys"]), ("reissuanceId", c["reissuanceId"]), ("supersedes", c["supersedes"]),
                     ("approvals", c["approvals"]), ("memberKeys", c["memberKeys"]),
                     ("supersededCredential", c["supersededCredential"]), ("reissuedCredential", c["reissuedCredential"]),
-                    ("now", now))));
+                    ("now", now)), postQuantumJson: Classical.Rule));
                 return got;
             case "perception_cross_check":
                 return Parse(VouchRobotics.CrossCheckPerception(P(("claims", c["claims"]), ("publicKeys", c["keys"]),
-                    ("tolerance", c["tolerance"]), ("threshold", c["threshold"]), ("trustedIssuers", trusted), ("now", now))))!.AsObject();
+                    ("tolerance", c["tolerance"]), ("threshold", c["threshold"]), ("trustedIssuers", trusted), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "location":
             {
                 string prm = P(("observations", c["observations"]), ("publicKeys", c["keys"]), ("claimedPosition", c["claimedPosition"]),
                     ("toleranceM", c["toleranceM"]), ("threshold", c["threshold"]), ("targetDid", c["targetDid"]),
                     ("trustedIssuers", trusted), ("now", now));
-                got["confirmed"] = Parse(VouchRobotics.LocationConfirmed(prm));
+                got["confirmed"] = Parse(VouchRobotics.LocationConfirmed(prm, postQuantumJson: Classical.Rule));
                 got["count"] = Parse(VouchRobotics.CountConsistent(P(("observations", c["observations"]), ("publicKeys", c["keys"]),
                     ("claimedPosition", c["claimedPosition"]), ("toleranceM", c["toleranceM"]), ("targetDid", c["targetDid"]),
-                    ("trustedIssuers", trusted), ("now", now))));
+                    ("trustedIssuers", trusted), ("now", now)), postQuantumJson: Classical.Rule));
                 return got;
             }
             case "bundle_custody":
                 got["ok"] = Parse(VouchRobotics.BundleCustodyChainOk(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
-                    ("bundleId", c["bundleId"]), ("originator", c["originator"]), ("trustedIssuers", trusted), ("now", now))));
+                    ("bundleId", c["bundleId"]), ("originator", c["originator"]), ("trustedIssuers", trusted), ("now", now)), postQuantumJson: Classical.Rule));
                 return got;
             case "physical_quorum":
                 return Parse(VouchRobotics.VerifyActionAuthorization(P(("approvals", c["approvals"]), ("actionId", c["actionId"]),
                     ("robotDid", c["robotDid"]), ("approverKeys", c["keys"]), ("threshold", c["threshold"]),
-                    ("approverSet", c["approverSet"]), ("now", now))))!.AsObject();
+                    ("approverSet", c["approverSet"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "handoff_chain":
                 return Parse(VouchRobotics.VerifyHandoffChain(P(("handoffs", c["handoffs"]), ("publicKeys", c["keys"]),
                     ("taskId", c["taskId"]), ("originActor", c["originActor"]), ("requireRelease", c["requireRelease"]),
-                    ("now", now))))!.AsObject();
+                    ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "ownership_chain":
                 return Parse(VouchRobotics.VerifyOwnershipChain(P(("transfers", c["transfers"]), ("publicKeys", c["keys"]),
                     ("robotDid", c["robotDid"]), ("originOwner", c["originOwner"]), ("custodyHead", c["custodyHead"]),
-                    ("historyOnly", c["historyOnly"]), ("now", now))))!.AsObject();
+                    ("historyOnly", c["historyOnly"]), ("now", now)), postQuantumJson: Classical.Rule))!.AsObject();
             case "key_rotation":
             {
                 string r = VouchRobotics.VerifyKeyRotation(c["credential"]!.ToJsonString(), B64UrlToB64(c["trustedKey"]!.GetValue<string>()),
-                    c["robotDid"]?.GetValue<string>(), now!.GetValue<string>());
+                    c["robotDid"]?.GetValue<string>(), now!.GetValue<string>(), postQuantumJson: Classical.Rule);
                 got["ok"] = r != "null";
                 return got;
             }
@@ -328,18 +333,18 @@ public class VouchRoboticsVectorTests
                 string r;
                 switch (c["fn"]!.GetValue<string>())
                 {
-                    case "killswitch": r = VouchRobotics.VerifyKillswitchCredential(cred, "", t, null, n); break;
-                    case "decommission": r = VouchRobotics.VerifyDecommission(cred, "", t, null, n); break;
+                    case "killswitch": r = VouchRobotics.VerifyKillswitchCredential(cred, "", t, null, n, postQuantumJson: Classical.Rule); break;
+                    case "decommission": r = VouchRobotics.VerifyDecommission(cred, "", t, null, n, postQuantumJson: Classical.Rule); break;
                     case "access_grant":
-                        r = VouchRobotics.VerifyAccessGrant(P(("grant", c["credential"]), ("trustedOperators", trusted), ("now", now)), "");
+                        r = VouchRobotics.VerifyAccessGrant(P(("grant", c["credential"]), ("trustedOperators", trusted), ("now", now)), "", postQuantumJson: Classical.Rule);
                         break;
                     case "lease":
                         if (t is not null) return null; // the wrapper call takes no trusted list
-                        r = VouchRobotics.VerifyDelegationLease(cred, "", n, null, null, robot);
+                        r = VouchRobotics.VerifyDelegationLease(cred, "", n, null, null, robot, postQuantumJson: Classical.Rule);
                         break;
                     case "conformance_attestation":
                         if (t is not null) return null;
-                        r = VouchRobotics.VerifyConformanceAttestation(cred, "", null);
+                        r = VouchRobotics.VerifyConformanceAttestation(cred, "", null, postQuantumJson: Classical.Rule);
                         break;
                     default: return null; // physical_scope has no single-call wrapper
                 }
@@ -351,7 +356,7 @@ public class VouchRoboticsVectorTests
                 // The head is checked at the case's moment, not the host clock.
                 var key = c["keys"]!.AsObject().First();
                 var r = Parse(VouchRobotics.VerifyBlackboxHead(P(("head", c["head"]), ("entries", c["entries"])),
-                    B64UrlToB64(key.Value!.GetValue<string>()), key.Key, now!.GetValue<string>()))!;
+                    B64UrlToB64(key.Value!.GetValue<string>()), key.Key, now!.GetValue<string>(), postQuantumJson: Classical.Rule))!;
                 got["ok"] = Clone(r["ok"]);
                 return got;
             }

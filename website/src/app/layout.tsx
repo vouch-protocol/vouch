@@ -14,7 +14,7 @@ export const metadata: Metadata = {
     template: '%s - Vouch Protocol',
   },
   description:
-    'The standards-aligned cryptographic identity and accountability layer for autonomous AI agents. Verifiable Credentials with Data Integrity proofs, resource-bound delegation, the Heartbeat Protocol, and an optional post-quantum proof set.',
+    'The standards-aligned cryptographic identity and accountability layer for autonomous AI agents. Verifiable Credentials with Data Integrity proofs, resource-bound delegation, the Heartbeat Protocol, and post-quantum signatures by default.',
   metadataBase: new URL(siteConfig.siteUrl),
   // './' resolves against each page's own path, so every page names itself as
   // the canonical address instead of leaving search engines to guess.

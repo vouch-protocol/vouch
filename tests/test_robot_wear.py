@@ -8,6 +8,7 @@ from vouch.profiles.robotics import (
     attenuate_for_wear,
     attenuates,
     build_wear_attestation,
+    proof_reference,
     verify_wear_attestation,
     verify_wear_chain,
 )
@@ -78,7 +79,7 @@ class TestWearChain(unittest.TestCase):
             robot,
             robot_did=did,
             wear_level=0.3,
-            prev_proof=a["proof"]["proofValue"],
+            prev_proof=proof_reference(a),
             attested_at=T1,
         )
         # The newest reading (June) is months old today: refused by default.
@@ -106,7 +107,7 @@ class TestWearChain(unittest.TestCase):
             robot,
             robot_did=did,
             wear_level=0.3,
-            prev_proof=a["proof"]["proofValue"],
+            prev_proof=proof_reference(a),
             attested_at=now - timedelta(days=30),
             valid_from=now - timedelta(days=30),
         )
@@ -114,7 +115,7 @@ class TestWearChain(unittest.TestCase):
             robot,
             robot_did=did,
             wear_level=0.6,
-            prev_proof=b["proof"]["proofValue"],
+            prev_proof=proof_reference(b),
             attested_at=now - timedelta(hours=1),
             valid_from=now - timedelta(hours=1),
             challenge="buyer-7",
@@ -125,7 +126,7 @@ class TestWearChain(unittest.TestCase):
         self.assertFalse(verify_wear_chain([a, b], keys)[0])
         # Or the oldest one.
         self.assertFalse(verify_wear_chain([b, c], keys)[0])
-        self.assertTrue(verify_wear_chain([b, c], keys, from_proof=a["proof"]["proofValue"])[0])
+        self.assertTrue(verify_wear_chain([b, c], keys, from_proof=proof_reference(a))[0])
         # The buyer's challenge must be on the newest reading.
         self.assertTrue(verify_wear_chain([a, b, c], keys, challenge="buyer-7")[0])
         self.assertFalse(verify_wear_chain([a, b, c], keys, challenge="buyer-8")[0])

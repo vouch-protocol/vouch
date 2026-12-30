@@ -43,9 +43,9 @@ def test_case(case):
 
     assert _without_ml_value(got["credential"]) == _without_ml_value(expect["credential"])
     ed = Ed25519PrivateKey.from_private_bytes(base64.b64decode(req["ed25519Seed"])).public_key()
-    ml = base64.b64decode(req["mldsa44PublicKey"])
+    ml = base64.b64decode(req["mldsaPublicKey"])
     for cred in (got["credential"], expect["credential"]):
-        assert data_integrity_hybrid.verify_dual(cred, ed25519_public_key=ed, mldsa44_public_key=ml)
+        assert data_integrity_hybrid.verify_dual(cred, ed25519_public_key=ed, mldsa_public_key=ml)
 
 
 def test_parent_checks_are_current():

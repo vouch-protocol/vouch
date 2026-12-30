@@ -38,6 +38,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys } from './verify';
 
 export const CUSTODY_HANDOFF_TYPE = 'CustodyHandoffCredential';
@@ -56,7 +57,7 @@ export const CUSTODY_RELEASE_TYPE = 'CustodyReleaseCredential';
 /** Build the releasing actor's signed release of a task to `toActor` (laid out by the core). */
 export async function buildRelease(
   releaserSigner: Signer,
-  opts: { taskId: string; toActor: string; releasedAt?: Date }
+  opts: { taskId: string; toActor: string; releasedAt?: Date } & PostQuantumSigning
 ): Promise<Record<string, unknown>> {
   return signedBuild(
     'build_release',
@@ -69,11 +70,12 @@ export async function buildRelease(
         releasedAt: isoSeconds(opts.releasedAt ?? new Date()),
       },
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface BuildHandoffOptions {
+export interface BuildHandoffOptions extends PostQuantumSigning {
   taskId: string;
   fromActor: string;
   toActor: string;
@@ -110,11 +112,12 @@ export async function buildHandoff(
         credentialId: opts.credentialId ?? `urn:uuid:${crypto.randomUUID()}`,
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyHandoffOptions {
+export interface VerifyHandoffOptions extends PostQuantumCheck {
   /** When given, the handoff must be for this task. */
   taskId?: string;
   /** Key source for the releasing actor; giving one requires the release. */
@@ -161,13 +164,13 @@ export function verifyHandoff(
       requireRelease: needRelease,
       fromActor: opts.fromActor,
     },
-    opts.now,
+    opts,
     opts.toActor
   );
   return subject ? { ok: true, subject } : { ok: false };
 }
 
-export interface VerifyHandoffChainOptions {
+export interface VerifyHandoffChainOptions extends PostQuantumCheck {
   /** Required: the chain must be for this task. */
   taskId: string;
   /** Required: the first holder. Without it the chain proves nothing. */
@@ -190,6 +193,7 @@ export function verifyHandoffChain(
 ): { ok: boolean; currentHolder?: string } {
   if (!opts || !nonEmpty(opts.taskId) || !Array.isArray(handoffs)) return { ok: false };
   if (!nonEmpty(opts.originActor)) return { ok: false };
+  const rule = pqRule(opts);
   const releases = handoffs.map((h) => (h?.credentialSubject as Record<string, unknown> | undefined)?.release);
   try {
     const r = rcall<{ ok: boolean; currentHolder: string | null }>('verify_handoff_chain', {
@@ -201,6 +205,7 @@ export function verifyHandoffChain(
         requireRelease: opts.requireRelease === true,
         now: nowArg(opts.now),
       }),
+      ...rule,
     });
     return r.ok ? { ok: true, currentHolder: r.currentHolder ?? undefined } : { ok: false };
   } catch {

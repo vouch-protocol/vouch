@@ -12,7 +12,7 @@ import { describe, expect, it } from 'vitest';
 
 import { livePassAuthorityProblem } from '../src/authority-state';
 import { core, toJsonText, WholeNumberError } from '../src/core';
-import { assertionKey, publishesMlDsa44Key } from '../src/did-resolve';
+import { assertionKey, publishesMlDsaKey } from '../src/did-resolve';
 import { buildProof, hashData, verifyProof } from '../src/data-integrity';
 import { buildProofPortable, verifyProofPortable } from '../src/data-integrity-portable';
 import { grantDigest } from '../src/grant-chain';
@@ -259,7 +259,7 @@ describe('whole numbers in a signed document', () => {
         JSON.parse(`{"__proto__":{"n":18446744073709551616},${JSON.stringify(plain).slice(1)}`) as Doc,
       ]) {
         expect(assertionKey(doc, did, `${did}#key-1`, 'Ed25519')).toEqual(key);
-        expect(publishesMlDsa44Key(doc, did)).toBe(false);
+        expect(publishesMlDsaKey(doc, did)).toBe(false);
       }
     }
     // A number where the rules want text is still refused, as before.

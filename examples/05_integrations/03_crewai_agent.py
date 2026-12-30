@@ -21,6 +21,7 @@ The new way (this file): wrap the real tool once. Signing is not the model's job
 import os
 
 from vouch import Verifier, generate_identity
+from vouch.keys import keyfile
 
 # `sign_tools` wraps real tools so each call is signed deterministically;
 # `current_credential` exposes the credential that was signed for the last call.
@@ -29,10 +30,11 @@ from vouch.integrations.crewai import current_credential, sign_tools
 # -----------------------------------------------------------------------------
 # 1. Identity. In production this comes from `vouch init` (env vars or the
 #    on-disk keystore) and the signer is resolved automatically. We set it
-#    inline here so the example is self-contained.
+#    inline here so the example is self-contained. VOUCH_KEY holds the key file
+#    text, so the signer gets both keys: Ed25519 and ML-DSA (post-quantum).
 # -----------------------------------------------------------------------------
 identity = generate_identity(domain="billing-agent.example.com")
-os.environ["VOUCH_KEY"] = identity.private_key_jwk
+os.environ["VOUCH_KEY"] = keyfile.dumps(keyfile.from_key_pair(identity))
 os.environ["VOUCH_DID"] = identity.did
 print(f"Agent identity: {identity.did}")
 
@@ -110,7 +112,13 @@ print("\n--- Server-side verification ---")
 if credential is None:
     print("No credential - no identity was resolved.")
 else:
-    ok, passport = Verifier.verify(credential, identity.public_key_jwk)
+    # Both public keys: Ed25519, and ML-DSA for the post-quantum proof. (Left
+    # out, they would come from the agent's did:web DID document.)
+    ok, passport = Verifier.verify(
+        credential,
+        identity.public_key_jwk,
+        mldsa_public_key=identity.key_for("ML-DSA").public_key,
+    )
     print(f"Valid?  {ok}")
     if ok:
         print(f"Issuer: {passport.issuer}")

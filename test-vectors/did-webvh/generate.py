@@ -77,11 +77,11 @@ def key_hash(seed: int) -> str:
     return multikey._b58encode(b"\x12\x20" + hashlib.sha256(mk(seed).encode()).digest())
 
 
-def mldsa44_multikey() -> str:
+def mldsa_multikey() -> str:
     """The ML-DSA-44 public key of the hybrid-eddsa-mldsa44 vector."""
     with open(os.path.join(ROOT, "test-vectors", "hybrid-eddsa-mldsa44", "vector.json")) as f:
         vector = json.load(f)
-    return multikey.encode_mldsa44_public(base64.b64decode(vector["mldsa44"]["public_key_b64"]))
+    return multikey.encode_mldsa_public(base64.b64decode(vector["mldsa"]["public_key_b64"]))
 
 
 def multihash(value: Any) -> str:
@@ -109,7 +109,7 @@ def document(did: str, *, mldsa: bool = False, extra: Optional[Dict[str, Any]] =
                 "id": did + "#key-pq",
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": mldsa44_multikey(),
+                "publicKeyMultibase": mldsa_multikey(),
             }
         )
         assertion.append(did + "#key-pq")
@@ -1123,7 +1123,7 @@ def own_cases() -> List[Case]:
     create_case("no-update-keys", "invalidDid", {"method": did_webvh.METHOD, "scid": "{SCID}"})
     create_case("update-keys-not-a-list", "invalidDid", genesis([1], updateKeys=mk(1)))
     create_case(
-        "update-key-mldsa44", "invalidDid", genesis([1], updateKeys=[mk(1), mldsa44_multikey()])
+        "update-key-mldsa44", "invalidDid", genesis([1], updateKeys=[mk(1), mldsa_multikey()])
     )
     create_case("update-key-malformed", "invalidDid", genesis([1], updateKeys=[mk(1), "z6Mk"]))
     create_case("update-key-repeated", "invalidDid", genesis([1], updateKeys=[mk(1), mk(1)]))
@@ -1281,7 +1281,7 @@ def own_cases() -> List[Case]:
     proof_case("did-key-body-not-fragment", vm=f"did:key:{mk(1)}#{mk(2)}")
     proof_case("did-key-no-fragment", vm=f"did:key:{mk(1)}")
     proof_case("verification-method-not-did-key", vm="did:web:example.com#key-1")
-    proof_case("did-key-mldsa44", vm=f"did:key:{mldsa44_multikey()}#{mldsa44_multikey()}")
+    proof_case("did-key-mldsa44", vm=f"did:key:{mldsa_multikey()}#{mldsa_multikey()}")
     proof_case("key-not-in-update-keys", vm=did_key_vm(2), sign_with=2)
     proof_case("signed-by-another-key", "names seed 1, signed by seed 2", sign_with=2)
 

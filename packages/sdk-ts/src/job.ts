@@ -212,8 +212,8 @@ export function jobCardIntent(opts: {
   ownerDid: string;
   agentDid: string;
   target: string;
-  /** The owner's ML-DSA-44 public key (Multikey): the card names it, and the owner signs with both keys. */
-  mldsa44PublicKey?: string;
+  /** The owner's ML-DSA public key (Multikey): the card names it, and the owner signs with both keys. */
+  mldsaPublicKey?: string;
 }): { intent: Record<string, unknown>; validFrom: string; validUntil: string; validSeconds: number } {
   return jobRule('job.issue', {
     body: opts.body,
@@ -223,7 +223,7 @@ export function jobCardIntent(opts: {
     ownerDid: opts.ownerDid,
     agentDid: opts.agentDid,
     target: opts.target,
-    ...(opts.mldsa44PublicKey === undefined ? {} : { mldsa44PublicKey: opts.mldsa44PublicKey }),
+    ...(opts.mldsaPublicKey === undefined ? {} : { mldsaPublicKey: opts.mldsaPublicKey }),
   });
 }
 
@@ -231,7 +231,7 @@ export function jobCardIntent(opts: {
  * Sign a job card for `agentDid` with `owner` (an `AgentIdentity` or a
  * `Signer` holding the owner's key, never the agent's). The card is a root
  * grant: never sign one under a grant you hold. When the owner holds an
- * ML-DSA-44 key, the card names it and carries two signatures, Ed25519 and
+ * ML-DSA key, the card names it and carries two signatures, Ed25519 and
  * ML-DSA-44.
  *
  * @throws Error the body is not a card the core reads.
@@ -244,7 +244,7 @@ export async function issueJobCard(
 ): Promise<VouchCredential> {
   const ownerDid = 'getDid' in owner ? owner.getDid() : owner.did;
   const signer: Signer = 'signer' in owner ? owner.signer : owner;
-  const mldsa44PublicKey = signer.hasMLDSA44Key() ? signer.publicKeyMLDSA44Multikey() : undefined;
+  const mldsaPublicKey = signer.hasMLDSAKey() ? signer.publicKeyMLDSAMultikey() : undefined;
   const moment = opts.now ?? new Date();
   const issued = jobCardIntent({
     body,
@@ -254,14 +254,14 @@ export async function issueJobCard(
     ownerDid,
     agentDid,
     target: opts.target,
-    mldsa44PublicKey,
+    mldsaPublicKey,
   });
   const grant = {
     intent: issued.intent as unknown as Intent,
     validSeconds: issued.validSeconds,
     validFrom: new Date(issued.validFrom),
   };
-  if (mldsa44PublicKey === undefined) return owner.sign(grant);
+  if (mldsaPublicKey === undefined) return owner.sign(grant);
   // Ed25519 and ML-DSA-44 only, whatever other keys the owner holds.
   return signer.signPostQuantum({ ...grant, postQuantumSuites: [MLDSA44_CRYPTOSUITE_ID] });
 }
@@ -269,7 +269,7 @@ export async function issueJobCard(
 /**
  * `doc` (a yes or a stop for `card`) signed by `owner` (an `AgentIdentity` or
  * a `Signer`), its proofs made at `doc.validFrom`: Ed25519 alone, or Ed25519
- * then ML-DSA-44 when the card names the owner's ML-DSA-44 key.
+ * then ML-DSA-44 when the card names the owner's ML-DSA key.
  */
 async function ownerSigned(
   owner: AgentIdentity | Signer,
@@ -277,9 +277,9 @@ async function ownerSigned(
   doc: Record<string, unknown>,
 ): Promise<Record<string, unknown>> {
   const signer: Signer = 'signer' in owner ? owner.signer : owner;
-  if (jobOf(card)?.mldsa44PublicKey !== undefined) {
-    if (!signer.hasMLDSA44Key()) {
-      throw new Error("the job card names the owner's ML-DSA-44 key, and this identity holds none");
+  if (jobOf(card)?.mldsaPublicKey !== undefined) {
+    if (!signer.hasMLDSAKey()) {
+      throw new Error("the job card names the owner's ML-DSA key, and this identity holds none");
     }
     return signer.attachProofSet(doc, {
       created: new Date(String(doc.validFrom)),

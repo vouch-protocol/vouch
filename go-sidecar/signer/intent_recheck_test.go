@@ -20,6 +20,8 @@ func epochToISO(sec int64) string {
 type intentVector struct {
 	PublicKeyHex                string         `json:"public_key_hex"`
 	EscrowPublicKeyHex          string         `json:"escrow_public_key_hex"`
+	MLDSAPublicKey              string         `json:"mldsa_public_key"`
+	EscrowMLDSAPublicKey        string         `json:"escrow_mldsa_public_key"`
 	ClockSkewSeconds            int64          `json:"clock_skew_seconds"`
 	ReferenceJustification      map[string]any `json:"reference_justification"`
 	ExpectedJustificationDigest string         `json:"expected_justification_digest"`
@@ -90,21 +92,24 @@ func TestIntentRecheckSharedVector(t *testing.T) {
 	if len(v.Cases) < 10 {
 		t.Fatalf("expected the escrow cases, got %d cases", len(v.Cases))
 	}
+	// Every record of the vector carries both proofs, checked under the real
+	// default.
+	opts := RecordCheckOptions{
+		MLDSAKey:           mldsaFromMultikey(t, v.MLDSAPublicKey),
+		EscrowMLDSAKey:     mldsaFromMultikey(t, v.EscrowMLDSAPublicKey),
+		RequirePostQuantum: Bool(true),
+	}
 	for _, c := range v.Cases {
-		ok, err := VerifyDataIntegrityProof(c.Credential, pub)
-		if err != nil || !ok {
-			t.Fatalf("case %s: Python-signed credential must verify in Go (ok=%v err=%v)", c.Name, ok, err)
-		}
 		wantCheck := ""
 		if c.ExpectedCheck != nil {
 			wantCheck = *c.ExpectedCheck
 		}
-		check, err := CheckReasonedActionAt(c.Credential, pub, escrowPub, false, c.Now, v.ClockSkewSeconds)
+		check, err := CheckReasonedActionAt(c.Credential, pub, escrowPub, false, c.Now, v.ClockSkewSeconds, opts)
 		if err != nil || check != wantCheck {
 			t.Fatalf("case %s: CheckReasonedActionAt = %q (%v), want %q", c.Name, check, err, wantCheck)
 		}
 		// The shared vector is written against the reference max ages.
-		got, err := VerifyIntentFreshness(c.Credential, c.Tier, c.LastPulse, ReferenceRequirement(c.Tier), escrowPub, c.Now, v.ClockSkewSeconds)
+		got, err := VerifyIntentFreshness(c.Credential, c.Tier, c.LastPulse, ReferenceRequirement(c.Tier), escrowPub, c.Now, v.ClockSkewSeconds, opts)
 		if err != nil {
 			t.Fatalf("case %s: verify intent freshness: %v", c.Name, err)
 		}
@@ -165,7 +170,7 @@ func testEscrow(t *testing.T) EscrowDepositor {
 	t.Helper()
 	priv, _ := testEscrowKey()
 	return func(agent, digest, at string) (map[string]any, error) {
-		return BuildEscrowReceipt(priv, testEscrowDID, testEscrowDID+"#key-1", agent, digest, at, "urn:uuid:receipt")
+		return BuildEscrowReceipt(priv, testEscrowDID, testEscrowDID+"#key-1", agent, digest, at, "urn:uuid:receipt", RecordSignOptions{})
 	}
 }
 
@@ -199,7 +204,7 @@ func sealedAction(t *testing.T, sealedAt, depositedAt, execAt string, tier int) 
 func freshness(t *testing.T, cred map[string]any, tier int, pulse, now string) string {
 	t.Helper()
 	_, escrowPub := testEscrowKey()
-	reason, err := VerifyIntentFreshness(cred, tier, pulse, DefaultRequirement(tier), escrowPub, now, 30)
+	reason, err := VerifyIntentFreshness(cred, tier, pulse, DefaultRequirement(tier), escrowPub, now, 30, RecordCheckOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -212,7 +217,7 @@ func TestFreshSealInWindowAccepts(t *testing.T) {
 		t.Fatalf("expected accept, got %q", reason)
 	}
 	_, escrowPub := testEscrowKey()
-	if r, err := CheckReasonedActionAt(cred, pub, escrowPub, true, "2026-08-02T10:00:20Z", 30); r != "" || err != nil {
+	if r, err := CheckReasonedActionAt(cred, pub, escrowPub, true, "2026-08-02T10:00:20Z", 30, RecordCheckOptions{}); r != "" || err != nil {
 		t.Fatalf("signature/commitment should verify, got %q %v", r, err)
 	}
 }
@@ -256,10 +261,10 @@ func TestReceiptMustBeTheEscrowsAndNameTheAgent(t *testing.T) {
 	cred, pub := sealedAction(t, "2026-08-02T10:00:10Z", "2026-08-02T10:00:10Z", "2026-08-02T10:00:20Z", TierHigh)
 	now := "2026-08-02T10:00:20Z"
 	other, _, _ := ed25519.GenerateKey(nil)
-	if r, _ := VerifyIntentFreshness(cred, TierHigh, testPulse, DefaultRequirement(TierHigh), other, now, 30); r != ReasonEscrowInvalid {
+	if r, _ := VerifyIntentFreshness(cred, TierHigh, testPulse, DefaultRequirement(TierHigh), other, now, 30, RecordCheckOptions{}); r != ReasonEscrowInvalid {
 		t.Fatalf("wrong escrow key: %q", r)
 	}
-	if r, _ := VerifyIntentFreshness(cred, TierHigh, testPulse, DefaultRequirement(TierHigh), nil, now, 30); r != ReasonEscrowInvalid {
+	if r, _ := VerifyIntentFreshness(cred, TierHigh, testPulse, DefaultRequirement(TierHigh), nil, now, 30, RecordCheckOptions{}); r != ReasonEscrowInvalid {
 		t.Fatalf("no escrow key: %q", r)
 	}
 	// A receipt deposited for another agent.
@@ -274,16 +279,16 @@ func TestReceiptMustBeTheEscrowsAndNameTheAgent(t *testing.T) {
 		t.Fatalf("receipt for another agent: %q", r)
 	}
 	_, escrowPub := testEscrowKey()
-	if r, _ := CheckReasonedActionAt(theirs, pub, escrowPub, false, now, 30); r != ReasonEscrowAgentMismatch {
+	if r, _ := CheckReasonedActionAt(theirs, pub, escrowPub, false, now, 30, RecordCheckOptions{}); r != ReasonEscrowAgentMismatch {
 		t.Fatalf("check, receipt for another agent: %q", r)
 	}
 	// Bad clock inputs are caller errors.
 	for _, n := range []string{"2026-08-02T10:00:20", "garbage"} {
-		if _, err := VerifyIntentFreshness(cred, TierHigh, testPulse, DefaultRequirement(TierHigh), escrowPub, n, 30); err == nil {
+		if _, err := VerifyIntentFreshness(cred, TierHigh, testPulse, DefaultRequirement(TierHigh), escrowPub, n, 30, RecordCheckOptions{}); err == nil {
 			t.Errorf("now %q accepted", n)
 		}
 	}
-	if _, err := CheckReasonedActionAt(cred, pub, escrowPub, false, now, 121); err == nil {
+	if _, err := CheckReasonedActionAt(cred, pub, escrowPub, false, now, 121, RecordCheckOptions{}); err == nil {
 		t.Error("skew 121 accepted")
 	}
 }
@@ -298,7 +303,7 @@ func TestEscrowReceiptTakesOnlyACopiedProofContext(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _ := VerifyEscrowReceipt(receipt, escrowPub); !ok {
+	if ok, _ := VerifyEscrowReceipt(receipt, escrowPub, RecordCheckOptions{}); !ok {
 		t.Fatal("escrow receipt should verify")
 	}
 	proof := receipt["proof"].(map[string]any)
@@ -319,7 +324,7 @@ func TestEscrowReceiptTakesOnlyACopiedProofContext(t *testing.T) {
 			older[k] = v
 		}
 	}
-	if ok, _ := VerifyEscrowReceipt(withProof(older), escrowPub); !ok {
+	if ok, _ := VerifyEscrowReceipt(withProof(older), escrowPub, RecordCheckOptions{}); !ok {
 		t.Fatal("escrow receipt without a proof @context refused")
 	}
 	odd := map[string]any{}
@@ -327,10 +332,10 @@ func TestEscrowReceiptTakesOnlyACopiedProofContext(t *testing.T) {
 		odd[k] = v
 	}
 	odd["@context"] = []any{"https://other.example"}
-	if ok, subject := VerifyEscrowReceipt(withProof(odd), escrowPub); ok || subject != nil {
+	if ok, subject := VerifyEscrowReceipt(withProof(odd), escrowPub, RecordCheckOptions{}); ok || subject != nil {
 		t.Fatal("escrow receipt with another proof @context accepted")
 	}
-	if ok, _ := VerifyEscrowReceipt(withProof([]any{odd}), escrowPub); ok {
+	if ok, _ := VerifyEscrowReceipt(withProof([]any{odd}), escrowPub, RecordCheckOptions{}); ok {
 		t.Fatal("escrow receipt with another proof @context in a list accepted")
 	}
 }
@@ -338,17 +343,17 @@ func TestEscrowReceiptTakesOnlyACopiedProofContext(t *testing.T) {
 func TestCheckReasonedActionRefusesSealAfterExecutionAndFuture(t *testing.T) {
 	_, escrowPub := testEscrowKey()
 	late, pub := sealedAction(t, "2026-08-02T10:00:30Z", "", "2026-08-02T10:00:20Z", TierRoutine)
-	if r, _ := CheckReasonedActionAt(late, pub, escrowPub, false, "2026-08-02T10:00:40Z", 30); r != ReasonSealAfterExecution {
+	if r, _ := CheckReasonedActionAt(late, pub, escrowPub, false, "2026-08-02T10:00:40Z", 30, RecordCheckOptions{}); r != ReasonSealAfterExecution {
 		t.Fatalf("seal after execution: %q", r)
 	}
 	future, _ := sealedAction(t, "2099-01-01T00:00:00Z", "", "2099-01-01T00:00:00Z", TierRoutine)
-	if r, _ := CheckReasonedActionAt(future, pub, escrowPub, false, "2026-08-02T10:00:40Z", 30); r != ReasonSealInFuture {
+	if r, _ := CheckReasonedActionAt(future, pub, escrowPub, false, "2026-08-02T10:00:40Z", 30, RecordCheckOptions{}); r != ReasonSealInFuture {
 		t.Fatalf("forward-dated seal: %q", r)
 	}
 	// A proof made for another purpose is not the agent's assertion.
 	cred, _ := sealedAction(t, "2026-08-02T10:00:10Z", "", "2026-08-02T10:00:20Z", TierRoutine)
 	cred["proof"].(map[string]any)["proofPurpose"] = "authentication"
-	if r, _ := CheckReasonedActionAt(cred, pub, escrowPub, false, "2026-08-02T10:00:20Z", 30); r != ReasonInvalidProof {
+	if r, _ := CheckReasonedActionAt(cred, pub, escrowPub, false, "2026-08-02T10:00:20Z", 30, RecordCheckOptions{}); r != ReasonInvalidProof {
 		t.Fatalf("authentication proof: %q", r)
 	}
 }
@@ -358,7 +363,7 @@ func TestFreshResealInGapAccepts(t *testing.T) {
 	level := TierHigh
 	now := "2026-08-02T10:05:00Z"
 	cred, err := ResealIntentWithEscrow(priv, testAgentDID, testAgentDID+"#key-1",
-		testIntent(), testAnchors(t), &level, now, "urn:uuid:reseal", true, testEscrow(t))
+		testIntent(), testAnchors(t), &level, now, "urn:uuid:reseal", true, testEscrow(t), RecordSignOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -366,7 +371,7 @@ func TestFreshResealInGapAccepts(t *testing.T) {
 		t.Fatalf("expected accept after reseal, got %q", reason)
 	}
 	_, escrowPub := testEscrowKey()
-	if r, err := CheckReasonedActionAt(cred, pub, escrowPub, true, now, 30); r != "" || err != nil {
+	if r, err := CheckReasonedActionAt(cred, pub, escrowPub, true, now, 30, RecordCheckOptions{}); r != "" || err != nil {
 		t.Fatalf("resealed credential should verify, got %q %v", r, err)
 	}
 	if got := SealTimestamp(cred); got != now {
@@ -374,7 +379,7 @@ func TestFreshResealInGapAccepts(t *testing.T) {
 	}
 	// Without an escrow the reseal cannot satisfy a high tier.
 	plain, err := ResealIntent(priv, testAgentDID, testAgentDID+"#key-1",
-		testIntent(), testAnchors(t), &level, now, "urn:uuid:reseal2", true)
+		testIntent(), testAnchors(t), &level, now, "urn:uuid:reseal2", true, RecordSignOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

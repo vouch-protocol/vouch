@@ -16,7 +16,7 @@ import {
   grantDigest,
   verify,
   encodeEd25519Public,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
 } from '../src';
 import { checkCredentialStatus, defaultStatusKeyResolver } from '../src/status-list';
 
@@ -50,13 +50,13 @@ const ROOT = 'did:web:root.example';
 
 async function publishingRoot() {
   const rootKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
-  const ml = generateMLDSA44KeyPair();
-  const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsa44Key: ml });
+  const ml = generateMLDSAKeyPair();
+  const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsaKey: ml });
   const document = {
     id: ROOT,
     verificationMethod: [
       { id: `${ROOT}#key-1`, type: 'Multikey', controller: ROOT, publicKeyMultibase: await root.getPublicKeyMultikey() },
-      { id: `${ROOT}#key-2`, type: 'Multikey', controller: ROOT, publicKeyMultibase: root.publicKeyMLDSA44Multikey() },
+      { id: `${ROOT}#key-2`, type: 'Multikey', controller: ROOT, publicKeyMultibase: root.publicKeyMLDSAMultikey() },
     ],
     assertionMethod: [`${ROOT}#key-1`, `${ROOT}#key-2`],
   };

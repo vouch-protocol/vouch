@@ -618,12 +618,12 @@ def _look_again(answer: _Answer) -> bool:
 def _saved_post_quantum_provider(
     km: KeyManager, did: str, passphrase: Optional[str] = None
 ) -> Callable[[], Tuple[bytes, bytes]]:
-    """Fetch the identity's saved ML-DSA-44 key on first use, creating and
+    """Fetch the identity's saved ML-DSA key on first use, creating and
     saving it if it has none yet, so the same key signs on every run."""
 
     def provide() -> Tuple[bytes, bytes]:
         try:
-            keypair = km.ensure_post_quantum_key(did, passphrase).mldsa44_keypair()
+            keypair = km.ensure_post_quantum_key(did, passphrase).mldsa_keypair()
         except OSError as e:
             raise ValueError(
                 f"cannot save the post-quantum key for {did}: {e.strerror or e}"
@@ -639,7 +639,7 @@ def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
     """Let a signer made from VOUCH_KEY use its identity's saved post-quantum key.
 
     VOUCH_KEY holds the Ed25519 key only. When the keystore holds the same
-    identity (the same public key), unlocked, its saved ML-DSA-44 key is used,
+    identity (the same public key), unlocked, its saved ML-DSA key is used,
     so post-quantum proofs carry the same key on every run. Otherwise nothing
     changes.
 
@@ -652,7 +652,7 @@ def attach_saved_post_quantum_key(signer: Signer, did: str) -> None:
     same = stored is not None and _public_x(stored) == _public_x(signer.get_public_key_jwk())
     passphrase = passphrase_from_env() if same and km.is_locked(did) else None
     if same and km.load_identity(did, passphrase) is not None:
-        signer._mldsa44_provider = _saved_post_quantum_provider(km, did, passphrase)
+        signer._mldsa_provider = _saved_post_quantum_provider(km, did, passphrase)
 
 
 def _public_x(jwk_json: str) -> Optional[str]:
@@ -758,9 +758,9 @@ def _signer_from_keystore(
         signer = Signer(
             private_key=kp.private_key_jwk,
             did=kp.did,
-            mldsa44_keypair=kp.mldsa44_keypair(),
+            mldsa_keypair=kp.mldsa_keypair(),
             slhdsa128_keypair=kp.slhdsa128_keypair(),
-            mldsa44_provider=_saved_post_quantum_provider(km, kp.did, passphrase),
+            mldsa_provider=_saved_post_quantum_provider(km, kp.did, passphrase),
         )
     except ValueError as e:
         # For example a did:key file whose key is not the one its DID names.
@@ -775,7 +775,7 @@ def _signer_from_keystore(
 def _build_default_signer(look: _Look) -> Optional[Signer]:
     """The signer a look finds. When there is none, ``look.problem`` says why."""
     from vouch.keys.source import KeySourceError, check_private_half, did_key_for, key_place
-    from vouch.keys.source import key_spec, load_private_key
+    from vouch.keys.source import key_spec, load_keys
 
     # 2. VOUCH_KEY: where the key is.
     try:
@@ -803,7 +803,9 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
         return None
     if spec is not None:
         try:
-            private_key, file_did = load_private_key(spec, passphrase_from_env())
+            # The key file's post-quantum keys come with it, so the default
+            # (both signatures) works for an identity copied by its key file.
+            private_key, file_did, mldsa_pair, slhdsa_pair = load_keys(spec, passphrase_from_env())
         except KeySourceError as e:
             look.refuse(str(e))
             return None
@@ -814,7 +816,12 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
             look.refuse(str(e))
             return None
         try:
-            signer = Signer(private_key=private_key, did=did)
+            signer = Signer(
+                private_key=private_key,
+                did=did,
+                mldsa_keypair=mldsa_pair,
+                slhdsa128_keypair=slhdsa_pair,
+            )
         except ValueError as e:
             # Never fall back to another identity: the environment names the
             # one to sign as (for example a did:key of a different key).
@@ -826,12 +833,12 @@ def _build_default_signer(look: _Look) -> Optional[Signer]:
                 attach_saved_post_quantum_key(signer, did)
             except Exception as e:  # a locked or damaged keystore entry
                 look.log(logging.DEBUG, "No saved post-quantum key for %s: %s", did, e)
-            if not signer.has_saved_mldsa44_key():
+            if not signer.has_saved_mldsa_key():
                 look.log(
                     logging.INFO,
                     "Vouch autosign: %s comes from VOUCH_KEY, which carries no "
-                    "post-quantum key. A post-quantum proof would use a key made for this "
-                    "process only, so use the identity `vouch init` saved for those.",
+                    "post-quantum key, so it signs only with post_quantum=False. To sign "
+                    "with both proofs, use the identity `vouch init` saved with its ML-DSA key.",
                     did,
                 )
             return signer
@@ -899,6 +906,14 @@ def current_token_header(header: str = "Vouch-Credential") -> Dict[str, str]:
     return {header: json.dumps(cred)}
 
 
+def _post_quantum_of(settings: Dict[str, Any]) -> Dict[str, bool]:
+    """The ``post_quantum`` option a wrapper's settings name, for
+    :func:`sign_intent`: none when they name none, so its default (both
+    proofs) holds."""
+    chosen = settings.get("post_quantum")
+    return {} if chosen is None else {"post_quantum": bool(chosen)}
+
+
 @renamed(parent="parent_credential")
 def sign_intent(
     action: str,
@@ -911,7 +926,7 @@ def sign_intent(
     parent_credential: Optional[ParentCredential] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """Sign a single intent and (by default) publish it as the current credential.
 
@@ -930,11 +945,10 @@ def sign_intent(
     grant the environment variable ``VOUCH_GRANT`` names is used, when there
     is one.
 
-    Without ``post_quantum`` the credential carries one signature (Ed25519).
-    With it, the credential carries a proof set
-    (:meth:`Signer.sign_post_quantum`): Ed25519 with ML-DSA-44, and SLH-DSA
-    too when the signer holds that key. That is for a verifier that pins the
-    agent's post-quantum key or requires one.
+    The credential carries two proofs by default, Ed25519 and ML-DSA (and
+    SLH-DSA too when the signer holds that key). ``post_quantum=False`` signs
+    with the Ed25519 key alone, for a key held elsewhere or a verifier that
+    accepts that.
 
     With ``publish`` on, the current credential is cleared first, so when
     signing fails (no identity, or a call outside the grant) no earlier
@@ -984,7 +998,7 @@ def _sign_under(
     extra: Optional[Dict[str, Any]] = None,
     publish: bool = True,
     valid_seconds: Optional[int] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
 ) -> Optional[Dict[str, Any]]:
     """:func:`sign_intent`, once it is known what the credential is signed under."""
     if publish:
@@ -997,7 +1011,7 @@ def _sign_under(
 
     intent = intent_of(action, target, resource, amount, extra)
     under.check(intent)
-    issue = resolved.sign_post_quantum if post_quantum else resolved.sign
+    issue = functools.partial(resolved.sign, post_quantum=post_quantum)
     meant = intent_copy(intent)  # the one reading of it: checked, signed and compared
     try:
         since = checks_so_far()
@@ -1113,6 +1127,7 @@ def delegate(
     parent_credential: Optional[ParentCredential] = None,
     max_spend: Optional[Union[int, float]] = None,
     policy: Optional[Dict[str, Any]] = None,
+    post_quantum: bool = True,
 ) -> Optional[Union[Dict[str, Any], List[Dict[str, Any]]]]:
     """Issue a delegation grant in one call (the principal/supervisor side).
 
@@ -1151,7 +1166,9 @@ def delegate(
     grant, and what comes back is the whole chain (a list), ready to hand to
     ``to``.
 
-    The grant carries one signature (Ed25519).
+    The grant carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False``
+    signs it with the Ed25519 key alone, for a key held elsewhere (a key
+    service holds no ML-DSA key) or a verifier that accepts that.
 
     ``max_spend`` caps what each action under the grant may spend: it becomes
     ``policy.maxSpend``, and an action signed under the grant then states its
@@ -1198,7 +1215,11 @@ def delegate(
     if grant_policy is not None:
         intent["policy"] = grant_policy
     return under.grant(
-        resolved, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
+        resolved,
+        intent,
+        valid_seconds=valid_seconds,
+        reputation_score=reputation_score,
+        post_quantum=_bool_setting(post_quantum),
     )
 
 
@@ -1673,6 +1694,7 @@ def signed(
     valid_seconds: Optional[int] = None,
     skip_arguments: Iterable[str] = (),
     amount: Optional[AmountField] = None,
+    post_quantum: bool = True,
 ):
     """Wrap a callable so every invocation is signed before it runs.
 
@@ -1721,7 +1743,8 @@ def signed(
 
     ``parent_credential`` is the grant to sign under: a grant from
     :func:`delegate`, or a list of grants with the root first. Each credential made here
-    carries one signature (Ed25519).
+    carries two proofs, Ed25519 and ML-DSA. ``post_quantum=False`` signs with
+    the Ed25519 key alone, for a verifier that takes it.
 
     Each call is signed once. Signing a signed function again changes the
     settings you give and keeps every other one, the grant and the signer
@@ -1752,6 +1775,8 @@ def signed(
         "valid_seconds": valid_seconds,
         "skip_arguments": tuple(skip_arguments),
         "amount": amount,
+        # Given only when it is not the default.
+        "post_quantum": _wrapped.post_quantum_setting(post_quantum, signed),
     }
 
     def decorate(func: Callable) -> Callable:
@@ -1774,7 +1799,15 @@ _SETTINGS = (
     "valid_seconds",
     "skip_arguments",
     "amount",
+    "post_quantum",
 )
+
+
+def _bool_setting(value: Any) -> bool:
+    """``post_quantum`` as given: True or False, else ValueError."""
+    if value is not True and value is not False:
+        raise ValueError("post_quantum is True or False")
+    return value
 
 
 def with_earlier(given: Mapping[str, Any], earlier: Mapping[str, Any]) -> Dict[str, Any]:
@@ -1810,8 +1843,13 @@ def sign_function(
     for name in given:
         if name not in _SETTINGS:
             raise TypeError(f"signing got an unexpected keyword argument {name!r}")
+    if "post_quantum" in given:
+        # Only turning it off is a setting: signing's default is on.
+        chosen = given["post_quantum"]
+        if chosen is not None:
+            given = {**given, "post_quantum": _wrapped.post_quantum_setting(chosen, signed)}
     if options is None:
-        options = has_options(*given.values())
+        options = _wrapped.new_options(func, given)
     settings = with_earlier(given, _wrapped.settings_of(func))
     kept, func = func, to_wrap(func, options)
     if func is None:
@@ -1901,7 +1939,7 @@ def sign_function(
                 parent_credential=parent,
                 valid_seconds=valid_seconds,
                 extra=None if spend is None else {"amount": spend},
-                post_quantum=bool(settings.get("post_quantum")),
+                **_post_quantum_of(settings),
             )
         except Exception as e:
             hint = "" if resource is not None else _resource_hint(parent, arguments)
@@ -2211,10 +2249,9 @@ def sign_tools(
         agent.tools = sign_tools([charge_invoice], parent_credential=grant,
                               resource="invoices/{invoice_id}")
 
-    Each credential carries one signature (Ed25519). A
-    framework's tool helper that takes ``post_quantum=True`` makes a proof
-    set instead: Ed25519 with ML-DSA-44, and SLH-DSA too when the signer
-    holds that key.
+    Each credential carries two proofs, Ed25519 and ML-DSA (and SLH-DSA too
+    when the signer holds that key). Pass ``post_quantum=False`` to sign
+    with the Ed25519 key alone, for a key held elsewhere.
 
     Pass ``on_signed=`` (a plain function of one argument) to receive each
     credential, for example ``on_signed=seen.append``. It reaches you even

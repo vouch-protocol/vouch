@@ -65,6 +65,11 @@ type CallOptions struct {
 	// ParentChain is the grant chain to sign under, root first (one grant is a
 	// chain of one). Left out, it is the grant VOUCH_GRANT names.
 	ParentChain []map[string]any
+	// PostQuantum says whether each call carries the post-quantum proof too.
+	// nil, the default, means yes: the Ed25519 proof plus the ML-DSA proof.
+	// An identity with no ML-DSA key then refuses and says how to add one.
+	// Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // identityRule runs one rule of the core and decodes its answer.
@@ -188,7 +193,7 @@ func (a *AgentIdentity) grantUnder(given []map[string]any) ([]map[string]any, st
 }
 
 // signRequest signs the core's "sign" object with this identity.
-func (a *AgentIdentity) signRequest(sign map[string]json.RawMessage, chain []map[string]any) (map[string]any, error) {
+func (a *AgentIdentity) signRequest(sign map[string]json.RawMessage, chain []map[string]any, postQuantum *bool) (map[string]any, error) {
 	intent := map[string]any{}
 	for _, name := range []string{"action", "target", "resource", "amount"} {
 		if raw, ok := sign[name]; ok {
@@ -199,7 +204,7 @@ func (a *AgentIdentity) signRequest(sign map[string]json.RawMessage, chain []map
 			intent[name] = value
 		}
 	}
-	opts := SignOptions{Intent: intent, ParentChain: chain}
+	opts := SignOptions{Intent: intent, ParentChain: chain, PostQuantum: postQuantum}
 	if raw, ok := sign["validSeconds"]; ok {
 		if err := json.Unmarshal(raw, &opts.ValidSeconds); err != nil {
 			return nil, err
@@ -295,7 +300,7 @@ func (a *AgentIdentity) Call(ctx context.Context, session *McpSession, tool stri
 		if round > 1 {
 			start = rounds.NotSent
 		}
-		credential, err := a.signRequest(sign, chain)
+		credential, err := a.signRequest(sign, chain, opts.PostQuantum)
 		if err != nil {
 			return nil, &CallNotSent{Why: fmt.Sprintf("%s: it cannot be signed%s (%v)", start, under, err)}
 		}

@@ -280,7 +280,7 @@ func AccountabilityPointer(params map[string]any) (map[string]any, error) {
 	return accountabilityRule("accountabilityPointer", params)
 }
 
-// BuildHistory: Takes {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsa44Keys"?}: every record about one agent, each one checked.
+// BuildHistory: Takes {"did", "auditTrails"?, "auditHeads"?, "flightRecorders"?, "transparency"?, "grants"?, "vitalsDirs"?, "livePasses"?, "keys"?, "auditHeadKey"?, "auditHeadSigners"?, "logPublicKey"?, "mldsaKeys"?}: every record about one agent, each one checked.
 func BuildHistory(params map[string]any) (map[string]any, error) {
 	return trailRule("history", params)
 }

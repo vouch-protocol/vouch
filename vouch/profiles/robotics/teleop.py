@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Union
+from typing import Any, Dict, List, Mapping, Optional, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics._verify import (
@@ -55,6 +55,7 @@ def build_control_handoff(
     valid_seconds: Optional[int] = None,
     prev_handoff_id: Optional[str] = None,
     credential_id: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed control handoff: the receiving controller `to_controller` takes
@@ -63,7 +64,14 @@ def build_control_handoff(
     that may be an autonomous policy or a human operator. `prev_handoff_id` is
     the ``id`` of the previous handoff in the chain. `credential_id` sets this
     handoff's ``id`` (a fresh urn:uuid by default).
+
+    ``post_quantum`` (True by default) signs the handoff with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone. Raises ValueError
+    when the signer holds no ML-DSA key (add one, or pass
+    ``post_quantum=False``).
     """
+    how = _core.signing_params(receiver_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did or not from_controller or not to_controller:
         raise RoboticsError("robot_did, from_controller, and to_controller are required")
@@ -82,7 +90,8 @@ def build_control_handoff(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_control_handoff", {"seed": _core.seed_of(receiver_signer), "params": params}
+        "build_control_handoff",
+        {"seed": _core.seed_of(receiver_signer), "params": {**params, **how}},
     )
 
 
@@ -93,6 +102,8 @@ def verify_control_handoff(
     robot_did: Optional[str] = None,
     now: Now = None,
     to_controller: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a control handoff.
@@ -105,15 +116,21 @@ def verify_control_handoff(
     ``receiver_public_key`` None, a did:key receiver verifies under its own
     key only when ``to_controller`` names it.
 
+    The handoff must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the receiver's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone, unless
+    the receiver's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     keys = _core.key_map(
         receiver_public_key, _core.issuers_of([credential]), issuer_did=to_controller
     )
     res = _core.check(
         "verify_control_handoff",
-        {"params": {"credential": credential, "publicKeys": keys, "robotDid": robot_did}},
+        {"params": {"credential": credential, "publicKeys": keys, "robotDid": robot_did}, **rule},
         now,
     )
     if not isinstance(res, dict) or not res.get("ok"):
@@ -128,6 +145,8 @@ def verify_control_chain(
     robot_did: str,
     origin_controller: Optional[str] = None,
     now: Now = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """
     Verify an ordered list of control handoffs forms a valid chain.
@@ -144,9 +163,15 @@ def verify_control_chain(
     anyone could sign a first link taking control from themselves. Without
     it the result is (False, None).
 
+    Each handoff in the chain must carry two proofs, Ed25519 and ML-DSA, by
+    default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives its receiver's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless its receiver's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, current_controller).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if not isinstance(robot_did, str) or not robot_did or not isinstance(handoffs, list):
         return False, None
     if not isinstance(origin_controller, str) or not origin_controller:
@@ -159,7 +184,8 @@ def verify_control_chain(
                 "publicKeys": _core.key_map(public_keys, _core.issuers_of(handoffs)),
                 "robotDid": robot_did,
                 "originController": origin_controller,
-            }
+            },
+            **rule,
         },
         now,
     )

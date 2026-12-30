@@ -35,12 +35,17 @@ def chain():
         "root": root,
         "issuer": issuer,
         "agent": agent,
-        "root_cred": build_root_of_trust(root, name="Claims Root"),
+        # A module fixture is made before each test's Ed25519-only defaults
+        # are set, so it says post_quantum=False itself.
+        "root_cred": build_root_of_trust(root, name="Claims Root", post_quantum=False),
         "recognition": build_recognized_issuer(
-            root, issuer_did=issuer.did, recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY]
+            root,
+            issuer_did=issuer.did,
+            recognized_actions=[ACTION_ISSUE_AGENT_IDENTITY],
+            post_quantum=False,
         ),
         "identity": build_agent_identity_credential(
-            issuer, subject_did=agent.did, attributes={"owner": "Acme"}
+            issuer, subject_did=agent.did, attributes={"owner": "Acme"}, post_quantum=False
         ),
     }
 

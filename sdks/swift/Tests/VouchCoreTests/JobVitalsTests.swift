@@ -145,7 +145,7 @@ final class JobVitalsTests: XCTestCase {
 
         func server(_ store: JobStore) throws -> Guard {
             let policy = """
-                {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"checks":{"revocation":false},
+                {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
                  "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
                 """
             return try Guard(
@@ -155,7 +155,7 @@ final class JobVitalsTests: XCTestCase {
         func sign(_ action: String, _ arguments: String) throws -> String {
             try agent.sign(
                 action: action, target: "acme-dev", resource: Job.callResource(cardId: cardId, arguments: arguments),
-                options: SignOptions(parentCredential: card))
+                options: SignOptions(parentCredential: card, postQuantum: false))
         }
 
         func at(_ gate: Guard, _ credential: String, _ action: String, _ arguments: String) throws -> String {
@@ -199,10 +199,16 @@ final class JobVitalsTests: XCTestCase {
         }
     }
 
+    // The Python vitals service beside these tests runs with the Ed25519
+    // opt-out, so the owner and the agent here sign with that key alone.
+    private func ed25519Alone() throws -> AgentIdentity {
+        try AgentIdentity.create(postQuantumSuite: "")
+    }
+
     private func family() throws -> Family {
         let repo = try needPython()
-        let owner = try AgentIdentity.create()
-        let agent = try AgentIdentity.create()
+        let owner = try ed25519Alone()
+        let agent = try ed25519Alone()
         let service = try PythonVitals(repo: repo, owner: owner.did)
         vitals = service
         let card = try JobGuardTests.issue(owner, agent.did, JobVitalsTests.body, storeId: service.storeId)
@@ -245,7 +251,7 @@ final class JobVitalsTests: XCTestCase {
         let did = try XCTUnwrap(made["vitals"]?.string)
         let owner = try XCTUnwrap(made["owner"]?.string)
         let policy = """
-            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"checks":{"revocation":false},
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
             """
         let store = try VitalsJobStore(url: try XCTUnwrap(made["url"]?.string), vitals: did, storeId: did)
@@ -275,7 +281,7 @@ final class JobVitalsTests: XCTestCase {
         let owner = try XCTUnwrap(made["owner"]?.string)
         let agent = try XCTUnwrap(made["agent"]?.string)
         let policy = """
-            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"checks":{"revocation":false},
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
              "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
             """
         XCTAssertThrowsError(
@@ -372,13 +378,13 @@ final class JobVitalsTests: XCTestCase {
             ("something else", "job_store_unavailable"),
         ] {
             let store = try TwoAnswers(look)
-            let owner = try AgentIdentity.create()
-            let agent = try AgentIdentity.create()
+            let owner = try ed25519Alone()
+            let agent = try ed25519Alone()
             let card = try JobGuardTests.issue(owner, agent.did, JobVitalsTests.body, storeId: store.storeId)
             let resource = try XCTUnwrap(JsonReader.read(card)["credentialSubject"]?["intent"]?["resource"]?.string)
             let cardId = String(resource.dropFirst(4))
             let policy = """
-                {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"checks":{"revocation":false},
+                {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"]},"credential":{"requirePostQuantum":false},"checks":{"revocation":false},
                  "rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
                 """
             let gate = try Guard(
@@ -386,7 +392,7 @@ final class JobVitalsTests: XCTestCase {
             let args = #"{"customer_id":"C1"}"#
             let credential = try agent.sign(
                 action: "crm_lookup", target: "acme-dev", resource: Job.callResource(cardId: cardId, arguments: args),
-                options: SignOptions(parentCredential: card))
+                options: SignOptions(parentCredential: card, postQuantum: false))
             let decision = gate.check(
                 credential, Call("crm_lookup", try Job.callResource(cardId: cardId, arguments: args), arguments: args))
             XCTAssertEqual(decision.allowed ? "allowed" : decision.code ?? decision.reason ?? "?", want, look)

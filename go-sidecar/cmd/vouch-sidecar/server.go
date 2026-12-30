@@ -54,7 +54,7 @@ const maxBodyBytes = 1 << 20
 // maxLoggedText bounds caller-supplied text copied into logs and spans.
 const maxLoggedText = 128
 
-// Where the ML-DSA-44 key comes from. Reported on /health.
+// Where the ML-DSA key comes from. Reported on /health.
 const (
 	pqSaved  = "saved"
 	pqPerRun = "per-run"
@@ -137,10 +137,11 @@ type serverConfig struct {
 	sensitive bool
 
 	// hybrid makes /sign return the post-quantum proof set: an eddsa-jcs-2022
-	// proof and an mldsa44-jcs-2024 proof on the same credential.
+	// proof and the ML-DSA proof on the same credential. On by default
+	// (signing.hybrid, -hybrid).
 	hybrid bool
 
-	// postQuantum says where the ML-DSA-44 key comes from: pqSaved with the
+	// postQuantum says where the ML-DSA key comes from: pqSaved with the
 	// identity, pqPerRun (made for this process, as an ephemeral key does), or pqNone.
 	postQuantum string
 
@@ -927,6 +928,8 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	if postQuantum {
 		cred, err = h.signer.SignPostQuantum(opts)
 	} else {
+		// signing.hybrid false (or -hybrid=false): the Ed25519 proof alone.
+		opts.PostQuantum = signer.Bool(false)
 		cred, err = h.signer.Sign(opts)
 	}
 	if err != nil && hasParent && h.signer.HoldsPrivateKey() {
@@ -1014,7 +1017,7 @@ func (h *handler) did(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// pubkey returns the Ed25519 public key and, under "mldsa44" and "slhdsa128",
+// pubkey returns the Ed25519 public key and, under "mldsa" and "slhdsa128",
 // the public keys that check the other proofs of a post-quantum credential.
 func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 	multikey, err := h.signer.PublicKeyMultikey()
@@ -1030,9 +1033,9 @@ func (h *handler) pubkey(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, out)
 		return
 	}
-	if pq, err := h.signer.PublicKeyMLDSA44Multikey(); err == nil {
-		out["mldsa44"] = map[string]string{
-			"verificationMethod": h.signer.MLDSA44VerificationMethodID(),
+	if pq, err := h.signer.PublicKeyMLDSAMultikey(); err == nil {
+		out["mldsa"] = map[string]string{
+			"verificationMethod": h.signer.MLDSAVerificationMethodID(),
 			"publicKeyMultibase": pq,
 		}
 	}
@@ -1076,8 +1079,8 @@ func (h *handler) didDocument(w http.ResponseWriter, r *http.Request) {
 	// /sign/hybrid signs with these whatever signing.hybrid says, so they are
 	// listed whenever this sidecar can sign post-quantum.
 	if h.cfg.postQuantum != pqNone {
-		pq, err := h.signer.PublicKeyMLDSA44Multikey()
-		add(h.signer.MLDSA44VerificationMethodID(), pq, err)
+		pq, err := h.signer.PublicKeyMLDSAMultikey()
+		add(h.signer.MLDSAVerificationMethodID(), pq, err)
 		slh, err := h.signer.PublicKeySLHDSA128Multikey()
 		add(h.signer.SLHDSA128VerificationMethodID(), slh, err)
 	}

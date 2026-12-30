@@ -32,7 +32,7 @@ public class TrustTests
         var encoders = new Dictionary<string, Func<byte[], string>>
         {
             ["ed25519"] = Multikey.EncodeEd25519Public,
-            ["mldsa44"] = Multikey.EncodeMldsa44Public,
+            ["mldsa"] = Multikey.EncodeMldsaPublic,
             ["slhdsa128"] = Multikey.EncodeSlhdsa128Public,
         };
         foreach (var (name, encode) in encoders)
@@ -164,6 +164,9 @@ public class TrustTests
         Assert.Equal("malformed_delegation", Attenuation.ValidateChain(new[] { "{\"issuer\":\"a\",\"issuer\":\"b\"}" }, options).Code);
     }
 
+    private static int Proofs(string credential)
+        => JsonNode.Parse(credential)!["proof"] is JsonArray set ? set.Count : 1;
+
     [Fact]
     public void TheRootOfTrustChainHoldsAndAnActionIsUsedOnce()
     {
@@ -171,34 +174,87 @@ public class TrustTests
         string root = Text(v["trustedRoot"]);
         string identity = v["agentIdentity"]!.ToJsonString();
         string recognized = v["recognizedIssuer"]!.ToJsonString();
-        var got = RootOfTrust.VerifyIdentityChain(identity, recognized, root);
+        // The shared chain carries the Ed25519 proof alone.
+        var classical = new RootOfTrust.ChainOptions { RequirePostQuantum = false };
+        var got = RootOfTrust.VerifyIdentityChain(identity, recognized, root, classical);
         Assert.True(got.Ok, got.Reason);
         Assert.Equal(root, got.RootDid);
-        Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, "did:key:z6Mkother").Ok);
-        Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, "").Ok);
-        Assert.False(RootOfTrust.VerifyIdentityChain(recognized, identity, root).Ok);
-        Assert.Equal("malformed_request", RootOfTrust.VerifyIdentityChain("{", recognized, root).Reason);
-        Assert.False(RootOfTrust.VerifyIdentityChain(identity.Replace("shopping", "shipping"), recognized, root).Ok
+        Assert.Equal("recognized_issuer_post_quantum_required", RootOfTrust.VerifyIdentityChain(identity, recognized, root).Reason);
+        Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, "did:key:z6Mkother", classical).Ok);
+        Assert.False(RootOfTrust.VerifyIdentityChain(identity, recognized, "", classical).Ok);
+        Assert.False(RootOfTrust.VerifyIdentityChain(recognized, identity, root, classical).Ok);
+        Assert.Equal("malformed_request", RootOfTrust.VerifyIdentityChain("{", recognized, root, classical).Reason);
+        Assert.False(RootOfTrust.VerifyIdentityChain(identity.Replace("shopping", "shipping"), recognized, root, classical).Ok
             && identity.Contains("shopping"));
 
+        // Build the whole chain here, with both proofs, act under it, and use
+        // the action once.
         var rootKey = RootOfTrust.GenerateDidKeyIdentity();
         var issuer = RootOfTrust.GenerateDidKeyIdentity();
         var agent = RootOfTrust.GenerateDidKeyIdentity();
-        Assert.Contains("proof", RootOfTrust.BuildRootOfTrust(rootKey, "Test root"));
+        string rootCredential = RootOfTrust.BuildRootOfTrust(rootKey, "Test root");
         string rec = RootOfTrust.BuildRecognizedIssuer(rootKey, issuer.Did);
         string id = RootOfTrust.BuildAgentIdentityCredential(issuer, agent.Did, "{\"owner\":\"Acme\"}");
-        var options = new RootOfTrust.ChainOptions { ActionCredential = agent.Sign("read", "crm", "customers/1") };
-        var first = RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options);
+        Assert.Equal(2, Proofs(rootCredential));
+        Assert.Equal(2, Proofs(rec));
+        Assert.Equal(2, Proofs(id));
+        // A did:key names only its Ed25519 key: the ML-DSA keys are pinned.
+        var pins = new[] { rootKey, issuer, agent }.ToDictionary(a => a.Did, a => a.MldsaPublicKeyB64!);
+        var pinned = new RootOfTrust.ChainOptions { MldsaKeys = pins, RootCredential = rootCredential };
+        var first = RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, pinned);
         Assert.True(first.Ok, first.Reason);
         Assert.Equal(agent.Did, first.AgentDid);
         Assert.Equal(issuer.Did, first.IssuerDid);
+        // No pins: the ML-DSA proofs cannot be checked, with the opt-out too.
+        Assert.Equal("recognized_issuer_mldsa_key_missing", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did).Reason);
+        Assert.Equal("recognized_issuer_mldsa_key_missing", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, classical).Reason);
+        // The wrong ML-DSA key for the issuer.
+        var crossed = new Dictionary<string, string>(pins) { [issuer.Did] = agent.MldsaPublicKeyB64! };
+        Assert.Equal("identity_proof_invalid",
+            RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, pinned with { MldsaKeys = crossed }).Reason);
+        // The ML-DSA proof stripped from the identity: refused while its key is
+        // pinned, even with the opt-out.
+        JsonNode cut = JsonNode.Parse(id)!;
+        cut["proof"] = cut["proof"]![0]!.DeepClone();
+        foreach (bool require in new[] { true, false })
+        {
+            Assert.Equal("identity_post_quantum_required", RootOfTrust.VerifyIdentityChain(
+                cut.ToJsonString(), rec, rootKey.Did, pinned with { RequirePostQuantum = require }).Reason);
+        }
+        // A pin that is not an ML-DSA key is the caller's mistake.
+        Assert.ThrowsAny<Exception>(() => RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did,
+            pinned with { MldsaKeys = new Dictionary<string, string>(pins) { [issuer.Did] = "AAAA" } }));
+
+        // The opt-out builds Ed25519-only credentials, which the opt-out accepts.
+        var ed25519Only = new RootOfTrust.BuildOptions { PostQuantum = false };
+        string rec1 = RootOfTrust.BuildRecognizedIssuer(rootKey, issuer.Did, null, ed25519Only);
+        string id1 = RootOfTrust.BuildAgentIdentityCredential(issuer, agent.Did, "{\"owner\":\"Acme\"}", ed25519Only);
+        Assert.Equal(1, Proofs(rec1));
+        Assert.True(RootOfTrust.VerifyIdentityChain(id1, rec1, rootKey.Did, classical).Ok);
+        Assert.Equal("recognized_issuer_post_quantum_required", RootOfTrust.VerifyIdentityChain(id1, rec1, rootKey.Did).Reason);
+        // A signer with no ML-DSA key: refused by default, and told how to opt out.
+        AgentIdentity plain = AgentIdentity.Create(postQuantumSuite: "");
+        var said = Assert.Throws<VouchException>(() => RootOfTrust.BuildRecognizedIssuer(plain, issuer.Did));
+        Assert.Contains("holds no post-quantum key", said.Message);
+        Assert.Contains("PostQuantum = false", said.Message);
+        Assert.Equal(1, Proofs(RootOfTrust.BuildRecognizedIssuer(plain, issuer.Did, null, ed25519Only)));
+
+        // The action: checked as verify checks a credential, post-quantum by
+        // default, with the agent's pinned ML-DSA key.
+        var options = pinned with { ActionCredential = agent.Sign("read", "crm", "customers/1", new SignOptions { PostQuantum = false }) };
+        Assert.Equal("action_proof_invalid", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options).Reason);
+        options = pinned with { ActionCredential = agent.Sign("read", "crm", "customers/1") };
+        var acted = RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options);
+        Assert.True(acted.Ok, acted.Reason);
         Assert.Equal("this credential was already used", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options).Reason);
-        Assert.True(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, options with { Replay = false }).Ok);
+        var unpinned = new Dictionary<string, string>(pins);
+        unpinned.Remove(agent.Did);
+        Assert.Equal("action_proof_invalid", RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did,
+            pinned with { MldsaKeys = unpinned, ActionCredential = agent.Sign("read", "crm", "customers/1") }).Reason);
         var others = options with { ActionCredential = issuer.Sign("read", "crm", "customers/1") };
         Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, others).Ok);
-        Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did,
-            new RootOfTrust.ChainOptions { IsRevoked = c => c == id }).Ok);
-        Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, agent.Did).Ok);
+        Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, rootKey.Did, pinned with { IsRevoked = c => c == id }).Ok);
+        Assert.False(RootOfTrust.VerifyIdentityChain(id, rec, agent.Did, pinned).Ok);
         Assert.Throws<VouchException>(() => RootOfTrust.BuildRecognizedIssuer(
             rootKey, issuer.Did, null, new RootOfTrust.BuildOptions { ValidSeconds = 0 }));
         Assert.Throws<VouchException>(() => RootOfTrust.BuildAgentIdentityCredential(issuer, issuer.Did, "{\"a\":1}"));

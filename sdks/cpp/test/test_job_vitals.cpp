@@ -111,6 +111,8 @@ class PythonVitals {
   fs::path home_;
 };
 
+// These tests are about counting at a vitals service, so the agents hold the
+// Ed25519 key alone and the guards take that alone.
 static vouch::AgentIdentity new_agent() {
   char* err = nullptr;
   const std::string kp = vouch::detail::take(vouch_generate_ed25519(&err), err);
@@ -151,6 +153,7 @@ struct Family {
 
   std::unique_ptr<vouch::Guard> server(std::shared_ptr<vouch::job::JobStore> at) const {
     Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+      "credential": {"requirePostQuantum": false},
       "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
     Json trust = Json::object();
     Json roots = Json::array();
@@ -166,6 +169,7 @@ struct Family {
   std::string sign(const std::string& action, const std::string& arguments) const {
     vouch::SignOptions options;
     options.parent_credential = card;
+    options.post_quantum = false;
     return agent.sign(action, kTarget, vouch::job::call_resource(card_id, arguments), options);
   }
 
@@ -250,6 +254,7 @@ static void after_a_stop_no_pass_says_stopped() {
   const std::string card = made.at("card").dump();
   const std::string vitals = made.at("vitals").as_text();
   Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+      "credential": {"requirePostQuantum": false},
     "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
   Json trust = Json::object();
   Json roots = Json::array();
@@ -264,6 +269,7 @@ static void after_a_stop_no_pass_says_stopped() {
   const auto run_tests = [&]() {
     vouch::SignOptions signing;
     signing.parent_credential = card;
+    signing.post_quantum = false;
     const std::string credential = f.agent.sign("run_tests", kTarget, vouch::job::call_resource(card_id, "{}"), signing);
     vouch::Call call("run_tests", vouch::job::call_resource(card_id, "{}"));
     call.arguments = "{}";
@@ -293,6 +299,7 @@ static void a_watching_guard_reports_tries_in_the_background() {
   check(tries.size() == 3, "the helper made three tries outside the card");
   const std::string vitals = made.at("vitals").as_text();
   Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+      "credential": {"requirePostQuantum": false},
     "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
   Json trust = Json::object();
   Json roots = Json::array();
@@ -446,6 +453,7 @@ static void the_last_look_decides() {
     const std::string card_id =
         Json::parse(card).at("credentialSubject").at("intent").at("resource").as_text().substr(4);
     Json policy = Json::parse(R"({"version": 1, "target": "acme-dev", "audit": false, "checks": {"revocation": false},
+      "credential": {"requirePostQuantum": false},
       "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
     Json trust = Json::object();
     Json roots = Json::array();
@@ -459,6 +467,7 @@ static void the_last_look_decides() {
     const std::string args = R"({"customer_id": "C1"})";
     vouch::SignOptions sign;
     sign.parent_credential = card;
+    sign.post_quantum = false;
     vouch::Call call("crm_lookup", vouch::job::call_resource(card_id, args));
     call.arguments = args;
     const vouch::Decision d =

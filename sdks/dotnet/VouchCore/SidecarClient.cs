@@ -42,8 +42,8 @@ public sealed class SidecarSignOptions
 
     public string? CredentialStatus { get; init; }
 
-    /// <summary>Ask for post-quantum signatures too.</summary>
-    public bool PostQuantum { get; init; }
+    /// <summary>Ask for post-quantum signatures too. Default: true. False asks for the Ed25519 signature alone.</summary>
+    public bool PostQuantum { get; init; } = true;
 }
 
 /// <summary>

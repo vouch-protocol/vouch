@@ -14,6 +14,14 @@ public sealed class HelperOptions
     /// VOUCH_GRANT names.
     /// </summary>
     public string? ParentCredential { get; init; }
+
+    /// <summary>
+    /// Sign the helper's grant with both keys, Ed25519 and ML-DSA. Off by default: a helper is
+    /// made while the job runs, so no guard can pin its ML-DSA key. Its calls are let through with
+    /// Ed25519 alone only under a card whose owner the guard pins with both keys. Turn it on for an
+    /// agent whose ML-DSA key the guard pins.
+    /// </summary>
+    public bool PostQuantum { get; init; }
 }
 
 /// <summary>What <see cref="AgentIdentity.SignCall"/> can also say.</summary>
@@ -24,6 +32,13 @@ public sealed class SignCallOptions
 
     /// <summary>As for <see cref="HelperOptions.ParentCredential"/>.</summary>
     public string? ParentCredential { get; init; }
+
+    /// <summary>
+    /// Sign the call with both keys, Ed25519 and ML-DSA. Off by default, as for
+    /// <see cref="HelperOptions.PostQuantum"/>. Turn it on for an agent whose ML-DSA key the guard
+    /// pins: a pinned key always needs its proof.
+    /// </summary>
+    public bool PostQuantum { get; init; }
 }
 
 /// <summary>
@@ -102,7 +117,7 @@ public partial class AgentIdentity
             ["resource"] = own["resource"]?.DeepClone(),
             ["delegatee"] = made.Did,
         };
-        string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), false);
+        string grant = Made(sign, null, null, chain.ToJsonString(TrustNative.Writing), options?.PostQuantum ?? false);
         ((AgentIdentity)made)._held = GrantChain(chain, ParseGrant(grant));
         Keep(chain, options?.ParentCredential);
         return made;
@@ -136,7 +151,7 @@ public partial class AgentIdentity
         }
         JsonObject intent = LimitRules.Obj(made["intent"]);
         string credential = Made(Intent(LimitRules.Text(intent["action"]), LimitRules.Text(intent["target"]),
-            LimitRules.Text(intent["resource"])), null, null, chain.ToJsonString(TrustNative.Writing), false);
+            LimitRules.Text(intent["resource"])), null, null, chain.ToJsonString(TrustNative.Writing), options?.PostQuantum ?? false);
         string request = new JsonObject
         {
             ["action"] = action,

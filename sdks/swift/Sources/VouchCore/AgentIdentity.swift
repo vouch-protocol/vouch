@@ -32,6 +32,8 @@ public struct AgentIdentity {
     // for a key held elsewhere.
     private var extra: [String: Any] = [:]
     private var backend: ((Data) throws -> Data)?
+    /// True when the Ed25519 key is held elsewhere, so no seed is here.
+    var keyHeldElsewhere: Bool { backend != nil }
     // The grant chain this identity works under (JSON text of a list, root
     // first): the one it was made with by ``helper(_:options:)`` or as a
     // replica, or the card it was first given. Shared by copies of this value.
@@ -76,13 +78,20 @@ public struct AgentIdentity {
         self.defaultExpirySeconds = defaultExpirySeconds
     }
 
-    /// Mint a fresh identity. With a domain it is did:web, without one did:key.
+    /// Mint a fresh identity: an Ed25519 key, and an ML-DSA key for
+    /// post-quantum signing. With a domain it is did:web, without one did:key.
+    /// `postQuantumSuite` names the ML-DSA level: "mldsa44-jcs-2024" (ML-DSA-44,
+    /// the default) or "mldsa65-jcs-2024" (ML-DSA-65). An empty one makes an
+    /// identity with the Ed25519 key alone. The DID holds only the Ed25519
+    /// key, so a verifier pins the ML-DSA key with
+    /// ``trust(did:publicKey:mldsaPublicKey:)``.
     public static func create(
         domain: String? = nil,
-        defaultExpirySeconds: Int64 = 300
+        defaultExpirySeconds: Int64 = 300,
+        postQuantumSuite: String = "mldsa44-jcs-2024"
     ) throws -> AgentIdentity {
-        // An Ed25519 key, and an ML-DSA-44 key for post-quantum signing.
-        guard var keys = try rules(["fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024"]])["keys"]
+        let suites = postQuantumSuite.isEmpty ? [] : [postQuantumSuite]
+        guard var keys = try rules(["fn": "create", "postQuantumSuites": suites])["keys"]
                 as? [String: Any],
               let didKey = keys["did"] as? String,
               let seed = (keys["ed25519Seed"] as? String).flatMap({ Data(base64Encoded: $0) }),
@@ -110,9 +119,10 @@ public struct AgentIdentity {
         // for those the one-key check shows the public key is the seed's.
         let signed = try? agent.signPlain(action: "check", target: "self", resource: "self", validSeconds: nil)
         let own = signed.map { credential in
-            (try? agent.verify(credential, status: .byCaller))?.valid == true
+            (try? agent.verify(credential, status: .byCaller, requirePostQuantum: false))?.valid == true
                 || (!did.hasPrefix("did:key:")
-                    && (try? AgentIdentity.verifyWith(credential, publicKey: publicKey)) == true)
+                    // The one-key check signs with Ed25519 alone.
+                    && (try? Vouch.verifyWithKeys(credential, publicKey: publicKey, requirePostQuantum: false))?.valid == true)
         }
         if own != true {
             agent.refusal = .Core(message: "the DID, the seed and the public key do not belong together")
@@ -120,23 +130,27 @@ public struct AgentIdentity {
         return agent
     }
 
-    /// Sign an intent as a Vouch Protocol credential, returning the signed credential JSON.
+    /// Sign an intent as a Vouch Protocol credential, returning the signed
+    /// credential JSON. It carries an Ed25519 proof and a post-quantum proof.
     public func sign(
         action: String,
         target: String,
         resource: String,
         validSeconds: Int64? = nil
     ) throws -> String {
-        // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-        if backend != nil || held != nil || getenv("VOUCH_GRANT") != nil {
-            return try sign(
-                action: action, target: target, resource: resource,
-                options: SignOptions(validSeconds: validSeconds))
-        }
-        return try signPlain(action: action, target: target, resource: resource, validSeconds: validSeconds)
+        try sign(
+            action: action, target: target, resource: resource,
+            options: SignOptions(validSeconds: validSeconds))
     }
 
-    // Signs with no grant: also how load checks that the keys belong together.
+    /// This identity's ML-DSA public key, for a verifier to pin with
+    /// ``trust(did:publicKey:mldsaPublicKey:)``. Nil when it holds none.
+    public var mldsaPublicKey: Data? {
+        (extra["mldsaPublicKey"] as? String).flatMap { Data(base64Encoded: $0) }
+    }
+
+    // Signs with the Ed25519 key alone and no grant: how load checks that the
+    // keys belong together.
     private func signPlain(
         action: String, target: String, resource: String, validSeconds: Int64?
     ) throws -> String {
@@ -161,17 +175,33 @@ public struct AgentIdentity {
     /// agent's own DID and the issuers named here are accepted; a did:key is
     /// accepted only once it is named here with its key.
     ///
-    /// The DID must not be empty and the key must be 32 bytes. If they are not,
-    /// nothing is trusted and every later ``verify(_:status:)`` of this agent
-    /// throws.
-    public func trust(did issuerDid: String, publicKey issuerKey: Data) {
+    /// `mldsaPublicKey` is the issuer's ML-DSA public key
+    /// (``mldsaPublicKey``), when it signs post-quantum. A DID holds only the
+    /// Ed25519 key, so a post-quantum proof is checked only with the ML-DSA
+    /// key given here.
+    ///
+    /// The DID must not be empty, the key must be 32 bytes and the ML-DSA key
+    /// an ML-DSA public key. If they are not, nothing is trusted and every
+    /// later ``verify(_:status:)`` of this agent throws.
+    public func trust(did issuerDid: String, publicKey issuerKey: Data, mldsaPublicKey: Data? = nil) {
+        let multikey = mldsaPublicKey.flatMap { try? Multikey.encodeMldsaPublic($0) }
         state.lock.lock()
         defer { state.lock.unlock() }
         guard !issuerDid.isEmpty, issuerKey.count == 32 else {
             state.refusal = .Core(message: "trust needs a DID and its 32-byte Ed25519 public key")
             return
         }
+        if mldsaPublicKey != nil && multikey == nil {
+            state.refusal = .Core(
+                message: "the ML-DSA key is not an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key")
+            return
+        }
         state.trusted[issuerDid] = issuerKey
+        if let key = mldsaPublicKey, let multikey = multikey {
+            state.trustedMldsa[issuerDid] = (key, multikey)
+        } else {
+            state.trustedMldsa[issuerDid] = nil
+        }
     }
 
     /// Verify a credential with the core's decision, the same rules as every
@@ -188,17 +218,29 @@ public struct AgentIdentity {
 
     /// The same, with the status lists you fetched (``StatusCheck/lists(_:)``) or
     /// with the status left to your own code (``StatusCheck/byCaller``), and with
-    /// the reason of a refusal.
-    public func verify(_ credentialJson: String, status: StatusCheck) throws -> VerifyOutcome {
+    /// the reason of a refusal. `requirePostQuantum` false accepts a credential
+    /// with the Ed25519 proof alone while no ML-DSA key is known for its
+    /// issuer. A known ML-DSA key (this identity's own, or one pinned with
+    /// ``trust(did:publicKey:mldsaPublicKey:)``) always requires its proof.
+    public func verify(
+        _ credentialJson: String, status: StatusCheck, requirePostQuantum: Bool = true
+    ) throws -> VerifyOutcome {
         if let refusal = refusal { throw refusal }
         state.lock.lock()
         let trusted = state.trusted
+        let trustedMldsa = state.trustedMldsa
         let trustRefusal = state.refusal
         state.lock.unlock()
         if let trustRefusal = trustRefusal { throw trustRefusal }
         var keys: [String: String] = [did: AgentIdentity.jwkText(publicKey)]
         for (issuerDid, key) in trusted where issuerDid != did {
             keys[issuerDid] = AgentIdentity.jwkText(key)
+        }
+        // The ML-DSA keys, as Multikeys: this identity's own, and those pinned.
+        var mldsaKeys: [String: String] = [:]
+        if let own = mldsaPublicKey { mldsaKeys[did] = try Multikey.encodeMldsaPublic(own) }
+        for (issuerDid, key) in trustedMldsa where issuerDid != did {
+            mldsaKeys[issuerDid] = key.multikey
         }
         var checkStatus = false
         var lists: [String] = []
@@ -215,6 +257,8 @@ public struct AgentIdentity {
             "now": AgentIdentity.iso(Date()),
             "clockSkewSeconds": 30,
             "trustedKeys": keys,
+            "mldsaKeys": mldsaKeys,
+            "requirePostQuantum": requirePostQuantum,
             "requireTrustedIssuer": true,
             "checkStatus": checkStatus,
         ] as [String: Any])
@@ -294,8 +338,18 @@ public struct AgentIdentity {
 
     /// Check a credential's signature and validity window under one key, with no
     /// issuer check, no replay memory and no look at a status list. Prefer
-    /// ``verify(_:)``, which pins the issuer.
-    public static func verifyWith(_ credentialJson: String, publicKey: Data) throws -> Bool {
+    /// ``verify(_:)``, which pins the issuer. A credential with a post-quantum
+    /// proof needs the issuer's `mldsaPublicKey`, and with it that proof is
+    /// required. A post-quantum proof is required, so a credential signed with
+    /// Ed25519 alone is not valid here: check one with `Vouch.verifyWithKeys`
+    /// and `requirePostQuantum: false`.
+    public static func verifyWith(
+        _ credentialJson: String, publicKey: Data, mldsaPublicKey: Data? = nil
+    ) throws -> Bool {
+        if let mldsaPublicKey = mldsaPublicKey {
+            return try Vouch.verifyWithKeys(
+                credentialJson, publicKey: publicKey, mldsaPublicKey: mldsaPublicKey).valid
+        }
         let result = try Vouch.verify(
             credentialJson, publicKey: publicKey, now: iso(Date()), clockSkewSeconds: 30
         )
@@ -401,11 +455,11 @@ public struct AgentIdentity {
         return seed.map { String(format: "%02x", $0) }.joined()
     }
 
-    /// The ML-DSA-44 key pair this identity keeps (base64), or nil. With one, a
+    /// The ML-DSA key pair this identity keeps (base64), or nil. With one, a
     /// job card, its yes and its stop carry two proofs; the core decides by the card.
-    func ownMldsa44() -> (secret: String, publicKey: String)? {
-        guard backend == nil, let secret = extra["mldsa44SecretKey"] as? String,
-            let publicKey = extra["mldsa44PublicKey"] as? String
+    func ownMldsa() -> (secret: String, publicKey: String)? {
+        guard backend == nil, let secret = extra["mldsaSecretKey"] as? String,
+            let publicKey = extra["mldsaPublicKey"] as? String
         else { return nil }
         return (secret, publicKey)
     }
@@ -428,6 +482,57 @@ public struct AgentIdentity {
             throw VouchError.Core(message: "the identity was not saved")
         }
         return location
+    }
+
+    /// Whether this identity's key is held elsewhere.
+    var heldElsewhere: Bool { backend != nil }
+
+    /// This identity's ML-DSA secret key, base64, or nil.
+    var mldsaSecretKeyB64: String? { extra["mldsaSecretKey"] as? String }
+
+    /// This identity with an ML-DSA key pair (standard base64) the caller
+    /// holds, for tests that load a fixed person of a shared vector.
+    func withMldsaKeys(secret: String, public publicKey: String) -> AgentIdentity {
+        var out = self
+        out.extra["mldsaSecretKey"] = secret
+        out.extra["mldsaPublicKey"] = publicKey
+        return out
+    }
+
+    /// Sign these bytes where the key is held.
+    func signElsewhere(_ input: Data) throws -> Data {
+        guard let backend = backend else { throw VouchError.Core(message: "the key of \(did) is held here") }
+        return try backend(input)
+    }
+
+    // Sign a credential the core built (a trust credential, a fleet grant) with
+    // this identity's keys: both proofs, or the Ed25519 one alone with
+    // postQuantum false. optOut says how to opt out where the caller is.
+    func signBuilt(_ credentialJson: String, created: String, postQuantum: Bool, optOut: String) throws -> String {
+        if backend != nil {
+            throw VouchError.Core(message: postQuantum
+                ? "the key of \(did) is held elsewhere, so this identity signs with the Ed25519 key alone: "
+                    + optOut + ", and sign it where the key is"
+                : "the key of \(did) is held elsewhere: sign this credential where the key is")
+        }
+        let keysText = String(decoding: try JSONSerialization.data(withJSONObject: try keys(), options: [.sortedKeys]),
+                              as: UTF8.self)
+        let request = "{\"op\":\"sign\",\"credential\":\(credentialJson),\"keys\":\(keysText),"
+            + "\"created\":\(Json.string(created).text),\"postQuantum\":\(postQuantum)}"
+        let answer: String
+        do {
+            answer = try rootOfTrustRules(requestJson: request)
+        } catch VouchError.Core(let message) where message.contains("holds no post-quantum key") {
+            var words = message
+            for prefix in ["json error: ", "crypto error: "] where words.hasPrefix(prefix) {
+                words = String(words.dropFirst(prefix.count))
+            }
+            throw VouchError.Core(message: words + ": " + optOut + " to sign with the Ed25519 key alone")
+        }
+        guard let credential = try JsonReader.read(answer)["credential"] else {
+            throw VouchError.Core(message: "nothing was signed")
+        }
+        return credential.text
     }
 
     private func keys() throws -> [String: Any] {
@@ -480,8 +585,12 @@ public struct AgentIdentity {
         ])
     }
 
+    // A credential as JSON text, written as the other languages write it: a
+    // "/" stays a "/".
     private static func jsonValue(_ value: Any) throws -> String {
-        String(decoding: try JSONSerialization.data(withJSONObject: value), as: UTF8.self)
+        String(
+            decoding: try JSONSerialization.data(withJSONObject: value, options: [.withoutEscapingSlashes]),
+            as: UTF8.self)
     }
 
     // Sign `what` (the core's S): under the grant given or the one VOUCH_GRANT
@@ -532,7 +641,8 @@ public struct AgentIdentity {
         if let backend = backend {
             if postQuantum {
                 throw VouchError.Core(message: "the key of \(did) is held elsewhere, so this identity signs with "
-                    + "the Ed25519 key alone: a post-quantum proof set needs every key in this process")
+                    + "the Ed25519 key alone: a post-quantum proof set needs every key in this process. "
+                    + "Set postQuantum: false in the options")
             }
             let prepared = try prepare(sign)
             guard let body = prepared["prepared"],
@@ -562,10 +672,7 @@ public struct AgentIdentity {
                 return try AgentIdentity.jsonValue(whole)
             }
         } else {
-            let answer = try AgentIdentity.rules([
-                "fn": "sign", "keys": try keys(), "now": AgentIdentity.iso(Date()), "sign": sign,
-                "postQuantum": postQuantum,
-            ])
+            let answer = try signedByCore(sign, postQuantum: postQuantum)
             guard let made = answer["credential"] else { throw VouchError.Core(message: "nothing was signed") }
             credential = made
             // With the grant you named, the grant itself comes back, not the chain.
@@ -574,6 +681,22 @@ public struct AgentIdentity {
             }
         }
         return try AgentIdentity.jsonValue(credential)
+    }
+
+    // The core signs with this identity's keys. An identity with no ML-DSA key
+    // is told how to sign with the Ed25519 key alone, or how to add one.
+    private func signedByCore(_ sign: [String: Any], postQuantum: Bool) throws -> [String: Any] {
+        do {
+            return try AgentIdentity.rules([
+                "fn": "sign", "keys": try keys(), "now": AgentIdentity.iso(Date()), "sign": sign,
+                "postQuantum": postQuantum,
+            ])
+        } catch VouchError.Core(let message) where message.contains("holds no post-quantum key") {
+            throw VouchError.Core(message: message + ". To sign with the Ed25519 key alone, set postQuantum: "
+                + "false in the options. To add an ML-DSA key to a saved identity, run `vouch init --did \(did) "
+                + "--add-post-quantum-key`, then open it again with AgentIdentity.load. A new identity made "
+                + "with AgentIdentity.create() holds one from the start.")
+        }
     }
 
     /// The whole chain this identity works under, root first, as a JSON list:
@@ -625,11 +748,16 @@ public struct AgentIdentity {
 
     // Sign `what` (the core's S) with this identity alone: never under a
     // grant, not even the one VOUCH_GRANT names. A replica grant is made so.
-    func signAlone(_ what: [String: Any]) throws -> String {
+    func signAlone(_ what: [String: Any], postQuantum: Bool) throws -> String {
         if let refusal = refusal { throw refusal }
         var sign = what
         sign["defaultValidSeconds"] = defaultExpirySeconds
         if let backend = backend {
+            if postQuantum {
+                throw VouchError.Core(message: "the key of \(did) is held elsewhere, so this identity signs with "
+                    + "the Ed25519 key alone: a post-quantum proof set needs every key in this process. "
+                    + "Set postQuantum: false in the options")
+            }
             let prepared = try prepare(sign)
             guard let body = prepared["prepared"],
                   let input = (prepared["signingInput"] as? String).flatMap({ Data(base64Encoded: $0) })
@@ -649,10 +777,7 @@ public struct AgentIdentity {
             }
             return try AgentIdentity.jsonValue(made)
         }
-        let answer = try AgentIdentity.rules([
-            "fn": "sign", "keys": try keys(), "now": AgentIdentity.iso(Date()), "sign": sign,
-            "postQuantum": false,
-        ])
+        let answer = try signedByCore(sign, postQuantum: postQuantum)
         guard let made = answer["credential"] else { throw VouchError.Core(message: "nothing was signed") }
         return try AgentIdentity.jsonValue(made)
     }
@@ -667,12 +792,12 @@ public struct AgentIdentity {
         ]
         guard let backend = backend else {
             request.append(Json.Member("ed25519Seed", .string(seed.base64EncodedString())))
-            // Two proofs exactly when the card names the key. Only the ML-DSA-44 key
+            // Two proofs exactly when the card names the key. Only the ML-DSA key
             // is given, so the proofs are Ed25519 then ML-DSA-44.
-            if intent["policy"]?["job"]?["mldsa44PublicKey"] != nil, let own = ownMldsa44() {
+            if intent["policy"]?["job"]?["mldsaPublicKey"] != nil, let own = ownMldsa() {
                 request.append(Json.Member("postQuantum", .bool(true)))
-                request.append(Json.Member("mldsa44SecretKey", .string(own.secret)))
-                request.append(Json.Member("mldsa44PublicKey", .string(own.publicKey)))
+                request.append(Json.Member("mldsaSecretKey", .string(own.secret)))
+                request.append(Json.Member("mldsaPublicKey", .string(own.publicKey)))
             }
             return try VouchCore.issueCredential(requestJson: Json.object(request).text)
         }
@@ -705,10 +830,22 @@ public struct AgentIdentity {
     /// Call `tool` on a guarded MCP server: sign exactly what the server
     /// publishes for it, then send it. `arguments` is a JSON object. Returns the
     /// result of tools/call; a refusal by the server comes back the same way.
-    /// A call that is not sent throws ``CallNotSent``.
+    /// A call that is not sent throws ``CallNotSent``. The call carries the
+    /// Ed25519 proof and the post-quantum proof.
     public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
                      target: String? = nil, parentCredential: String? = nil) throws -> String {
-        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential)
+        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential,
+                          postQuantum: true)
+    }
+
+    /// ``call(_:_:arguments:target:parentCredential:)``, with `postQuantum:
+    /// false` to sign with the Ed25519 key alone, as an identity with no ML-DSA
+    /// key, or one whose key is held elsewhere, must.
+    public func call(_ session: McpSession, _ tool: String, arguments: String = "{}",
+                     target: String? = nil, parentCredential: String? = nil,
+                     postQuantum: Bool) throws -> String {
+        try callOnSession(session, tool, arguments: arguments, target: target, parentCredential: parentCredential,
+                          postQuantum: postQuantum)
     }
 
     /// Verify with whom you trust named: a chain of grants must start at
@@ -717,11 +854,12 @@ public struct AgentIdentity {
         if let refusal = refusal { throw refusal }
         state.lock.lock()
         let pinned = state.trusted
+        let pinnedMldsa = state.trustedMldsa
         let trustRefusal = state.refusal
         state.lock.unlock()
         if let trustRefusal = trustRefusal { throw trustRefusal }
         do {
-            return try judge(credentialJson, options, pinned)
+            return try judge(credentialJson, options, pinned, pinnedMldsa)
         } catch VouchError.Core(let message) {
             return .refused(message)
         } catch {
@@ -730,15 +868,18 @@ public struct AgentIdentity {
     }
 
     private func judge(
-        _ credentialJson: String, _ options: AgentVerifyOptions, _ pinned: [String: Data]
+        _ credentialJson: String, _ options: AgentVerifyOptions, _ pinned: [String: Data],
+        _ pinnedMldsa: [String: (key: Data, multikey: String)]
     ) throws -> VerifyOutcome {
         var own: [String: Any] = ["did": did, "ed25519PublicKey": publicKey.base64EncodedString()]
-        for name in ["mldsa44PublicKey", "slhdsa128PublicKey"] {
+        for name in ["mldsaPublicKey", "slhdsa128PublicKey"] {
             if let value = extra[name] { own[name] = value }
         }
         var trusted: [String: Any] = [:]
         for (issuerDid, key) in pinned where issuerDid != did {
-            trusted[issuerDid] = ["ed25519": key.base64EncodedString()]
+            var entry = ["ed25519": key.base64EncodedString()]
+            if let ml = pinnedMldsa[issuerDid] { entry["mldsa"] = ml.key.base64EncodedString() }
+            trusted[issuerDid] = entry
         }
         var request: [String: Any] = [
             "fn": "verifyStep", "credential": credentialJson, "now": AgentIdentity.iso(Date()), "own": own,
@@ -813,6 +954,17 @@ public struct AgentIdentity {
     }
 }
 
+/// An agent signs the records a limit makes.
+extension AgentIdentity: RecordSigner {
+    /// The identity's ML-DSA key pair, base64, when it holds one here. Inside
+    /// the module only, as the seed is.
+    var mldsaKeys: (secret: String, publicKey: String)? {
+        guard let secret = extra["mldsaSecretKey"] as? String, let publicKey = extra["mldsaPublicKey"] as? String
+        else { return nil }
+        return (secret, publicKey)
+    }
+}
+
 /// What ``AgentIdentity/sign(action:target:resource:options:)`` can also say.
 public struct SignOptions {
     /// What the action spends. Needed under a grant that caps spending.
@@ -825,12 +977,14 @@ public struct SignOptions {
     /// chain this identity was made with (``AgentIdentity/helper(_:options:)`` or a
     /// replica), else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
-    /// A proof for each post-quantum key the identity holds. It never makes one up.
+    /// A proof for each post-quantum key the identity holds, next to the
+    /// Ed25519 proof. True when left out. False signs with the Ed25519 key
+    /// alone. It never makes a key up.
     public var postQuantum: Bool
 
     public init(
         amount: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil,
-        parentCredential: String? = nil, postQuantum: Bool = false
+        parentCredential: String? = nil, postQuantum: Bool = true
     ) {
         self.amount = amount
         self.validSeconds = validSeconds
@@ -849,11 +1003,13 @@ public struct DelegateOptions {
     /// The grant you hold, to pass on part of it. Left out, it is the chain
     /// this identity was made with, else the one VOUCH_GRANT names, if any.
     public var parentCredential: String?
+    /// Sign the grant with the post-quantum keys too. True when left out.
+    /// False signs with the Ed25519 key alone.
     public var postQuantum: Bool
 
     public init(
         maxSpend: Double? = nil, validSeconds: Int64? = nil, reputationScore: Int? = nil,
-        parentCredential: String? = nil, postQuantum: Bool = false
+        parentCredential: String? = nil, postQuantum: Bool = true
     ) {
         self.maxSpend = maxSpend
         self.validSeconds = validSeconds
@@ -868,6 +1024,9 @@ public struct AgentVerifyOptions {
     /// The DIDs that may start a chain of grants. Empty: this identity and the
     /// issuers it trusts.
     public var trustedRoot: [String]
+    /// Refuse a credential with no post-quantum proof. True when left out.
+    /// False accepts the Ed25519 proof alone while no ML-DSA key is known for
+    /// the issuer; a known key always needs its proof.
     public var requirePostQuantum: Bool
     public var requireSuites: [String]
     public var expectedResource: String?
@@ -878,7 +1037,7 @@ public struct AgentVerifyOptions {
     public var statusLists: [String: String]
 
     public init(
-        trustedRoot: [String] = [], requirePostQuantum: Bool = false, requireSuites: [String] = [],
+        trustedRoot: [String] = [], requirePostQuantum: Bool = true, requireSuites: [String] = [],
         expectedResource: String? = nil, documents: [String: String] = [:], statusLists: [String: String] = [:]
     ) {
         self.trustedRoot = trustedRoot
@@ -889,9 +1048,6 @@ public struct AgentVerifyOptions {
         self.statusLists = statusLists
     }
 }
-
-/// An agent signs the records a limit makes.
-extension AgentIdentity: RecordSigner {}
 
 /// Builds the unsigned Vouch Protocol credential body in-language and reads it back. The
 /// shape matches the Rust core and the Python/TypeScript/Go SDKs; only the crypto
@@ -1042,6 +1198,8 @@ final class HeldChain {
 final class VerifierState {
     let lock = NSLock()
     var trusted: [String: Data] = [:]
+    // The ML-DSA keys pinned with trust: DID to the key and its Multikey.
+    var trustedMldsa: [String: (key: Data, multikey: String)] = [:]
     // Set when trust was given a DID or a key it cannot take.
     var refusal: VouchError?
     var seen = ReplayMemory()

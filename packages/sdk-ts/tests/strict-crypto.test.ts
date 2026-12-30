@@ -20,7 +20,7 @@ import { buildProof, hashData, verifyProof } from '../src/data-integrity';
 import {
   buildDualProof,
   decodeBase64UrlStrict,
-  generateMLDSA44KeyPair,
+  generateMLDSAKeyPair,
   verifyDualProof,
 } from '../src/data-integrity-hybrid';
 import { verifyProofPortable } from '../src/data-integrity-portable';
@@ -35,6 +35,7 @@ import {
   MAX_BASE58_LEN,
   MLDSA44_PRIV_PREFIX,
   MLDSA44_PUB_PREFIX,
+  REASON_PQ_KEY_NOT_BASE64URL,
 } from '../src/multikey';
 
 (edHashes as { sha512?: (m: Uint8Array) => Uint8Array }).sha512 ??= sha512;
@@ -251,8 +252,10 @@ describe('multikey decoding', () => {
       expect(() => decode(mk)).toThrow();
     }
     for (const n of [1311, 1313]) {
-      const mk = 'z' + b58encode(new Uint8Array([...MLDSA44_PUB_PREFIX, ...new Uint8Array(n).fill(7)]));
-      expect(() => decode(mk)).toThrow(/1312 bytes/);
+      const body = new Uint8Array([...MLDSA44_PUB_PREFIX, ...new Uint8Array(n).fill(7)]);
+      expect(() => decode('u' + Buffer.from(body).toString('base64url'))).toThrow(/1312 bytes/);
+      // The same key in base58btc is refused for its spelling.
+      expect(() => decode('z' + b58encode(body))).toThrow(REASON_PQ_KEY_NOT_BASE64URL);
     }
   });
 
@@ -320,10 +323,10 @@ describe('proofValue decoding', () => {
 
 describe('ML-DSA-44 proof in a set', () => {
   const ed = realKey();
-  const ml = generateMLDSA44KeyPair();
+  const ml = generateMLDSAKeyPair();
   const proofs = buildDualProof(DOC, {
     ed25519PrivateKey: ed.priv,
-    mldsa44SecretKey: ml.secretKey,
+    mldsaSecretKey: ml.secretKey,
     ed25519VerificationMethod: 'did:example:issuer#key-1',
   });
   const cred = { ...DOC, proof: proofs };

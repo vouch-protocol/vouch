@@ -72,7 +72,7 @@ class Party:
         from vouch.crypto import multikey
 
         assert self.ml is not None
-        return multikey.encode_mldsa44_public(self.ml[0])
+        return multikey.encode_mldsa_public(self.ml[0])
 
     def document(self, with_ml: bool = True, assertion: Optional[list] = None) -> Dict[str, Any]:
         methods = [
@@ -126,8 +126,8 @@ def issue(
     if post_quantum:
         assert party.ml is not None
         request["postQuantum"] = True
-        request["mldsa44PublicKey"] = base64.b64encode(party.ml[0]).decode()
-        request["mldsa44SecretKey"] = base64.b64encode(party.ml[1]).decode()
+        request["mldsaPublicKey"] = base64.b64encode(party.ml[0]).decode()
+        request["mldsaSecretKey"] = base64.b64encode(party.ml[1]).decode()
     request.update(extra)
     return json.loads(_core.issue_credential(json.dumps(request)))
 
@@ -176,12 +176,12 @@ def b58decode(text: str) -> bytes:
 _ML_CACHE: Dict[int, Tuple[bytes, bytes]] = {}
 
 
-def mldsa44_pair(slot: int) -> Tuple[bytes, bytes]:
+def mldsa_pair(slot: int) -> Tuple[bytes, bytes]:
     """An ML-DSA-44 key pair, made once per process and slot."""
     if slot not in _ML_CACHE:
         from vouch.crypto import data_integrity_hybrid
 
-        _ML_CACHE[slot] = data_integrity_hybrid.generate_mldsa44_keypair()
+        _ML_CACHE[slot] = data_integrity_hybrid.generate_mldsa_keypair()
     return _ML_CACHE[slot]
 
 

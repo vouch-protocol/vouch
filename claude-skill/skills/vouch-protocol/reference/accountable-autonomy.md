@@ -9,8 +9,13 @@ they don't:
 - make the record public
 
 The accountable-autonomy runtime adds five Python SDK modules that do. Each one
-produces an ordinary `eddsa-jcs-2022` Verifiable Credential, so it verifies
-across the language SDKs.
+produces a Verifiable Credential that verifies across the language SDKs.
+Reasoned actions and escrow receipts carry two signatures by default, Ed25519
+and ML-DSA-44 (two separate proofs), and a check refuses one with Ed25519
+alone. Pass the signer's ML-DSA key to the check (`mldsa_public_key=`, and
+`escrow_mldsa_public_key=` for the escrow). To accept an Ed25519-only record,
+pass `require_post_quantum=False`; a known ML-DSA key still needs its proof.
+To sign with Ed25519 alone, pass `post_quantum=False`.
 
 ## Reasoned Action Proofs (`vouch.profiles.reasoning`)
 
@@ -38,11 +43,11 @@ from vouch.profiles.reasoning import (
     verify_reasoned_action, verify_justification, LocalEscrow, justification_digest,
 )
 
-k = generate_identity("agent.example.com"); agent = Signer(private_key=k.private_key_jwk, did=k.did)
+k = generate_identity("agent.example.com"); agent = Signer.from_keypair(k)
 intent = {"action": "delete", "target": "/tmp/cache", "resource": "/tmp/cache/*"}
 just = build_justification(intent, [evidence_anchor("user asked", ref="msg:1", evidence={"text": "clean /tmp"})])
-cred = sign_reasoned_action(agent, intent=intent, justification=just)
-ok, subject = verify_reasoned_action(cred, k.public_key_jwk)
+cred = sign_reasoned_action(agent, intent=intent, justification=just)  # Ed25519 and ML-DSA
+ok, subject = verify_reasoned_action(cred, k.public_key_jwk, mldsa_public_key=agent.public_key_mldsa_multikey())
 good, reason = verify_justification(just, subject, resolver={"msg:1": {"text": "clean /tmp"}}.get)
 ```
 
@@ -116,6 +121,12 @@ reason = check_execution(ex, intent, k.public_key_jwk,
                          min_class=CLASS_IRREVERSIBLE_FINANCIAL)  # your rule for transfers
 # None, or challenge_window_not_elapsed / vetoed
 ```
+
+If you pass an `escrow_receipt` to `check_execution`, pass the escrow's
+ML-DSA key too, as `escrow_mldsa_public_key=` (TypeScript
+`escrowMldsaPublicKey`). The receipt needs both signatures. A receipt with the
+Ed25519 signature alone is taken only with `require_post_quantum=False`
+(TypeScript `requirePostQuantum: false`) and no escrow ML-DSA key.
 
 Structured reasons: `challenge_window_not_elapsed`, `closed_in_future`,
 `window_missing`, `window_not_witnessed`, `class_below_minimum`, `vetoed`,

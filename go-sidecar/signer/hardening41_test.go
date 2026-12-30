@@ -32,7 +32,7 @@ func TestAParentGrantDigestFromAStrangerIsRefusedWithRootsNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stranger, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	stranger, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300, MLDSAPrivateKey: testMLDSAKey(t)})
 	if err != nil {
 		t.Fatal(err)
 	}

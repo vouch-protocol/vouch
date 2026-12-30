@@ -314,6 +314,22 @@ def test_mldsa_text_in_ids_does_not_count():
     )
 
 
+def test_an_mldsa_key_in_base58_does_not_count():
+    did = "did:web:x.example"
+    vm = {
+        "id": f"{did}#key-2",
+        "type": "Multikey",
+        "controller": did,
+        "publicKeyMultibase": "z" + _b58(bytes([0x90, 0x24]) + bytes(1312)),
+    }
+    doc = {"id": did, "verificationMethod": [vm], "assertionMethod": [vm["id"]]}
+    assert g.post_quantum_signal(doc, did) == (
+        False,
+        "ML-DSA-44 key #key-2 is written in base58btc (z), write it in base64url (u)",
+    )
+    assert g.identity_signals(did, doc)["has_verification_method"] is False
+
+
 def test_encoded_list_rejects_oversized_expansion():
     bomb = gzip.compress(bytes(g.STATUS_LIST_MAX_DECODED_BYTES + 1024), mtime=0)
     encoded = "u" + base64.urlsafe_b64encode(bomb).rstrip(b"=").decode()
@@ -757,7 +773,7 @@ def test_a_verification_method_holding_a_private_key_never_counts(vm):
 
 def test_a_post_quantum_key_alone_earns_the_key_points():
     for name, mb in (
-        ("ML-DSA-44", "z" + _b58(bytes([0x90, 0x24]) + bytes(1312))),
+        ("ML-DSA-44", "u" + _b64u(bytes([0x90, 0x24]) + bytes(1312))),
         ("SLH-DSA-SHA2-128s", "u" + _b64u(bytes([0xA0, 0x24]) + bytes(32))),
     ):
         did = "did:web:grade.example"

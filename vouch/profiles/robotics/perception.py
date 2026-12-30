@@ -26,7 +26,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Mapping, Optional
 
 from vouch._corecall import message
 from vouch.profiles.robotics import _core
@@ -191,13 +191,19 @@ def build_perception_attestation(
     valid_seconds: Optional[int] = None,
     valid_from: Optional[datetime] = None,
     log_count: Optional[int] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed PerceptionProvenanceCredential attesting that a robot's sensor
     captured a specific frame. When `log_head` (and `log_count`, the number of
     entries up to that head) is supplied, the attestation also anchors the
     segment of frames up to that chain head.
+
+    ``post_quantum`` (True by default) signs it with two proofs, the Ed25519
+    one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if modality not in MODALITIES:
         raise RoboticsError(f"modality must be one of {sorted(MODALITIES)}, got {modality!r}")
@@ -220,7 +226,8 @@ def build_perception_attestation(
     if valid_seconds is not None:
         params["validUntil"] = _iso(issued + timedelta(seconds=valid_seconds))
     return _core.call(
-        "build_perception_attestation", {"robotSeed": _core.seed_of(signer), "params": params}
+        "build_perception_attestation",
+        {"robotSeed": _core.seed_of(signer), "params": {**params, **how}},
     )
 
 
@@ -231,6 +238,8 @@ def verify_perception_attestation(
     frame: Optional[bytes] = None,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify a PerceptionProvenanceCredential.
@@ -241,9 +250,15 @@ def verify_perception_attestation(
     `public_key` is a ``{robot_did: key}`` map, a resolver, or the bare key of
     a did:key robot.
 
+    The credential must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, credentialSubject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     if frame is not None and not isinstance(frame, (bytes, bytearray)):
         return False, None
     key = _core.issuer_key(credential, public_key, issuer_did=robot_did)
@@ -256,6 +271,7 @@ def verify_perception_attestation(
             "publicKey": key[0],
             "issuerDid": key[1],
             "frameMb": None if frame is None else _mb64(bytes(frame)),
+            **rule,
         },
         now,
     )
@@ -272,6 +288,8 @@ def verify_perception_segment(
     genesis_prev_hash: str = GENESIS_PREV_HASH,
     now: Optional[datetime] = None,
     robot_did: Optional[str] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[str]]":
     """Verify a perception log against the robot's signed head.
 
@@ -279,9 +297,15 @@ def verify_perception_segment(
     and carry ``logHead`` and ``logCount``; the log must link correctly and
     end at that head with exactly that many entries.
 
+    The attestation must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's ML-DSA
+    key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, reason).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     key = _core.issuer_key(attestation, public_key, issuer_did=robot_did)
     if key is None:
         return False, "attestation does not verify"
@@ -299,6 +323,7 @@ def verify_perception_segment(
                 "publicKey": key[0],
                 "issuerDid": key[1],
                 **_core.now_field(now),
+                **rule,
             },
         )
     except (_core.CoreError, TypeError, ValueError, RecursionError) as exc:

@@ -146,7 +146,9 @@ fn a_plain_call_is_not_a_job_and_a_broken_request_is_an_error() {
 // --- The core guard loop -----------------------------------------------------
 
 fn guard_round(owner: &Who, credential: &Value, call: &Value, job: Value) -> Value {
+    // These calls carry the Ed25519 proof alone: the guard opts out.
     let policy = json!({"version": 1, "target": "acme-dev", "trust": {"roots": [owner.did]},
+        "credential": {"requirePostQuantum": false},
         "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}]});
     crate::guard::rules_json(&json!({
         "fn": "step", "policy": policy.to_string(), "credential": credential.to_string(),

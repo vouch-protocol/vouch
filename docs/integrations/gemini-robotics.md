@@ -83,14 +83,27 @@ robot_tools = guard_robot_tools(
     [move_arm, grip],
     robot=robot_signer,                       # the robot's own identity
     grant=grant,
-    trust={operator_did: operator_key},      # operators whose grants it accepts
+    trust={operator_did: operator_pin},      # operators whose grants it accepts
     where=read_gripper_position,             # for tools that name no point
     near_humans=people_sensor,               # True, False or None
     approve=ask_the_shift_lead,              # returns signed approvals
-    approvers={lead_did: lead_key},
+    approvers={lead_did: lead_pin},
     trail="robot-audit.jsonl",
 )
 ```
+
+Grants, approvals and orders carry two signatures, Ed25519 and ML-DSA, and the guard checks both. So each key in `trust`, `approvers`, `peers` and `stop_authorities` is a pin with both public keys, the same way a policy's `trust.keys` pins them:
+
+```python
+operator_pin = {
+    "ed25519": operator.signer.get_public_key_multikey(),
+    "mldsa": operator.signer.public_key_mldsa_multikey(),
+}
+```
+
+A grant from an operator pinned by the Ed25519 key alone is refused, and so is a grant with its ML-DSA signature cut. The robot's own ML-DSA key comes from its Signer. A new `AgentIdentity()` holds both keys from the start.
+
+To run a robot with Ed25519 alone, pass `post_quantum=False` to `guard_robot_tools`, `check_motor_command` and `issue_robot_grant` (`postQuantum: false` in TypeScript). The guard logs a warning when you do. The robot then signs with its Ed25519 key alone, and an operator pinned by the Ed25519 key alone is accepted. A pin that names an ML-DSA key still needs that signature, so a dropped signature is never missed.
 
 The arguments a tool reads are found by name: `x`, `y`, `z` for the point, `force_n`, `speed_mps` and `zone`. Use `@robot_tool(...)` to name others, or to give a fixed value. A value the limits need and the tool does not give is refused, never treated as "no limit".
 
@@ -182,12 +195,12 @@ def run_instruction(instruction: str) -> str:
     """Hand one plain-language step to the robot's controller."""
     controller.start(instruction, current_robot_order())
 
-# in the controller, for every motor command. robot_key is the robot's public
-# key from the controller's own configuration; a did:key robot can leave it out.
-check = check_motor_command(order, robot=robot_did, robot_key=robot_public_key,
-                            trust={operator_did: operator_key},
+# in the controller, for every motor command. robot_key is the robot's pin
+# (both public keys) from the controller's own configuration.
+check = check_motor_command(order, robot=robot_did, robot_key=robot_pin,
+                            trust={operator_did: operator_pin},
                             point=[x, y, z], force_n=force, speed_mps=speed, near_humans=people_near,
-                            stops=read_stops, stop_authorities={safety_did: safety_key},
+                            stops=read_stops, stop_authorities={safety_did: safety_pin},
                             status_lists=fetch_status_list)
 if check.ok:
     motors.send(command)
@@ -201,14 +214,14 @@ The order holds for five minutes. A changed order, one for another robot, one pa
 robot_tools = guard_robot_tools(
     tools, ...,
     stops=read_stops,                        # returns the emergency stops seen so far
-    stop_authorities={safety_did: safety_key},
+    stop_authorities={safety_did: safety_pin},
     fleet=["fleet:cell-1"],                  # names a stop may use for this robot
     status_lists=fetch_status_list,          # fetch_status_list(url) returns the signed list
     heartbeat=latest_heartbeat,              # the robot's latest signed heartbeat
 )
 ```
 
-- **Stops.** A stop (`build_killswitch_credential`) signed by a stop authority and naming this robot or its fleet refuses every call. A stop from anyone else is ignored. If the stops cannot be read, every call is refused.
+- **Stops.** A stop (`build_killswitch_credential`) signed by a stop authority and naming this robot or its fleet refuses every call. A stop from anyone else is ignored. If the stops cannot be read, every call is refused. A stop counts with its Ed25519 proof alone, whether the proof comes on its own or as a list that holds that one proof.
 - **Revocation.** Add a status entry to a grant with `attach_credential_status`. Then each call reads the operator's signed status list. A revoked grant is refused. A grant whose list cannot be fetched or checked is refused too.
 - **Heartbeat.** When you give `heartbeat`, a missing, stale or wrongly signed heartbeat refuses every call.
 
@@ -222,7 +235,7 @@ from vouch.integrations.gemini_robotics import robot_peer_message
 message = robot_peer_message(sender_robot, to=receiver_did, text="the shelf is clear")
 ```
 
-The receiver reads it with its guard, built with `peers={sender_did: sender_key}`:
+The receiver reads it with its guard, built with `peers={sender_did: sender_pin}`:
 
 ```python
 text = robot_tools.read_peer_message(message)
@@ -286,10 +299,10 @@ const robotTools = guardRobotTools(
   {
     robot: robotSigner,
     grant,
-    trust: { [operatorDid]: operatorKey },
+    trust: { [operatorDid]: { ed25519: operatorKey, mldsa: operatorMldsaKey } },
     where: readGripperPosition,
     approve: askTheShiftLead,
-    approvers: { [leadDid]: leadKey },
+    approvers: { [leadDid]: { ed25519: leadKey, mldsa: leadMldsaKey } },
     trail: 'robot-audit.jsonl',
   },
 );
@@ -353,9 +366,13 @@ fn main() -> Result<(), BoxError> {
         Ok(())
     }));
 
-    // A did:key holds its public key after "did:key:".
-    let key = operator.did().trim_start_matches("did:key:");
-    let tools = RobotTools::new(vec![move_arm], &robot, grant, json!({operator.did(): key}), options)?;
+    // The operator's pin: both public keys. A did:key holds its Ed25519 key
+    // after "did:key:".
+    let ed25519 = operator.did().trim_start_matches("did:key:");
+    let mldsa = operator.mldsa_public_key().ok_or("the operator has no ML-DSA key")?;
+    let mldsa = vouch_core::multikey::encode_mldsa_public(&mldsa)?;
+    let trust = json!({operator.did(): {"ed25519": ed25519, "mldsa": mldsa}});
+    let tools = RobotTools::new(vec![move_arm], &robot, grant, trust, options)?;
 
     let response = tools.call("move_arm", &json!({"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}), None);
     println!("{response}"); // {"output":"moved"}
@@ -367,7 +384,11 @@ fn main() -> Result<(), BoxError> {
 - `declarations()` gives the Gemini function declarations to hand to the model.
 - The guard's copy of the robot's seed is wiped when the guard is dropped.
 - A work area with shift windows needs `utc_offset_minutes`, your local time's offset from UTC in minutes.
-- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand { robot_key, .. }`.
+- Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold. So each entry in the trust map, `approvers`, `peers` and `stop_authorities` is a pin: `{"ed25519": key, "mldsa": Multikey}`.
+- An identity made with `AgentIdentity::create` or `load_saved` holds its ML-DSA key, and the guard signs with it. For one made with `AgentIdentity::load`, give the key pair in `mldsa_key`.
+- `post_quantum: false` is the opt-out, and it is logged: the robot signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof. `RobotGrantOptions` has the same `post_quantum`.
+- An emergency stop counts with its Ed25519 proof alone.
+- Give `check_motor_command` the robot's pin in `MotorCommand { robot_key, .. }`. Its ML-DSA key is not in its DID, so a did:key robot needs it too.
 
 ## Go
 
@@ -395,21 +416,27 @@ import (
 	"time"
 
 	"github.com/vouch-protocol/vouch/go-sidecar/robotics"
+	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
 func main() {
 	// Fresh keys, for trying it out.
 	operatorPub, operatorKey, _ := ed25519.GenerateKey(nil)
 	_, robotKey, _ := ed25519.GenerateKey(nil)
+	operatorMLDSAPub, operatorMLDSA, _ := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	_, robotMLDSA, _ := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
+	operatorRaw, _ := operatorMLDSAPub.MarshalBinary()
+	operatorMultikey, _ := signer.EncodeMLDSAPublic(operatorRaw)
 	operatorDID, robotDID := "did:web:operator.example", "did:web:robot.example"
 
 	// The operator signs what this robot may do, once.
 	grant, err := robotics.IssueRobotGrant(operatorDID, operatorKey, robotics.RobotGrantOptions{
-		Robot:  robotDID,
-		Tools:  []string{"move_arm"},
-		Area:   map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
-		Limits: map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
-		Valid:  time.Hour,
+		Robot:    robotDID,
+		Tools:    []string{"move_arm"},
+		Area:     map[string]any{"type": "box", "minM": []any{0, 0, 0}, "maxM": []any{1, 1, 1}},
+		Limits:   map[string]any{"maxForceN": 20, "maxSpeedMps": 0.5},
+		Valid:    time.Hour,
+		MLDSAKey: operatorMLDSA,
 	})
 	if err != nil {
 		panic(err)
@@ -426,8 +453,13 @@ func main() {
 
 	nobodyNear := false
 	tools, err := robotics.GuardRobotTools([]robotics.RobotTool{moveArm}, robotDID, robotKey, grant,
-		map[string]any{operatorDID: base64.RawURLEncoding.EncodeToString(operatorPub)},
+		// The operator's pin: both public keys.
+		map[string]any{operatorDID: map[string]any{
+			"ed25519": base64.RawURLEncoding.EncodeToString(operatorPub),
+			"mldsa":   operatorMultikey,
+		}},
 		robotics.RobotToolsOptions{
+			MLDSAKey:   robotMLDSA,
 			NearHumans: func() (*bool, error) { return &nobodyNear, nil },
 			// The record sink: each decision line, before the tool runs.
 			OnRecord: func(line string) error { fmt.Println(line); return nil },
@@ -444,8 +476,12 @@ func main() {
 
 - The record sink is `OnRecord`. It gets each decision line before the tool runs. If it fails, the call is refused.
 - `Declarations()` gives the Gemini function declarations to hand to the model.
-- `Close()` wipes the guard's copy of the robot's seed. Calls after that fail.
-- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+- Each trusted key (`trust`, `Approvers`, `StopAuthorities`, `Peers`) is a pin with both public keys: `{"ed25519": key, "mldsa": ML-DSA Multikey}`.
+- `PostQuantum: signer.Bool(false)` is the opt-out, and it is logged. The robot then signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `RobotPeerMessage` takes the sender's ML-DSA key, and `IssueRobotGrant` takes the operator's in `RobotGrantOptions.MLDSAKey`.
+- `Close()` wipes the guard's copy of the robot's seed and ML-DSA key. Calls after that fail.
+- Give `CheckMotorCommand` the robot's pin in `MotorCommand.RobotKey`. A did:web robot needs it, and so does a did:key robot unless `PostQuantum` is false.
 
 ## C++
 
@@ -482,9 +518,19 @@ static Json new_keys() {
   return keys;
 }
 
+// What another side trusts for a signer: both of its public keys.
+static Json pin(const Json& keys, const Json& mldsa) {
+  Json out = Json::object();
+  out.set("ed25519", keys.at("public_b64"));
+  out.set("mldsa", mldsa.at("multikey"));
+  return out;
+}
+
 int main() {
   const Json operator_keys = new_keys();
+  const Json operator_mldsa = Json::parse(vouch::generate_mldsa());
   const Json robot_keys = new_keys();
+  const Json robot_mldsa = Json::parse(vouch::generate_mldsa());
   const std::string operator_did = "did:web:operator.example";
   const std::string robot_did = "did:web:robot.example";
 
@@ -495,6 +541,8 @@ int main() {
   grant_options.area = Json::parse(R"({"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]})");
   grant_options.limits = Json::parse(R"({"maxForceN": 20, "maxSpeedMps": 0.5})");
   grant_options.valid = std::chrono::hours(1);
+  grant_options.mldsa_secret_b64 = operator_mldsa.at("secret_b64").as_text();
+  grant_options.mldsa_public_b64 = operator_mldsa.at("public_b64").as_text();
   const Json grant = rb::issue_robot_grant(operator_did, operator_keys.at("seed_b64").as_text(), grant_options);
 
   const rb::RobotTool move_arm{
@@ -504,9 +552,11 @@ int main() {
       [](const rb::RobotCall&) { return Json::text("moved"); }};
 
   Json trust = Json::object();
-  trust.set(operator_did, operator_keys.at("public_b64"));
+  trust.set(operator_did, pin(operator_keys, operator_mldsa));
 
   rb::RobotToolsOptions options;
+  options.mldsa_secret_b64 = robot_mldsa.at("secret_b64").as_text();
+  options.mldsa_public_b64 = robot_mldsa.at("public_b64").as_text();
   options.near_humans = [] { return std::optional<bool>(false); };
   // The record sink: each decision line, before the tool runs.
   options.on_record = [](const std::string& line) { std::cout << line << "\n"; };
@@ -520,8 +570,12 @@ int main() {
 
 - The record sink is `on_record`. It gets each decision line before the tool runs. If it throws, the call is refused.
 - `declarations()` gives the Gemini function declarations to hand to the model.
-- The guard's copy of the robot's seed is wiped when the guard is destroyed.
-- For a did:web robot, give `check_motor_command` the robot's public key in `MotorCommand::robot_key`.
+- `trust`, `approvers`, `stop_authorities` and `peers` map each DID to a pin with both public keys: `{"ed25519": key, "mldsa": Multikey}`.
+- `post_quantum = false` in `RobotToolsOptions`, `RobotGrantOptions` or `MotorCommand` is the opt-out: Ed25519 alone. The guard and the motor check log it. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `robot_peer_message` takes the sender's ML-DSA key pair beside its seed.
+- The guard's copy of the robot's seed and ML-DSA secret key is wiped when the guard is destroyed.
+- Give `check_motor_command` the robot's pin in `MotorCommand::robot_key`. A did:key robot needs it too, because its ML-DSA key is not in its DID.
 
 ## .NET
 
@@ -540,11 +594,16 @@ using System;
 using System.Text.Json.Nodes;
 using VouchProtocol.Core;
 
-// A fresh key pair, for trying it out.
-static (byte[] Seed, string Public) NewKey()
+// Fresh key pairs, for trying it out: an Ed25519 one and an ML-DSA-44 one.
+static (byte[] Seed, string Public, byte[] MldsaSecret, byte[] MldsaPublic, JsonObject Pin) NewKey()
 {
     var k = JsonNode.Parse(Vouch.GenerateEd25519())!;
-    return (Convert.FromBase64String((string)k["seed_b64"]!), (string)k["public_b64"]!);
+    var m = JsonNode.Parse(Vouch.GenerateMldsa())!;
+    byte[] mldsaPublic = Convert.FromBase64String((string)m["public_b64"]!);
+    // The pin others trust this key holder by: both public keys.
+    var pin = new JsonObject { ["ed25519"] = (string)k["public_b64"]!, ["mldsa"] = Multikey.EncodeMldsaPublic(mldsaPublic) };
+    return (Convert.FromBase64String((string)k["seed_b64"]!), (string)k["public_b64"]!,
+        Convert.FromBase64String((string)m["secret_b64"]!), mldsaPublic, pin);
 }
 
 var operatorKey = NewKey();
@@ -555,6 +614,8 @@ const string operatorDid = "did:web:operator.example", robotDid = "did:web:robot
 var grant = RobotTools.IssueRobotGrant(operatorDid, operatorKey.Seed, new RobotGrantOptions
 {
     Robot = robotDid,
+    MldsaSecretKey = operatorKey.MldsaSecret,
+    MldsaPublicKey = operatorKey.MldsaPublic,
     Tools = new[] { "move_arm" },
     Area = new JsonObject { ["type"] = "box", ["minM"] = new JsonArray(0, 0, 0), ["maxM"] = new JsonArray(1, 1, 1) },
     Limits = new JsonObject { ["maxForceN"] = 20, ["maxSpeedMps"] = 0.5 },
@@ -571,9 +632,11 @@ var moveArm = new RobotTool(
     _ => "moved");
 
 using var tools = new RobotTools(new[] { moveArm }, robotDid, robotKey.Seed, grant,
-    new JsonObject { [operatorDid] = operatorKey.Public },
+    new JsonObject { [operatorDid] = operatorKey.Pin },
     new RobotToolsOptions
     {
+        MldsaSecretKey = robotKey.MldsaSecret,
+        MldsaPublicKey = robotKey.MldsaPublic,
         NearHumans = () => false,
         OnRecord = line => Console.WriteLine(line),   // the record sink
     });
@@ -582,10 +645,14 @@ var arguments = new JsonObject { ["x"] = 0.2, ["y"] = 0.3, ["z"] = 0.1, ["speed_
 Console.WriteLine(tools.Call("move_arm", arguments).ToJsonString());   // {"output":"moved"}
 ```
 
+- Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold. So each entry in the trust map, `Approvers`, `Peers` and `StopAuthorities` is a pin: `{"ed25519": key, "mldsa": Multikey}`.
+- The robot, the operator (`RobotGrantOptions`) and a peer sending a message (`RobotPeerMessage`) each give their ML-DSA key pair.
+- `PostQuantum = false` is the opt-out, and it is logged: the robot signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
 - The record sink is `OnRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
 - `Declarations()` gives the Gemini function declarations to hand to the model.
-- `Dispose()` (here through `using`) clears the robot's seed. Calls after that throw.
-- For a did:web robot, give `CheckMotorCommand` the robot's public key in `MotorCommand.RobotKey`.
+- `Dispose()` (here through `using`) clears the robot's seed and ML-DSA secret key. Calls after that throw.
+- Give `CheckMotorCommand` the robot's pin in `MotorCommand.RobotKey`. Its ML-DSA key is not in its DID, so this is needed for a did:key robot too.
 
 ## Java
 
@@ -605,12 +672,17 @@ import java.time.Duration;
 import java.util.*;
 
 public class GuardARobot {
-    // The keys come from your own key store: 32-byte seeds, and the operator's public key in base64.
+    // The keys come from your own key store: each party's 32-byte Ed25519 seed and
+    // ML-DSA-44 key pair, and the operator's Ed25519 public key in base64.
     static void moveTheArm(String operatorDid, byte[] operatorSeed, String operatorPublicKey,
-                           String robotDid, byte[] robotSeed) {
+                           byte[] operatorMldsaSecret, byte[] operatorMldsaPublic,
+                           String robotDid, byte[] robotSeed,
+                           byte[] robotMldsaSecret, byte[] robotMldsaPublic) {
         // The operator signs what this robot may do, once.
         Map<String, Object> grant = RobotTools.issueRobotGrant(operatorDid, operatorSeed, new RobotGrantOptions()
             .robot(robotDid)
+            .mldsaSecretKey(operatorMldsaSecret)
+            .mldsaPublicKey(operatorMldsaPublic)
             .tools(List.of("move_arm"))
             .area(Map.of("type", "box", "minM", List.of(0, 0, 0), "maxM", List.of(1, 1, 1)))
             .limits(Map.of("maxForceN", 20, "maxSpeedMps", 0.5))
@@ -622,12 +694,18 @@ public class GuardARobot {
             "robotTool", Map.of("force", 0)),
             call -> "moved");
 
+        // The pin the robot trusts the operator by: both public keys.
+        Map<String, Object> operatorPin = Map.of("ed25519", operatorPublicKey,
+            "mldsa", Multikey.encodeMldsaPublic(operatorMldsaPublic));
+
         RobotToolsOptions options = new RobotToolsOptions()
+            .mldsaSecretKey(robotMldsaSecret)
+            .mldsaPublicKey(robotMldsaPublic)
             .nearHumans(() -> false)
             .onRecord(line -> System.out.println(line));   // the record sink
 
         try (RobotTools tools = new RobotTools(List.of(moveArm), robotDid, robotSeed, grant,
-                Map.of(operatorDid, operatorPublicKey), options)) {
+                Map.of(operatorDid, operatorPin), options)) {
             Map<String, Object> response =
                 tools.call("move_arm", Map.of("x", 0.2, "y", 0.3, "z", 0.1, "speed_mps", 0.2));
             System.out.println(response);   // {output=moved}
@@ -636,10 +714,14 @@ public class GuardARobot {
 }
 ```
 
+- Every grant, signed call, approval and hand-over carries two proofs, Ed25519 and ML-DSA-44, and both must hold. So each entry in the trust map, `approvers`, `peers` and `stopAuthorities` is a pin: `{"ed25519": key, "mldsa": Multikey}`.
+- The robot, the operator (`RobotGrantOptions`) and a peer sending a message (`robotPeerMessage`) each give their ML-DSA key pair.
+- `postQuantum(false)` is the opt-out, and it is logged: the robot signs with Ed25519 alone, and a signer pinned by its Ed25519 key alone is accepted. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
 - The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
 - `declarations()` gives the Gemini function declarations to hand to the model.
-- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed. Calls after that throw.
-- For a did:web robot, give `checkMotorCommand` the robot's public key with `MotorCommand.robotKey(...)`.
+- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed and ML-DSA secret key. Calls after that throw.
+- Give `checkMotorCommand` the robot's pin with `MotorCommand.robotKey(...)`. Its ML-DSA key is not in its DID, so this is needed for a did:key robot too.
 
 ## Swift
 
@@ -661,6 +743,8 @@ import VouchCore
 // Fresh keys, for trying it out.
 let operatorKeys = try Vouch.generateEd25519()
 let robotKeys = try Vouch.generateEd25519()
+let operatorMldsa = try Vouch.generateMldsa()
+let robotMldsa = try Vouch.generateMldsa()
 let operatorDid = "did:web:operator.example"
 let robotDid = "did:web:robot.example"
 
@@ -669,6 +753,7 @@ var grantOptions = RobotGrantOptions(
     robot: robotDid, tools: ["move_arm"],
     area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
 grantOptions.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+grantOptions.mldsaKeys = operatorMldsa
 let grant = try VouchRobotics.issueRobotGrant(
     operatorDid: operatorDid, operatorSeed: operatorKeys.seed, options: grantOptions)
 
@@ -676,13 +761,19 @@ let spec = #"{"name": "move_arm", "parameters": {"x": "number", "y": "number", "
     + #""speed_mps": "number"}, "robotTool": {"force": 0}}"#
 let moveArm = RobotTool(spec: spec) { _ in "moved" }
 
+// What the robot trusts for the operator: both of its public keys.
+let operatorPin = KeyPin(
+    ed25519: operatorKeys.publicKey.base64EncodedString(),
+    mldsa: try Multikey.encodeMldsaPublic(operatorMldsa.publicKey))
+
 var options = RobotToolsOptions()
+options.mldsaKeys = robotMldsa
 options.nearHumans = { false }
 options.onRecord = { line in print(line) }   // the record sink
 
 let tools = try RobotTools(
     tools: [moveArm], robotDid: robotDid, robotSeed: robotKeys.seed, grant: grant,
-    trust: [operatorDid: operatorKeys.publicKey.base64EncodedString()], options: options)
+    trust: [operatorDid: operatorPin], options: options)
 
 print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}"#))
 // {"output":"moved"}
@@ -690,8 +781,12 @@ print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_
 
 - The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
 - `declarations()` gives the Gemini function declarations, as JSON, to hand to the model.
-- The guard's copy of the robot's seed is cleared when the guard is released.
-- For a did:web robot, give `checkMotorCommand` the robot's public key in `MotorCommand.robotKey`.
+- `trust`, `approvers`, `stopAuthorities` and `peers` map each DID to a `KeyPin` with both public keys.
+- `postQuantum = false` in `RobotToolsOptions`, `RobotGrantOptions` or `MotorCommand` is the opt-out: Ed25519 alone. The guard and the motor check log it. A pinned ML-DSA key still needs its proof.
+- An emergency stop counts with its Ed25519 proof alone.
+- `robotPeerMessage` takes the sender's ML-DSA key pair in `senderMldsaKeys`.
+- The guard's copy of the robot's seed and ML-DSA secret key is cleared when the guard is released.
+- Give `checkMotorCommand` the robot's pin in `MotorCommand.robotKey`. A did:key robot needs it too, because its ML-DSA key is not in its DID.
 
 ## Reason codes
 

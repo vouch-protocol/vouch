@@ -108,11 +108,20 @@ fn round(
     extra: Value,
     now: &str,
 ) -> Value {
+    // These calls carry the Ed25519 proof alone: the guard opts out.
     let mut policy = json!({"version": 1, "target": "acme-dev", "trust": {"roots": [s.owner.did]},
+        "credential": {"requirePostQuantum": false},
         "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}]});
     if let Value::Object(more) = extra {
         for (k, v) in more {
-            policy[k] = v;
+            match (k.as_str(), v) {
+                ("credential", Value::Object(given)) => {
+                    for (name, value) in given {
+                        policy["credential"][name] = value;
+                    }
+                }
+                (name, v) => policy[name] = v,
+            }
         }
     }
     let resource = credential["credentialSubject"]["intent"]["resource"].clone();

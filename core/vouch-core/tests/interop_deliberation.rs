@@ -778,6 +778,9 @@ fn escrow_receipt(by: &Party, agent: &str, digest: &str, when: &str) -> Value {
         "fn": "buildEscrowReceipt", "escrowSeed": by.seed(), "escrowDid": by.did,
         "escrowVerificationMethod": by.vm(), "agentDid": agent, "committedDigest": digest,
         "depositedAt": when, "credentialId": "urn:uuid:escrow-1", "created": when,
+        // This receipt carries the Ed25519 proof alone, so the checks below
+        // opt out of the post-quantum rule for it.
+        "postQuantum": false,
     }))
     .unwrap()
 }
@@ -791,11 +794,19 @@ fn an_escrow_receipt_is_a_witness_when_it_holds_up() {
         check_with(
             &execution,
             &intent,
-            json!({"seenAt": null, "escrowReceipt": receipt, "escrowPublicKey": key}),
+            json!({"seenAt": null, "escrowReceipt": receipt, "escrowPublicKey": key,
+                   "requirePostQuantum": false}),
         )
     };
     let good = escrow_receipt(&ESCROW, AGENT.did, &digest, "2026-12-23T11:59:00Z");
     assert_eq!(ask(good.clone(), json!(ESCROW.key())), Value::Null);
+    // By default a receipt with the Ed25519 proof alone is refused.
+    let by_default = check_with(
+        &execution,
+        &intent,
+        json!({"seenAt": null, "escrowReceipt": good, "escrowPublicKey": ESCROW.key()}),
+    );
+    assert_eq!(by_default, json!("escrow_receipt_invalid"));
     assert_eq!(
         ask(good.clone(), Value::Null),
         json!("escrow_receipt_invalid")
@@ -1097,6 +1108,7 @@ fn reasoned(intent: &Value, justified: &Value) -> (Value, Value) {
         "fn": "signReasonedAction", "seed": AGENT.seed(), "issuerDid": AGENT.did,
         "verificationMethod": AGENT.vm(), "intent": intent, "justification": same,
         "validFrom": NOW, "credentialId": "urn:uuid:r-1", "created": NOW,
+        "postQuantum": false,
     }))
     .unwrap();
     // Commit to the justification given, signed as the agent.
@@ -1111,6 +1123,8 @@ fn justify(credential: &Value, justification: &Value, artifacts: Value) -> Value
     call(&json!({
         "fn": "verifyJustification", "justification": justification, "credential": credential,
         "publicKey": AGENT.key(), "artifacts": artifacts,
+        // These records carry the Ed25519 proof alone: the verifier opts out.
+        "requirePostQuantum": false,
     }))
     .unwrap_or_else(|e| json!({"error": e}))
 }

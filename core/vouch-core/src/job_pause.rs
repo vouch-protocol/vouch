@@ -39,7 +39,7 @@ use crate::approval::{self, APPROVAL_TYPE, APPROVE, MAX_APPROVAL_SECONDS, STOP};
 use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::{CoreError, Result};
 use crate::job_approval::{
-    approval_words, card_issuer, owner_proofs, owner_signed, trusted_mldsa44, OwnerTrust,
+    approval_words, card_issuer, owner_proofs, owner_signed, trusted_mldsa, OwnerTrust,
 };
 use crate::robotics_verify::Keys;
 use crate::rule_request::object;
@@ -176,7 +176,7 @@ pub struct Word {
 /// Check the owner's pause or go-on word at `now`, at the store `store_id`:
 /// the card is the owner's own (its proofs verify) and counted there; the
 /// word is signed by the card's owner (both proofs when the card names the
-/// owner's ML-DSA-44 key), in time, at most 15 minutes long, and says exactly
+/// owner's ML-DSA key), in time, at most 15 minutes long, and says exactly
 /// one agent, this card, one pause id and pause or go on. What it says.
 pub fn verify_word(
     word: &Value,
@@ -201,8 +201,8 @@ pub fn verify_word(
     }
     let digest = crate::job::card_digest(card)?;
     let now = parse_protocol_time_ns(now_iso)?;
-    let mldsa44 = trusted_mldsa44(card, trust)?;
-    let alone = owner_proofs(word, &owner, mldsa44.as_deref(), "this word")?;
+    let mldsa = trusted_mldsa(card, trust)?;
+    let alone = owner_proofs(word, &owner, mldsa.as_deref(), "this word")?;
     let word = alone.as_ref().unwrap_or(word);
     let owners: crate::collections::HashSet<String> = [owner.clone()].into_iter().collect();
     let checked = approval::verify(
@@ -345,7 +345,7 @@ fn new_json(request: &Value) -> Result<Value> {
     Ok(json!({ "pause": new_pause_id()? }))
 }
 
-/// `{card, did, pause, decision, now, seconds?, seed?, mldsa44SecretKey?}`
+/// `{card, did, pause, decision, now, seconds?, seed?, mldsaSecretKey?}`
 /// to `{word}`: the owner's word to pause agent `did` under `card`
 /// (`decision: "pause"`) or let it go on (`"resume"`). With `seed` (the
 /// owner's Ed25519 seed, 64 hex digits) it comes back signed, and checked
@@ -362,7 +362,7 @@ fn build_json(request: &Value) -> Result<Value> {
             "now",
             "seconds",
             "seed",
-            "mldsa44SecretKey",
+            "mldsaSecretKey",
         ],
     )?;
     let card = m.get("card").unwrap_or(&Value::Null);
@@ -385,7 +385,7 @@ fn build_json(request: &Value) -> Result<Value> {
     let Some(seed) = m.get("seed").filter(|s| !s.is_null()) else {
         return Ok(json!({ "word": doc }));
     };
-    let signed = owner_signed(&doc, card, seed, m.get("mldsa44SecretKey"), now)?;
+    let signed = owner_signed(&doc, card, seed, m.get("mldsaSecretKey"), now)?;
     let store = crate::job::job_of(card)
         .map(crate::job::Card::read)
         .transpose()?
@@ -397,7 +397,7 @@ fn build_json(request: &Value) -> Result<Value> {
     Ok(json!({ "word": signed }))
 }
 
-/// `{word, card, storeId, now, ownerMldsa44PublicKey?, requirePostQuantum?}`
+/// `{word, card, storeId, now, ownerMldsaPublicKey?, requirePostQuantum?}`
 /// to `{ok: true, did, pause, decision, cardDigest}`, or an error that says
 /// what is wrong.
 fn verify_json(request: &Value) -> Result<Value> {
@@ -409,7 +409,7 @@ fn verify_json(request: &Value) -> Result<Value> {
             "card",
             "storeId",
             "now",
-            "ownerMldsa44PublicKey",
+            "ownerMldsaPublicKey",
             "requirePostQuantum",
         ],
     )?;

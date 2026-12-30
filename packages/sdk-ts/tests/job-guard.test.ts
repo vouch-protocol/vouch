@@ -16,6 +16,7 @@ import {
 } from '../src/index';
 import { attachSignature, prepareProof } from '../src/data-integrity';
 import { MemoryJobStore, issueJobCard, jobCallResource, jobOf, newJobIds, signJobStop } from '../src/job';
+import { withRealDefaults } from './pq-defaults-helper';
 
 const BODY = {
   title: 'Look up 2 customers',
@@ -32,7 +33,9 @@ const BODY = {
 type More = (owner: AgentIdentity) => Promise<Record<string, unknown>>;
 
 async function family(withStore = true, audit?: unknown, more?: More) {
-  const owner = await AgentIdentity.create(undefined, { persist: false });
+  // The owner holds an ML-DSA key, as a new identity does by default, so its
+  // card names that key and is signed with both keys.
+  const owner = await withRealDefaults(() => AgentIdentity.create(undefined, { persist: false }));
   const agent = await AgentIdentity.create(undefined, { persist: false });
   const store = new MemoryJobStore();
   const card = await issueJobCard(owner, agent.did, BODY, { storeId: store.storeId, target: 'acme-dev' });
@@ -133,14 +136,14 @@ async function ed25519Only(): Promise<Signer> {
   return new Signer({ privateKey: keys.privateKeyJwk, did: `did:key:${keys.publicKeyMultikey}` });
 }
 
-describe('an owner with an ML-DSA-44 key', () => {
+describe('an owner with an ML-DSA key', () => {
   const suites = (doc: unknown) => (doc as { proof: { cryptosuite: string }[] }).proof.map((p) => p.cryptosuite);
   const BOTH = ['eddsa-jcs-2022', 'mldsa44-jcs-2024'];
 
   it('signs the card, the yes and the stop twice, and the guard wants both', async () => {
     const { store, sign, tool, owner, card } = await family();
     expect(suites(card)).toEqual(BOTH);
-    expect(jobOf(card)?.mldsa44PublicKey).toBe(owner.signer.publicKeyMLDSA44Multikey());
+    expect(jobOf(card)?.mldsaPublicKey).toBe(owner.signer.publicKeyMLDSAMultikey());
 
     const args = { customer_id: 'C1' };
     expect(await code(tool('crm_lookup')({ ...args, credential: await sign('crm_lookup', args) }))).toBe('allowed');
@@ -162,7 +165,7 @@ describe('an owner with an ML-DSA-44 key', () => {
     expect(await code(tool('run_tests')({ credential: await sign('run_tests', {}) }))).toBe('job_stopped');
   });
 
-  it('is refused at the guard once the ML-DSA-44 proof is taken off the card', async () => {
+  it('is refused at the guard once the ML-DSA proof is taken off the card', async () => {
     const { store, sign, tool, agent } = await family();
     // The agent's own SDK refuses to sign under such a card, so the agent
     // takes the proof off the card inside a signed call and signs it again.
@@ -192,7 +195,7 @@ describe('an owner with an ML-DSA-44 key', () => {
       credential,
       trust: {
         roots: [owner.did],
-        keys: { [owner.did]: { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa44: owner.signer.publicKeyMLDSA44Multikey() } },
+        keys: { [owner.did]: { ed25519: await owner.signer.getPublicKeyMultikey(), mldsa: owner.signer.publicKeyMLDSAMultikey() } },
       },
     });
     const { store, sign, tool, owner, card } = await family(true, undefined, pinned);
@@ -226,12 +229,12 @@ describe('an owner with an ML-DSA-44 key', () => {
     await expect(signJobStop(bare, card)).rejects.toThrow(/holds none/);
   });
 
-  it('keeps one signature for an owner with no ML-DSA-44 key of its own', async () => {
+  it('keeps one signature for an owner with no ML-DSA key of its own', async () => {
     const owner = await ed25519Only();
-    owner.publicKeyMLDSA44(); // made on the spot, kept nowhere
+    expect(owner.hasMLDSAKey()).toBe(false);
     const card = await issueJobCard(owner, 'did:web:agent.example', BODY, { storeId: newJobIds().storeId, target: 't' });
     expect(Array.isArray(card.proof)).toBe(false);
-    expect(jobOf(card)?.mldsa44PublicKey).toBeUndefined();
+    expect(jobOf(card)?.mldsaPublicKey).toBeUndefined();
     const stop = await signJobStop(owner, card);
     expect(Array.isArray(stop.proof)).toBe(false);
   });

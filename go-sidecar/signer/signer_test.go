@@ -81,7 +81,7 @@ func TestSensitiveSign_RoundTrip(t *testing.T) {
 	}
 
 	// Verify the composite JWS
-	claims, err := signer.VerifyCompositeJWS(jwsData, s.Ed25519Public(), s.MLDSAPublic())
+	claims, err := signer.VerifyCompositeJWS(jwsData, s.Ed25519Public(), s.TokenMLDSA65Public())
 	if err != nil {
 		t.Fatalf("VerifyCompositeJWS() failed: %v", err)
 	}

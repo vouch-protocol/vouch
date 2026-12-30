@@ -63,12 +63,19 @@ func main() {
 	if _, err := rand.Read(seed); err != nil {
 		log.Fatal(err)
 	}
-	robotDID := "did:web:ar7.example.com"
-	robot, err := signer.New(signer.Config{DID: robotDID, Ed25519Seed: seed})
+	// The robot holds an Ed25519 key and an ML-DSA (post-quantum) key, so
+	// each credential it signs carries both proofs.
+	_, mldsa, err := signer.GenerateMLDSAKey(signer.AlgorithmMLDSA44)
 	if err != nil {
 		log.Fatal(err)
 	}
-	robotPub := robot.PublicKeyEd25519()
+	robotDID := "did:web:ar7.example.com"
+	robot, err := signer.New(signer.Config{DID: robotDID, Ed25519Seed: seed, MLDSAPrivateKey: mldsa})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// A verifier knows both of the robot's public keys and checks both proofs.
+	robotKeys := robotics.BothKeysFor(robotDID, robot.PublicKeyEd25519(), robot.PublicKeyMLDSA())
 
 	// 1. provenance on load: no verified provenance, no autonomy.
 	attestation, err := robotics.BuildProvenanceAttestation(robot, robotics.BuildProvenanceOptions{
@@ -82,7 +89,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ok, subject := robotics.VerifyProvenanceAttestation(attestation, robotics.KeyFor(robotDID, robotPub), vlaConfig, robotics.HostNow())
+	ok, subject := robotics.VerifyProvenanceAttestation(attestation, robotKeys, vlaConfig, robotics.HostNow())
 	vla, _ := subject["vla"].(map[string]any)
 	fmt.Printf("provenance verifies: %v  model=%v\n", ok, vla["modelName"])
 	if !ok {

@@ -143,6 +143,7 @@ final class JobVectorTests: XCTestCase {
                     [
                         "card": card, "request": without(request, ["approved", "used"]), "now": event["now"]!,
                         "seconds": event["seconds"]!, "seed": event["seed"]!,
+                        "mldsaSecretKey": event["mldsaSecretKey"]!,
                     ])["approval"]!
                 try store.approve(n, approval: approval.text, card: card.text, now: event["now"]!.string!)
             }
@@ -195,7 +196,10 @@ final class JobVectorTests: XCTestCase {
         func build(_ seed: String, _ asked: VJ) throws -> String {
             try jobRule(
                 "approval.build",
-                ["card": card, "request": asked, "now": .str(now), "seconds": .int(300), "seed": .str(seed)]
+                [
+                    "card": card, "request": asked, "now": .str(now), "seconds": .int(300), "seed": .str(seed),
+                    "mldsaSecretKey": owner["mldsaSecretKey"]!,
+                ]
             )["approval"]!.text
         }
         // Another key cannot even make one.
@@ -223,7 +227,10 @@ final class JobVectorTests: XCTestCase {
         let request = without(try VJ.parse(store.read())["requests"]!.array[0], ["approved", "used"])
         let approval = try jobRule(
             "approval.build",
-            ["card": card, "request": request, "now": owner["now"]!, "seconds": .int(60), "seed": owner["seed"]!]
+            [
+                "card": card, "request": request, "now": owner["now"]!, "seconds": .int(60), "seed": owner["seed"]!,
+                "mldsaSecretKey": owner["mldsaSecretKey"]!,
+            ]
         )["approval"]!
         try store.approve(1, approval: approval.text, card: card.text, now: owner["now"]!.string!)
         let late = try VJ.parse(store.take(ask["check"]!.text, arguments: ask["arguments"]!.text, now: "2026-12-28T12:07:00Z"))
@@ -468,7 +475,8 @@ final class JobVectorTests: XCTestCase {
     }
 
     func testAJobCardFromAKeyHeldElsewhereIsSigned() throws {
-        let held = try AgentIdentity.create()
+        // A key held elsewhere signs with Ed25519 alone, so this owner has no ML-DSA key.
+        let held = try AgentIdentity.create(postQuantumSuite: "")
         let seed = try held.seedData
         let owner = try AgentIdentity.fromBackend(
             did: held.did, publicKey: Multikey.encodeEd25519Public(held.publicKey),
@@ -478,7 +486,7 @@ final class JobVectorTests: XCTestCase {
         let card = try owner.jobCard(
             "Look up 20 customers", to: agent.did, tools: tools, target: "acme-dev",
             options: JobCardOptions(store: store, approve: { _, _ in true }))
-        XCTAssertTrue(try held.verify(card))
+        XCTAssertTrue(try held.verify(card, status: .lists([:]), requirePostQuantum: false).valid)
         // A backend that signs with another key signs no card.
         let other = try AgentIdentity.create().seedData
         let wrong = try AgentIdentity.fromBackend(

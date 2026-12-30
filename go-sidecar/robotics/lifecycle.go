@@ -24,6 +24,8 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -49,6 +51,10 @@ type BuildOwnershipTransferOptions struct {
 	PrevTransferID string
 	CredentialID   string
 	TransferredAt  time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 func credentialIDOr(id string) (string, error) {
@@ -78,7 +84,7 @@ func BuildOwnershipTransfer(s *signer.Signer, opts BuildOwnershipTransferOptions
 		"issuerDid": s.DID(), "robotDid": opts.RobotDID, "toOwner": opts.ToOwner,
 		"fromOwner": optStr(opts.FromOwner), "prevTransferId": optStr(opts.PrevTransferID),
 		"credentialId": id, "validFrom": iso(issued),
-	}))
+	}), opts.PostQuantum)
 }
 
 // VerifyOwnershipTransfer verifies a transfer: the proof bound to the issuer,
@@ -105,6 +111,10 @@ type BuildOwnershipHeadOptions struct {
 	HeadTransferID string
 	Challenge      string
 	AttestedAt     time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildOwnershipHead builds a RobotCustodyHead: the robot signs who owns it now
@@ -120,7 +130,7 @@ func BuildOwnershipHead(robotSigner *signer.Signer, opts BuildOwnershipHeadOptio
 		"robotDid": opts.RobotDID, "owner": opts.Owner,
 		"headTransferId": optStr(opts.HeadTransferID), "challenge": optStr(opts.Challenge),
 		"attestedAt": optTime(opts.AttestedAt),
-	}))
+	}), opts.PostQuantum)
 }
 
 // VerifyOwnershipChainOptions configures VerifyOwnershipChain. RobotDID and
@@ -138,6 +148,15 @@ type VerifyOwnershipChainOptions struct {
 	MaxAgeSeconds int
 	HistoryOnly   bool
 	Now           time.Time
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A credential
+	// from one of these DIDs must carry a good ML-DSA proof under that key,
+	// even with RequirePostQuantum false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: nil, the default, means true: a credential with the
+	// Ed25519 proof alone is refused, and so is a proof set whose issuer has
+	// no key in MLDSAKeys. signer.Bool(false) lets the Ed25519 proof decide
+	// when the issuer's ML-DSA key is not known.
+	RequirePostQuantum *bool
 }
 
 // OwnershipChainResult is what VerifyOwnershipChain found. CurrentOwner is set only
@@ -175,7 +194,7 @@ func VerifyOwnershipChain(transfers []map[string]any, publicKeys map[string]ed25
 	if opts.CustodyHead != nil {
 		params["custodyHead"] = opts.CustodyHead
 	}
-	res, err := rcallObject("verify_custody_chain", map[string]any{"now": nowArg(opts.Now), "params": params})
+	res, err := rcallObject("verify_custody_chain", withRule(map[string]any{"now": nowArg(opts.Now), "params": params}, optRule(opts.MLDSAKeys, opts.RequirePostQuantum)))
 	if err != nil || res["ok"] != true {
 		return false, OwnershipChainResult{}
 	}
@@ -195,6 +214,10 @@ type BuildKeyRotationOptions struct {
 	NewKeyMultibase string
 	Reason          string
 	RotatedAt       time.Time
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildKeyRotation builds a key-rotation credential in which the robot's current
@@ -208,7 +231,7 @@ func BuildKeyRotation(oldKeySigner *signer.Signer, opts BuildKeyRotationOptions)
 	return build(oldKeySigner, "build_key_rotation", withParams(map[string]any{
 		"robotDid": opts.RobotDID, "newKey": opts.NewKeyMultibase, "reason": optStr(opts.Reason),
 		"validFrom": iso(issued),
-	}))
+	}), opts.PostQuantum)
 }
 
 // trustedKeyFor picks the key keys trust for did without the did:key rules
@@ -243,9 +266,9 @@ func VerifyKeyRotation(cred map[string]any, oldKeys Keys, robotDID string, now t
 	if trusted == nil {
 		return false, nil
 	}
-	return verifiedSubject("verify_key_rotation", map[string]any{
+	return verifiedSubject("verify_key_rotation", withRule(map[string]any{
 		"credential": cred, "oldPublicKey": b64(trusted), "robotDid": optStr(robotDID), "now": nowArg(now),
-	}, cred)
+	}, oldKeys), cred)
 }
 
 // VerifyKeyHistory verifies an ordered list of key rotations forms one linear
@@ -253,11 +276,13 @@ func VerifyKeyRotation(cred map[string]any, oldKeys Keys, robotDID string, now t
 // it rotates from, decoded from the multibase itself; every rotation is for the
 // same robot (robotDID when not "", else the first rotation's robot) and dated
 // no earlier than the one before; a key that appears twice (a fork or a cycle)
-// is refused. Returns (ok, currentKey).
-func VerifyKeyHistory(rotations []map[string]any, originKeyMultibase string, robotDID string, now time.Time) (bool, string) {
-	res, err := rcallObject("verify_key_history", map[string]any{"now": nowArg(now), "params": map[string]any{
+// is refused. rule, when given, is the post-quantum rule of the rotations'
+// proofs: by default each needs both proofs, with the robot's ML-DSA key in
+// rule.MLDSAKeys. Returns (ok, currentKey).
+func VerifyKeyHistory(rotations []map[string]any, originKeyMultibase string, robotDID string, now time.Time, rule ...CheckRule) (bool, string) {
+	res, err := rcallObject("verify_key_history", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"rotations": anyMaps(rotations), "originKey": originKeyMultibase, "robotDid": optStr(robotDID),
-	}})
+	}}, ruleKeys(rule)...))
 	if err != nil || res["ok"] != true {
 		return false, ""
 	}
@@ -278,6 +303,10 @@ type BuildDecommissionOptions struct {
 	FinalDisposition string
 	DecommissionedAt time.Time
 	ValidSeconds     int
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildDecommission builds a signed decommission credential retiring RobotDID.
@@ -292,7 +321,7 @@ func BuildDecommission(s *signer.Signer, opts BuildDecommissionOptions) (map[str
 	if _, err := windowArgs(p, opts.DecommissionedAt, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(s, "build_decommission", withParams(p))
+	return build(s, "build_decommission", withParams(p), opts.PostQuantum)
 }
 
 // VerifyDecommissionOptions configures VerifyDecommission. A nil

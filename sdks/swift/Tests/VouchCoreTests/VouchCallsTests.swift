@@ -117,7 +117,9 @@ final class VouchCallsTests: XCTestCase {
                         connection, tool,
                         arguments: given(call["arguments"]) ? call["arguments"]!.text : "{}",
                         target: call["target"]?.string,
-                        parentCredential: given(call["parentCredential"]) ? call["parentCredential"]!.text : nil)
+                        parentCredential: given(call["parentCredential"]) ? call["parentCredential"]!.text : nil,
+                        // The shared agent holds the Ed25519 key alone.
+                        postQuantum: false)
                 } catch {
                     XCTAssertTrue(refused, "\(name): \(error)")
                     XCTAssertEqual(before, state.sent.count, name)

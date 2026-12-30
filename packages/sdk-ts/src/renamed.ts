@@ -24,6 +24,19 @@ export function refuseRenamed(options: unknown, renamed: Readonly<Record<string,
 /** `trustedRoots` became `trustedRoot`. */
 export const TRUSTED_ROOT_RENAMED: Readonly<Record<string, string>> = { trustedRoots: 'trustedRoot' };
 
+/**
+ * The ML-DSA names lost their level in 5.0: one slot holds an ML-DSA key of
+ * any level (44, 65 or 87).
+ */
+export const MLDSA_RENAMED: Readonly<Record<string, string>> = {
+  mldsa44Key: 'mldsaKey',
+  mldsa44PublicKey: 'mldsaPublicKey',
+  mldsa44SecretKey: 'mldsaSecretKey',
+  mldsa44KeyResolver: 'mldsaKeyResolver',
+  mldsa44VerificationMethod: 'mldsaVerificationMethod',
+  mldsa44Keys: 'mldsaKeys',
+};
+
 /** A passport's `iss` became `issuer`. */
 export const ISSUER_RENAMED: Readonly<Record<string, string>> = { iss: 'issuer' };
 

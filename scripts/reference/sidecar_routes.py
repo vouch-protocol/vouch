@@ -370,7 +370,7 @@ ROUTES: Dict[str, Dict[str, Any]] = {
         "method": "get",
         "summary": "The public keys",
         "description": "The Ed25519 public key as a Multikey and, when the sidecar has one, the ML-DSA-44 "
-        "public key under mldsa44.",
+        "public key under mldsa.",
         "responses": {
             "200": {
                 "description": "The public keys.",
@@ -381,7 +381,7 @@ ROUTES: Dict[str, Dict[str, Any]] = {
                             "properties": {
                                 "verificationMethod": {"type": "string"},
                                 "publicKeyMultibase": {"type": "string"},
-                                "mldsa44": {"type": "object"},
+                                "mldsa": {"type": "object"},
                             },
                         }
                     }

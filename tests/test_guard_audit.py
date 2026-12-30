@@ -434,6 +434,7 @@ def test_the_places_of_the_shared_vector(case):
         assert got[name] == case[name], name
 
 
+@pytest.mark.post_quantum_default  # the vector's ids come from the real defaults
 def test_a_policy_read_by_python_has_the_id_the_core_gives():
     from vouch.guard._engine import _policy_text
 

@@ -30,6 +30,9 @@ import (
 	"errors"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/pqdefault"
 	"github.com/vouch-protocol/vouch/go-sidecar/signer"
 )
 
@@ -83,6 +86,11 @@ type BuildRobotIdentityCredentialOptions struct {
 	// verifier tell the robot's hardware attestation comes from that exact
 	// hardware; without it the chain verifies but is never hardware-rooted.
 	HardwareRootKeyMultibase string
+	// PostQuantum says whether the credential carries the manufacturer's
+	// post-quantum proof too. nil, the default, means yes: the Ed25519 proof
+	// plus the ML-DSA proof, so the issuer's signer needs its ML-DSA key.
+	// signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildRobotIdentityCredential issues an authority robot identity: a recognized
@@ -115,6 +123,9 @@ func BuildRobotIdentityCredential(issuerSigner *signer.Signer, opts BuildRobotId
 	if opts.CredentialStatus != nil {
 		request["credentialStatus"] = opts.CredentialStatus
 	}
+	if opts.PostQuantum != nil {
+		request["postQuantum"] = *opts.PostQuantum
+	}
 	return signer.BuildTrustCredential(issuerSigner, request, opts.ValidSeconds,
 		365*24*3600, opts.ValidFrom, opts.Created, opts.CredentialID)
 }
@@ -141,6 +152,17 @@ type VerifyRobotIdentityChainOptions struct {
 	// optional. Use it for an issuer whose DID is not a did:key. Python
 	// (pinned_keys), TypeScript (pinnedKeys) and Go use this name.
 	PinnedKeys map[string]ed25519.PublicKey
+	// MLDSAKeys pins the ML-DSA public keys (of any level) of the root, the
+	// manufacturer and the robot, by DID. A did:key names only the Ed25519
+	// key, so each post-quantum proof is checked with the key pinned here. A
+	// pinned key always requires its proof, even with RequirePostQuantum
+	// false.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum says whether the root's and the manufacturer's
+	// credentials, and the robot's own hardware credential, must carry a
+	// post-quantum proof too. nil, the default, means true. Set it to
+	// signer.Bool(false) to accept Ed25519-only ones.
+	RequirePostQuantum *bool
 }
 
 // VerifyRobotIdentityChain verifies a robot's identity against a single pinned
@@ -193,6 +215,8 @@ func VerifyRobotIdentityChain(
 		"robotPublicKey":     base64.StdEncoding.EncodeToString(opts.RobotPublicKey),
 		"trustedRoot":        opts.TrustedRoot,
 		"clockSkewSeconds":   skew,
+		"requirePostQuantum": pqdefault.Resolve(opts.RequirePostQuantum),
+		"mldsaKeys":          signer.MLDSAKeysText(opts.MLDSAKeys),
 	}
 	if opts.RootCredential != nil {
 		request["root"] = opts.RootCredential

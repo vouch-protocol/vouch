@@ -114,10 +114,10 @@ export class Credential {
    * {@link verify}.
    *
    * Which signatures: the key here is an Ed25519 key, and the Ed25519
-   * signature is always checked. This call takes no ML-DSA-44 or SLH-DSA key.
-   * Any ML-DSA-44 or SLH-DSA signature the credential carries must check out
+   * signature is always checked. This call takes no ML-DSA or SLH-DSA key.
+   * Any ML-DSA or SLH-DSA signature the credential carries must check out
    * too, with the key the issuer's DID document publishes. To give those keys
-   * yourself, use {@link verify} with `mldsa44PublicKey` and
+   * yourself, use {@link verify} with `mldsaPublicKey` and
    * `slhdsa128PublicKey`.
    */
   async verify(

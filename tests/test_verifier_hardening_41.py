@@ -95,6 +95,7 @@ def test_a_host_that_checked_the_grant_chain_apart_can_say_so():
             "now": _now(),
             "trustedRoot": [root.did],
             "grantChainCheckedApart": True,
+            "requirePostQuantum": False,  # signed with Ed25519 alone
         },
     )
     assert answer["valid"] is True
@@ -112,7 +113,7 @@ def pq_pair():
     rootk = vouch.generate_identity(post_quantum=True)
     agentk = vouch.generate_identity(post_quantum=True)
     root, agent = vouch.Signer.from_keypair(rootk), vouch.Signer.from_keypair(agentk)
-    keys = {rootk.did: rootk.mldsa44_keypair()[0], agentk.did: agentk.mldsa44_keypair()[0]}
+    keys = {rootk.did: rootk.mldsa_keypair()[0], agentk.did: agentk.mldsa_keypair()[0]}
     return root, agent, keys
 
 
@@ -124,7 +125,7 @@ def test_require_suites_refuses_a_classical_grant(pq_pair):
         leaf,
         trusted_root=[root.did],
         require_suites=["mldsa44-jcs-2024"],
-        mldsa44_key_resolver=keys.get,
+        mldsa_key_resolver=keys.get,
         replay_store=False,
     )
     assert outcome.valid is False
@@ -139,7 +140,7 @@ def test_require_suites_accepts_a_post_quantum_grant(pq_pair):
         leaf,
         trusted_root=[root.did],
         require_suites=["mldsa44-jcs-2024"],
-        mldsa44_key_resolver=keys.get,
+        mldsa_key_resolver=keys.get,
         replay_store=False,
     )
     assert outcome.valid is True, outcome.reason
@@ -151,12 +152,12 @@ def test_require_suites_accepts_a_post_quantum_grant(pq_pair):
 def test_a_resolver_key_requires_the_proof_on_the_issuers_credential():
     k = vouch.generate_identity(post_quantum=True)
     signer = vouch.Signer.from_keypair(k)
-    ml = k.mldsa44_keypair()[0]
+    ml = k.mldsa_keypair()[0]
     classical = signer.sign(INTENT)
     outcome = vouch.verify(
         classical,
         trusted_root=[signer.did],
-        mldsa44_key_resolver=lambda did: ml if did == signer.did else None,
+        mldsa_key_resolver=lambda did: ml if did == signer.did else None,
         replay_store=False,
     )
     assert outcome.valid is False
@@ -167,14 +168,14 @@ def test_a_resolver_key_requires_the_proof_on_the_issuers_credential():
     outcome = vouch.verify(
         stripped,
         trusted_root=[signer.did],
-        mldsa44_key_resolver=lambda did: ml if did == signer.did else None,
+        mldsa_key_resolver=lambda did: ml if did == signer.did else None,
         replay_store=False,
     )
     assert outcome.valid is False
     assert vouch.verify(
         proof_set,
         trusted_root=[signer.did],
-        mldsa44_key_resolver=lambda did: ml if did == signer.did else None,
+        mldsa_key_resolver=lambda did: ml if did == signer.did else None,
         replay_store=False,
     ).valid
 
@@ -184,7 +185,7 @@ def test_a_resolver_key_requires_the_proof_on_every_grant_that_did_issues(pq_pai
     classical_grant = root.sign(dict(INTENT, delegatee=agent.did), valid_seconds=3600)
     leaf = agent.sign_post_quantum(INTENT, parent_credential=classical_grant)
     outcome = vouch.verify(
-        leaf, trusted_root=[root.did], mldsa44_key_resolver=keys.get, replay_store=False
+        leaf, trusted_root=[root.did], mldsa_key_resolver=keys.get, replay_store=False
     )
     assert outcome.valid is False
     assert outcome.reason == "delegation_signature_invalid"
@@ -200,7 +201,7 @@ def test_a_guard_refuses_a_classical_grant_from_a_pinned_root():
     agentk = vouch.generate_identity()
     root, agent = vouch.Signer.from_keypair(rootk), vouch.Signer.from_keypair(agentk)
     intent = {"action": "read", "target": TARGET, "resource": "reports/q3"}
-    pin = {"ed25519": root.get_public_key_multikey(), "mldsa44": root.public_key_mldsa44_multikey()}
+    pin = {"ed25519": root.get_public_key_multikey(), "mldsa": root.public_key_mldsa_multikey()}
     g = guard({"keys": {rootk.did: pin}, "roots": [rootk.did], "issuers": [agentk.did]})
 
     def chained(grant):
@@ -244,7 +245,7 @@ def test_a_classical_status_list_does_not_decide_for_a_post_quantum_verifier():
         return vouch.verify(
             cred,
             trusted_root=[k.did],
-            mldsa44_public_key=k.mldsa44_keypair()[0],
+            mldsa_public_key=k.mldsa_keypair()[0],
             status_fetch=lambda url: listed,
             replay_store=False,
             **settings,
@@ -287,7 +288,7 @@ def test_a_proof_set_list_needs_the_issuers_ml_key_to_be_read():
     )
     assert outcome.valid is False
     assert outcome.reason == "status_unavailable"
-    ml_public = next(part for part in k.mldsa44_keypair() if len(part) == 1312)
+    ml_public = next(part for part in k.mldsa_keypair() if len(part) == 1312)
     # With the key known, the credential's own post-quantum proof is required too.
     hybrid = s.sign_post_quantum(
         INTENT,
@@ -299,7 +300,7 @@ def test_a_proof_set_list_needs_the_issuers_ml_key_to_be_read():
         hybrid,
         trusted_root=[k.did],
         status_fetch=lambda url: listed,
-        mldsa44_key_resolver=lambda did: ml_public if did == k.did else None,
+        mldsa_key_resolver=lambda did: ml_public if did == k.did else None,
         replay_store=False,
     )
     assert outcome.valid is True, outcome.reason
@@ -340,7 +341,7 @@ def test_a_rounded_number_does_not_verify():
         "checkStatus",
         "chainRequiredOutsideRoots",
         "grantChainCheckedApart",
-        "mldsa44PublicKey",
+        "mldsaPublicKey",
         "slhdsa128PublicKey",
         "maxDepth",
     ],
@@ -351,12 +352,17 @@ def test_a_tightening_setting_written_as_null_is_an_error(member):
         "credential": signer.sign(INTENT),
         "now": _now(),
         "trustedRoot": [signer.did],
+        "requirePostQuantum": False,  # signed with Ed25519 alone
         member: None,
     }
     with pytest.raises(Exception) as info:
         _corecall.call("verify_decision", request)
     assert "must not be null" in str(info.value)
     del request[member]
+    if member == "requirePostQuantum":
+        # Left out, it is on: the credential has the Ed25519 proof alone.
+        assert _corecall.call("verify_decision", request)["valid"] is False
+        request[member] = False
     assert _corecall.call("verify_decision", request)["valid"] is True
 
 
@@ -375,7 +381,12 @@ def test_a_jwk_x_takes_only_its_own_padding(padding, usable):
     assert (_coerce_ed25519_public_key(jwk) is not None) is usable
     answer = _corecall.call(
         "verify_decision",
-        {"credential": signer.sign(INTENT), "now": _now(), "publicKey": jwk},
+        {
+            "credential": signer.sign(INTENT),
+            "now": _now(),
+            "publicKey": jwk,
+            "requirePostQuantum": False,
+        },
     )
     assert answer["valid"] is usable
 
@@ -398,7 +409,12 @@ def test_a_jwk_x_in_the_standard_base64_alphabet_is_refused():
         did_key_from_public_jwk(json.dumps(jwk))
     answer = _corecall.call(
         "verify_decision",
-        {"credential": signer.sign(INTENT), "now": _now(), "publicKey": jwk},
+        {
+            "credential": signer.sign(INTENT),
+            "now": _now(),
+            "publicKey": jwk,
+            "requirePostQuantum": False,
+        },
     )
     assert answer["valid"] is False
 

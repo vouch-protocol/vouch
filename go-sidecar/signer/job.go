@@ -253,7 +253,7 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 }
 
 // issueJobCard signs the card the core makes of body, as a root grant. When
-// this identity holds an ML-DSA-44 key, the card names it and carries two
+// this identity holds an ML-DSA key, the card names it and carries two
 // proofs, Ed25519 and ML-DSA-44.
 func (a *AgentIdentity) issueJobCard(agentDID string, body map[string]any, storeID, target string) (map[string]any, error) {
 	cardID, _, err := newJobIDs()
@@ -265,13 +265,13 @@ func (a *AgentIdentity) issueJobCard(agentDID string, body map[string]any, store
 		"ownerDid": a.DID(), "agentDid": agentDID, "target": target,
 	}
 	// Only a key this identity keeps: a later yes or stop signs with it too.
-	postQuantum := a.held["mldsa44SecretKey"] != nil
+	postQuantum := a.held["mldsaSecretKey"] != nil
 	if postQuantum {
-		key, err := a.signer.PublicKeyMLDSA44Multikey()
+		key, err := a.signer.PublicKeyMLDSAMultikey()
 		if err != nil {
 			return nil, err
 		}
-		request["mldsa44PublicKey"] = key
+		request["mldsaPublicKey"] = key
 	}
 	issued, err := jobRule("job.issue", request)
 	if err != nil {
@@ -313,7 +313,7 @@ func (a *AgentIdentity) ownerSeed() (json.RawMessage, error) {
 }
 
 // ownerKeys adds the keys the core signs a yes or a stop with: the seed, and
-// the ML-DSA-44 secret key when this identity holds one (the core uses it only
+// the ML-DSA secret key when this identity holds one (the core uses it only
 // for a card that names that key). Call the returned function to clear them.
 func (a *AgentIdentity) ownerKeys(ask map[string]any) (func(), error) {
 	seed, err := a.ownerSeed()
@@ -322,12 +322,12 @@ func (a *AgentIdentity) ownerKeys(ask map[string]any) (func(), error) {
 	}
 	ask["seed"] = seed
 	var secret json.RawMessage
-	if held, _ := a.held["mldsa44SecretKey"].([]byte); held != nil {
+	if held, _ := a.held["mldsaSecretKey"].([]byte); held != nil {
 		secret = make([]byte, 0, 2+base64.StdEncoding.EncodedLen(len(held)))
 		secret = append(secret, '"')
 		secret = base64.StdEncoding.AppendEncode(secret, held)
 		secret = append(secret, '"')
-		ask["mldsa44SecretKey"] = secret
+		ask["mldsaSecretKey"] = secret
 	}
 	return func() { clear(seed); clear(secret) }, nil
 }
@@ -337,7 +337,7 @@ func (a *AgentIdentity) ownerKeys(ask map[string]any) (func(), error) {
 // the counter's Approve. It is a VouchApproval for that one call, for the
 // agent that asked. A yes to a request a device filed on its own lasts until
 // the card ends; any other lasts seconds (0: 300, at most 900). For a card
-// that names the owner's ML-DSA-44 key, the yes carries both proofs.
+// that names the owner's ML-DSA key, the yes carries both proofs.
 func (a *AgentIdentity) SignJobApproval(card, request map[string]any, seconds int) (map[string]any, error) {
 	ask := map[string]any{"card": card, "request": request, "now": jobTime(timeNow())}
 	done, err := a.ownerKeys(ask)
@@ -359,7 +359,7 @@ func (a *AgentIdentity) SignJobApproval(card, request map[string]any, seconds in
 // SignJobStop signs the owner's stop of a card, as this identity: a file
 // every device that counts the card on its own honours (a counter's Stop
 // with the stop and the card), for the card's whole window. For a card that
-// names the owner's ML-DSA-44 key, the stop carries both proofs.
+// names the owner's ML-DSA key, the stop carries both proofs.
 func (a *AgentIdentity) SignJobStop(card map[string]any) (map[string]any, error) {
 	ask := map[string]any{"card": card}
 	done, err := a.ownerKeys(ask)

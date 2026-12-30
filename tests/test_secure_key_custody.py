@@ -91,9 +91,11 @@ def test_backend_signer_signs_vc_but_blocks_hybrid(keypair):
     cred = signer.sign(intent={"action": "a", "target": "b", "resource": "c"})
     assert cred["proof"]["cryptosuite"] == "eddsa-jcs-2022"
     # Hybrid post-quantum signing needs the raw key, which a backend signer
-    # does not hold, so it is blocked.
-    with pytest.raises(NotImplementedError):
+    # does not hold, so it is refused, saying to sign with post_quantum=False.
+    with pytest.raises(ValueError, match="held elsewhere.*post_quantum=False"):
         signer.sign_post_quantum(action="a", target="b", resource="c")
+    with pytest.raises(ValueError, match="held elsewhere.*post_quantum=False"):
+        signer.sign(intent={"action": "a", "target": "b", "resource": "c"}, post_quantum=True)
 
 
 # ---------------------------------------------------------------------------

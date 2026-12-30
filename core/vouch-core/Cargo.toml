@@ -23,6 +23,10 @@ crate-type = ["lib"]
 # See docs/microcontrollers.md.
 default = ["std"]
 alloc = []
+# Accept and make mldsa87-jcs-2024 (ML-DSA-87) proofs. Off by default: the W3C
+# Quantum-Resistant Cryptosuites draft does not define that suite yet, so a
+# release build refuses it. Tests turn it on to check the ML-DSA-87 code.
+mldsa87-draft = []
 std = [
     "alloc",
     "serde/std",
@@ -87,7 +91,7 @@ ed25519-dalek = { version = "2", default-features = false, features = ["alloc", 
 # X25519, for a concern sealed to several people (src/dissent.rs). Already built
 # for ed25519-dalek. Listed here to use it directly.
 curve25519-dalek = { version = "4", default-features = false, features = ["alloc", "zeroize"], optional = true }
-fips204 = { version = "0.4", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
+fips204 = { version = "0.5.2", default-features = false, features = ["ml-dsa-44", "ml-dsa-65", "ml-dsa-87"] }
 # SLH-DSA-SHA2-128s (FIPS 205), the stateless hash-based signature behind the
 # `slhdsa128-jcs-2024` cryptosuite (src/slh.rs). Pinned to one exact release:
 # 0.0.3 is the RustCrypto release line that builds on the `signature` 2 and

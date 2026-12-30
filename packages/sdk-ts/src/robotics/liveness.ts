@@ -25,6 +25,7 @@ import { RoboticsError } from './identity';
 import { coreMessage, toJsonText } from '../core';
 
 import { isoSeconds, keyArgs, nowArg, rbool, rcall, rverify, signedBuild, wrapAs } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import type { Keys } from './verify';
 
 export const ROBOT_HEARTBEAT_TYPE = 'RobotHeartbeatCredential';
@@ -223,7 +224,7 @@ export function validateMotionDigest(digest: Record<string, unknown>): void {
   if (!r.ok) throw new RoboticsError(r.reason ?? 'motionDigest is malformed');
 }
 
-export interface BuildHeartbeatOptions {
+export interface BuildHeartbeatOptions extends PostQuantumSigning {
   sessionId: string;
   intervalIndex: number;
   motionDigest: Record<string, unknown>;
@@ -261,7 +262,8 @@ export async function buildRobotHeartbeat(
         validFrom: isoSeconds(opts.issuedAt ?? new Date()),
       },
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -273,11 +275,12 @@ export async function buildRobotHeartbeat(
 export function verifyRobotHeartbeat(
   credential: Record<string, unknown>,
   robotKeys: Keys,
-  opts: { now?: Date | string } = {}
+  opts: { now?: Date | string } & PostQuantumCheck = {}
 ): { ok: boolean; subject?: Record<string, unknown> } {
   const k = keyArgs(credential, robotKeys);
   if (!k) return { ok: false };
   const subject = rverify('verify_robot_heartbeat', {
+    ...pqRule(opts),
     credential,
     robotPublicKey: k.publicKey,
     issuerDid: k.issuerDid,

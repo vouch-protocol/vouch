@@ -13,9 +13,65 @@ use vouch_core::decision::{self, DecisionInput, KeyEntry, TrustedRoot};
 use vouch_core::delegation::{self, ChainOptions};
 use vouch_core::hybrid::{self, PqSigner, Suite};
 use vouch_core::keys::Ed25519KeyPair;
-use vouch_core::pq::MlDsa44KeyPair;
+use vouch_core::pq::MlDsaKeyPair;
 use vouch_core::slh::SlhDsa128KeyPair;
 use vouch_core::{attenuation, fleet, grant_chain, multikey, status_list};
+
+// The checks in this file are about the classical (Ed25519) rules, so they
+// opt out of the post-quantum default (require_pq true since 5.0). The
+// default itself is checked in pq_default.rs and the unit tests.
+#[allow(dead_code)]
+fn classic_opts<'a>() -> vouch_core::delegation::ChainOptions<'a> {
+    vouch_core::delegation::ChainOptions {
+        require_pq: false,
+        ..Default::default()
+    }
+}
+
+#[allow(dead_code)]
+fn classic_verify(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    vouch_core::credentials::verify_explained(c, k, now, skew, &classic_opts()).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_verify_with_roots(
+    c: &serde_json::Value,
+    k: &[u8],
+    now: &str,
+    skew: i64,
+    roots: &[String],
+) -> vouch_core::error::Result<vouch_core::credentials::VerifyResult> {
+    let opts = vouch_core::delegation::ChainOptions {
+        trusted_root: Some(roots),
+        ..classic_opts()
+    };
+    vouch_core::credentials::verify_explained(c, k, now, skew, &opts).map(|r| r.0)
+}
+
+#[allow(dead_code)]
+fn classic_chain(
+    credential: &serde_json::Value,
+    now: &str,
+    skew: i64,
+    root_keys: &std::collections::BTreeMap<String, Vec<u8>>,
+    root_dids: Option<&[String]>,
+) -> Option<String> {
+    vouch_core::delegation::verify_delegation_chain_with(
+        credential,
+        now,
+        skew,
+        &vouch_core::delegation::ChainOptions {
+            trusted_root: root_dids,
+            grant_keys: Some(root_keys),
+            ..classic_opts()
+        },
+    )
+}
 
 const NOW: &str = "2026-04-26T10:01:00Z";
 const CREATED: &str = "2026-04-26T10:00:00Z";
@@ -100,8 +156,12 @@ fn link(issuer: &str, subject: &str, grant: &Value) -> Value {
            "parentProofValue": binding(grant), "parentCredential": grant})
 }
 
+/// A decision on an Ed25519-only credential. These tests are about other
+/// rules, so they opt out of the post-quantum default (tests/pq_default.rs
+/// covers that default).
 fn decide_with(cred: &Value, roots: Option<Vec<String>>) -> decision::Decision {
     let mut input = DecisionInput::new(cred.clone(), NOW);
+    input.require_post_quantum = false;
     input.trusted_root = roots.map(|dids| TrustedRoot {
         dids,
         keys: BTreeMap::new(),
@@ -120,7 +180,7 @@ fn every_required_credential_field_is_enforced() {
     let body = build(&agent.did, leaf_intent(), None, None);
     let good = sign(&body, &agent);
     assert!(decide_with(&good, None).valid);
-    let explained = credentials::verify(&good, &public(&agent), NOW, 30).unwrap();
+    let explained = classic_verify(&good, &public(&agent), NOW, 30).unwrap();
     assert!(explained.is_valid());
 
     let mut cases: Vec<(&str, Value)> = Vec::new();
@@ -148,7 +208,7 @@ fn every_required_credential_field_is_enforced() {
     for (what, unsigned) in cases {
         let signed = sign(&unsigned, &agent);
         assert!(!decide_with(&signed, None).valid, "decide accepted: {what}");
-        let direct = credentials::verify(&signed, &public(&agent), NOW, 30);
+        let direct = classic_verify(&signed, &public(&agent), NOW, 30);
         assert!(
             direct.map_or(true, |r| !r.is_valid()),
             "verify accepted: {what}"
@@ -182,7 +242,7 @@ fn every_required_credential_field_is_enforced() {
         refused.reason.as_deref(),
         Some("a proof has no created time")
     );
-    let direct = credentials::verify(&no_created, &public(&agent), NOW, 30).unwrap();
+    let direct = classic_verify(&no_created, &public(&agent), NOW, 30).unwrap();
     assert!(!direct.is_valid());
 }
 
@@ -200,7 +260,7 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
     let grant = sign(&body, &root);
     let as_grant = ChainOptions {
         credential_role: credentials::SubjectRole::Grant,
-        ..Default::default()
+        ..classic_opts()
     };
     assert!(
         credentials::verify_with_keys(&grant, &public(&root), None, NOW, 30, &as_grant)
@@ -208,7 +268,7 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
             .0
             .is_valid()
     );
-    let leaf = credentials::verify(&grant, &public(&root), NOW, 30).unwrap_err();
+    let leaf = classic_verify(&grant, &public(&root), NOW, 30).unwrap_err();
     assert!(
         leaf.to_string().contains("intent.target is missing"),
         "{leaf}"
@@ -216,11 +276,14 @@ fn a_grant_may_leave_its_target_out_only_in_a_grant_role() {
     // A host that checks a grant on its own says so.
     let mut as_grant_input = DecisionInput::new(grant.clone(), NOW);
     as_grant_input.credential_role = credentials::SubjectRole::Grant;
+    as_grant_input.require_post_quantum = false;
     let checked = decision::decide(&as_grant_input).unwrap();
     assert!(checked.valid, "{:?}", checked.reason);
-    let json_grant =
-        decision::decide_json(&json!({"credential": grant, "now": NOW, "credentialRole": "grant"}))
-            .unwrap();
+    let json_grant = decision::decide_json(&json!({
+        "credential": grant, "now": NOW, "credentialRole": "grant",
+        "requirePostQuantum": false,
+    }))
+    .unwrap();
     assert_eq!(json_grant["valid"], json!(true), "{json_grant}");
     assert!(decision::decide_json(
         &json!({"credential": grant, "now": NOW, "credentialRole": "root"}),
@@ -280,7 +343,7 @@ fn action_and_target_are_non_empty_strings_or_lists_and_a_delegatee_is_a_did() {
         let decided = decide_with(&cred, None);
         assert!(!decided.valid, "{field} = {value}");
         assert!(
-            credentials::verify(&cred, &public(&agent), NOW, 30).is_err(),
+            classic_verify(&cred, &public(&agent), NOW, 30).is_err(),
             "{field} = {value}"
         );
     }
@@ -431,12 +494,14 @@ fn a_budget_refusal_names_the_limit_reached() {
     );
     let answer = decision::decide_json(&json!({
         "credential": cred, "now": NOW, "trustedRoot": [root.did], "maxDepth": 0,
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
     assert_eq!(answer["limit"], json!("depth"));
     let fine = decision::decide_json(&json!({
         "credential": cred, "now": NOW, "trustedRoot": [root.did],
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(fine["valid"], json!(true), "{fine}");
@@ -446,6 +511,7 @@ fn a_budget_refusal_names_the_limit_reached() {
         json!("a".repeat(attenuation::MAX_CHAIN_BYTES));
     let answer = decision::decide_json(&json!({
         "credential": big, "now": NOW, "trustedRoot": [root.did],
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["reason"], json!(decision::REASON_BUDGET));
@@ -454,7 +520,7 @@ fn a_budget_refusal_names_the_limit_reached() {
     let opts = ChainOptions {
         trusted_root: Some(&roots),
         max_depth: Some(0),
-        ..Default::default()
+        ..classic_opts()
     };
     let reason = delegation::verify_delegation_chain_with(&cred, NOW, 30, &opts);
     assert_eq!(
@@ -481,6 +547,7 @@ fn an_empty_trusted_root_list_trusts_no_issuer() {
     // The JSON request reads [] the same way.
     let answer = decision::decide_json(&json!({
         "credential": cred, "now": NOW, "trustedRoot": [],
+        "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["valid"], json!(false), "{answer}");
@@ -516,7 +583,7 @@ fn a_link_without_parent_proof_value_is_malformed() {
     let roots = vec![root.clone()];
     let opts = ChainOptions {
         trusted_root: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&cred, NOW, 30, &opts),
@@ -528,7 +595,7 @@ fn a_link_without_parent_proof_value_is_malformed() {
     let roots = vec![root];
     let opts = ChainOptions {
         trusted_root: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&unbound, NOW, 30, &opts),
@@ -579,7 +646,7 @@ fn a_chain_that_revisits_a_principal_is_refused() {
     let roots = vec![root.clone()];
     let opts = ChainOptions {
         trusted_root: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&leaf, NOW, 30, &opts),
@@ -613,6 +680,8 @@ fn a_chain_that_revisits_a_principal_is_refused() {
             check_status: false,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     );
     assert!(!result.ok);
@@ -821,20 +890,14 @@ fn required_suites_hold_for_the_credential_itself() {
     let wanted = [Suite::Eddsa, Suite::Slhdsa128];
     let opts = ChainOptions {
         require_suites: &wanted,
-        ..Default::default()
+        ..classic_opts()
     };
     let (r, _) =
         credentials::verify_with_keys(&cred, &public(&agent), None, NOW, 30, &opts).unwrap();
     assert!(!r.is_valid());
-    let (r, _) = credentials::verify_with_keys(
-        &cred,
-        &public(&agent),
-        None,
-        NOW,
-        30,
-        &ChainOptions::default(),
-    )
-    .unwrap();
+    let (r, _) =
+        credentials::verify_with_keys(&cred, &public(&agent), None, NOW, 30, &classic_opts())
+            .unwrap();
     assert!(r.is_valid());
 }
 
@@ -870,7 +933,7 @@ fn unsigned_list(issuer: &str, revoked: bool) -> Value {
 
 struct PqIssuer {
     ed: Party,
-    ml: MlDsa44KeyPair,
+    ml: MlDsaKeyPair,
     slh: SlhDsa128KeyPair,
 }
 
@@ -881,7 +944,7 @@ impl PqIssuer {
                 seed: [n; 32],
                 did: did.into(),
             },
-            ml: MlDsa44KeyPair::generate().unwrap(),
+            ml: MlDsaKeyPair::generate(vouch_core::pq::MlDsaLevel::L44).unwrap(),
             slh: SlhDsa128KeyPair::generate().unwrap(),
         }
     }
@@ -916,7 +979,7 @@ impl PqIssuer {
     fn document(&self) -> Value {
         let did = &self.ed.did;
         let ed = multikey::encode_ed25519_public(&public(&self.ed)).unwrap();
-        let ml = multikey::encode_mldsa44_public(&self.ml.public_key()).unwrap();
+        let ml = multikey::encode_mldsa_public(&self.ml.public_key()).unwrap();
         json!({
             "id": did,
             "verificationMethod": [
@@ -987,7 +1050,7 @@ fn status_lists_meet_the_exact_suites_required() {
     // Through a decision: requireSuites with SLH-DSA refuses the ML-DSA list.
     let mut input = DecisionInput::new(cred.clone(), NOW);
     input.public_key = Some(KeyEntry::Ed25519(public(&issuer.ed)));
-    input.mldsa44_public_key = Some(Some(issuer.ml.public_key().to_vec()));
+    input.mldsa_public_key = Some(Some(issuer.ml.public_key().to_vec()));
     input.slhdsa128_public_key = Some(Some(issuer.slh.public_key().to_vec()));
     input.require_suites = vec![Suite::Eddsa, Suite::Slhdsa128];
     input.status_lists.insert(STATUS_URL.into(), ml_only);
@@ -1032,6 +1095,10 @@ fn a_grant_issuer_that_publishes_a_post_quantum_key_needs_it_on_its_lists() {
         };
         let decide_list = |list: Value| {
             let mut input = DecisionInput::new(leaf.clone(), NOW);
+            // The leaf is Ed25519 only, so the verifier opts out. The root's
+            // published ML-DSA key still requires its proof on the grant and
+            // on the grant's list.
+            input.require_post_quantum = false;
             input.documents.insert(root.ed.did.clone(), root.document());
             input.trusted_root = Some(TrustedRoot {
                 dids: vec![root.ed.did.clone()],
@@ -1115,6 +1182,7 @@ fn every_core_entry_point_refuses_a_member_named_twice() {
 
 fn decide_as(cred: &Value, roots: Vec<String>, grant: bool) -> decision::Decision {
     let mut input = DecisionInput::new(cred.clone(), NOW);
+    input.require_post_quantum = false;
     input.trusted_root = Some(TrustedRoot {
         dids: roots,
         keys: BTreeMap::new(),
@@ -1165,8 +1233,7 @@ fn a_grant_to_its_own_issuer_is_refused_everywhere() {
         d.reason.as_deref(),
         Some(grant_chain::REASON_DELEGATION_CYCLE)
     );
-    let direct =
-        credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &ChainOptions::default());
+    let direct = credentials::verify_with_keys(&grant, &public(&a), None, NOW, 30, &classic_opts());
     assert!(direct.map_or(true, |(r, _)| !r.is_valid()));
     // A did:web issuer whose delegatee differs from it only in the case of
     // its host is the same principal.
@@ -1198,7 +1265,7 @@ fn a_grant_that_hands_authority_back_up_its_own_chain_is_refused() {
     let roots = vec![root.did.clone()];
     let opts = ChainOptions {
         trusted_root: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&back, NOW, 30, &opts),
@@ -1373,6 +1440,7 @@ fn one_key_two_names() -> (Value, Vec<Value>, Value, Party) {
 fn two_names_for_one_key_in_a_chain_are_a_loop() {
     let (leaf, grants, presented, root) = one_key_two_names();
     let mut input = DecisionInput::new(leaf.clone(), NOW);
+    input.require_post_quantum = false;
     input.trusted_root = Some(TrustedRoot {
         dids: vec![root.did.clone()],
         keys: [(root.did.clone(), KeyEntry::Ed25519(public(&root)))]
@@ -1401,6 +1469,8 @@ fn two_names_for_one_key_in_a_chain_are_a_loop() {
             check_status: false,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     );
     assert_eq!(
@@ -1437,6 +1507,8 @@ fn a_fleet_chain_keeps_the_verifier_budget() {
                 check_status: false,
                 status_lists: None,
                 max_depth,
+                mldsa_keys: None,
+                require_post_quantum: false,
             },
         )
     };
@@ -1472,8 +1544,11 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
         let chain = json!([link(&root.ed.did, &agent.did, grant)]);
         sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent)
     };
+    // The leaf is Ed25519 only, so the verifier opts out. The ML-DSA key the
+    // root publishes is still required on the grant.
     let decide_leaf = |leaf: &Value| {
         let mut input = DecisionInput::new(leaf.clone(), NOW);
+        input.require_post_quantum = false;
         input.documents.insert(root.ed.did.clone(), root.document());
         input.trusted_root = Some(pinned_roots());
         decision::decide(&input).unwrap()
@@ -1500,8 +1575,10 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
     assert_eq!(bad.reason.as_deref(), Some("delegation_signature_invalid"));
 
     // A credential the root signs itself, its Ed25519 key handed over.
+    // Even on opt-out, the published ML-DSA key requires its proof.
     let decide_direct = |cred: &Value| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.require_post_quantum = false;
         input.documents.insert(root.ed.did.clone(), root.document());
         input.public_key = Some(KeyEntry::Ed25519(public(&root.ed)));
         decision::decide(&input).unwrap()
@@ -1512,10 +1589,12 @@ fn a_pinned_key_does_not_hide_published_post_quantum_keys_on_grants_and_leaves()
 
     // The fetch plan names a pinned did:web DID, so its document is read.
     let mut input = DecisionInput::new(root.sign_with(&own, false, false), NOW);
+    input.require_post_quantum = false;
     input.public_key = Some(KeyEntry::Ed25519(public(&root.ed)));
     let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
     assert_eq!(plan.dids, vec![root.ed.did.clone()]);
     let mut input = DecisionInput::new(leaf_under(&root.sign_with(&body, false, false)), NOW);
+    input.require_post_quantum = false;
     input.trusted_root = Some(pinned_roots());
     let plan = decision::fetch_plan(&input, decision::FetchPhase::Documents).unwrap();
     assert_eq!(plan.dids, vec![root.ed.did.clone()]);
@@ -1539,8 +1618,10 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
         &build(&issuer.ed.did, leaf_intent(), None, Some(status_entry())),
         &issuer.ed,
     );
+    // The issuer publishes no post-quantum key, so the verifier opts out.
     let decide_list = |list: Value| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.require_post_quantum = false;
         input.documents.insert(issuer.ed.did.clone(), doc.clone());
         input.status_lists.insert(STATUS_URL.into(), list);
         decision::decide(&input).unwrap()
@@ -1558,16 +1639,30 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     };
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": unlisted, "now": NOW,
-        "ed25519Key": b64(&public(&issuer.ed)),
+        "ed25519Key": b64(&public(&issuer.ed)), "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(false), "{answer}");
-    // A post-quantum key handed over makes its proof required.
+    // An Ed25519-only list is refused by default, and taken on opt-out.
     let ed_only = sign(&body, &issuer.ed);
+    let plain = |opt_out: bool| {
+        let mut request = json!({
+            "op": "signature", "list": ed_only, "now": NOW,
+            "ed25519Key": b64(&public(&issuer.ed)),
+        });
+        if opt_out {
+            request["requirePostQuantum"] = json!(false);
+        }
+        status_list::rules_json(&request).unwrap()["ok"].clone()
+    };
+    assert_eq!(plain(false), json!(false));
+    assert_eq!(plain(true), json!(true));
+    // A post-quantum key handed over makes its proof required, even on
+    // opt-out.
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": ed_only, "now": NOW,
         "ed25519Key": b64(&public(&issuer.ed)),
-        "mldsa44Key": b64(&issuer.ml.public_key()),
+        "mldsaKey": b64(&issuer.ml.public_key()), "requirePostQuantum": false,
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(false), "{answer}");
@@ -1575,7 +1670,7 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
     let answer = status_list::rules_json(&json!({
         "op": "signature", "list": both, "now": NOW,
         "ed25519Key": b64(&public(&issuer.ed)),
-        "mldsa44Key": b64(&issuer.ml.public_key()),
+        "mldsaKey": b64(&issuer.ml.public_key()),
     }))
     .unwrap();
     assert_eq!(answer["ok"], json!(true), "{answer}");
@@ -1590,7 +1685,7 @@ fn every_proof_on_a_status_list_names_a_listed_key_and_verifies() {
         ] {
             let mut request = json!({
                 "op": "signature", "list": list, "now": NOW,
-                "ed25519Key": b64(&public(&issuer.ed)), "mldsa44Key": key,
+                "ed25519Key": b64(&public(&issuer.ed)), "mldsaKey": key,
             });
             request[setting] = value.clone();
             let answer = status_list::rules_json(&request).unwrap();
@@ -1615,14 +1710,17 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     );
     let chain = json!([link(&root_did, &agent.did, &grant)]);
     let leaf = sign(&build(&agent.did, leaf_intent(), Some(chain), None), &agent);
+    // The leaf is Ed25519 only, so the verifier opts out. The grant's
+    // ML-DSA proof still needs its key.
     let decide_leaf = |ml: Option<Vec<u8>>| {
         let mut input = DecisionInput::new(leaf.clone(), NOW);
+        input.require_post_quantum = false;
         input.trusted_root = Some(TrustedRoot {
             dids: vec![root_did.clone()],
             keys: BTreeMap::new(),
         });
         if let Some(k) = ml {
-            input.mldsa44_keys.insert(root_did.clone(), k);
+            input.mldsa_keys.insert(root_did.clone(), k);
         }
         decision::decide(&input).unwrap()
     };
@@ -1635,7 +1733,7 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
     let roots = vec![root_did.clone()];
     let opts = ChainOptions {
         trusted_root: Some(&roots),
-        ..Default::default()
+        ..classic_opts()
     };
     assert_eq!(
         delegation::verify_delegation_chain_with(&leaf, NOW, 30, &opts),
@@ -1665,6 +1763,8 @@ fn a_grant_proof_whose_key_is_not_known_refuses_the_grant() {
             check_status: false,
             status_lists: None,
             max_depth: None,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     );
     assert!(!result.ok);
@@ -1701,6 +1801,7 @@ fn a_status_with_no_list_to_read_is_refused_before_a_fetch() {
     ];
     let plan = |cred: &Value, check_status: bool| {
         let mut input = DecisionInput::new(cred.clone(), NOW);
+        input.require_post_quantum = false;
         input.trusted_root = Some(TrustedRoot {
             dids: vec![root.did.clone()],
             keys: BTreeMap::new(),

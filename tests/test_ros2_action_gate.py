@@ -25,9 +25,16 @@ from functools import partial
 from pathlib import Path
 from xml.etree import ElementTree
 
+import pytest
+
 ROS2_PKG_DIR = Path(__file__).resolve().parent.parent / "integrations" / "ros2"
 if str(ROS2_PKG_DIR) not in sys.path:
     sys.path.insert(0, str(ROS2_PKG_DIR))
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
+import _classical  # noqa: E402
 
 import vouch_ros2  # noqa: E402
 from vouch_ros2 import node as gate_node  # noqa: E402
@@ -109,6 +116,16 @@ def _imported_names(path):
         elif isinstance(node, ast.ImportFrom) and node.module and node.level == 0:
             names.append(node.module)
     return names
+
+
+@pytest.fixture(autouse=True)
+def _ed25519_alone_unless_marked(request, monkeypatch):
+    """The suite's opt-out (tests/conftest.py), here too: the ROS 2 CI job
+    runs this file with --noconftest. Most tests here are about the gate's
+    rules, with Ed25519 alone; a test marked ``post_quantum_default`` runs
+    with the real defaults, two signatures on everything."""
+    if request.node.get_closest_marker("post_quantum_default") is None:
+        _classical.apply(monkeypatch)
 
 
 def make_core(**overrides):
@@ -2065,3 +2082,155 @@ def _launch_arguments(tree):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.post_quantum_default
+class TestTwoSignaturesByDefault(unittest.TestCase):
+    """With the real defaults, the robot, the planners and the operators sign
+    with both keys, Ed25519 and ML-DSA, and the gate checks both proofs with
+    the ML-DSA keys in request.mldsa_keys_json."""
+
+    def _gate(self, *signers, listed=None, operators=None, **overrides):
+        from vouch_ros2.selftest import mldsa_keys_json
+
+        params = defaults()
+        if listed is not None:
+            params["request.trusted_planners_json"] = trusted_planners_json(listed.get_did())
+        if operators is not None:
+            params["request.trusted_operators_json"] = trusted_planners_json(operators.get_did())
+        params["request.mldsa_keys_json"] = mldsa_keys_json(*signers)
+        params.update(overrides)
+        return core_from_params(params)[0]
+
+    def test_a_listed_planner_with_both_signatures_is_allowed(self):
+        planner, _, _ = new_planner()
+        self.assertTrue(planner.has_saved_mldsa_key())
+        core = self._gate(planner, listed=planner)
+        # The robot's own attestation carries both proofs, and checks.
+        self.assertEqual(len(core.provenance["proof"]), 2)
+        self.assertTrue(core.provenance_verified)
+        request = sign_action_request(planner, robot_did=core.robot_did, action=IN_SCOPE_ACTION)
+        self.assertEqual(len(request["proof"]), 2)
+        decision = core.evaluate(json.dumps(request))
+        self.assertTrue(decision.allowed, decision.reasons)
+
+    def test_without_the_planners_ml_dsa_key_the_request_is_refused(self):
+        planner, _, _ = new_planner()
+        core = self._gate(listed=planner)
+        request = sign_action_request(planner, robot_did=core.robot_did, action=IN_SCOPE_ACTION)
+        decision = core.evaluate(json.dumps(request))
+        self.assertFalse(decision.allowed)
+
+    def test_an_ed25519_alone_request_is_refused(self):
+        planner, _, _ = new_planner()
+        core = self._gate(planner, listed=planner)
+        request = sign_action_request(planner, robot_did=core.robot_did, action=IN_SCOPE_ACTION)
+        stripped = dict(request, proof=request["proof"][0])
+        decision = core.evaluate(json.dumps(stripped))
+        self.assertFalse(decision.allowed)
+
+    def test_a_status_list_with_both_signatures_revokes_the_grant(self):
+        from vouch_ros2.selftest import write_status_list
+
+        operator, _, _ = new_planner()
+        delegate, _, _ = new_planner()
+        status_dir = tempfile.mkdtemp(prefix="vouch-status-")
+        core = self._gate(
+            operator,
+            delegate,
+            operators=operator,
+            **{"request.status_list_dir": status_dir, "request.fetch_status_lists": False},
+        )
+        entry, url, index = write_status_list(operator, status_dir, revoked=False)
+        with open(os.path.join(status_dir, os.listdir(status_dir)[0]), encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)["proof"]), 2)
+        grant = grant_for(operator, delegate, core.robot_did, credential_status=entry)
+        live = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertTrue(live.allowed, live.reasons)
+        write_status_list(operator, status_dir, revoked=True, url=url, index=index)
+        revoked = core.evaluate(
+            json.dumps(request_under(delegate, core.robot_did, grant, actionId="after"))
+        )
+        self.assertEqual(revoked.reasons, [grant_rules.GRANT_REVOKED])
+
+    def test_a_status_list_whose_ml_dsa_key_is_not_known_is_not_valid(self):
+        from vouch_ros2.selftest import write_revoked_status_list
+
+        operator, _, _ = new_planner()
+        delegate, _, _ = new_planner()
+        status_dir = tempfile.mkdtemp(prefix="vouch-status-")
+        # The gate knows the delegate's ML-DSA key and the operator's
+        # Ed25519 key, but not the operator's ML-DSA key.
+        core = self._gate(
+            delegate,
+            operators=operator,
+            **{"request.status_list_dir": status_dir, "request.fetch_status_lists": False},
+        )
+        entry = write_revoked_status_list(operator, status_dir)
+        grant = grant_for(operator, delegate, core.robot_did, credential_status=entry)
+        decision = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertFalse(decision.allowed)
+        self.assertNotEqual(decision.reasons, [])
+
+    def test_a_planner_under_an_operators_grant_is_allowed(self):
+        operator, _, _ = new_planner()
+        delegate, delegate_did, _ = new_planner()
+        core = self._gate(operator, delegate, operators=operator)
+        grant = grant_for(operator, delegate, core.robot_did)
+        self.assertEqual(len(grant["proof"]), 2)
+        decision = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertTrue(decision.allowed, decision.reasons)
+        # The delegate's ML-DSA key unknown: its second proof cannot be checked.
+        unknown = self._gate(operator, operators=operator)
+        again = request_under(
+            delegate, unknown.robot_did, grant_for(operator, delegate, unknown.robot_did)
+        )
+        self.assertFalse(unknown.evaluate(json.dumps(again)).allowed)
+
+    def test_a_key_that_is_not_ml_dsa_is_refused_at_start(self):
+        planner, did, _ = new_planner()
+        params = defaults()
+        params["request.trusted_planners_json"] = trusted_planners_json(did)
+        for bad in (
+            json.dumps({did: planner.get_public_key_multikey()}),
+            json.dumps({did: "u-not-a-key"}),
+            json.dumps({"not-a-did": planner.public_key_mldsa_multikey()}),
+            json.dumps([did]),
+        ):
+            params["request.mldsa_keys_json"] = bad
+            with self.assertRaises(ActionGateError):
+                core_from_params(params)
+
+    def test_a_robot_key_with_ed25519_alone_does_not_start(self):
+        from vouch import generate_identity
+        from vouch_ros2.core import ROBOT_NO_MLDSA_KEY
+
+        robot = generate_identity(domain="ed25519-alone.robot.local", post_quantum=False)
+        planner, _, _ = new_planner()
+        with self.assertRaises(ActionGateError) as refused:
+            self._gate(
+                planner,
+                listed=planner,
+                **{"identity.did": robot.did, "identity.private_key_jwk": robot.private_key_jwk},
+            )
+        self.assertEqual(str(refused.exception), ROBOT_NO_MLDSA_KEY)
+
+    def test_a_robot_key_file_with_both_keys_signs_with_both(self):
+        from vouch import generate_identity
+        from vouch.keys import keyfile
+
+        robot = generate_identity(domain="both-keys.robot.local")
+        text = keyfile.dumps(keyfile.from_key_pair(robot))
+        planner, _, _ = new_planner()
+        core = self._gate(
+            planner,
+            listed=planner,
+            **{"identity.did": robot.did, "identity.private_key_jwk": text},
+        )
+        self.addCleanup(core.close)
+        self.assertEqual(core.robot_did, robot.did)
+        self.assertEqual(len(core.provenance["proof"]), 2)
+        self.assertTrue(core.provenance_verified)
+        # A key file for another DID is refused.
+        with self.assertRaises(ActionGateError):
+            load_signer(text, "did:web:other.example")

@@ -49,6 +49,8 @@ fn chain_revoked(
             check_status: true,
             status_lists: None,
             max_depth,
+            mldsa_keys: None,
+            require_post_quantum: false,
         },
     )
 }
@@ -213,6 +215,9 @@ fn embedded_chain_codes_match_the_expected_reasons() {
             let name = case["name"].as_str().unwrap();
             let mut input =
                 DecisionInput::new(case["credential"].clone(), case["now"].as_str().unwrap());
+            // These chains are Ed25519 only and test the chain rules, so the
+            // decision opts out of the post-quantum default.
+            input.require_post_quantum = false;
             input.trusted_root = Some(TrustedRoot {
                 dids: case["trustedRoot"]
                     .as_array()

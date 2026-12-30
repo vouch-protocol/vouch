@@ -20,12 +20,12 @@ use crate::rules::{allow_json, load_blocks, RuleSet, TIERS};
 
 const DAY: u64 = 86_400;
 
-/// Keys kept for one DID, as Multikey text. With `mldsa44` or `slhdsa128`,
+/// Keys kept for one DID, as Multikey text. With `mldsa` or `slhdsa128`,
 /// that DID's credentials must carry that signature too.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PinnedKey {
     pub ed25519: String,
-    pub mldsa44: Option<String>,
+    pub mldsa: Option<String>,
     pub slhdsa128: Option<String>,
 }
 
@@ -77,7 +77,7 @@ pub struct CredentialPolicy {
     pub clock_skew: u64,
     pub require_post_quantum: bool,
     /// `requirePostQuantumJobCards`: a call under a job card is refused
-    /// unless the card's owner has an ML-DSA-44 key pinned in `trust.keys`
+    /// unless the card's owner has an ML-DSA key pinned in `trust.keys`
     /// and the card names that key. The card, its yeses and its stop then
     /// carry both proofs under the pinned keys. The agent's own call is left
     /// as it is.
@@ -124,7 +124,7 @@ impl Default for CredentialPolicy {
             max_lifetime: 3600,
             max_presentation_lifetime: 30 * DAY,
             clock_skew: 30,
-            require_post_quantum: false,
+            require_post_quantum: true,
             require_post_quantum_job_cards: false,
             require_suites: Vec::new(),
             max_bytes: 262_144,
@@ -363,7 +363,8 @@ impl Default for SigningPolicy {
         SigningPolicy {
             default_validity: 300,
             max_validity: 3600,
-            hybrid: false,
+            // Post-quantum by default: a signer adds the ML-DSA proof.
+            hybrid: true,
             consent: "never".into(),
             allow_any_action: false,
             allow_grants: false,
@@ -584,12 +585,12 @@ impl Policy {
 
 impl PinnedKey {
     fn to_json(&self) -> Value {
-        if self.mldsa44.is_none() && self.slhdsa128.is_none() {
+        if self.mldsa.is_none() && self.slhdsa128.is_none() {
             return json!(self.ed25519);
         }
         let mut out = json!({ "ed25519": self.ed25519 });
-        if let Some(key) = &self.mldsa44 {
-            out["mldsa44"] = json!(key);
+        if let Some(key) = &self.mldsa {
+            out["mldsa"] = json!(key);
         }
         if let Some(key) = &self.slhdsa128 {
             out["slhdsa128"] = json!(key);
@@ -699,7 +700,12 @@ const HOSTS_MAX: usize = 1000;
 const LIFETIME_LIMIT: u64 = 12 * 3600;
 
 /// The signatures `credential.requireSuites` can name.
-const SUITES: [&str; 3] = ["eddsa-jcs-2022", "mldsa44-jcs-2024", "slhdsa128-jcs-2024"];
+const SUITES: [&str; 4] = [
+    "eddsa-jcs-2022",
+    "mldsa44-jcs-2024",
+    "mldsa65-jcs-2024",
+    "slhdsa128-jcs-2024",
+];
 
 /// Reads one document and keeps every error. A value it refuses gets its
 /// default, so that the reading goes on; the policy is still refused.
@@ -707,6 +713,14 @@ struct Reader<'s> {
     source: &'s str,
     errors: Vec<String>,
     said: HashSet<String>,
+}
+
+/// Any ML-DSA level, as a pinned key's `mldsa` member takes it.
+const MLDSA: &str = "ML-DSA";
+
+/// A key written in base58btc ("z").
+fn text_is_z(value: &Json) -> bool {
+    matches!(value, Json::Text(t) if t.starts_with('z'))
 }
 
 impl<'s> Reader<'s> {
@@ -1066,12 +1080,18 @@ impl<'s> Reader<'s> {
 
     fn multikey(&mut self, value: &Json, pointer: &str, want: &str) -> Option<String> {
         if let Json::Text(text) = value {
-            // An SLH-DSA key is written in base64url ("u"), the others in
-            // base58 ("z").
-            let first = if want == SLH { 'u' } else { 'z' };
+            // A post-quantum key is written in base64url ("u"), as the W3C
+            // draft writes it; an Ed25519 key in base58 ("z").
+            let first = if want == "Ed25519" { 'z' } else { 'u' };
             if text.starts_with(first) {
                 match multikey_decode(text) {
-                    Ok((algorithm, _)) if algorithm == want => return Some(text.clone()),
+                    Ok((algorithm, _))
+                        if algorithm == want
+                            || (want == MLDSA
+                                && crate::pq::MlDsaLevel::of_name(algorithm).is_some()) =>
+                    {
+                        return Some(text.clone())
+                    }
                     Err(CoreError::Crypto(_)) => {
                         self.err(pointer, "is a weak Ed25519 key");
                         return None;
@@ -1079,6 +1099,10 @@ impl<'s> Reader<'s> {
                     _ => {}
                 }
             }
+        }
+        if want != "Ed25519" && text_is_z(value) {
+            self.err(pointer, crate::multikey::REASON_PQ_KEY_NOT_BASE64URL);
+            return None;
         }
         self.err(pointer, format!("is not an {want} Multikey"));
         None
@@ -1295,7 +1319,7 @@ impl<'s> Reader<'s> {
                 ..PinnedKey::default()
             });
         }
-        let section = self.obj(Some(value), at, &["ed25519", "mldsa44", "slhdsa128"]);
+        let section = self.obj(Some(value), at, &["ed25519", "mldsa", "slhdsa128"]);
         let ed25519 = match member(section, "ed25519") {
             Some(key) => self.multikey(key, &format!("{at}/ed25519"), "Ed25519"),
             None => {
@@ -1303,13 +1327,13 @@ impl<'s> Reader<'s> {
                 None
             }
         };
-        let mldsa44 = member(section, "mldsa44")
-            .and_then(|key| self.multikey(key, &format!("{at}/mldsa44"), "ML-DSA-44"));
+        let mldsa = member(section, "mldsa")
+            .and_then(|key| self.multikey(key, &format!("{at}/mldsa"), MLDSA));
         let slhdsa128 = member(section, "slhdsa128")
             .and_then(|key| self.multikey(key, &format!("{at}/slhdsa128"), SLH));
         Some(PinnedKey {
             ed25519: ed25519?,
-            mldsa44,
+            mldsa,
             slhdsa128,
         })
     }
@@ -1333,7 +1357,7 @@ impl<'s> Reader<'s> {
         let d = CredentialPolicy::default();
         let suite = |text: &str| SUITES.contains(&text).then(|| text.to_string());
         let not_a_suite =
-            "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\" or \"slhdsa128-jcs-2024\"";
+            "must be \"eddsa-jcs-2022\", \"mldsa44-jcs-2024\", \"mldsa65-jcs-2024\" or \"slhdsa128-jcs-2024\"";
         CredentialPolicy {
             max_lifetime: self.seconds(s, "maxLifetime", at, d.max_lifetime, (1, LIFETIME_LIMIT)),
             max_presentation_lifetime: self.seconds(

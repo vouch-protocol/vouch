@@ -1337,7 +1337,11 @@ def test_a_pinned_did_web_outside_fetch_hosts_is_never_fetched(did_web_docs):
     ],
 )
 def test_the_log_names_which_proof_of_a_grant_was_refused(caplog, both, pinned, cause):
-    (_, root), (_, agent) = identity(), identity()
+    from vouch import Signer, generate_identity
+
+    # The root holds its ML-DSA key: a key is never made up on the spot.
+    root = Signer.from_keypair(generate_identity(post_quantum=True))
+    _, agent = identity()
     sign = root.sign_post_quantum if both else root.sign
     grant = sign({"action": "read", "target": TARGET, "resource": "db", "delegatee": agent.did})
     trust = {"roots": [root.did]}
@@ -1345,7 +1349,7 @@ def test_the_log_names_which_proof_of_a_grant_was_refused(caplog, both, pinned, 
         trust["keys"] = {
             root.did: {
                 "ed25519": root.get_public_key_multikey(),
-                "mldsa44": root.public_key_mldsa44_multikey(),
+                "mldsa": root.public_key_mldsa_multikey(),
             }
         }
     g = guard(trust)

@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from vouch.crypto import multikey
-from vouch.crypto.data_integrity_hybrid import generate_mldsa44_keypair
+from vouch.crypto.data_integrity_hybrid import generate_mldsa_keypair
 from vouch.profiles.reputation import grade as g
 
 INDEX_DIR = Path(__file__).resolve().parent.parent / "agent-trust-index"
@@ -78,7 +78,7 @@ def test_declared_path_did_counts_when_its_document_names_it(monkeypatch):
 
 def test_declared_path_did_with_only_a_post_quantum_key_counts(monkeypatch):
     did = "did:web:agents.example:team:one"
-    public, _ = generate_mldsa44_keypair()
+    public, _ = generate_mldsa_keypair()
     doc = {
         "id": did,
         "verificationMethod": [
@@ -86,7 +86,7 @@ def test_declared_path_did_with_only_a_post_quantum_key_counts(monkeypatch):
                 "id": f"{did}#key-2",
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(public),
+                "publicKeyMultibase": multikey.encode_mldsa_public(public),
             }
         ],
     }

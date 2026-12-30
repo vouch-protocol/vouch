@@ -494,6 +494,8 @@ async def audio_sign(
             claim_signer=certificate_fingerprint(cert_pem),
             title=title,
             claim_generator=manifest_claim_generator(claim_header),
+            # The request hands over the Ed25519 key alone: no ML-DSA key here.
+            post_quantum=False,
         )
 
         # Build C2PA manifest with identity + covenant

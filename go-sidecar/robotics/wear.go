@@ -40,9 +40,9 @@ var deratedCaps = []string{"maxForceN", "maxSpeedMps", "maxSpeedNearHumansMps"}
 
 // BuildWearAttestationOptions configures BuildWearAttestation. A zero AttestedAt
 // uses the issue time; a zero ValidFrom uses now; a zero ValidSeconds omits
-// validUntil. Metrics and PrevProof are optional. When PrevProof is the proof
-// value of the previous attestation, the new attestation links to it, forming a
-// tamper-evident wear history. Challenge echoes a verifier's challenge, so a
+// validUntil. Metrics and PrevProof are optional. When PrevProof is
+// ProofReference of the previous attestation, the new attestation links to
+// it, forming a tamper-evident wear history. Challenge echoes a verifier's challenge, so a
 // reading made for one buyer can't be shown to another later.
 type BuildWearAttestationOptions struct {
 	RobotDID     string
@@ -53,6 +53,10 @@ type BuildWearAttestationOptions struct {
 	ValidSeconds int
 	ValidFrom    time.Time
 	Challenge    string // "" omits the field
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildWearAttestation builds a signed RobotWearAttestation: the robot attests
@@ -70,7 +74,7 @@ func BuildWearAttestation(robotSigner *signer.Signer, opts BuildWearAttestationO
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(robotSigner, "build_wear_attestation", withParams(p))
+	return build(robotSigner, "build_wear_attestation", withParams(p), opts.PostQuantum)
 }
 
 // VerifyWearAttestation verifies a RobotWearAttestation: the proof bound to the
@@ -86,9 +90,10 @@ func VerifyWearAttestation(cred map[string]any, keys Keys, now time.Time) (bool,
 }
 
 // VerifyWearChainOptions configures VerifyWearChain. A zero Now uses the host
-// clock. A zero MaxAgeSeconds uses the core's default of one day. An empty
-// FromProof requires the first reading to start the history; an empty Challenge
-// asks for no challenge.
+// clock. A zero MaxAgeSeconds uses the core's default of one day. FromProof
+// is ProofReference of the last reading already held; an empty FromProof
+// requires the first reading to start the history. An empty Challenge asks
+// for no challenge.
 type VerifyWearChainOptions struct {
 	Now           time.Time
 	MaxAgeSeconds int
@@ -98,7 +103,7 @@ type VerifyWearChainOptions struct {
 
 // VerifyWearChain verifies an ordered wear history, whole at both ends. Each
 // attestation verifies under the same robot, each one after the first links to
-// the previous by its proof value, and they are in time order. Each earlier
+// the previous by its ProofReference, and they are in time order. Each earlier
 // attestation must still have been valid when the next was made, and the last
 // at Now.
 //
@@ -123,7 +128,7 @@ func VerifyWearChain(attestations []map[string]any, keys Keys, opts VerifyWearCh
 	if did, ok := req["issuerDid"]; ok {
 		params["robotDid"] = did
 	}
-	res, err := rcallObject("verify_wear_chain", map[string]any{"params": params, "publicKey": req["publicKey"], "now": nowArg(opts.Now)})
+	res, err := rcallObject("verify_wear_chain", withRule(map[string]any{"params": params, "publicKey": req["publicKey"], "now": nowArg(opts.Now)}, keys))
 	if err != nil || res["ok"] != true {
 		return false, nil
 	}

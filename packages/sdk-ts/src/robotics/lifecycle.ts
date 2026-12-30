@@ -40,6 +40,7 @@ import {
   untilOf,
   wrapAs,
 } from './core-bridge';
+import { type PostQuantumCheck, type PostQuantumSigning, pqRule } from './post-quantum-rule';
 import { type Keys, PinnedIssuer, issuerId, issuerSet, noKeySource } from './verify';
 
 export const OWNERSHIP_TRANSFER_TYPE = 'RobotOwnershipTransferCredential';
@@ -54,7 +55,7 @@ function nonEmpty(v: unknown): v is string {
 // Ownership transfer (chain of custody)
 // ---------------------------------------------------------------------------
 
-export interface BuildOwnershipTransferOptions {
+export interface BuildOwnershipTransferOptions extends PostQuantumSigning {
   robotDid: string;
   toOwner: string;
   fromOwner?: string;
@@ -83,11 +84,12 @@ export async function buildOwnershipTransfer(
         validFrom: isoSeconds(opts.transferredAt ?? new Date()),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyOwnershipTransferOptions {
+export interface VerifyOwnershipTransferOptions extends PostQuantumCheck {
   /** When given, the transfer must be for this robot. */
   robotDid?: string;
   now?: Date | string;
@@ -116,6 +118,7 @@ export function verifyOwnershipTransfer(
   if (!k) return { ok: false };
   if (opts.fromOwner !== undefined && issuerId(credential?.issuer) !== opts.fromOwner) return { ok: false };
   const subject = rverify('verify_ownership_transfer', {
+    ...pqRule(opts),
     credential,
     publicKey: k.publicKey,
     issuerDid: k.issuerDid,
@@ -125,7 +128,7 @@ export function verifyOwnershipTransfer(
   return subject ? { ok: true, subject } : { ok: false };
 }
 
-export interface BuildOwnershipHeadOptions {
+export interface BuildOwnershipHeadOptions extends PostQuantumSigning {
   robotDid: string;
   /** The `toOwner` of the newest transfer the robot accepted, or the origin owner before any transfer. */
   owner: string;
@@ -156,7 +159,9 @@ export interface BuildOwnershipHeadOptions {
  *   challenge: 'check-381',
  * });
  * const keys = { [fleet.getDid()]: await fleet.getPublicKeyMultikey(), [car.getDid()]: await car.getPublicKeyMultikey() };
+ * const mldsaKeys = { [fleet.getDid()]: fleet.publicKeyMLDSA(), [car.getDid()]: car.publicKeyMLDSA() };
  * const res = verifyOwnershipChain([sale], keys, {
+ *   mldsaKeys,
  *   robotDid: car.getDid(),
  *   originOwner: fleet.getDid(),
  *   custodyHead: head,
@@ -184,11 +189,12 @@ export async function buildOwnershipHead(
         attestedAt: opts.attestedAt ? isoSeconds(opts.attestedAt) : undefined,
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyOwnershipChainOptions {
+export interface VerifyOwnershipChainOptions extends PostQuantumCheck {
   /** Required: the chain must be for this robot. */
   robotDid: string;
   /** Required: the first owner. Without it the chain proves nothing. */
@@ -231,6 +237,7 @@ export function verifyOwnershipChain(
     const r = rcall<{ ok: boolean; currentOwner: string | null; lastOwner: string | null }>(
       'verify_custody_chain',
       {
+        ...pqRule(opts),
         params: defined({
           transfers,
           publicKeys: keyMap(publicKeys, signed, [opts.originOwner]),
@@ -259,7 +266,7 @@ export function verifyOwnershipChain(
 // Key rotation (key history)
 // ---------------------------------------------------------------------------
 
-export interface BuildKeyRotationOptions {
+export interface BuildKeyRotationOptions extends PostQuantumSigning {
   robotDid: string;
   newKeyMultibase: string;
   reason?: string;
@@ -282,7 +289,8 @@ export async function buildKeyRotation(
         validFrom: isoSeconds(opts.rotatedAt ?? new Date()),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
@@ -302,7 +310,7 @@ function trustedKeyFor(keys: Keys, did: string): Uint8Array | null {
   return null;
 }
 
-export interface VerifyKeyRotationOptions {
+export interface VerifyKeyRotationOptions extends PostQuantumCheck {
   /** When given, the rotation must be for this robot. */
   robotDid?: string;
   now?: Date | string;
@@ -324,6 +332,7 @@ export function verifyKeyRotation(
   const trusted = trustedKeyFor(oldKeys, issuer);
   if (!trusted) return { ok: false };
   const subject = rverify('verify_key_rotation', {
+    ...pqRule(opts),
     credential,
     oldPublicKey: b64(trusted),
     robotDid: opts.robotDid,
@@ -346,6 +355,7 @@ export function verifyKeyHistory(
   if (!Array.isArray(rotations) || typeof originKeyMultibase !== 'string') return { ok: false };
   try {
     const r = rcall<{ ok: boolean; currentKey: string | null }>('verify_key_history', {
+      ...pqRule(opts),
       params: defined({ rotations, originKey: originKeyMultibase, robotDid: opts.robotDid, now: nowArg(opts.now) }),
     });
     return r.ok ? { ok: true, currentKey: r.currentKey ?? undefined } : { ok: false };
@@ -358,7 +368,7 @@ export function verifyKeyHistory(
 // Decommission (retirement)
 // ---------------------------------------------------------------------------
 
-export interface BuildDecommissionOptions {
+export interface BuildDecommissionOptions extends PostQuantumSigning {
   robotDid: string;
   reason: string;
   finalDisposition?: string;
@@ -385,11 +395,12 @@ export async function buildDecommission(
         validUntil: untilOf(issued, opts.validSeconds),
       }),
     },
-    wrapAs(RoboticsError)
+    wrapAs(RoboticsError),
+    opts.postQuantum
   );
 }
 
-export interface VerifyDecommissionOptions {
+export interface VerifyDecommissionOptions extends PostQuantumCheck {
   trustedAuthorities?: Set<string>;
   /** When given, the retired robot must be this one. */
   robotDid?: string;
@@ -418,7 +429,7 @@ export function verifyDecommission(
     credential,
     keys,
     { trustedAuthorities: trusted, robotDid: opts.robotDid },
-    opts.now
+    opts
   );
   return subject ? { ok: true, subject } : { ok: false };
 }

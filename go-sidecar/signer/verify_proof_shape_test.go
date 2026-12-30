@@ -6,10 +6,9 @@ package signer
 
 import (
 	"errors"
+	"github.com/cloudflare/circl/sign"
 	"testing"
 	"time"
-
-	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
 func TestVerifyCredentialAcceptsProofSet(t *testing.T) {
@@ -20,7 +19,7 @@ func TestVerifyCredentialAcceptsProofSet(t *testing.T) {
 	}
 
 	ok, passport, err := VerifyCredential(
-		cred, s.PublicKeyEd25519(), formatISO8601(time.Now()), 30, s.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), formatISO8601(time.Now()), 30, s.PublicKeyMLDSA(),
 	)
 	if err != nil {
 		t.Fatalf("VerifyCredential: %v", err)
@@ -40,7 +39,7 @@ func TestVerifyAcceptsProofSet(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ok, _, err := Verify(cred, s.PublicKeyEd25519(), 30, s.PublicKeyMLDSA44())
+	ok, _, err := Verify(cred, s.PublicKeyEd25519(), 30, s.PublicKeyMLDSA())
 	if err != nil {
 		t.Fatalf("Verify: %v", err)
 	}
@@ -61,7 +60,7 @@ func TestVerifyCredentialRejectsTamperedProofSet(t *testing.T) {
 	intent["resource"] = "https://evil.example.com/x"
 
 	ok, _, err := VerifyCredential(
-		cred, s.PublicKeyEd25519(), formatISO8601(time.Now()), 30, s.PublicKeyMLDSA44(),
+		cred, s.PublicKeyEd25519(), formatISO8601(time.Now()), 30, s.PublicKeyMLDSA(),
 	)
 	if err != nil {
 		t.Fatalf("VerifyCredential: %v", err)
@@ -82,7 +81,7 @@ func TestVerifyCredentialRejectsProofSetWithBadHalf(t *testing.T) {
 	}
 
 	ok, _, err := VerifyCredential(
-		cred, other.PublicKeyEd25519(), formatISO8601(time.Now()), 30, s.PublicKeyMLDSA44(),
+		cred, other.PublicKeyEd25519(), formatISO8601(time.Now()), 30, s.PublicKeyMLDSA(),
 	)
 	if err != nil {
 		t.Fatalf("VerifyCredential: %v", err)
@@ -105,8 +104,8 @@ func TestVerifyCredentialReportsMissingMLDSAKey(t *testing.T) {
 	if ok {
 		t.Fatal("a proof set must not verify without an ML-DSA-44 key")
 	}
-	if !errors.Is(err, ErrMissingMLDSA44Key) {
-		t.Fatalf("expected ErrMissingMLDSA44Key, got %v", err)
+	if !errors.Is(err, ErrMissingMLDSAKey) {
+		t.Fatalf("expected ErrMissingMLDSAKey, got %v", err)
 	}
 }
 
@@ -139,16 +138,16 @@ func TestVerifyProofRefusesCompositeProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cred["proof"] = buildCompositeProofForTest(t, cred, s.ed25519Private, s.mldsa44Private, s.VerificationMethodID())
+	cred["proof"] = buildCompositeProofForTest(t, cred, s.ed25519Private, s.mldsaPrivate, s.VerificationMethodID())
 
-	for _, ml := range []*mldsa44.PublicKey{s.PublicKeyMLDSA44(), nil} {
+	for _, ml := range []sign.PublicKey{s.PublicKeyMLDSA(), nil} {
 		ok, err := VerifyProof(cred, s.PublicKeyEd25519(), ml)
 		if ok || !errors.Is(err, ErrUnsupportedCryptosuite) {
 			t.Fatalf("VerifyProof: ok=%v err=%v", ok, err)
 		}
 		opts := []VerifyOption{WithPublicKey(s.PublicKeyEd25519()), WithoutReplayStore()}
 		if ml != nil {
-			opts = append(opts, WithMLDSA44PublicKey(ml))
+			opts = append(opts, WithMLDSAPublicKey(ml))
 		}
 		valid, _, reason, err := VerifyWithReason(cred, opts...)
 		if err != nil {

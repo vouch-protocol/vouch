@@ -36,6 +36,10 @@ type BuildProvenanceOptions struct {
 	Supersedes   string         // optional; "" omits the field (prior attestation id)
 	ValidSeconds int            // 0 omits validUntil
 	ValidFrom    time.Time      // zero uses now
+	// PostQuantum says whether the credential carries the ML-DSA proof beside
+	// the Ed25519 one. nil, the default, means yes, so the signer needs its
+	// ML-DSA key. signer.Bool(false) signs with the Ed25519 key alone.
+	PostQuantum *bool
 }
 
 // BuildProvenanceAttestation builds a signed ModelProvenanceAttestation for the
@@ -49,7 +53,7 @@ func BuildProvenanceAttestation(s *signer.Signer, opts BuildProvenanceOptions) (
 	if _, err := windowArgs(p, opts.ValidFrom, opts.ValidSeconds, "validFrom"); err != nil {
 		return nil, err
 	}
-	return build(s, "build_provenance_attestation", withParams(p))
+	return build(s, "build_provenance_attestation", withParams(p), opts.PostQuantum)
 }
 
 // VerifyProvenanceAttestation verifies a ModelProvenanceAttestation bound to
@@ -84,7 +88,7 @@ func VerifyProvenanceChain(atts []map[string]any, keys Keys, robotDID string, no
 	if len(atts) == 0 || robotDID == "" {
 		return false, nil
 	}
-	return verifiedSubject("verify_provenance_chain", map[string]any{"now": nowArg(now), "params": map[string]any{
+	return verifiedSubject("verify_provenance_chain", withRule(map[string]any{"now": nowArg(now), "params": map[string]any{
 		"attestations": anyMaps(atts), "publicKeys": keyMap(keys, atts...), "robotDid": robotDID,
-	}}, atts[len(atts)-1])
+	}}, keys), atts[len(atts)-1])
 }

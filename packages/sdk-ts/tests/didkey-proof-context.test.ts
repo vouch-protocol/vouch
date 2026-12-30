@@ -14,7 +14,7 @@ import { describe, expect, it } from 'vitest';
 
 import { Signer, Verifier, generateIdentity } from '../src';
 import { buildProof, proofNamesIssuer, signerVerificationMethod, verifyProof } from '../src/data-integrity';
-import { generateMLDSA44KeyPair, verifyDualProof } from '../src/data-integrity-hybrid';
+import { generateMLDSAKeyPair, verifyDualProof } from '../src/data-integrity-hybrid';
 
 const INTENT = { action: 'read', target: 'users', resource: 'https://api.example.com/v1/users' };
 
@@ -115,8 +115,8 @@ describe('proof @context', () => {
   it('a did:key proof set with @context verifies, and tampering a member context fails', async () => {
     const keys = await generateIdentity();
     const did = `did:key:${keys.publicKeyMultikey}`;
-    const ml = generateMLDSA44KeyPair();
-    const signer = new Signer({ privateKey: keys.privateKeyJwk, did, mldsa44Key: ml });
+    const ml = generateMLDSAKeyPair();
+    const signer = new Signer({ privateKey: keys.privateKeyJwk, did, mldsaKey: ml });
     const cred = (await signer.signPostQuantum({ intent: INTENT })) as unknown as Record<string, unknown>;
     const proofs = cred.proof as Array<Record<string, unknown>>;
     expect(proofs[0].verificationMethod).toBe(`${did}#${keys.publicKeyMultikey}`);

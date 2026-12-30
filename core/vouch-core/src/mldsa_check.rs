@@ -1,15 +1,18 @@
-//! Check that an ML-DSA-44 private key belongs to a public key (FIPS 204).
+//! Check that an ML-DSA private key belongs to a public key (FIPS 204), at
+//! any of the three levels (ML-DSA-44, ML-DSA-65, ML-DSA-87).
 //!
-//! A saved ML-DSA-44 key pair is two byte strings: a 1312-byte public key and
-//! a 2560-byte private key. This module answers one question about them, the
-//! same way every time: is this exactly the private key that key generation
-//! makes for this public key?
+//! A saved ML-DSA key pair is two byte strings, a public key and a private
+//! key, whose lengths say the level. This module answers one question about
+//! them, the same way every time: is this exactly the private key that key
+//! generation makes for this public key?
 //!
 //! It recomputes what key generation would have made from the private key's
 //! own parts and compares byte for byte:
 //!
 //! 1. The private key starts with rho, K and tr, then holds s1, s2 and t0.
-//! 2. Every s1 and s2 coefficient must be in range (a 3-bit field of at most 4).
+//! 2. Every s1 and s2 coefficient must be in range: a field of at most
+//!    2 * eta (eta is 2 for ML-DSA-44 and -87, packed in 3 bits; 4 for
+//!    ML-DSA-65, packed in 4 bits).
 //! 3. t = A·s1 + s2, with A expanded from rho (FIPS 204 Algorithms 30, 32, 41, 42).
 //! 4. t splits into t1 and t0 (Power2Round, Algorithm 35).
 //! 5. rho and t1 must give the public key exactly, tr must be SHAKE256 of that
@@ -26,17 +29,64 @@ use crate::prelude::*;
 use sha3::digest::{ExtendableOutput, Update, XofReader};
 use zeroize::{Zeroize, Zeroizing};
 
+use crate::pq::MlDsaLevel;
+
 const Q: u32 = 8_380_417;
 const N: usize = 256;
-const K_ROWS: usize = 4; // k
-const L_COLS: usize = 4; // l
-const ETA: u32 = 2;
 const D: u32 = 13;
 
-/// Size of an ML-DSA-44 public key: rho, then t1 packed at 10 bits.
-pub const PUBLIC_KEY_BYTES: usize = 32 + K_ROWS * 320;
-/// Size of an ML-DSA-44 private key: rho, K, tr, s1, s2 and t0.
-pub const SECRET_KEY_BYTES: usize = 32 + 32 + 64 + (L_COLS + K_ROWS) * 96 + K_ROWS * 416;
+/// The FIPS 204 parameters of one level that the check needs (Table 1).
+#[derive(Clone, Copy)]
+struct Params {
+    /// k: rows of A, the length of s2, t1 and t0.
+    k: usize,
+    /// l: columns of A, the length of s1.
+    l: usize,
+    /// eta: the range of the s1 and s2 coefficients.
+    eta: u32,
+    /// The bits each packed s1 or s2 coefficient takes.
+    eta_bits: u32,
+}
+
+impl Params {
+    const fn of(level: MlDsaLevel) -> Params {
+        match level {
+            MlDsaLevel::L44 => Params {
+                k: 4,
+                l: 4,
+                eta: 2,
+                eta_bits: 3,
+            },
+            MlDsaLevel::L65 => Params {
+                k: 6,
+                l: 5,
+                eta: 4,
+                eta_bits: 4,
+            },
+            MlDsaLevel::L87 => Params {
+                k: 8,
+                l: 7,
+                eta: 2,
+                eta_bits: 3,
+            },
+        }
+    }
+
+    /// The bytes of one packed s1 or s2 polynomial.
+    const fn eta_bytes(self) -> usize {
+        N * self.eta_bits as usize / 8
+    }
+
+    /// Size of a public key: rho, then t1 packed at 10 bits.
+    const fn public_bytes(self) -> usize {
+        32 + self.k * 320
+    }
+
+    /// Size of a private key: rho, K, tr, s1, s2 and t0.
+    const fn secret_bytes(self) -> usize {
+        32 + 32 + 64 + (self.l + self.k) * self.eta_bytes() + self.k * 416
+    }
+}
 
 type Poly = [u32; N];
 
@@ -206,29 +256,34 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 /// The public key and the packed t0 a secret key's parts give, or None when
 /// a coefficient is out of range. The secret parts unpacked here are wiped.
 #[allow(clippy::type_complexity)]
-fn derive(secret_key: &[u8]) -> Option<(Vec<u8>, Zeroizing<Vec<u8>>)> {
+fn derive(p: Params, secret_key: &[u8]) -> Option<(Vec<u8>, Zeroizing<Vec<u8>>)> {
     let rho = &secret_key[0..32];
     let mut offset = 128;
-    let mut s_polys: Zeroizing<Vec<Poly>> = Zeroizing::new(vec![[0u32; N]; L_COLS + K_ROWS]);
+    let eta_bytes = p.eta_bytes();
+    let mut s_polys: Zeroizing<Vec<Poly>> = Zeroizing::new(vec![[0u32; N]; p.l + p.k]);
     let mut fields: Zeroizing<Poly> = Zeroizing::new([0u32; N]);
     for poly in s_polys.iter_mut() {
-        unpack(&secret_key[offset..offset + 96], 3, &mut fields[..]);
-        if fields.iter().any(|&f| f > 2 * ETA) {
+        unpack(
+            &secret_key[offset..offset + eta_bytes],
+            p.eta_bits,
+            &mut fields[..],
+        );
+        if fields.iter().any(|&f| f > 2 * p.eta) {
             return None;
         }
         for (coefficient, &f) in poly.iter_mut().zip(fields.iter()) {
-            *coefficient = (ETA + Q - f) % Q;
+            *coefficient = (p.eta + Q - f) % Q;
         }
-        offset += 96;
+        offset += eta_bytes;
     }
-    let (s1, s2) = s_polys.split_at(L_COLS);
+    let (s1, s2) = s_polys.split_at(p.l);
 
     let mut s1_hat: Zeroizing<Vec<Poly>> = Zeroizing::new(s1.to_vec());
     for p in s1_hat.iter_mut() {
         ntt(p);
     }
-    let mut t1_bytes: Vec<u8> = Vec::with_capacity(K_ROWS * 320);
-    let mut t0_bytes: Zeroizing<Vec<u8>> = Zeroizing::new(Vec::with_capacity(K_ROWS * 416));
+    let mut t1_bytes: Vec<u8> = Vec::with_capacity(p.k * 320);
+    let mut t0_bytes: Zeroizing<Vec<u8>> = Zeroizing::new(Vec::with_capacity(p.k * 416));
     let mut acc: Zeroizing<Poly> = Zeroizing::new([0u32; N]);
     let mut t1: Poly = [0u32; N];
     let mut t0_fields: Zeroizing<Poly> = Zeroizing::new([0u32; N]);
@@ -258,22 +313,28 @@ fn derive(secret_key: &[u8]) -> Option<(Vec<u8>, Zeroizing<Vec<u8>>)> {
         pack(&t0_fields[..], 13, &mut t0_bytes);
     }
 
-    let mut public = Vec::with_capacity(PUBLIC_KEY_BYTES);
+    let mut public = Vec::with_capacity(p.public_bytes());
     public.extend_from_slice(rho);
     public.extend_from_slice(&t1_bytes);
     Some((public, t0_bytes))
 }
 
-/// Whether `secret_key` is the ML-DSA-44 private key of `public_key`.
+/// Whether `secret_key` is the ML-DSA private key of `public_key`, at the
+/// level the public key's length names.
 ///
 /// Both are the raw FIPS 204 encodings. Returns false for any length, range or
-/// value that key generation could not have produced; never panics for bad
-/// bytes. The secret parts it unpacks are wiped from memory before it returns.
-pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
-    if public_key.len() != PUBLIC_KEY_BYTES || secret_key.len() != SECRET_KEY_BYTES {
+/// value that key generation could not have produced, and for a secret key of
+/// another level; never panics for bad bytes. The secret parts it unpacks are
+/// wiped from memory before it returns.
+pub fn mldsa_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
+    let Some(level) = MlDsaLevel::of_public_len(public_key.len()) else {
+        return false;
+    };
+    let p = Params::of(level);
+    if public_key.len() != p.public_bytes() || secret_key.len() != p.secret_bytes() {
         return false;
     }
-    let Some((computed, t0_bytes)) = derive(secret_key) else {
+    let Some((computed, t0_bytes)) = derive(p, secret_key) else {
         return false;
     };
     if computed != public_key {
@@ -287,28 +348,33 @@ pub fn mldsa44_keys_match(public_key: &[u8], secret_key: &[u8]) -> bool {
     if computed_tr[..] != *tr {
         return false;
     }
-    same_bytes(&t0_bytes, &secret_key[128 + 96 * (L_COLS + K_ROWS)..])
+    same_bytes(&t0_bytes, &secret_key[128 + p.eta_bytes() * (p.l + p.k)..])
 }
 
-/// The ML-DSA-44 public key that belongs to `secret_key`, recomputed as
-/// [`mldsa44_keys_match`] checks it, or None when the bytes are not a secret
-/// key generation could have produced.
-pub fn mldsa44_public_from_secret(secret_key: &[u8]) -> Option<Vec<u8>> {
-    if secret_key.len() != SECRET_KEY_BYTES {
-        return None;
-    }
-    let (public, _) = derive(secret_key)?;
-    mldsa44_keys_match(&public, secret_key).then_some(public)
+/// The ML-DSA public key that belongs to `secret_key`, at the level its length
+/// names, recomputed as [`mldsa_keys_match`] checks it, or None when the bytes
+/// are not a secret key generation could have produced.
+pub fn mldsa_public_from_secret(secret_key: &[u8]) -> Option<Vec<u8>> {
+    let level = MlDsaLevel::of_secret_len(secret_key.len())?;
+    let (public, _) = derive(Params::of(level), secret_key)?;
+    mldsa_keys_match(&public, secret_key).then_some(public)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pq::MlDsa44KeyPair;
+    use crate::pq::MlDsaKeyPair;
+
+    const PUBLIC_KEY_BYTES: usize = crate::pq::MLDSA44_PUBLIC_LEN;
+    const SECRET_KEY_BYTES: usize = crate::pq::MLDSA44_SECRET_LEN;
+
+    fn pair_of(level: MlDsaLevel) -> (Vec<u8>, Vec<u8>) {
+        let kp = MlDsaKeyPair::generate(level).unwrap();
+        (kp.public_key().to_vec(), kp.secret_key().to_vec())
+    }
 
     fn pair() -> (Vec<u8>, Vec<u8>) {
-        let kp = MlDsa44KeyPair::generate().unwrap();
-        (kp.public_key().to_vec(), kp.secret_key().to_vec())
+        pair_of(MlDsaLevel::L44)
     }
 
     fn flip(data: &[u8], at: usize, mask: u8) -> Vec<u8> {
@@ -319,8 +385,46 @@ mod tests {
 
     #[test]
     fn sizes_are_the_fips_204_sizes() {
-        assert_eq!(PUBLIC_KEY_BYTES, crate::pq::MLDSA44_PUBLIC_LEN);
-        assert_eq!(SECRET_KEY_BYTES, crate::pq::MLDSA44_SECRET_LEN);
+        for level in MlDsaLevel::ALL {
+            assert_eq!(Params::of(level).public_bytes(), level.public_len());
+            assert_eq!(Params::of(level).secret_bytes(), level.secret_len());
+        }
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
+    fn every_level_matches_its_own_and_refuses_damage() {
+        for level in [MlDsaLevel::L65, MlDsaLevel::L87] {
+            let p = Params::of(level);
+            let (pk, sk) = pair_of(level);
+            assert!(mldsa_keys_match(&pk, &sk));
+            assert_eq!(mldsa_public_from_secret(&sk), Some(pk.clone()));
+            let (other_pk, other_sk) = pair_of(level);
+            assert!(!mldsa_keys_match(&pk, &other_sk));
+            assert!(!mldsa_keys_match(&other_pk, &sk));
+            // One flipped bit in rho, tr, s1, s2 and t0, and in the public key.
+            let s_end = 128 + p.eta_bytes() * (p.l + p.k);
+            for where_ in [0, 31, 64, 127, 128, s_end - 1, s_end, sk.len() - 1] {
+                assert!(
+                    !mldsa_keys_match(&pk, &flip(&sk, where_, 1)),
+                    "{level:?} byte {where_}"
+                );
+            }
+            for where_ in [0, 32, pk.len() - 1] {
+                assert!(
+                    !mldsa_keys_match(&flip(&pk, where_, 1), &sk),
+                    "{level:?} pk {where_}"
+                );
+            }
+            // An s1 field above 2 * eta.
+            let mut damaged = sk.clone();
+            damaged[128] |= ((1u16 << p.eta_bits) - 1) as u8;
+            assert!(!mldsa_keys_match(&pk, &damaged));
+        }
+        // A secret of one level never matches a public key of another.
+        let (pk44, _) = pair_of(MlDsaLevel::L44);
+        let (_, sk65) = pair_of(MlDsaLevel::L65);
+        assert!(!mldsa_keys_match(&pk44, &sk65));
     }
 
     #[test]
@@ -328,7 +432,7 @@ mod tests {
     fn fresh_keys_match() {
         for _ in 0..10 {
             let (pk, sk) = pair();
-            assert!(mldsa44_keys_match(&pk, &sk));
+            assert!(mldsa_keys_match(&pk, &sk));
         }
     }
 
@@ -342,12 +446,12 @@ mod tests {
         let v: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let pk = STANDARD
-            .decode(v["mldsa44"]["public_key_b64"].as_str().unwrap())
+            .decode(v["mldsa"]["public_key_b64"].as_str().unwrap())
             .unwrap();
         let sk = STANDARD
-            .decode(v["mldsa44"]["secret_key_b64"].as_str().unwrap())
+            .decode(v["mldsa"]["secret_key_b64"].as_str().unwrap())
             .unwrap();
-        assert!(mldsa44_keys_match(&pk, &sk));
+        assert!(mldsa_keys_match(&pk, &sk));
     }
 
     #[test]
@@ -355,8 +459,8 @@ mod tests {
     fn another_keys_private_half_is_refused() {
         let (pk, sk) = pair();
         let (other_pk, other_sk) = pair();
-        assert!(!mldsa44_keys_match(&pk, &other_sk));
-        assert!(!mldsa44_keys_match(&other_pk, &sk));
+        assert!(!mldsa_keys_match(&pk, &other_sk));
+        assert!(!mldsa_keys_match(&other_pk, &sk));
     }
 
     #[test]
@@ -369,7 +473,7 @@ mod tests {
                 let damaged = flip(&sk, where_, 1 << bit);
                 for _ in 0..3 {
                     assert!(
-                        !mldsa44_keys_match(&pk, &damaged),
+                        !mldsa_keys_match(&pk, &damaged),
                         "byte {where_}, bit {bit} was not caught"
                     );
                 }
@@ -385,7 +489,7 @@ mod tests {
         for where_ in (0..32).chain(64..SECRET_KEY_BYTES) {
             let damaged = flip(&sk, where_, 1 << (where_ % 8));
             assert!(
-                !mldsa44_keys_match(&pk, &damaged),
+                !mldsa_keys_match(&pk, &damaged),
                 "byte {where_} was not caught"
             );
         }
@@ -395,10 +499,10 @@ mod tests {
     #[cfg_attr(not(feature = "std"), ignore = "needs a random source (std)")]
     fn k_is_the_signing_seed_and_any_k_is_a_working_key() {
         let (pk, sk) = pair();
-        assert!(mldsa44_keys_match(&pk, &flip(&sk, 40, 0xFF)));
+        assert!(mldsa_keys_match(&pk, &flip(&sk, 40, 0xFF)));
         let mut other_k = sk.clone();
         other_k[32..64].fill(0);
-        assert!(mldsa44_keys_match(&pk, &other_k));
+        assert!(mldsa_keys_match(&pk, &other_k));
     }
 
     #[test]
@@ -406,11 +510,11 @@ mod tests {
     fn public_key_damage_is_refused() {
         let (pk, sk) = pair();
         for where_ in [0, 31, 32, 700, PUBLIC_KEY_BYTES - 1] {
-            assert!(!mldsa44_keys_match(&flip(&pk, where_, 1), &sk));
+            assert!(!mldsa_keys_match(&flip(&pk, where_, 1), &sk));
         }
         for where_ in 0..PUBLIC_KEY_BYTES {
             let damaged = flip(&pk, where_, 1 << (where_ % 8));
-            assert!(!mldsa44_keys_match(&damaged, &sk), "byte {where_}");
+            assert!(!mldsa_keys_match(&damaged, &sk), "byte {where_}");
         }
     }
 
@@ -420,10 +524,10 @@ mod tests {
         let (pk, sk) = pair();
         let mut damaged = sk.clone();
         damaged[512] |= 0x07; // first s2 coefficient field becomes 7, above 2 * eta
-        assert!(!mldsa44_keys_match(&pk, &damaged));
+        assert!(!mldsa_keys_match(&pk, &damaged));
         let mut damaged = sk;
         damaged[128] |= 0x07; // first s1 coefficient field
-        assert!(!mldsa44_keys_match(&pk, &damaged));
+        assert!(!mldsa_keys_match(&pk, &damaged));
     }
 
     #[test]
@@ -434,7 +538,7 @@ mod tests {
             (PUBLIC_KEY_BYTES, 4032),
             (PUBLIC_KEY_BYTES, SECRET_KEY_BYTES - 1),
         ] {
-            assert!(!mldsa44_keys_match(&vec![0u8; pk_len], &vec![0u8; sk_len]));
+            assert!(!mldsa_keys_match(&vec![0u8; pk_len], &vec![0u8; sk_len]));
         }
     }
 

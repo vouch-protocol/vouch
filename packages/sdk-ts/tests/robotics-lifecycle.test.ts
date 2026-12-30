@@ -54,7 +54,9 @@ const ROBOT = 'did:web:robot.example.com';
 describe('ownership transfer (cross-language interop)', () => {
   it('verifies the Python-generated ownership transfer credential', () => {
     const ownerKey = publicKeyFromJwk(VECTOR.ownership_transfer_owner_key);
-    const res = verifyOwnershipTransfer(VECTOR.ownership_transfer_credential, kd(VECTOR.ownership_transfer_credential, ownerKey));
+    const res = verifyOwnershipTransfer(VECTOR.ownership_transfer_credential, kd(VECTOR.ownership_transfer_credential, ownerKey), {
+      requirePostQuantum: false,
+    });
     expect(res.ok).toBe(true);
     expect(res.subject?.fromOwner).toBe('did:web:owner-a.example.com');
     expect(res.subject?.toOwner).toBe('did:web:owner-b.example.com');
@@ -64,7 +66,7 @@ describe('ownership transfer (cross-language interop)', () => {
 describe('key rotation (cross-language interop)', () => {
   it('verifies the Python-generated key rotation credential', () => {
     const robotPub = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyKeyRotation(VECTOR.key_rotation_credential, robotPub);
+    const res = verifyKeyRotation(VECTOR.key_rotation_credential, robotPub, { requirePostQuantum: false });
     expect(res.ok).toBe(true);
     expect(res.subject?.newKey).toBe(
       'z6MkmtWtY63GQVBrpMyRJWEzsnxfsGkemu6CtMDwGTv4RYj2'
@@ -75,7 +77,9 @@ describe('key rotation (cross-language interop)', () => {
 describe('decommission (cross-language interop)', () => {
   it('verifies the Python-generated decommission credential', () => {
     const authorityKey = publicKeyFromJwk(VECTOR.decommission_authority_key);
-    const res = verifyDecommission(VECTOR.decommission_credential, kd(VECTOR.decommission_credential, authorityKey));
+    const res = verifyDecommission(VECTOR.decommission_credential, kd(VECTOR.decommission_credential, authorityKey), {
+      requirePostQuantum: false,
+    });
     expect(res.ok).toBe(true);
     expect(res.subject?.reason).toBe('end of service life');
     expect(res.subject?.finalDisposition).toBe('recycled');

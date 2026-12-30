@@ -52,7 +52,7 @@ import re
 import tempfile
 import warnings
 from pathlib import Path
-from typing import Optional, Dict, Any, List, Union
+from typing import Optional, Dict, Any, List, Mapping, Union
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 
@@ -214,6 +214,7 @@ def bind_identity(
     title: Optional[str],
     claim_generator: Optional[str],
     valid_seconds: int = DEFAULT_IDENTITY_VALID_SECONDS,
+    post_quantum: bool = True,
 ) -> VouchIdentity:
     """Return ``identity`` with a version 2 Vouch Protocol credential attached.
 
@@ -237,10 +238,16 @@ def bind_identity(
         claim_generator: The manifest's claim generator, as
             :func:`manifest_claim_generator` reads it from the manifest.
         valid_seconds: How long the credential stays valid.
+        post_quantum: Sign the credential with both proofs, Ed25519 and
+            ML-DSA (the default). False signs with the Ed25519 key alone: a
+            signer whose key is held elsewhere needs it, and a verifier then
+            needs ``require_post_quantum=False``.
 
     Raises:
         ValueError: the signer is not for ``identity.did``, ``media`` is
-            unknown, or an image has no content digest.
+            unknown, an image has no content digest, or the signer holds no
+            post-quantum key (or its key is held elsewhere) and
+            ``post_quantum`` is True.
     """
     if getattr(vouch_signer, "did", None) != identity.did:
         raise ValueError("the Vouch Protocol signer is not for the identity's DID")
@@ -265,6 +272,7 @@ def bind_identity(
     credential = vouch_signer.sign(
         intent={"action": "vouch-media", "target": "c2pa-asset", "resource": resource},
         valid_seconds=valid_seconds,
+        post_quantum=post_quantum,
     )
     return replace(identity, vouch_credential=credential)
 
@@ -658,6 +666,7 @@ class MediaSigner:
         vouch_signer: Optional[Any] = None,
         identity_valid_seconds: int = DEFAULT_IDENTITY_VALID_SECONDS,
         tsa_url: Optional[str] = DEFAULT_TSA_URL,
+        post_quantum: bool = True,
     ):
         """
         Initialize MediaSigner.
@@ -677,6 +686,9 @@ class MediaSigner:
                 (default one year). After it lapses the identity reads as
                 unverified.
             tsa_url: RFC 3161 time-stamp authority, or None for none.
+            post_quantum: Sign that credential with both proofs, Ed25519 and
+                ML-DSA (the default). False signs with the Ed25519 key alone,
+                as a signer whose key is held elsewhere must.
         """
         if not C2PA_AVAILABLE:
             raise ImportError(
@@ -689,6 +701,7 @@ class MediaSigner:
         self._vouch_signer = vouch_signer
         self._identity_valid_seconds = identity_valid_seconds
         self._tsa_url = tsa_url
+        self._post_quantum = post_quantum
 
     def sign_image(
         self,
@@ -742,6 +755,7 @@ class MediaSigner:
                     title=title or source_path.name,
                     claim_generator=manifest_claim_generator(self._claim_header()),
                     valid_seconds=self._identity_valid_seconds,
+                    post_quantum=self._post_quantum,
                 )
 
             # Build the C2PA manifest
@@ -888,6 +902,8 @@ class MediaVerifier:
         allow_did_resolution: bool = True,
         check_status: bool = True,
         trust_anchors: Union[bytes, str, None] = None,
+        require_post_quantum: bool = True,
+        mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
     ):
         """Initialize MediaVerifier.
 
@@ -899,6 +915,13 @@ class MediaVerifier:
                 verifier trusts, for example the test CA that
                 :func:`generate_self_signed_certificate` makes, for local
                 testing. Nothing extra is trusted by default.
+            require_post_quantum: The identity credential must carry its
+                ML-DSA proof (the default). False takes one signed with the
+                Ed25519 key alone, unless its ML-DSA key is known.
+            mldsa_keys: The ML-DSA public key of each identity DID you
+                trust (raw bytes or a "u" Multikey), by DID. A did:key names
+                only its Ed25519 key, so its ML-DSA key is pinned here. A
+                did:web identity can publish it in its DID document instead.
 
         Raises:
             ValueError: the trust anchors are not PEM certificates.
@@ -910,6 +933,8 @@ class MediaVerifier:
         self._allow_did_resolution = allow_did_resolution
         self._check_status = check_status
         self._trust_anchors = trust_anchor_pem(trust_anchors)
+        self._require_post_quantum = require_post_quantum
+        self._mldsa_keys = dict(mldsa_keys or {})
 
     def verify_image(self, image_path: Union[str, Path]) -> VerificationResult:
         """
@@ -945,6 +970,8 @@ class MediaVerifier:
             allow_did_resolution=self._allow_did_resolution,
             check_status=self._check_status,
             trust_anchors=self._trust_anchors,
+            require_post_quantum=self._require_post_quantum,
+            mldsa_keys=self._mldsa_keys,
         )
 
     def _extract_vouch_identity(self, manifest_json: Dict) -> Optional[VouchIdentity]:
@@ -968,6 +995,8 @@ def verify_c2pa_bytes(
     allow_did_resolution: bool = True,
     check_status: bool = True,
     trust_anchors: Union[bytes, str, None] = None,
+    require_post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
 ) -> VerificationResult:
     """Verify the C2PA manifest embedded in ``data`` and its Vouch identity.
 
@@ -985,6 +1014,10 @@ def verify_c2pa_bytes(
         check_status: Check the identity credential's revocation status.
         trust_anchors: PEM text of CA certificates to trust (see
             :class:`MediaVerifier`).
+        require_post_quantum: The identity credential must carry its ML-DSA
+            proof (the default; see :class:`MediaVerifier`).
+        mldsa_keys: The ML-DSA public key of each identity DID you trust,
+            by DID (see :class:`MediaVerifier`).
     """
     if media not in MEDIA_KINDS:
         raise ValueError(f"unknown media kind: {media}")
@@ -1039,6 +1072,8 @@ def verify_c2pa_bytes(
             allow_did_resolution=allow_did_resolution,
             check_status=check_status,
             trust_anchors=anchors,
+            require_post_quantum=require_post_quantum,
+            mldsa_keys=mldsa_keys,
         )
     verified = claimed is not None and identity_error is None
     version: Optional[int] = None
@@ -1089,6 +1124,8 @@ def _identity_problem(
     allow_did_resolution: bool,
     check_status: bool,
     trust_anchors: Optional[str] = None,
+    require_post_quantum: bool,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]],
 ) -> Optional[str]:
     """Why the claimed identity is not tied to this file and manifest, or None."""
     from vouch.profiles.media.native import compute_image_hash
@@ -1145,6 +1182,8 @@ def _identity_problem(
             # The DID is tied to the manifest's signer above; the issuer
             # must be that DID (checked next).
             require_pinned_did_key=False,
+            require_post_quantum=bool(require_post_quantum),
+            mldsa_key_resolver=(dict(mldsa_keys).get if mldsa_keys else None),
         )
     except Exception:  # noqa: BLE001 - a credential that cannot be checked is not verified
         return "the identity credential could not be checked"
@@ -1343,6 +1382,7 @@ def sign_image(
     *,
     vouch_signer: Optional[Any] = None,
     tsa_url: Optional[str] = MediaSigner.DEFAULT_TSA_URL,
+    post_quantum: bool = True,
 ) -> SignedMediaResult:
     """
     Sign an image with Vouch identity.
@@ -1356,12 +1396,19 @@ def sign_image(
         vouch_signer: Optional :class:`vouch.Signer` for ``identity.did``, so
             the identity can be verified (see :class:`MediaSigner`).
         tsa_url: RFC 3161 time-stamp authority, or None for none.
+        post_quantum: Sign the identity credential with both proofs (the
+            default); False signs with the Ed25519 key alone.
 
     Returns:
         SignedMediaResult
     """
     signer = MediaSigner(
-        private_key, certificate_chain, identity, vouch_signer=vouch_signer, tsa_url=tsa_url
+        private_key,
+        certificate_chain,
+        identity,
+        vouch_signer=vouch_signer,
+        tsa_url=tsa_url,
+        post_quantum=post_quantum,
     )
     return signer.sign_image(source_path, output_path)
 
@@ -1372,6 +1419,8 @@ def verify_image(
     allow_did_resolution: bool = True,
     check_status: bool = True,
     trust_anchors: Union[bytes, str, None] = None,
+    require_post_quantum: bool = True,
+    mldsa_keys: Optional[Mapping[str, Union[bytes, str]]] = None,
 ) -> VerificationResult:
     """
     Verify an image's C2PA manifest (see :meth:`MediaVerifier.verify_image`).
@@ -1382,6 +1431,9 @@ def verify_image(
         check_status: Check the identity credential's revocation status.
         trust_anchors: PEM text of CA certificates to trust (see
             :class:`MediaVerifier`).
+        require_post_quantum: The identity credential must carry its ML-DSA
+            proof (the default).
+        mldsa_keys: The ML-DSA public key of each identity DID you trust.
 
     Returns:
         VerificationResult
@@ -1390,6 +1442,8 @@ def verify_image(
         allow_did_resolution=allow_did_resolution,
         check_status=check_status,
         trust_anchors=trust_anchors,
+        require_post_quantum=require_post_quantum,
+        mldsa_keys=mldsa_keys,
     )
     return verifier.verify_image(image_path)
 

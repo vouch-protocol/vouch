@@ -165,6 +165,7 @@ fn run(case: &Value) -> Value {
                 case["threshold"].as_u64().unwrap() as usize,
                 None,
                 now,
+                None,
             )
             .unwrap();
             json!({"accepted": ok})
@@ -280,6 +281,7 @@ fn run(case: &Value) -> Value {
                 case["originActor"].as_str(),
                 case["requireRelease"].as_bool().unwrap(),
                 now,
+                None,
             )
             .unwrap();
             json!({"ok": ok, "currentHolder": holder})

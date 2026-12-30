@@ -96,7 +96,9 @@ async def main():
     print(f"    reachable:    {await channel.reachable(addr)}")
 
     # 3. Deliver a sealed Vouch envelope over the resolved route.
-    signer = Signer(private_key=agent.private_key_jwk, did="did:web:sender.example.com")
+    # The sender has its own identity with both keys (Ed25519 and ML-DSA), so
+    # the credential carries both proofs.
+    signer = Signer.from_keypair(generate_identity(domain="sender.example.com"))
     credential = signer.sign(
         intent={
             "action": "settle_invoice",

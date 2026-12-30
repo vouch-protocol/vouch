@@ -55,9 +55,9 @@ verification method. Every signal comes from `evidence.js`, the same checks as
 - `has_verification_method`: that document has a verification method holding a
   public key as a JWK or a Multikey. Post-quantum keys (ML-DSA-44,
   SLH-DSA-SHA2-128s) count the same as Ed25519 keys.
-- `pq_ready`: a well-formed ML-DSA-44 public key (Multikey with the ML-DSA-44
-  multicodec, or a JWK with kty `AKP` and alg `ML-DSA-44`), controlled by the
-  DID and listed in `assertionMethod`.
+- `pq_ready`: a well-formed ML-DSA-44 public key (a base64url `u` Multikey with
+  the ML-DSA-44 multicodec, or a JWK with kty `AKP` and alg `ML-DSA-44`),
+  controlled by the DID and listed in `assertionMethod`.
 - `has_revocation`: a `BitstringStatusList` service whose https endpoint returns
   a BitstringStatusListCredential issued by the same DID, inside its validity
   period, with an `encodedList` that decodes and an `eddsa-jcs-2022` proof that

@@ -108,7 +108,7 @@ class JobPassTest {
                 .get("parentCredential")).get("issuer");
         String owner = issuer instanceof String ? (String) issuer : (String) map(issuer).get("id");
         Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner
-                + "\"]},\"checks\":{\"revocation\":false},"
+                + "\"]},\"credential\":{\"requirePostQuantum\":false},\"checks\":{\"revocation\":false},"
                 + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"run_tests\",\"resource\":\"job:*/*\"}]}]}");
         return new Guard(policy, new Guard.Options().replayStore(new MemoryReplayStore())
                 .jobStore(new MemoryJobStore()).audit(Audit.off()).log((line, d) -> { })

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cloudflare/circl/sign"
 	"github.com/cloudflare/circl/sign/mldsa/mldsa44"
 )
 
@@ -258,15 +259,17 @@ func TestMultikeyDecodeRefusesPrivateCodecsWrongLengthsAndTheRetiredCode(t *test
 			t.Errorf("%s: decoded", name)
 		}
 	}
-	if alg, raw, err := MultikeyDecode(enc(MLDSA44PubPrefix, mlRaw)); err != nil || alg != "ML-DSA-44" || len(raw) != 1312 {
-		t.Fatalf("ML-DSA-44 key: %s %d %v", alg, len(raw), err)
+	// An ML-DSA key in base58btc ("z") is refused by name, with no fallback;
+	// the retired 0x1207 code is no key at all.
+	if _, _, err := MultikeyDecode(enc(MLDSA44PubPrefix, mlRaw)); err == nil || !strings.Contains(err.Error(), ReasonPQKeyNotBase64URL) {
+		t.Fatalf("a z ML-DSA-44 key: %v", err)
 	}
-	mk, _ := EncodeMLDSA44Public(mlRaw)
-	if !strings.HasPrefix(mk, "z") || CurrentMLDSA44Multikey(enc(binary.AppendUvarint(nil, 0x1207), mlRaw)) != mk {
-		t.Fatal("the retired code does not translate to the current one")
+	if _, _, err := MultikeyDecode(enc(binary.AppendUvarint(nil, 0x1207), mlRaw)); err == nil {
+		t.Fatal("the retired ML-DSA-44 code decoded")
 	}
-	if CurrentMLDSA44Multikey(mk) != mk || CurrentMLDSA44Multikey("not a key") != "not a key" {
-		t.Fatal("CurrentMLDSA44Multikey changed a current or foreign value")
+	mk, _ := EncodeMLDSAPublic(mlRaw)
+	if alg, raw, err := MultikeyDecode(mk); !strings.HasPrefix(mk, "u") || err != nil || alg != "ML-DSA-44" || len(raw) != 1312 {
+		t.Fatalf("ML-DSA-44 key: %s %s %d %v", mk[:1], alg, len(raw), err)
 	}
 }
 
@@ -296,7 +299,7 @@ func didKeySigner(t *testing.T) *Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, MLDSAPrivateKey: testMLDSAKey(t), DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -486,7 +489,7 @@ func TestVerifierKeepsFractionalSeconds(t *testing.T) {
 func hybridSigner(t *testing.T) *Signer {
 	t.Helper()
 	id, _ := GenerateIdentity("")
-	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, DefaultExpirySeconds: 300})
+	s, err := New(Config{DID: id.DID, Ed25519Seed: id.Seed, MLDSAPrivateKey: testMLDSAKey(t), DefaultExpirySeconds: 300})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -499,7 +502,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ml := s.PublicKeyMLDSA44()
+	ml := s.PublicKeyMLDSA()
 	if ok, _, err := verifyAnyDidKey(cred, nil, 30, ml); !ok || err != nil {
 		t.Fatalf("baseline: %v %v", ok, err)
 	}
@@ -555,7 +558,7 @@ func TestProofValueDecodingIsStrict(t *testing.T) {
 func TestProofSetChecksTypeAndEveryMember(t *testing.T) {
 	s := hybridSigner(t)
 	cred, _ := s.SignPostQuantum(SignOptions{Intent: validIntent()})
-	ml := s.PublicKeyMLDSA44()
+	ml := s.PublicKeyMLDSA()
 	other := hybridSigner(t)
 	edits := map[string]func(proofs []any) []any{
 		"ml-dsa type wrong": func(p []any) []any {
@@ -567,7 +570,7 @@ func TestProofSetChecksTypeAndEveryMember(t *testing.T) {
 			return p
 		},
 		"ml-dsa vm of another did": func(p []any) []any {
-			p[1].(map[string]any)["verificationMethod"] = other.MLDSA44VerificationMethodID()
+			p[1].(map[string]any)["verificationMethod"] = other.MLDSAVerificationMethodID()
 			return p
 		},
 		"ed vm of another did": func(p []any) []any {
@@ -597,7 +600,7 @@ func TestProofSetChecksTypeAndEveryMember(t *testing.T) {
 		t.Fatal("VerifyDualProof accepted a wrong ML-DSA proof type")
 	}
 	// A nil ML-DSA key is an error, never a panic.
-	if _, err := VerifyDualProof(cred, s.PublicKeyEd25519(), nil); !errors.Is(err, ErrMissingMLDSA44Key) {
+	if _, err := VerifyDualProof(cred, s.PublicKeyEd25519(), nil); !errors.Is(err, ErrMissingMLDSAKey) {
 		t.Fatalf("nil key: %v", err)
 	}
 }
@@ -699,14 +702,14 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mlKeys := map[string]*mldsa44.PublicKey{root.DID(): root.PublicKeyMLDSA44()}
-	resolver := WithMLDSA44KeyResolver(func(did string) (*mldsa44.PublicKey, error) {
+	mlKeys := map[string]sign.PublicKey{root.DID(): root.PublicKeyMLDSA()}
+	resolver := WithMLDSAKeyResolver(func(did string) (sign.PublicKey, error) {
 		if k, ok := mlKeys[did]; ok {
 			return k, nil
 		}
 		return nil, nil
 	})
-	leafKey := WithMLDSA44PublicKey(leaf.PublicKeyMLDSA44())
+	leafKey := WithMLDSAPublicKey(leaf.PublicKeyMLDSA())
 	roots := WithTrustedRoot(root.DID())
 	// The leaf's key alone does not make a classical grant post-quantum.
 	if ok, _, err := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, WithoutReplayStore()); !ok || err != nil {
@@ -718,11 +721,11 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 		t.Fatal("a classical grant from a root whose ML-DSA-44 key the resolver knows was accepted")
 	}
 	// Required everywhere, a classical grant is refused.
-	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(cred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithRequirePostQuantum(true), WithoutReplayStore()); ok {
 		t.Fatal("a classical grant passed under WithRequirePostQuantum")
 	}
 	// The leaf's own proof is still post-quantum checked.
-	if ok, _, _ := VerifyWith(classicalGrant, WithoutPinnedDidKey(), WithMLDSA44PublicKey(root.PublicKeyMLDSA44()), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(classicalGrant, WithoutPinnedDidKey(), WithMLDSAPublicKey(root.PublicKeyMLDSA()), WithoutReplayStore()); ok {
 		t.Fatal("a classical credential passed with an ML-DSA-44 key supplied")
 	}
 
@@ -735,11 +738,11 @@ func TestPostQuantumRequirementCoversEveryGrant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ok, _, err := VerifyWith(pqCred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithRequirePostQuantum(), WithoutReplayStore()); !ok || err != nil {
+	if ok, _, err := VerifyWith(pqCred, WithoutPinnedDidKey(), leafKey, roots, resolver, WithRequirePostQuantum(true), WithoutReplayStore()); !ok || err != nil {
 		t.Fatalf("post-quantum chain refused: %v", err)
 	}
 	// Required everywhere, a grant whose issuer's ML-DSA key is unknown fails.
-	if ok, _, _ := VerifyWith(pqCred, WithoutPinnedDidKey(), leafKey, roots, WithRequirePostQuantum(), WithoutReplayStore()); ok {
+	if ok, _, _ := VerifyWith(pqCred, WithoutPinnedDidKey(), leafKey, roots, WithRequirePostQuantum(true), WithoutReplayStore()); ok {
 		t.Fatal("a grant verified without its issuer's ML-DSA-44 key")
 	}
 	// A known grant ML key is checked: a broken ML member refuses.

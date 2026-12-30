@@ -26,7 +26,7 @@ from __future__ import annotations
 import json
 import os
 from datetime import datetime
-from typing import IO, Any, Dict, Iterable, Iterator, List, Optional, Tuple, Union
+from typing import IO, Any, Dict, Iterable, Iterator, List, Mapping, Optional, Tuple, Union
 
 from vouch.profiles.robotics import _core
 from vouch.profiles.robotics.blackbox import GENESIS_PREV_HASH
@@ -141,8 +141,17 @@ class LogSegmentVerifier:
         *,
         now: Optional[Union[datetime, str]] = None,
         robot_did: Optional[str] = None,
+        mldsa_keys: Optional[Mapping[str, Any]] = None,
+        require_post_quantum: bool = True,
     ) -> Tuple[bool, Optional[str]]:
-        """The end of a black-box log against the robot's signed head credential."""
+        """The end of a black-box log against the robot's signed head credential.
+
+        The head credential must carry two proofs, Ed25519 and ML-DSA, by
+        default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the
+        robot's ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519
+        proof alone, unless the robot's ML-DSA key is in ``mldsa_keys``.
+        """
+        rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
         key = _core.issuer_key(credential, robot_public_key, issuer_did=robot_did)
         if key is None:
             return False, "no usable key for the robot"
@@ -152,7 +161,7 @@ class LogSegmentVerifier:
             return False, "now or clock skew is not acceptable"
         return self._finish(
             "finish_log_segments_head",
-            {"head": credential, "robotPub": key[0], "issuerDid": key[1], **now_req},
+            {"head": credential, "robotPub": key[0], "issuerDid": key[1], **now_req, **rule},
         )
 
 
@@ -297,10 +306,17 @@ def verify_log_stream(
     now: Optional[Union[datetime, str]] = None,
     state_key: Optional[bytes] = None,
     limits: Any = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> Tuple[bool, Optional[str]]:
     """Verify a long log from a JSON Lines file or an iterator, one segment
     at a time. With ``head`` and ``count`` (or ``head_credential`` and
     ``robot_public_key`` for a black-box head) the log must also end there.
+
+    A ``head_credential`` must carry two proofs, Ed25519 and ML-DSA, by
+    default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the robot's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof alone,
+    unless the robot's ML-DSA key is in ``mldsa_keys``.
 
     Returns:
         (ok, reason), the verdict the whole-log check gives.
@@ -313,7 +329,14 @@ def verify_log_stream(
     except (OSError, ValueError) as exc:
         return False, str(exc)
     if head_credential is not None:
-        return v.finish_head(head_credential, robot_public_key, now=now, robot_did=robot_did)
+        return v.finish_head(
+            head_credential,
+            robot_public_key,
+            now=now,
+            robot_did=robot_did,
+            mldsa_keys=mldsa_keys,
+            require_post_quantum=require_post_quantum,
+        )
     if head is not None or count is not None:
         return v.finish(head=head, count=count)
     return v.verdict

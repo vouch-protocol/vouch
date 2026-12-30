@@ -243,6 +243,10 @@ def key_spec(env: Optional[Mapping[str, str]] = None) -> Optional[KeySpec]:
     return parse_key_spec(value)
 
 
+#: A post-quantum key pair as raw (public, secret) bytes.
+_Pair = Optional[Tuple[bytes, bytes]]
+
+
 def _from_key_file_text(
     text: str, where: str, setting: str = KEY_ENV
 ) -> Tuple[str, Optional[KeyFile]]:
@@ -274,14 +278,32 @@ def _from_key_file_text(
     return keys.private_jwk(), keys
 
 
-def _jwk_and_did(text: str, where: str) -> Tuple[str, Optional[str]]:
+def _jwk_and_did(text: str, where: str) -> Tuple[str, Optional[str], _Pair, _Pair]:
+    """The private JWK, the DID the key file names, and its ML-DSA and
+    SLH-DSA pairs (None for a bare key)."""
     private_jwk, keys = _from_key_file_text(text, where)
-    return private_jwk, None if keys is None else keys.did
+    if keys is None:
+        return private_jwk, None, None, None
+    return private_jwk, keys.did, keys.mldsa, keys.slhdsa128
 
 
 def load_private_key(spec: KeySpec, passphrase: Optional[str] = None) -> Tuple[str, Optional[str]]:
     """The private JWK an inline or file ``VOUCH_KEY`` holds, and the
     DID its key file names (None for a bare key).
+
+    Raises:
+      KeySourceError: the key cannot be read, or ``spec`` is another kind.
+    """
+    return load_keys(spec, passphrase)[:2]
+
+
+def load_keys(
+    spec: KeySpec, passphrase: Optional[str] = None
+) -> Tuple[str, Optional[str], _Pair, _Pair]:
+    """What :func:`load_private_key` gives, and the post-quantum keys the key
+    file holds: ``(private JWK, DID, ML-DSA pair, SLH-DSA
+    pair)``, each pair raw ``(public, secret)`` bytes or None. A bare key
+    holds no post-quantum key.
 
     Raises:
       KeySourceError: the key cannot be read, or ``spec`` is another kind.

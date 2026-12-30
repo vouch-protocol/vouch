@@ -22,6 +22,10 @@ import vouch
 from vouch.tools import onboard
 from vouch.keys import KeyManager, generate_identity
 
+#: The wizard makes an identity with both keys and a verifier that wants both
+#: proofs, so these tests run with the real post-quantum defaults.
+pytestmark = pytest.mark.post_quantum_default
+
 DOMAIN = "agent.example.com"
 DID = f"did:web:{DOMAIN}"
 
@@ -112,8 +116,14 @@ def test_website_preview_matches_what_the_wizard_writes(workspace, monkeypatch, 
     assert run(workspace, domain="agent.acme.example", out_dir=".") == 0
     written = (workspace.out / artifact).read_text()
     public_x = json.loads(stored_keys("did:web:agent.acme.example").public_key_jwk)["x"]
-    # The page shows the code without the module docstring, and a stand-in key.
+    # The page shows the code without the module docstring, and stand-in keys:
+    # the ML-DSA key, split over many quoted lines, is one quoted line there.
     body = written.split('"""\n', 1)[1].replace(public_x, "<base64url public key>")
+    body = re.sub(
+        r'ISSUER_MLDSA_KEY = \(\n(?:    "[A-Za-z0-9_-]+"\n)+\)',
+        'ISSUER_MLDSA_KEY = (\n    "<base64url ML-DSA public key>"\n)',
+        body,
+    )
 
     assert preview.strip() == body.strip()
 
@@ -380,7 +390,7 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
     assert run(workspace, lang="typescript") == 0
     ts = (workspace.out / "vouch-verifier.ts").read_text()
     assert 'import { verify } from "@vouch-protocol-official/sdk"' in ts
-    assert "await verify(token, ISSUER_PUBLIC_KEY)" in ts
+    assert "await verify(token, ISSUER_PUBLIC_KEY, { mldsaPublicKey: ISSUER_MLDSA_KEY })" in ts
     # The file holds the real check.
     assert "Wire to" not in ts
     # It counts the header's lines before it reads the header, and takes one.
@@ -410,47 +420,50 @@ def test_typescript_and_go_verifiers_call_the_real_sdk(workspace):
 
 @pytest.mark.parametrize("lang,ext", [("python", "py"), ("typescript", "ts"), ("go", "go")])
 def test_post_quantum_verifier_carries_the_ml_dsa_key(workspace, lang, ext):
-    pytest.importorskip("pqcrypto")
     assert run(workspace, lang=lang, post_quantum=True) == 0
     doc = json.loads((workspace.out / "did.json").read_text())
     pq_key = doc["verificationMethod"][1]["publicKeyMultibase"]
     verifier = (workspace.out / f"vouch-verifier.{ext}").read_text()
-    # The key is split over several quoted pieces; joined, it is the #key-2 key.
-    pieces = "".join(re.findall(r'"([1-9A-HJ-NP-Za-km-z]+)"', verifier))
+    # The key is split over several quoted pieces; joined, it is the #key-2 key
+    # (base64url, "u").
+    assert pq_key.startswith("u")
+    pieces = "".join(re.findall(r'"([A-Za-z0-9_-]+)"', verifier))
     assert pq_key in pieces
     option = {
-        "python": "mldsa44_public_key=ISSUER_MLDSA44_KEY",
-        "typescript": "{ mldsa44PublicKey: ISSUER_MLDSA44_KEY }",
-        "go": "signer.WithMLDSA44PublicKey(&issuerMLDSA44)",
+        "python": "mldsa_public_key=ISSUER_MLDSA_KEY",
+        "typescript": "{ mldsaPublicKey: ISSUER_MLDSA_KEY }",
+        "go": "signer.WithMLDSAPublicKey(issuerMLDSA)",
     }[lang]
     assert option in verifier
 
 
 @pytest.mark.parametrize("lang,ext", [("python", "py"), ("typescript", "ts"), ("go", "go")])
 def test_classical_verifier_has_no_ml_dsa_key(workspace, lang, ext):
-    assert run(workspace, lang=lang) == 0
+    assert run(workspace, lang=lang, post_quantum=False) == 0
     verifier = (workspace.out / f"vouch-verifier.{ext}").read_text()
-    assert "MLDSA44" not in verifier and "mldsa44" not in verifier
+    assert "MLDSA44" not in verifier and "mldsa" not in verifier
 
 
 def test_policy_refuses_an_ml_dsa_key_that_is_not_one():
     from vouch.policy import Policy, PolicyError
 
-    with pytest.raises(PolicyError, match="is not an ML-DSA-44 Multikey"):
-        Policy.from_dict(
-            {
-                "version": 1,
-                "trust": {
-                    "keys": {
-                        DID: {
-                            "ed25519": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-                            "mldsa44": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK",
-                        }
-                    }
+    from vouch.crypto.multikey import REASON_PQ_KEY_NOT_BASE64URL, decode
+
+    ed25519 = "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK"
+    # The same Ed25519 key written in base64url: the right form, the wrong key.
+    as_u = "u" + base64.urlsafe_b64encode(b"\xed\x01" + decode(ed25519)[1]).decode().rstrip("=")
+    for written, why in (
+        (ed25519, REASON_PQ_KEY_NOT_BASE64URL),
+        (as_u, "is not an ML-DSA Multikey"),
+    ):
+        with pytest.raises(PolicyError, match=re.escape(why)):
+            Policy.from_dict(
+                {
+                    "version": 1,
+                    "trust": {"keys": {DID: {"ed25519": ed25519, "mldsa": written}}},
                 },
-            },
-            env={},
-        )
+                env={},
+            )
     with pytest.raises(PolicyError, match="is not a DID or a domain name"):
         Policy.from_dict({"version": 1, "trust": {"keys": {"not a did": "z6Mk"}}}, env={})
 
@@ -531,7 +544,7 @@ def test_verifier_rejects_a_different_issuer(workspace, api):
 def test_verifier_rejects_an_expired_credential(workspace, api):
     from datetime import datetime, timedelta, timezone
 
-    signer = vouch.Signer(private_key=stored_keys().private_key_jwk, did=DID)
+    signer = vouch.Signer.from_keypair(stored_keys())
     credential = signer.sign(
         intent=intent("http.post"),
         valid_seconds=60,
@@ -575,7 +588,7 @@ class FakeSidecar:
     """Answers the wrapper's POST the way the sidecar does, and records it."""
 
     def __init__(self, keys):
-        self.signer = vouch.Signer(private_key=keys.private_key_jwk, did=keys.did)
+        self.signer = vouch.Signer.from_keypair(keys)
         self.calls = []
 
     def post(self, url, json=None, timeout=None, **kwargs):
@@ -660,7 +673,12 @@ def test_tool_wrapper_header_is_ascii_for_non_ascii_intents(workspace, monkeypat
     headers = wrapper["vouch_headers"]("http.post", "café ☕", "https://api.partner.example/orders")
 
     headers["Vouch-Credential"].encode("ascii")
-    ok, passport = vouch.verify(headers["Vouch-Credential"], stored_keys().public_key_jwk)
+    keys = stored_keys()
+    ok, passport = vouch.verify(
+        headers["Vouch-Credential"],
+        keys.public_key_jwk,
+        mldsa_public_key=vouch.Signer.from_keypair(keys).public_key_mldsa_multikey(),
+    )
     assert ok and passport.target == "café ☕"
 
 

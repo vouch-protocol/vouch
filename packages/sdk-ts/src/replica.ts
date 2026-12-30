@@ -17,6 +17,7 @@
 import { AgentIdentity, heldChainOf, holdChain } from './agent';
 import { REPLICA_OF, grantChain } from './grant-chain';
 import { grantFor, grantedIntent, signChecked } from './operator-grant';
+import { signsPostQuantum } from './pq-defaults';
 import type { Signer } from './signer';
 import type { Intent, SignOptions } from './types';
 import type { VouchCredential } from './vc';
@@ -40,6 +41,11 @@ export interface ReplicaOptions {
   replica?: AgentIdentity;
   /** How long the grant lasts, in seconds (default one day). */
   validSeconds?: number;
+  /**
+   * Sign the grant with both proofs, Ed25519 and ML-DSA (the default).
+   * `false` signs it with the Ed25519 proof alone.
+   */
+  postQuantum?: boolean;
   /**
    * The grant or grant chain the parent holds. Left out, it is the chain the
    * parent was made with (by `helper`), else the grant `VOUCH_GRANT` names.
@@ -130,8 +136,9 @@ export async function issueReplicaIdentity(
     [REPLICA_OF]: parentDid,
   };
   const validSeconds = options.validSeconds ?? 86400;
+  const postQuantum = signsPostQuantum(options.postQuantum);
   if (under.parent === undefined) {
-    const grant = await signChecked(own, { intent: intent as unknown as Intent, validSeconds });
+    const grant = await signChecked(own, { intent: intent as unknown as Intent, validSeconds, postQuantum });
     holdChain(replica, [grant]);
     return { replica, grant };
   }
@@ -139,7 +146,7 @@ export async function issueReplicaIdentity(
   try {
     made = await signChecked(
       own,
-      { intent: intent as unknown as Intent, validSeconds, parentCredential: under.parent },
+      { intent: intent as unknown as Intent, validSeconds, parentCredential: under.parent, postQuantum },
       under.parent,
     );
   } catch (error) {

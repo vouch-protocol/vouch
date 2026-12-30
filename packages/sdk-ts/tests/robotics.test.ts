@@ -42,7 +42,9 @@ async function newRobot(did = 'did:web:robot.example.com') {
 describe('robot identity', () => {
   it('verifies the Python-generated interop vector (cross-language)', () => {
     const robotPub = publicKeyFromJwk(VECTOR.robot_public_key_jwk);
-    const res = verifyRobotIdentity(VECTOR.robot_identity_credential, kd(VECTOR.robot_identity_credential, robotPub));
+    const res = verifyRobotIdentity(VECTOR.robot_identity_credential, kd(VECTOR.robot_identity_credential, robotPub), {
+      requirePostQuantum: false,
+    });
     expect(res.ok).toBe(true);
     expect(res.subject?.make).toBe('Acme Robotics');
     expect(res.subject?.serial).toBe('SN-000123');

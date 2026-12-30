@@ -238,7 +238,7 @@ func VerifyDataIntegrityProof(
 
 // decodeProofValue decodes a proofValue of a cryptosuite under the strict
 // rules (base58btc for Ed25519 with a strict signature, base64url of the
-// exact size for ML-DSA-44 and SLH-DSA).
+// exact size for each ML-DSA level and SLH-DSA).
 func decodeProofValue(cryptosuite string, raw any) ([]byte, error) {
 	answer, err := proofRules("decodeProofValue", map[string]any{
 		"cryptosuite": cryptosuite, "proofValue": raw,

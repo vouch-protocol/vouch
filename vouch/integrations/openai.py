@@ -49,6 +49,7 @@ from vouch._operator_grant import NoCredentialError, signer_grant
 from vouch._person import offer_identity_soon
 from vouch._template import TemplateError
 from vouch._wrapped import (
+    post_quantum_setting,
     function_is_signed,
     handed_over,
     handing_over,
@@ -58,6 +59,7 @@ from vouch._wrapped import (
 from vouch.autosign import (
     AmountField,
     IntentField,
+    _post_quantum_of,
     OnSigned,
     SigningRefusedError,
     _current_credential,
@@ -112,6 +114,7 @@ def signed_tool(
     on_signed: Optional[OnSigned] = None,
     parent_credential: Optional[ParentCredential] = None,
     amount: Optional[AmountField] = None,
+    post_quantum: bool = True,
 ) -> Callable[..., Any]:
     """Wrap an OpenAI tool (a Python callable) so each execution is signed.
 
@@ -138,6 +141,9 @@ def signed_tool(
     Under a grant that caps spend (``maxSpend``) it is required, and a call
     over the cap is refused.
 
+    Each call carries both proofs, Ed25519 and ML-DSA. ``post_quantum=False``
+    signs with the Ed25519 key alone, for a verifier that takes it.
+
     Example::
 
         from vouch.integrations.openai import signed_tool
@@ -160,10 +166,12 @@ def signed_tool(
         "on_signed": on_signed,
         "parent_credential": parent_credential,
         "amount": amount,
+        # Given only when it is not the default.
+        "post_quantum": post_quantum_setting(post_quantum, signed_tool),
     }
 
     def decorate(func: Callable[..., Any]) -> Callable[..., Any]:
-        kept, func = func, to_wrap(func, has_options(*given.values()))
+        kept, func = func, to_wrap(func, given)
         if func is None:
             return kept  # signed already, and nothing new to sign it with
         settings = _settings(given, kept, getattr(func, "__name__", "tool"))
@@ -316,7 +324,7 @@ def _sign(
             parent_credential=parent_credential,
             valid_seconds=settings.get("valid_seconds"),
             extra=extra,
-            post_quantum=bool(settings.get("post_quantum")),
+            **_post_quantum_of(settings),
         )
     except Exception as e:  # noqa: BLE001 - a signer that fails refuses the call
         hint = "" if resource is not None else _resource_hint(parent_credential, named)
@@ -382,6 +390,7 @@ def _sign_function_tool(
     on_signed: Optional[OnSigned] = None,
     parent_credential: Optional[ParentCredential] = None,
     amount: Optional[AmountField] = None,
+    post_quantum: bool = True,
 ) -> Any:
     invoke = to_wrap(tool.on_invoke_tool, options)
     if invoke is None:
@@ -399,6 +408,7 @@ def _sign_function_tool(
         "on_signed": on_signed,
         "parent_credential": parent_credential,
         "amount": amount,
+        "post_quantum": post_quantum_setting(post_quantum, _sign_function_tool),
     }
     signed_by = tool.on_invoke_tool if invoke is not tool.on_invoke_tool else function
     settings = {**_settings(given, signed_by, tool.name), "function": function}

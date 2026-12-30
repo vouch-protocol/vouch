@@ -75,6 +75,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id=ROOT_ID,
     )
     recognition = build_recognized_issuer(
@@ -84,6 +86,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id=RECOGNITION_ID,
     )
     identity = build_agent_identity_credential(
@@ -93,6 +97,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id=IDENTITY_ID,
     )
 
@@ -107,6 +113,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id="urn:uuid:44444444-4444-4444-4444-444444444444",
     )
     hw_root = SoftwareRootOfTrust(seed=HW_ROOT_SEED, kind="TPM")
@@ -130,6 +138,8 @@ def build_vectors() -> dict:
         valid_seconds=CENTURY_SECONDS,
         valid_from=FIXED_TIME,
         created=FIXED_TIME,
+        # The vector carries the Ed25519 proof alone: every SDK reproduces it.
+        post_quantum=False,
         credential_id="urn:uuid:55555555-5555-5555-5555-555555555555",
     )
     robot_pub_raw = (

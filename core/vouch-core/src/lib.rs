@@ -166,13 +166,13 @@ pub mod job;
 mod job_approval;
 #[cfg(feature = "std")]
 mod job_count;
+pub mod job_counter;
+pub mod job_guard;
+pub mod job_pass_issue;
 #[cfg(feature = "std")]
 mod job_pause;
 #[cfg(feature = "std")]
 mod job_report;
-pub mod job_counter;
-pub mod job_guard;
-pub mod job_pass_issue;
 #[cfg(feature = "revoked-file")]
 mod job_store;
 #[cfg(feature = "std")]

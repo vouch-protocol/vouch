@@ -44,7 +44,7 @@ from vouch.job._rules import (
     issue,
     new_ids,
     now_text,
-    owner_mldsa44,
+    owner_mldsa,
     rule,
 )
 from vouch.policy import Rules
@@ -92,8 +92,8 @@ def _owner_keys_dict(owner: Any) -> Dict[str, str]:
     if key is None:
         raise ValueError("owner identity holds no Ed25519 key it can sign with")
     keys = {"seed": key.private_bytes_raw().hex()}
-    if owner_mldsa44(signer) is not None:
-        keys["mldsa44SecretKey"] = base64.b64encode(signer._mldsa44_secret).decode("ascii")
+    if owner_mldsa(signer) is not None:
+        keys["mldsaSecretKey"] = base64.b64encode(signer._mldsa_secret).decode("ascii")
     return keys
 
 
@@ -155,7 +155,7 @@ class AatVouchBridge:
         else:
             start_dt = _require_aware_utc(self._base_clock(), "clock()").replace(microsecond=0)
         owner_signer = self.owner.signer
-        mldsa44 = owner_mldsa44(owner_signer)
+        mldsa = owner_mldsa(owner_signer)
         issued = issue(
             dict(job_body),
             card_id=new_ids()["cardId"],
@@ -164,9 +164,9 @@ class AatVouchBridge:
             owner_did=owner_signer.get_did(),
             agent_did=self.lead.did,
             target=self.target,
-            mldsa44_public_key=mldsa44,
+            mldsa_public_key=mldsa,
         )
-        suites = None if mldsa44 is None else [MLDSA44_SUITE]
+        suites = None if mldsa is None else [MLDSA44_SUITE]
         made = NO_GRANT.grant(
             owner_signer,
             issued["intent"],

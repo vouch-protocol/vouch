@@ -75,7 +75,7 @@ def test_every_shipped_signer_writes_the_required_fields():
     assert vouch.verify(
         hybrid,
         trusted_root=[k.did],
-        mldsa44_public_key=k.mldsa44_keypair()[0],
+        mldsa_public_key=k.mldsa_keypair()[0],
         replay_store=False,
     ).valid
 
@@ -275,7 +275,7 @@ def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
     signer = vouch.Signer(
         private_key=k.private_key_jwk,
         did=k.did,
-        mldsa44_keypair=k.mldsa44_keypair(),
+        mldsa_keypair=k.mldsa_keypair(),
         slhdsa128_keypair=slh,
     )
     lst = StatusList(status_list_id=STATUS_URL)
@@ -297,7 +297,7 @@ def test_a_status_list_must_carry_every_required_suite_slh_dsa_included():
         return vouch.verify(
             cred,
             trusted_root=[signer.did],
-            mldsa44_public_key=k.mldsa44_keypair()[0],
+            mldsa_public_key=k.mldsa_keypair()[0],
             slhdsa128_public_key=slh[0],
             require_suites=["eddsa-jcs-2022", SLHDSA128],
             status_fetch=lambda url: listed,
@@ -408,9 +408,7 @@ def _published_pq_root(monkeypatch):
     """A did:web root publishing Ed25519 and ML-DSA-44 keys, the leaf of an
     agent it granted, and the root's status list."""
     k = vouch.generate_identity(domain="root.example", post_quantum=True)
-    root = vouch.Signer(
-        private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
-    )
+    root = vouch.Signer(private_key=k.private_key_jwk, did=k.did, mldsa_keypair=k.mldsa_keypair())
     agent = _signer()
     did = root.did
     document = {
@@ -426,7 +424,7 @@ def _published_pq_root(monkeypatch):
                 "id": f"{did}#key-2",
                 "type": "Multikey",
                 "controller": did,
-                "publicKeyMultibase": multikey.encode_mldsa44_public(k.mldsa44_keypair()[0]),
+                "publicKeyMultibase": multikey.encode_mldsa_public(k.mldsa_keypair()[0]),
             },
         ],
         "assertionMethod": [f"{did}#key-1", f"{did}#key-2"],
@@ -675,9 +673,7 @@ def _ml_listed():
     key, its Ed25519-only list, and a resolver that gives the ML-DSA-44 key
     for the signer's second method."""
     k = vouch.generate_identity(post_quantum=True)
-    signer = vouch.Signer(
-        private_key=k.private_key_jwk, did=k.did, mldsa44_keypair=k.mldsa44_keypair()
-    )
+    signer = vouch.Signer(private_key=k.private_key_jwk, did=k.did, mldsa_keypair=k.mldsa_keypair())
     lst = StatusList(status_list_id=STATUS_URL)
     idx = lst.allocate_index()
     cred = signer.sign(
@@ -688,7 +684,7 @@ def _ml_listed():
     )
     ed_only = signer.sign_status_list(lst, post_quantum=False)
     pq = signer.sign_status_list(lst, post_quantum=True)
-    ml_key = multikey.encode_mldsa44_public(k.mldsa44_keypair()[0])
+    ml_key = multikey.encode_mldsa_public(k.mldsa_keypair()[0])
 
     def resolve(issuer, vm):
         if issuer == signer.did and vm.endswith("#key-2"):

@@ -16,9 +16,10 @@ from vouch.profiles.reasoning import (
 )
 
 agent_kp = generate_identity(domain="agent.example.com")
-agent = Signer(private_key=agent_kp.private_key_jwk, did=agent_kp.did)
+agent = Signer.from_keypair(agent_kp)  # signs with Ed25519 and ML-DSA
 escrow_kp = generate_identity(domain="escrow.example.com")
-escrow = LocalEscrow(Signer(private_key=escrow_kp.private_key_jwk, did=escrow_kp.did))
+escrow_signer = Signer.from_keypair(escrow_kp)
+escrow = LocalEscrow(escrow_signer)
 
 intent = {"action": "transfer_funds", "target": "acct:vendor-1", "resource": "usd:5000"}
 reasons = [evidence_anchor("invoice 42 is due", ref="inv:42", evidence={"invoice": 42})]
@@ -36,6 +37,7 @@ def check(label, action, expect_ok):
         last_pulse,
         reference_requirement(TIER_HIGH),
         escrow_public_key=escrow_kp.public_key_jwk,
+        escrow_mldsa_public_key=escrow_signer.public_key_mldsa_multikey(),
         now=now,
     )
     assert (why is None) == expect_ok, why

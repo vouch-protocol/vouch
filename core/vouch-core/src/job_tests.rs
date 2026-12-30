@@ -435,8 +435,10 @@ fn a_hand_built_chain_with_a_job_below_the_root_is_refused_by_the_verifier() {
     chain[last]["parentProofValue"] = json!(bound);
     let bent = resign(&bent, &helper);
     let roots = vec![owner.did.clone()];
+    // The chain is signed with Ed25519 alone.
     let opts = crate::delegation::ChainOptions {
         trusted_root: Some(&roots),
+        require_pq: false,
         ..Default::default()
     };
     let reason = crate::delegation::verify_delegation_chain_with(&bent, NOW, 0, &opts);
@@ -969,7 +971,9 @@ fn the_entry_answers_every_rule_by_name() {
 
 /// One round of the core guard loop for a call under a card.
 fn guard_step(owner: &Who, credential: &Value, call: &Value) -> Value {
+    // These calls carry the Ed25519 proof alone: the guard opts out.
     let policy = json!({"version": 1, "target": "acme-dev", "trust": {"roots": [owner.did]},
+        "credential": {"requirePostQuantum": false},
         "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}]});
     crate::guard::rules_json(&json!({
         "fn": "step", "policy": policy.to_string(), "credential": credential.to_string(),

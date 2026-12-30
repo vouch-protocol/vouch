@@ -731,6 +731,50 @@ class Rules {
     return trust("issuers", dids, "name the issuers once, as one list");
   }
 
+  // Pin a DID's keys: its Ed25519 Multikey ("z...") and its ML-DSA Multikey
+  // ("u...") for its post-quantum proof. A did:key names only its Ed25519
+  // key, so pin its ML-DSA key here: without it, its post-quantum credentials
+  // and grants are refused. Once pinned, its ML-DSA proof is always required.
+  // Written to the policy's trust.keys.
+  [[nodiscard]] Rules trust_key(const std::string& did, const std::string& ed25519,
+                                const std::string& mldsa = std::string()) const try {
+    using guard_detail::Json;
+    const Json* old = document_.find("trust");
+    Json section = old != nullptr ? *old : Json::object();
+    const Json* held = section.find("keys");
+    Json keys = held != nullptr ? *held : Json::object();
+    if (keys.find(did) != nullptr) throw PolicyError("the keys of " + did + " are pinned twice: pin them once");
+    Json pin = Json::object();
+    pin.set("ed25519", Json::text(ed25519));
+    if (!mldsa.empty()) pin.set("mldsa", Json::text(mldsa));
+    keys.set(did, std::move(pin));
+    section.set("keys", std::move(keys));
+    Rules out(*this);
+    out.document_.set("trust", std::move(section));
+    return out;
+  } catch (const JsonError& e) {
+    throw PolicyError(e.what());
+  }
+
+  // The same for an identity you hold: its DID, its Ed25519 key, and its
+  // ML-DSA key when it has one.
+  [[nodiscard]] Rules trust_key(const AgentIdentity& who) const {
+    const auto multikey = [](const char* algorithm, const std::string& public_b64) {
+      guard_detail::Json request = guard_detail::Json::object();
+      request.set("op", guard_detail::Json::text("multikeyEncode"));
+      request.set("algorithm", guard_detail::Json::text(algorithm));
+      request.set("publicKey", guard_detail::Json::text(public_b64));
+      return detail::json_member_string(detail::json_call(vouch_proof_rules, request.dump()), "multikey");
+    };
+    const std::string mldsa = who.mldsa_public_key_b64();
+    size_t chars = mldsa.size();
+    while (chars > 0 && mldsa[chars - 1] == '=') chars--;
+    const size_t bytes = chars * 3 / 4;
+    const char* level = bytes == 1952 ? "ML-DSA-65" : bytes == 2592 ? "ML-DSA-87" : "ML-DSA-44";
+    return trust_key(who.did(), multikey("Ed25519", who.public_key_b64()),
+                     mldsa.empty() ? std::string() : multikey(level, mldsa));
+  }
+
   // Allow `action` on `resource`, a pattern such as "customers/**".
   [[nodiscard]] Rules allow(const std::string& action, const std::string& resource,
                             const RuleOptions& options = RuleOptions()) const try {

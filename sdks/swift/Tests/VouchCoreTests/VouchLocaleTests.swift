@@ -26,6 +26,6 @@ final class VouchLocaleTests: XCTestCase {
         let read = ISO8601DateFormatter().date(from: try XCTUnwrap(view.validFrom))
         XCTAssertLessThan(abs(try XCTUnwrap(read).timeIntervalSinceNow), 60)
         XCTAssertTrue(try agent.verify(signed))
-        XCTAssertFalse(try agent.verify(agent.sign(action: "read", target: "files", resource: "x", validSeconds: -120)))
+        XCTAssertThrowsError(try agent.sign(action: "read", target: "files", resource: "x", validSeconds: -120))
     }
 }

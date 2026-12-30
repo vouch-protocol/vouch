@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, List, Mapping, Optional, Set
 
 from vouch.profiles.robotics import _core
 
@@ -51,13 +51,19 @@ def build_access_grant(
     zone: Optional[str] = None,
     valid_seconds: int,
     granted_at: Optional[datetime] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed access grant: the infrastructure operator grants `robot_did`
     permission to perform `operations` on `resource` (optionally within `zone`) for
     `valid_seconds`. Signed by the operator. A grant with a zone authorizes only
     a request that names that same zone (see :func:`build_access_request`).
+
+    ``post_quantum`` (True by default) signs the grant with two proofs, the
+    Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+    ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(operator_signer, post_quantum)
     check_valid_seconds(valid_seconds)
     if not robot_did or not resource:
         raise RoboticsError("robot_did and resource are required")
@@ -76,7 +82,8 @@ def build_access_grant(
         "validUntil": _iso(issued + timedelta(seconds=valid_seconds)),
     }
     return _core.call(
-        "build_access_grant", {"operatorSeed": _core.seed_of(operator_signer), "params": params}
+        "build_access_grant",
+        {"operatorSeed": _core.seed_of(operator_signer), "params": {**params, **how}},
     )
 
 
@@ -86,6 +93,8 @@ def verify_access_grant(
     *,
     now: Optional[datetime] = None,
     trusted_operators: Optional[Set[str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> "tuple[bool, Optional[Dict[str, Any]]]":
     """
     Verify an access grant.
@@ -98,9 +107,15 @@ def verify_access_grant(
     names a resource and a non-empty list of operations, and (when given)
     that the operator is in `trusted_operators`.
 
+    The grant must carry two proofs, Ed25519 and ML-DSA, by default:
+    ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives the operator's
+    ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519 proof
+    alone, unless the operator's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         (ok, subject).
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     trusted = _core.trusted_list(trusted_operators)
     if trusted is _core.NOT_A_SET:
         return False, None
@@ -121,6 +136,7 @@ def verify_access_grant(
                 **now_req,
             },
             "operatorPublicKey": key[0],
+            **rule,
         },
     )
     if not isinstance(subject, dict):
@@ -142,6 +158,7 @@ def build_access_request(
     requested_at: Optional[datetime] = None,
     nonce: Optional[str] = None,
     zone: Optional[str] = None,
+    post_quantum: bool = True,
 ) -> Dict[str, Any]:
     """
     Build a signed access request: the robot requests to perform `operation` on
@@ -149,7 +166,12 @@ def build_access_request(
     `nonce` (a fresh random value by default) so the resource can refuse a replay.
     `zone` is the zone the robot is in: a grant limited to a zone authorizes
     only a request that names that same zone.
+
+    ``post_quantum`` (True by default) signs the request with two proofs,
+    the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA
+    key. ``post_quantum=False`` signs with the Ed25519 key alone.
     """
+    how = _core.signing_params(robot_signer, post_quantum)
     if not robot_did or not resource or not operation:
         raise RoboticsError("robot_did, resource, and operation are required")
     if zone is not None and (not isinstance(zone, str) or not zone):
@@ -165,7 +187,8 @@ def build_access_request(
     if zone is not None:
         params["zone"] = zone
     return _core.call(
-        "build_access_request", {"robotSeed": _core.seed_of(robot_signer), "params": params}
+        "build_access_request",
+        {"robotSeed": _core.seed_of(robot_signer), "params": {**params, **how}},
     )
 
 
@@ -191,6 +214,8 @@ def authorize_access(
     max_request_age_seconds: int = DEFAULT_MAX_REQUEST_AGE_SECONDS,
     clock_skew_seconds: int = 30,
     trusted_operators: Optional[Set[str]] = None,
+    mldsa_keys: Optional[Mapping[str, Any]] = None,
+    require_post_quantum: bool = True,
 ) -> AuthorizeResult:
     """
     Decide, offline, whether to allow the requested access.
@@ -208,9 +233,15 @@ def authorize_access(
     is in ``trusted_operators``. With no robot key, the request verifies only
     when its issuer is the robot the verified grant names.
 
+    The grant and the request must carry two proofs, Ed25519 and ML-DSA, by
+    default: ``mldsa_keys`` (``{DID: ML-DSA public key}``) gives each
+    signer's ML-DSA key. ``require_post_quantum=False`` accepts the Ed25519
+    proof alone, unless that signer's ML-DSA key is in ``mldsa_keys``.
+
     Returns:
         An AuthorizeResult with the reasons for any refusal.
     """
+    rule = _core.post_quantum_rule(mldsa_keys, require_post_quantum)
     trusted = _core.trusted_list(trusted_operators)
     if trusted is _core.NOT_A_SET:
         return AuthorizeResult(False, ["grant invalid or out of window"])
@@ -237,6 +268,7 @@ def authorize_access(
         {
             "operatorPublicKey": operator[0],
             "robotPublicKey": robot[0],
+            **rule,
             "params": {
                 "grant": grant,
                 "request": request,

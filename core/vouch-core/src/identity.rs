@@ -15,7 +15,7 @@ use crate::error::{CoreError, Result};
 use crate::issuance::{check_issuer, did_key_mismatch};
 use crate::keys::{strict_verifying_key, Ed25519KeyPair, ED25519_PUBLIC_LEN};
 use crate::multikey;
-use crate::pq::{MlDsa44KeyPair, MLDSA44_PUBLIC_LEN};
+use crate::pq::{MlDsaKeyPair, MlDsaLevel};
 use crate::rule_request::{rule_name, unknown_rule, with_secrets};
 use crate::slh::{SlhDsa128KeyPair, SLHDSA128_PUBLIC_LEN};
 use crate::{fetch_rules, http_answer, identity_file, mcp_listing, sign_request, verify_steps};
@@ -165,18 +165,42 @@ pub(crate) fn b64(bytes: &[u8]) -> String {
 // One identity's keys
 // ---------------------------------------------------------------------------
 
-/// The post-quantum suites an identity may hold a key for.
+/// The post-quantum suites an identity may hold a key for: one ML-DSA suite
+/// (of any level) and SLH-DSA.
 pub(crate) const MLDSA44_SUITE: &str = "mldsa44-jcs-2024";
+pub(crate) const MLDSA65_SUITE: &str = "mldsa65-jcs-2024";
+pub(crate) const MLDSA87_SUITE: &str = "mldsa87-jcs-2024";
 pub(crate) const SLHDSA128_SUITE: &str = "slhdsa128-jcs-2024";
 
-const SUITES_TEXT: &str =
-    "names the post-quantum proofs: mldsa44-jcs-2024, slhdsa128-jcs-2024 or both";
+const SUITES_TEXT: &str = "names the post-quantum proofs: one ML-DSA suite (mldsa44-jcs-2024, \
+     mldsa65-jcs-2024), slhdsa128-jcs-2024, or one of each";
+
+/// The ML-DSA suite of a level.
+pub(crate) fn mldsa_suite(level: MlDsaLevel) -> &'static str {
+    match level {
+        MlDsaLevel::L44 => MLDSA44_SUITE,
+        MlDsaLevel::L65 => MLDSA65_SUITE,
+        MlDsaLevel::L87 => MLDSA87_SUITE,
+    }
+}
+
+/// The ML-DSA level of a suite name, None when it is not an ML-DSA suite.
+/// `mldsa87-jcs-2024` is refused while the W3C draft does not define it.
+fn mldsa_level_of_suite(name: &str) -> Result<Option<MlDsaLevel>> {
+    match name {
+        MLDSA44_SUITE => Ok(Some(MlDsaLevel::L44)),
+        MLDSA65_SUITE => Ok(Some(MlDsaLevel::L65)),
+        MLDSA87_SUITE if crate::hybrid::MLDSA87_ON => Ok(Some(MlDsaLevel::L87)),
+        MLDSA87_SUITE => Err(bad(crate::hybrid::REASON_SUITE_NOT_DEFINED)),
+        _ => Ok(None),
+    }
+}
 
 /// The members of `K` without its secrets: what a verifier may know.
 const PUBLIC_KEY_MEMBERS: [&str; 4] = [
     "did",
     "ed25519PublicKey",
-    "mldsa44PublicKey",
+    "mldsaPublicKey",
     "slhdsa128PublicKey",
 ];
 
@@ -184,7 +208,7 @@ const PUBLIC_KEY_MEMBERS: [&str; 4] = [
 pub(crate) struct Keys {
     pub(crate) did: String,
     pub(crate) ed25519: Ed25519KeyPair,
-    pub(crate) mldsa44: Option<MlDsa44KeyPair>,
+    pub(crate) mldsa: Option<MlDsaKeyPair>,
     pub(crate) slhdsa128: Option<SlhDsa128KeyPair>,
     /// Rows of key types this release does not know, kept as they came so
     /// that nothing is lost when the file is written again.
@@ -226,15 +250,26 @@ impl Keys {
     /// Read `K` with the one reader every function uses
     /// (`identity_file::keys_from_json`), and hold its keys ready to sign.
     pub(crate) fn read(value: &Value) -> Result<Self> {
+        // Reading makes copies of the secret keys in stack frames that are
+        // gone once it returns. They are wiped on the way out, whatever the
+        // answer, before anything else is built on that stack.
+        let mut wipe = StackWipe { mldsa: true };
+        let keys = Self::read_keys(value);
+        wipe.mldsa = !matches!(&keys, Ok(k) if k.mldsa.is_none());
+        keys
+    }
+
+    #[inline(never)]
+    fn read_keys(value: &Value) -> Result<Self> {
         let k = identity_file::keys_from_json(value)?;
         // What signs must be checkable: a file may name any DID, an
         // identity that signs only one a verifier takes.
         check_identity_did(&k.did)?;
         let ed25519 = Ed25519KeyPair::from_seed_slice(&k.seed[..])?;
-        let mldsa44 = match &k.mldsa44 {
+        let mldsa = match &k.mldsa {
             Some((public, secret)) => Some(
-                MlDsa44KeyPair::from_bytes(secret, public)
-                    .map_err(|_| bad("keys.mldsa44SecretKey is not an ML-DSA-44 secret key"))?,
+                MlDsaKeyPair::from_bytes(secret, public)
+                    .map_err(|_| bad("keys.mldsaSecretKey is not an ML-DSA secret key"))?,
             ),
             None => None,
         };
@@ -249,7 +284,7 @@ impl Keys {
         Ok(Keys {
             did: k.did.clone(),
             ed25519,
-            mldsa44,
+            mldsa,
             slhdsa128,
             other,
         })
@@ -266,10 +301,10 @@ impl Keys {
             text(&Zeroizing::new(self.ed25519.seed())[..]),
         );
         k.insert("ed25519PublicKey".into(), text(&self.ed25519.public_key()));
-        if let Some(pair) = &self.mldsa44 {
+        if let Some(pair) = &self.mldsa {
             let secret = Zeroizing::new(pair.secret_key());
-            k.insert("mldsa44SecretKey".into(), text(&secret[..]));
-            k.insert("mldsa44PublicKey".into(), text(&pair.public_key()));
+            k.insert("mldsaSecretKey".into(), text(&secret[..]));
+            k.insert("mldsaPublicKey".into(), text(&pair.public_key()));
         }
         if let Some(pair) = &self.slhdsa128 {
             let secret = Zeroizing::new(pair.secret_key());
@@ -282,14 +317,77 @@ impl Keys {
         Value::Object(k)
     }
 
-    /// Whether this identity holds a key for `suite`.
+    /// Whether this identity holds a key for `suite` (an ML-DSA suite only
+    /// for the level of the ML-DSA key it holds).
     pub(crate) fn holds(&self, suite: &str) -> bool {
         match suite {
-            MLDSA44_SUITE => self.mldsa44.is_some(),
             SLHDSA128_SUITE => self.slhdsa128.is_some(),
-            _ => false,
+            _ => self
+                .mldsa
+                .as_ref()
+                .is_some_and(|pair| mldsa_suite(pair.level()) == suite),
         }
     }
+
+    /// The suite of the ML-DSA key this identity holds, if any.
+    pub(crate) fn mldsa_suite(&self) -> Option<&'static str> {
+        self.mldsa.as_ref().map(|pair| mldsa_suite(pair.level()))
+    }
+}
+
+/// Overwrite `N` bytes of the stack below the caller with zeros.
+#[inline(never)]
+fn scrub<const N: usize>() {
+    use zeroize::Zeroize;
+    let mut area = [0u8; N];
+    area.zeroize();
+    core::hint::black_box(&mut area);
+}
+
+/// How much of the stack is wiped after a step that held an ML-DSA secret
+/// key. Reading an ML-DSA-87 key reaches about 230 KiB below the caller in
+/// a release build, and signing with it about 370 KiB (960 KiB in a debug
+/// build), so this covers both with room to spare. Bigger would only cost
+/// stack: the wipe runs once that step has returned, from the frame that
+/// called it.
+pub(crate) const SCRUB_MLDSA: usize = if cfg!(debug_assertions) {
+    1280 * 1024
+} else {
+    512 * 1024
+};
+
+/// How much is wiped after a step that held Ed25519 and SLH-DSA keys
+/// alone: they reach about 40 KiB below the caller (8 KiB in a release
+/// build).
+pub(crate) const SCRUB_PLAIN: usize = 64 * 1024;
+
+/// Wipes the stack below the frame that holds it when it goes, on every
+/// way out of that frame: an answer, an error or a panic. Moving or
+/// signing with a secret key leaves copies of it in stack frames that have
+/// returned, and a later value built on that stack can carry those bytes
+/// into the heap as padding, where they outlive the call. Hold one in a
+/// block around each step that holds a secret key.
+pub(crate) struct StackWipe {
+    /// The step held an ML-DSA key, which reaches much further down.
+    pub(crate) mldsa: bool,
+}
+
+impl Drop for StackWipe {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        WIPES.with(|n| n.set(n.get() + 1));
+        if self.mldsa {
+            scrub::<SCRUB_MLDSA>();
+        } else {
+            scrub::<SCRUB_PLAIN>();
+        }
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// How many times this thread wiped its stack.
+    pub(crate) static WIPES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
 /// The public keys of an identity: `K` without its secrets, as a verifier
@@ -297,7 +395,7 @@ impl Keys {
 pub(crate) struct PublicKeys {
     pub(crate) did: String,
     pub(crate) ed25519: Vec<u8>,
-    pub(crate) mldsa44: Option<Vec<u8>>,
+    pub(crate) mldsa: Option<Vec<u8>>,
     pub(crate) slhdsa128: Option<Vec<u8>>,
 }
 
@@ -322,25 +420,47 @@ impl PublicKeys {
         Ok(PublicKeys {
             did,
             ed25519: ed25519.to_vec(),
-            mldsa44: bytes_member(m, what, "mldsa44PublicKey", MLDSA44_PUBLIC_LEN)?
-                .map(|k| k.to_vec()),
+            mldsa: mldsa_public_member(m, what, "mldsaPublicKey")?,
             slhdsa128: bytes_member(m, what, "slhdsa128PublicKey", SLHDSA128_PUBLIC_LEN)?
                 .map(|k| k.to_vec()),
         })
     }
 }
 
-/// A list of post-quantum suite names, each once.
+/// An ML-DSA public key member of any level, or None when it is not there or
+/// null: its length says the level.
+pub(crate) fn mldsa_public_member(
+    m: &Map<String, Value>,
+    what: &str,
+    name: &str,
+) -> Result<Option<Vec<u8>>> {
+    let Some(t) = text(m, what, name)? else {
+        return Ok(None);
+    };
+    let raw = decode_b64(t, &format!("{what}.{name}"))?;
+    if MlDsaLevel::of_public_len(raw.len()).is_none() {
+        return Err(bad(format!(
+            "{what}.{name} must be an ML-DSA-44, ML-DSA-65 or ML-DSA-87 public key \
+             (1312, 1952 or 2592 bytes)"
+        )));
+    }
+    Ok(Some(raw.to_vec()))
+}
+
+/// A list of post-quantum suite names, each once, with at most one ML-DSA
+/// suite (an identity holds one ML-DSA key).
 fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
     let wrong = || bad(format!("{what} {SUITES_TEXT}"));
     let mut out: Vec<&'static str> = Vec::new();
     for name in value.as_array().ok_or_else(wrong)? {
-        let suite = match name.as_str() {
-            Some(MLDSA44_SUITE) => MLDSA44_SUITE,
-            Some(SLHDSA128_SUITE) => SLHDSA128_SUITE,
-            _ => return Err(wrong()),
+        let name = name.as_str().ok_or_else(wrong)?;
+        let suite = match mldsa_level_of_suite(name)? {
+            Some(level) => mldsa_suite(level),
+            None if name == SLHDSA128_SUITE => SLHDSA128_SUITE,
+            None => return Err(wrong()),
         };
-        if out.contains(&suite) {
+        let is_mldsa = |s: &&str| *s != SLHDSA128_SUITE;
+        if out.contains(&suite) || (is_mldsa(&suite) && out.iter().any(is_mldsa)) {
             return Err(wrong());
         }
         out.push(suite);
@@ -348,7 +468,18 @@ fn suite_list(value: &Value, what: &str) -> Result<Vec<&'static str>> {
     Ok(out)
 }
 
-/// The suites a post-quantum signature uses: `true` for the ML-DSA-44 key,
+/// The refusal for an identity with no post-quantum key that was asked to
+/// sign with one. The text ends here: each language adds the name of its own
+/// call that adds a key, and the opt-out.
+pub(crate) fn no_post_quantum_key(did: &str) -> String {
+    format!(
+        "{} holds no post-quantum key, so it cannot sign with one",
+        sign_request::plain_did(did)
+    )
+}
+
+/// The suites a post-quantum signature uses: `true` for the ML-DSA key (of
+/// whatever level the identity holds),
 /// and the SLH-DSA key too when the identity holds one, or a list of suite
 /// names, each held. Never a key made up on the spot, which no verifier could
 /// know.
@@ -357,18 +488,16 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
     // each language adds the name of its own call that adds a key, and
     // whether to save afterwards.
     let shown = sign_request::plain_did(&keys.did);
-    let none_held = || {
-        bad(format!(
-            "{shown} holds no post-quantum key, so it cannot sign with one"
-        ))
-    };
+    let none_held = || bad(no_post_quantum_key(&keys.did));
     let suites = match value {
-        Value::Bool(true) if !keys.holds(MLDSA44_SUITE) => return Err(none_held()),
         Value::Bool(true) => {
-            return Ok([MLDSA44_SUITE, SLHDSA128_SUITE]
+            let Some(mldsa) = keys.mldsa_suite() else {
+                return Err(none_held());
+            };
+            return Ok([mldsa, SLHDSA128_SUITE]
                 .into_iter()
                 .filter(|s| keys.holds(s))
-                .collect())
+                .collect());
         }
         Value::Array(names) if names.is_empty() => {
             return Err(bad(format!("suites {SUITES_TEXT}")))
@@ -385,8 +514,15 @@ pub(crate) fn post_quantum_suites(value: &Value, keys: &Keys) -> Result<Vec<&'st
             "{shown} holds no SLH-DSA-SHA2-128s key, so it cannot sign with one"
         )));
     }
-    if suites.contains(&MLDSA44_SUITE) && !keys.holds(MLDSA44_SUITE) {
-        return Err(none_held());
+    if let Some(named) = suites.iter().find(|s| **s != SLHDSA128_SUITE) {
+        if !keys.holds(named) {
+            return Err(match keys.mldsa_suite() {
+                None => none_held(),
+                Some(held) => bad(format!(
+                    "{shown} holds an ML-DSA key for {held}, so it cannot sign with {named}"
+                )),
+            });
+        }
     }
     Ok(suites)
 }
@@ -411,7 +547,8 @@ fn did_for_domain(domain: &str) -> Result<String> {
 
 /// `{"domain", "postQuantumSuites"}` to `{"keys"}`: a new identity. With a
 /// domain it is `did:web:<domain>`, else a did:key. It gets a post-quantum key
-/// for each suite named.
+/// for each suite named; with no list it gets an ML-DSA-44 key, so it signs
+/// post-quantum from the start (an empty list makes an Ed25519-only identity).
 fn create_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = fields(
@@ -420,7 +557,7 @@ fn create_json(request: &Value) -> Result<Value> {
         &["fn", "domain", "postQuantumSuites"],
     )?;
     let suites = match given(m, "postQuantumSuites") {
-        None => Vec::new(),
+        None => vec![MLDSA44_SUITE],
         Some(v) => suite_list(v, "postQuantumSuites")?,
     };
     let ed25519 = Ed25519KeyPair::generate()?;
@@ -431,9 +568,11 @@ fn create_json(request: &Value) -> Result<Value> {
     let keys = Keys {
         did,
         ed25519,
-        mldsa44: match suites.contains(&MLDSA44_SUITE) {
-            true => Some(MlDsa44KeyPair::generate()?),
-            false => None,
+        mldsa: match suites.iter().find(|s| **s != SLHDSA128_SUITE) {
+            Some(suite) => Some(MlDsaKeyPair::generate(
+                mldsa_level_of_suite(suite)?.unwrap_or(MlDsaLevel::L44),
+            )?),
+            None => None,
         },
         slhdsa128: match suites.contains(&SLHDSA128_SUITE) {
             true => Some(SlhDsa128KeyPair::generate()?),
@@ -455,36 +594,45 @@ fn load_json(request: &Value) -> Result<Value> {
 
 /// `{"keys", "suite"}` to `{"keys"}` with a new key for the suite. It never
 /// replaces a key: an identity that holds one for the suite is refused. An
-/// SLH-DSA key comes after the ML-DSA-44 key, as a saved identity file
-/// lists them in that order.
+/// SLH-DSA key comes after the ML-DSA key, as a saved identity file lists them
+/// in that order. An identity holds one ML-DSA key, of one level.
 fn add_key_json(request: &Value) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = fields(request, "the request", &["fn", "keys", "suite"])?;
     let mut keys = Keys::read(m.get("keys").unwrap_or(&Value::Null))?;
-    let (suite, name) = match text(m, "the request", "suite")? {
-        Some(MLDSA44_SUITE) => (MLDSA44_SUITE, "ML-DSA-44"),
-        Some(SLHDSA128_SUITE) => (SLHDSA128_SUITE, "SLH-DSA-SHA2-128s"),
-        _ => {
-            return Err(bad(format!(
-                "suite is {MLDSA44_SUITE} or {SLHDSA128_SUITE}"
-            )))
-        }
+    let wrong = || {
+        bad(format!(
+            "suite is {MLDSA44_SUITE}, {MLDSA65_SUITE} or {SLHDSA128_SUITE}"
+        ))
+    };
+    let named = text(m, "the request", "suite")?.ok_or_else(wrong)?;
+    let level = mldsa_level_of_suite(named)?;
+    let (suite, name) = match level {
+        Some(level) => (mldsa_suite(level), level.name()),
+        None if named == SLHDSA128_SUITE => (SLHDSA128_SUITE, "SLH-DSA-SHA2-128s"),
+        None => return Err(wrong()),
     };
     let shown = sign_request::plain_did(&keys.did);
+    if level.is_some() && keys.mldsa.is_some() && !keys.holds(suite) {
+        return Err(bad(format!(
+            "{shown} already holds an ML-DSA key. A key is never replaced, because what \
+             was signed with it must still verify"
+        )));
+    }
     if keys.holds(suite) {
         return Err(bad(format!(
             "{shown} already holds an {name} key. A key is never replaced, because what \
              was signed with it must still verify"
         )));
     }
-    if suite == SLHDSA128_SUITE && !keys.holds(MLDSA44_SUITE) {
+    if suite == SLHDSA128_SUITE && keys.mldsa.is_none() {
         return Err(bad(format!(
-            "{shown} holds no ML-DSA-44 key yet. Add that one first"
+            "{shown} holds no ML-DSA key yet. Add that one first"
         )));
     }
-    match suite {
-        MLDSA44_SUITE => keys.mldsa44 = Some(MlDsa44KeyPair::generate()?),
-        _ => keys.slhdsa128 = Some(SlhDsa128KeyPair::generate()?),
+    match level {
+        Some(level) => keys.mldsa = Some(MlDsaKeyPair::generate(level)?),
+        None => keys.slhdsa128 = Some(SlhDsa128KeyPair::generate()?),
     }
     Ok(answer_with("keys", keys.to_json()))
 }

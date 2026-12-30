@@ -14,6 +14,7 @@ checks it with ``vouch.guard.a2a.check_agent_card``.
 
 from __future__ import annotations
 
+import functools
 import copy
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -40,7 +41,7 @@ def sign_agent_card(
     card: Dict[str, Any],
     *,
     parent_credential: Optional[ParentCredential] = None,
-    post_quantum: bool = False,
+    post_quantum: bool = True,
     valid_seconds: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Return a copy of an A2A Agent Card with a Vouch Credential attached.
@@ -91,7 +92,7 @@ def sign_agent_card(
     # An AgentIdentity signs with the signer it holds.
     signer = getattr(signer, "signer", signer)
     _check_addresses(card, getattr(signer, "did", None), parent_credential)
-    issue = signer.sign_post_quantum if post_quantum else signer.sign
+    issue = functools.partial(signer.sign, post_quantum=post_quantum)
     credential = issue(
         intent=intent,
         parent_credential=parent_credential,
