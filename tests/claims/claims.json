@@ -608,6 +608,16 @@
       ]
     },
     {
+      "id": "cl-364-publishing-to-npm-no-longer-moves-latest",
+      "source": "CHANGELOG.md",
+      "text": "**Publishing to npm no longer moves `latest` the wrong way.** A test version such as `6.0.0-rc.1` now goes out as `next`, and a version older than the current `latest` is refused.",
+      "tests": [
+        "tests/test_npm_publish_once.py::test_a_test_version_goes_out_as_next",
+        "tests/test_npm_publish_once.py::test_a_release_older_than_latest_is_refused_before_publishing",
+        "tests/test_npm_publish_once.py::test_a_newer_release_goes_out_as_latest"
+      ]
+    },
+    {
       "id": "cl-sealed-amount-one-form",
       "source": "CHANGELOG.md",
       "text": "**Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused.",

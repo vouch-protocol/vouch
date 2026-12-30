@@ -428,6 +428,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **Publishing to npm no longer moves `latest` the wrong way.** A test version such as `6.0.0-rc.1` now goes out as `next`, and a version older than the current `latest` is refused.
 - **A slow job counter no longer refuses a call it counted.** A guard waits up to its `timeout` for the vitals service's count. An answer that took more than 5 seconds, still within that wait, was refused as stale, with the slot already used. Now the guard checks the answer for the time it came. For example, with `VitalsJobStore.of(url, card, timeout=15)`, a count answered after 7 seconds is taken. This is the same in every language.
 - **A vitals service keeps answering while a freeze is written.** Lifting or reading a job pass freeze waited for the disk on the service's main loop, so every other request waited too. Now that work runs on its own, and heartbeats and counts go on meanwhile.
 - **The signing sidecar's `/health` counts only heartbeats the vitals service took.** A send that failed no longer counts as a beat, or moves `lastBeatAt`.
