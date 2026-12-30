@@ -3886,6 +3886,11 @@ card itself still needs both signatures. Every other call follows
 An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
 `sign_call`. A pinned key always needs its signature.
 
+This goes for the lead agent too. Under a job card, the agents' own calls
+carry the Ed25519 signature alone, unless the guard pins that agent with an
+ML-DSA key. The card limits what those calls can do, and the card itself has
+both signatures.
+
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
 
@@ -14540,7 +14545,7 @@ request = helper.sign_call("look_up_customer", customer_id="C1")
 decision = guard.check_call(request)   # on the tool's server
 ```
 
-- `helper` and `sign_call` sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key. Pin the owner with both keys in the guard's `trust.keys`. Nothing else to set: such a call is taken only under that owner's card. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`.
+- `helper` and `sign_call` sign with Ed25519 alone by default, because a helper is made while the job runs and no guard can pin its ML-DSA key. Pin the owner with both keys in the guard's `trust.keys`. Nothing else to set: such a call is taken only under that owner's card. An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to `sign_call`. Under a job card, the agents' own calls, the lead agent's included, are Ed25519 alone unless the agent is pinned with an ML-DSA key.
 - `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
 - `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
 - `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.

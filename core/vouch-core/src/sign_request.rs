@@ -96,6 +96,21 @@ impl Sign {
         Ok(())
     }
 
+    /// The policy of a grant that says more than a spending cap. The cap
+    /// is the one `S` gave, read by the same rules as any grant's.
+    fn add_policy(&mut self, policy: &Map<String, Value>) -> Result<()> {
+        if !self.grant {
+            return Err(bad("a policy is for a grant: it needs delegatee"));
+        }
+        let mut whole = policy.clone();
+        whole.remove("maxSpend");
+        if let Some(Value::Object(cap)) = self.intent.get("policy") {
+            whole.extend(cap.clone());
+        }
+        self.intent["policy"] = Value::Object(whole);
+        Ok(())
+    }
+
     /// Refuses an amount no cap could hold, once the grant rules let the
     /// credential through.
     fn check_amount(&self) -> Result<()> {
@@ -314,6 +329,18 @@ fn sign_member(m: &Map<String, Value>) -> Result<Sign> {
 /// post-quantum key the identity holds) or a list of the suites to add, each
 /// held. A key is never made up here.
 pub(crate) fn sign_json(request: &Value) -> Result<Value> {
+    sign_json_with(request, None)
+}
+
+/// [`sign_json`] for a grant whose policy says more than `S` can (a job
+/// card's): the same rules and the same wipe, and the grant carries
+/// `policy` as it is. A `maxSpend` in `S` is the cap in it.
+#[cfg(feature = "sdk")]
+pub(crate) fn sign_json_with_policy(request: &Value, policy: &Map<String, Value>) -> Result<Value> {
+    sign_json_with(request, Some(policy))
+}
+
+fn sign_json_with(request: &Value, policy: Option<&Map<String, Value>>) -> Result<Value> {
     crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
     let m = fields(
         request,
@@ -322,7 +349,10 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
     )?;
     let keys = Keys::read(m.get("keys").unwrap_or(&Value::Null))?;
     let now = now_member(m)?;
-    let s = sign_member(m)?;
+    let mut s = sign_member(m)?;
+    if let Some(policy) = policy {
+        s.add_policy(policy)?;
+    }
     s.check_replica(&keys.did)?;
     // Post-quantum by default: with no postQuantum the identity signs with
     // its ML-DSA key (and its SLH-DSA key, when it holds one) as well.
@@ -334,9 +364,7 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
     let req = issue_request(&keys.did, now, &s);
     // Signed with the key pair the identity holds: its seed is never copied
     // out of it here.
-    let credential = if suites.is_empty() {
-        issue_credential_with(&req, &keys.ed25519)?
-    } else {
+    let credential = {
         let ml = keys
             .mldsa
             .as_ref()
@@ -345,11 +373,18 @@ pub(crate) fn sign_json(request: &Value) -> Result<Value> {
             .slhdsa128
             .as_ref()
             .filter(|_| suites.contains(&SLHDSA128_SUITE));
-        issue_credential_set_with(&req, &keys.ed25519, ml, slh)?
+        // Signing copies the secret keys onto the stack: those copies are
+        // wiped as this block ends, signed or not, before the answer is
+        // built.
+        let _wipe = crate::identity::StackWipe {
+            mldsa: ml.is_some(),
+        };
+        if suites.is_empty() {
+            issue_credential_with(&req, &keys.ed25519)?
+        } else {
+            issue_credential_set_with(&req, &keys.ed25519, ml, slh)?
+        }
     };
-    // Signing copied the secret keys onto the stack: wipe those copies before
-    // the answer is built.
-    crate::identity::scrub_stack();
     valid_now(&credential, now)?;
     s.check_amount()?;
     Ok(json!({ "credential": handed_on(&s, credential)? }))
@@ -647,5 +682,102 @@ mod tests {
         assert_eq!(grant, json!({"a": 1}));
         let big = vec![b' '; MAX_GRANT_FILE_BYTES + 1];
         assert!(read_grant(&big).unwrap_err().contains("too large"));
+    }
+
+    const NOW: &str = "2026-05-01T12:00:00Z";
+
+    fn identity(domain: &str) -> Value {
+        crate::identity::rules_json(&json!({
+            "fn": "create", "domain": domain, "postQuantumSuites": ["mldsa44-jcs-2024"],
+        }))
+        .unwrap()["keys"]
+            .take()
+    }
+
+    fn signed(keys: &Value, now: &str, sign: Value) -> Value {
+        json!({"fn": "sign", "keys": keys, "now": now, "sign": sign, "postQuantum": true})
+    }
+
+    fn wipes() -> usize {
+        crate::identity::WIPES.with(core::cell::Cell::get)
+    }
+
+    /// A grant with a policy that says more than a spending cap (a job
+    /// card's) is signed by the same rule as every other grant, and wiped
+    /// the same way.
+    #[cfg(feature = "sdk")]
+    #[test]
+    fn a_grant_with_a_policy_goes_by_the_sign_rule() {
+        let owner = identity("owner.example");
+        let lead = identity("lead.example");
+        let card = json!({"job": {"title": "Look up customers"}});
+        let policy = card.as_object().unwrap();
+        let grant = json!({"action": ["crm_lookup"], "target": "shop",
+                           "resource": "job:abc", "delegatee": "did:web:lead.example",
+                           "maxSpend": 20});
+
+        let before = wipes();
+        let made = sign_json_with_policy(&signed(&owner, NOW, grant.clone()), policy).unwrap();
+        assert_eq!(wipes() - before, 2, "the keys read, then the signing");
+        let credential = &made["credential"];
+        assert_eq!(
+            credential["credentialSubject"]["intent"]["policy"],
+            json!({"job": {"title": "Look up customers"}, "maxSpend": 20})
+        );
+        assert_eq!(credential["proof"].as_array().map(Vec::len), Some(2));
+
+        let refused = |keys: &Value, now: &str, sign: Value| {
+            sign_json_with_policy(&signed(keys, now, sign), policy)
+                .unwrap_err()
+                .to_string()
+        };
+        let with = |name: &str, value: Value| {
+            let mut sign = grant.clone();
+            sign[name] = value;
+            sign
+        };
+        // The replica rule.
+        assert!(refused(
+            &owner,
+            NOW,
+            with("replicaOf", json!("did:web:other.example"))
+        )
+        .contains("replicaOf must be the DID of the identity that signs"));
+        // The amount rules.
+        assert!(refused(&owner, NOW, with("maxSpend", json!(-1)))
+            .contains("max_spend must be a finite number of zero or more, not -1"));
+        assert!(refused(&owner, NOW, with("amount", json!(5)))
+            .contains("amount is what an action spends"));
+        let mut action = grant.clone();
+        action.as_object_mut().unwrap().remove("delegatee");
+        action.as_object_mut().unwrap().remove("maxSpend");
+        assert!(refused(&owner, NOW, action).contains("a policy is for a grant"));
+        // Valid now: under a grant that starts later, the card would start
+        // later too.
+        let later = "2026-06-01T12:00:00Z";
+        let parent = sign_json(&signed(
+            &owner,
+            later,
+            json!({"action": ["crm_lookup"], "target": "shop", "resource": "job:abc",
+                   "delegatee": "did:web:lead.example"}),
+        ))
+        .unwrap()["credential"]
+            .take();
+        let mut under = with("parentCredential", parent);
+        under["delegatee"] = json!("did:web:helper.example");
+        // A job card is the first grant of a chain, so it is never under one.
+        assert!(refused(&lead, NOW, under.clone()).contains("job_card_misplaced"));
+        // Any other policy under it is checked for being valid now.
+        let other = json!({"note": "x"});
+        let said = sign_json_with_policy(&signed(&lead, NOW, under), other.as_object().unwrap())
+            .unwrap_err()
+            .to_string();
+        assert!(said.contains(NOT_NOW), "{said}");
+
+        // Signing that fails still wipes the stack it used.
+        let before = wipes();
+        let broken = refused(&owner, NOW, with("parentCredential", json!({"a": 1})));
+        assert!(!broken.is_empty());
+        assert_eq!(wipes() - before, 2, "a refused signing is wiped too");
     }
 }

@@ -250,10 +250,12 @@ impl Keys {
     /// Read `K` with the one reader every function uses
     /// (`identity_file::keys_from_json`), and hold its keys ready to sign.
     pub(crate) fn read(value: &Value) -> Result<Self> {
+        // Reading makes copies of the secret keys in stack frames that are
+        // gone once it returns. They are wiped on the way out, whatever the
+        // answer, before anything else is built on that stack.
+        let mut wipe = StackWipe { mldsa: true };
         let keys = Self::read_keys(value);
-        // Reading made copies of the secret keys in stack frames that are
-        // gone now. Wipe them before anything else is built on that stack.
-        scrub_stack();
+        wipe.mldsa = !matches!(&keys, Ok(k) if k.mldsa.is_none());
         keys
     }
 
@@ -333,18 +335,59 @@ impl Keys {
     }
 }
 
-/// Overwrite the stack below the caller with zeros.
-///
-/// Moving or signing with a secret key leaves copies of it in stack frames
-/// that have returned. A later value built on that stack can carry those
-/// bytes into the heap as padding, where they outlive the call. Call this
-/// right after a step that held a secret key, from the frame that goes on.
+/// Overwrite `N` bytes of the stack below the caller with zeros.
 #[inline(never)]
-pub(crate) fn scrub_stack() {
+fn scrub<const N: usize>() {
     use zeroize::Zeroize;
-    let mut area = [0u8; 64 * 1024];
+    let mut area = [0u8; N];
     area.zeroize();
     core::hint::black_box(&mut area);
+}
+
+/// How much of the stack is wiped after a step that held an ML-DSA secret
+/// key. Reading an ML-DSA-87 key reaches about 230 KiB below the caller in
+/// a release build, and signing with it about 370 KiB (960 KiB in a debug
+/// build), so this covers both with room to spare. Bigger would only cost
+/// stack: the wipe runs once that step has returned, from the frame that
+/// called it.
+pub(crate) const SCRUB_MLDSA: usize = if cfg!(debug_assertions) {
+    1280 * 1024
+} else {
+    512 * 1024
+};
+
+/// How much is wiped after a step that held Ed25519 and SLH-DSA keys
+/// alone: they reach about 40 KiB below the caller (8 KiB in a release
+/// build).
+pub(crate) const SCRUB_PLAIN: usize = 64 * 1024;
+
+/// Wipes the stack below the frame that holds it when it goes, on every
+/// way out of that frame: an answer, an error or a panic. Moving or
+/// signing with a secret key leaves copies of it in stack frames that have
+/// returned, and a later value built on that stack can carry those bytes
+/// into the heap as padding, where they outlive the call. Hold one in a
+/// block around each step that holds a secret key.
+pub(crate) struct StackWipe {
+    /// The step held an ML-DSA key, which reaches much further down.
+    pub(crate) mldsa: bool,
+}
+
+impl Drop for StackWipe {
+    fn drop(&mut self) {
+        #[cfg(test)]
+        WIPES.with(|n| n.set(n.get() + 1));
+        if self.mldsa {
+            scrub::<SCRUB_MLDSA>();
+        } else {
+            scrub::<SCRUB_PLAIN>();
+        }
+    }
+}
+
+#[cfg(test)]
+std::thread_local! {
+    /// How many times this thread wiped its stack.
+    pub(crate) static WIPES: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
 /// The public keys of an identity: `K` without its secrets, as a verifier

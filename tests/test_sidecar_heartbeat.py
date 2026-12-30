@@ -305,7 +305,9 @@ class _Key:
     def __init__(self) -> None:
         from vouch.keys import keyfile
 
-        self.pair = generate_identity()
+        # Both keys, Ed25519 and ML-DSA, as `vouch init` makes them: the
+        # sidecar signs with both by default.
+        self.pair = generate_identity(post_quantum=True)
         assert self.pair.did.startswith("did:key:")
         self.did = self.pair.did
         self._keyfile = keyfile

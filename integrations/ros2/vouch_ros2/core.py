@@ -1288,6 +1288,7 @@ class RequestVerifier:
                 self._key_for,
                 clock_skew_seconds=self.clock_skew_seconds,
                 fail_closed_on_unreachable=self.fail_closed_on_unreachable_status,
+                mldsa_key_for=self._pq_key,
             )
             outcomes.append(status)
             if refusal:

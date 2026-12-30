@@ -557,6 +557,11 @@ card itself still needs both signatures. Every other call follows
 An agent whose own ML-DSA key the guard pins passes `post_quantum=True` to
 `sign_call`. A pinned key always needs its signature.
 
+This goes for the lead agent too. Under a job card, the agents' own calls
+carry the Ed25519 signature alone, unless the guard pins that agent with an
+ML-DSA key. The card limits what those calls can do, and the card itself has
+both signatures.
+
 `requirePostQuantumJobCards` is for a guard that turns
 `requirePostQuantum` off and still wants card owners pinned.
 

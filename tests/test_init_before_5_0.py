@@ -211,3 +211,123 @@ def test_the_flag_refuses_what_it_cannot_do(tmp_path):
     ran = _vouch(tmp_path, "init", "--replace-old-identity", "--add-post-quantum-key")
     assert ran.returncode == 1
     assert "--replace-old-identity makes a new did:key or did:web identity" in ran.stderr
+
+
+def _keys(home: Path):
+    from vouch.keys import KeyManager
+
+    return KeyManager(key_dir=str(home / ".vouch" / "keys"))
+
+
+def test_a_file_made_at_the_aside_name_at_the_last_moment_is_never_written_over(
+    tmp_path, monkeypatch
+):
+    import vouch.cli as cli
+
+    path = tmp_path / "id.json"
+    path.write_text("the old identity")
+    aside = Path(str(path) + ".before-5.0")
+    real_link = os.link
+
+    def link_after_another_program(src, dst, *args, **kwargs):
+        # Another program makes the aside name just before the move.
+        if dst == str(aside) and not aside.exists():
+            aside.write_text("made a moment ago")
+        return real_link(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(cli.os, "link", link_after_another_program)
+    moved = cli._move_aside_one(str(path))
+    assert moved == str(path) + ".before-5.0-2"
+    assert aside.read_text() == "made a moment ago"
+    assert Path(moved).read_text() == "the old identity"
+    assert not path.exists()
+
+
+def test_a_move_cut_short_between_its_two_steps_is_finished(tmp_path):
+    import vouch.cli as cli
+
+    path = tmp_path / "id.json"
+    path.write_text("the old identity")
+    aside = Path(str(path) + ".before-5.0")
+    os.link(path, aside)  # the first step done, the second not
+    assert cli._move_aside_one(str(path)) == str(aside)
+    assert aside.read_text() == "the old identity" and not path.exists()
+    assert not Path(str(path) + ".before-5.0-2").exists()
+
+
+def test_the_key_file_moves_first_and_a_rerun_finishes(tmp_path, monkeypatch):
+    import vouch.cli as cli
+
+    identity, key_file = _make_4x_home(tmp_path, "--domain", "agent.example.org")
+    before = identity.read_bytes(), key_file.read_bytes()
+    real = cli._move_aside_one
+
+    def stop_at_the_identity_file(path):
+        if path == str(identity):
+            raise OSError(5, "Input/output error")
+        return real(path)
+
+    monkeypatch.setattr(cli, "_move_aside_one", stop_at_the_identity_file)
+    assert cli._move_aside_before_5_0(_keys(tmp_path), "did:web:agent.example.org") is None
+    # The key file is aside and the old identity is still in its place.
+    assert not key_file.exists() and identity.read_bytes() == before[0]
+    monkeypatch.undo()
+
+    ran = _vouch(
+        tmp_path,
+        "init",
+        "--replace-old-identity",
+        "--domain",
+        "agent.example.org",
+        "--yes",
+        "--no-passphrase",
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert Path(str(identity) + ".before-5.0").read_bytes() == before[0]
+    assert Path(str(key_file) + ".before-5.0").read_bytes() == before[1]
+    new = json.loads(identity.read_text())
+    assert new["keys"][0]["public_key"].startswith("u")
+    assert json.loads(key_file.read_text()) != json.loads(before[1])
+
+
+def test_an_old_key_file_left_in_place_is_moved_aside_before_a_did_web_is_made(tmp_path):
+    identity, key_file = _make_4x_home(tmp_path, "--domain", "agent.example.org")
+    old_key_file = key_file.read_bytes()
+    # A move cut short the other way round: the identity file aside, its key
+    # file still where the new identity's key file goes.
+    os.rename(identity, str(identity) + ".before-5.0")
+
+    ran = _vouch(
+        tmp_path,
+        "init",
+        "--replace-old-identity",
+        "--domain",
+        "agent.example.org",
+        "--yes",
+        "--no-passphrase",
+    )
+    assert ran.returncode == 0, ran.stderr
+    assert Path(str(key_file) + ".before-5.0").read_bytes() == old_key_file
+    new = json.loads(identity.read_text())
+    written = json.loads(key_file.read_text())
+    ed25519 = written["verificationMethod"][0]["publicKeyMultibase"]
+    assert ed25519 != json.loads(old_key_file)["verificationMethod"][0]["publicKeyMultibase"]
+    assert new["id"] == "did:web:agent.example.org"
+
+
+def test_a_did_web_is_not_made_over_a_key_file_that_belongs_to_nothing(tmp_path):
+    identity, key_file = _make_4x_home(tmp_path, "--domain", "agent.example.org")
+    identity.unlink()  # gone, with no copy moved aside
+    before = key_file.read_bytes()
+    ran = _vouch(
+        tmp_path,
+        "init",
+        "--replace-old-identity",
+        "--domain",
+        "agent.example.org",
+        "--yes",
+        "--no-passphrase",
+    )
+    assert ran.returncode == 1
+    assert "still holds a key file with no identity beside it" in ran.stderr
+    assert key_file.read_bytes() == before and not identity.exists()

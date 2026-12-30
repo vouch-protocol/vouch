@@ -1811,7 +1811,9 @@ They work under the default policy. The only setup is your own pin in the guard'
 
 The guard takes an Ed25519-only call just under a card whose owner is pinned this way, when the card names the same ML-DSA key. Your card is still checked with both signatures. Every other call still needs both.
 
-If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).`,
+If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\` (\`postQuantum: true\` in TypeScript).
+
+This goes for the lead agent too. Under a job card, the agents' own calls carry Ed25519 alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.`,
         helpLinks: [{ label: 'Job cards and post-quantum', href: '/help/#hybrid-pq' }],
       },
       {

@@ -8093,6 +8093,18 @@
       ]
     },
     {
+      "id": "cl-ros2-status-list-both-signatures",
+      "source": "CHANGELOG.md",
+      "text": "The operator's ML-DSA key there also checks its status lists, which carry both signatures too, so a revoked grant is still refused.",
+      "tests": [
+        "tests/test_ros2_action_gate.py::TestTwoSignaturesByDefault::test_a_status_list_with_both_signatures_revokes_the_grant",
+        "tests/test_ros2_action_gate.py::TestTwoSignaturesByDefault::test_a_status_list_whose_ml_dsa_key_is_not_known_is_not_valid"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "changelog-requests-asks-first-wording",
       "source": "CHANGELOG.md",
       "text": "The owner's list of waiting requests says \"(asks first)\" where it said \"(waiting)\", and puts refused calls of one limit on one line.",

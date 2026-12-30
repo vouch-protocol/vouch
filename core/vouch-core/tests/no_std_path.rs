@@ -366,7 +366,10 @@ fn a_device_plays_the_edge_vector_with_no_os() {
 }
 
 /// The one-computer counter vector, played on the same in-memory counter,
-/// with the owner's yes signed on the device from the test seed.
+/// with the owner's yes signed from the test seed. The yes carries an
+/// ML-DSA proof, which needs randomness: without std there is none, so a
+/// device signs no yes (the owner's computer does), and says so. Without
+/// std the vector is played up to the first yes.
 #[test]
 fn a_device_plays_the_counter_vector_with_no_os() {
     use vouch_core::job::{answer, rules_json};
@@ -385,11 +388,18 @@ fn a_device_plays_the_counter_vector_with_no_os() {
             let n = event["n"].as_u64().unwrap();
             let request = counter.read()["requests"][n as usize - 1].clone();
             // The card names the owner's ML-DSA key, so a yes carries both proofs.
-            let approval = rules_json(&json!({"fn": "approval.build", "card": v["card"],
+            let built = rules_json(&json!({"fn": "approval.build", "card": v["card"],
                 "request": request, "now": event["now"], "seconds": event["seconds"],
-                "seed": event["seed"], "mldsaSecretKey": event["mldsaSecretKey"]}))
-            .unwrap()["approval"]
-                .clone();
+                "seed": event["seed"], "mldsaSecretKey": event["mldsaSecretKey"]}));
+            if cfg!(not(feature = "std")) {
+                let refused = built.unwrap_err().to_string();
+                assert!(
+                    refused.contains("this build signs no ML-DSA proof"),
+                    "{refused}"
+                );
+                return;
+            }
+            let approval = built.unwrap()["approval"].clone();
             counter
                 .approve(n, &approval, &v["card"], event["now"].as_str().unwrap())
                 .unwrap();

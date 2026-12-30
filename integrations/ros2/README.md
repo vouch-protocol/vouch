@@ -242,7 +242,9 @@ The rules the gate adds on top of the chain check:
   are read from the grant the operator signed, never from the copy of its
   fields the planner sends alongside it.
 - **Revoked grants are refused when the robot can see the list.** A grant that
-  carries a `credentialStatus` is checked against its status list. The gate
+  carries a `credentialStatus` is checked against its status list. A list
+  carries both signatures, Ed25519 and ML-DSA, and the gate checks the ML-DSA
+  one with the operator's key in `request.mldsa_keys_json`. The gate
   looks in `request.status_list_dir` first (synced copies, one file per list,
   named by the SHA-256 of its URL), then fetches over HTTPS when
   `request.fetch_status_lists` is true. Because synced files are read on each

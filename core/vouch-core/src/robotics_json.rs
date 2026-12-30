@@ -7554,8 +7554,6 @@ mod tests {
     // keeps the Ed25519 proof alone.
     #[test]
     fn the_robot_identity_builder_signs_both_proofs_by_default() {
-        use base64::engine::general_purpose::STANDARD;
-        use base64::Engine;
         let params = |extra: &str| {
             format!(
                 r#"{{"robotDid": "did:web:robot.example", "hardwareKeyMultibase": "z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK", "attributes": {{"make": "Acme"}}, "validSeconds": 3600, "credentialId": "urn:uuid:1", "created": "{NOW}"{extra}}}"#
@@ -7570,15 +7568,22 @@ mod tests {
         let alone = build_robot_identity(&seed, &params(r#", "postQuantum": false"#), NOW).unwrap();
         let alone: Value = serde_json::from_str(&alone).unwrap();
         assert!(alone["proof"].is_object(), "{alone}");
-        let kp = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
-        let keys = format!(
-            r#", "mldsaSecretKey": "{}", "mldsaPublicKey": "{}""#,
-            STANDARD.encode(&*kp.secret_key()),
-            STANDARD.encode(kp.public_key())
-        );
-        let both = build_robot_identity(&seed, &params(&keys), NOW).unwrap();
-        let both: Value = serde_json::from_str(&both).unwrap();
-        assert_eq!(both["proof"].as_array().map(Vec::len), Some(2), "{both}");
+        // ML-DSA keys and signatures need fresh randomness, which a build
+        // without std does not have.
+        #[cfg(feature = "std")]
+        {
+            use base64::engine::general_purpose::STANDARD;
+            use base64::Engine;
+            let kp = crate::pq::MlDsaKeyPair::generate(crate::pq::MlDsaLevel::L44).unwrap();
+            let keys = format!(
+                r#", "mldsaSecretKey": "{}", "mldsaPublicKey": "{}""#,
+                STANDARD.encode(&*kp.secret_key()),
+                STANDARD.encode(kp.public_key())
+            );
+            let both = build_robot_identity(&seed, &params(&keys), NOW).unwrap();
+            let both: Value = serde_json::from_str(&both).unwrap();
+            assert_eq!(both["proof"].as_array().map(Vec::len), Some(2), "{both}");
+        }
         let asked = build_robot_identity(&seed, &params(r#", "postQuantum": "yes""#), NOW);
         assert!(asked.is_err());
     }

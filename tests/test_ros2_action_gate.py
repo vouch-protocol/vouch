@@ -2129,6 +2129,49 @@ class TestTwoSignaturesByDefault(unittest.TestCase):
         decision = core.evaluate(json.dumps(stripped))
         self.assertFalse(decision.allowed)
 
+    def test_a_status_list_with_both_signatures_revokes_the_grant(self):
+        from vouch_ros2.selftest import write_status_list
+
+        operator, _, _ = new_planner()
+        delegate, _, _ = new_planner()
+        status_dir = tempfile.mkdtemp(prefix="vouch-status-")
+        core = self._gate(
+            operator,
+            delegate,
+            operators=operator,
+            **{"request.status_list_dir": status_dir, "request.fetch_status_lists": False},
+        )
+        entry, url, index = write_status_list(operator, status_dir, revoked=False)
+        with open(os.path.join(status_dir, os.listdir(status_dir)[0]), encoding="utf-8") as f:
+            self.assertEqual(len(json.load(f)["proof"]), 2)
+        grant = grant_for(operator, delegate, core.robot_did, credential_status=entry)
+        live = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertTrue(live.allowed, live.reasons)
+        write_status_list(operator, status_dir, revoked=True, url=url, index=index)
+        revoked = core.evaluate(
+            json.dumps(request_under(delegate, core.robot_did, grant, actionId="after"))
+        )
+        self.assertEqual(revoked.reasons, [grant_rules.GRANT_REVOKED])
+
+    def test_a_status_list_whose_ml_dsa_key_is_not_known_is_not_valid(self):
+        from vouch_ros2.selftest import write_revoked_status_list
+
+        operator, _, _ = new_planner()
+        delegate, _, _ = new_planner()
+        status_dir = tempfile.mkdtemp(prefix="vouch-status-")
+        # The gate knows the delegate's ML-DSA key and the operator's
+        # Ed25519 key, but not the operator's ML-DSA key.
+        core = self._gate(
+            delegate,
+            operators=operator,
+            **{"request.status_list_dir": status_dir, "request.fetch_status_lists": False},
+        )
+        entry = write_revoked_status_list(operator, status_dir)
+        grant = grant_for(operator, delegate, core.robot_did, credential_status=entry)
+        decision = core.evaluate(json.dumps(request_under(delegate, core.robot_did, grant)))
+        self.assertFalse(decision.allowed)
+        self.assertNotEqual(decision.reasons, [])
+
     def test_a_planner_under_an_operators_grant_is_allowed(self):
         operator, _, _ = new_planner()
         delegate, delegate_did, _ = new_planner()

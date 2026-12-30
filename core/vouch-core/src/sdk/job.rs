@@ -11,7 +11,7 @@ use crate::authority_state::parse_json_no_duplicates;
 use crate::error::{CoreError, Result};
 
 /// What [`AgentIdentity::helper`] can also say.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct HelperOptions<'a> {
     /// The job card (or the chain down to this agent's grant) to make the
     /// helper under. Left out, it is the chain this identity was made with,
@@ -24,17 +24,8 @@ pub struct HelperOptions<'a> {
     pub post_quantum: bool,
 }
 
-impl Default for HelperOptions<'_> {
-    fn default() -> Self {
-        Self {
-            parent_credential: None,
-            post_quantum: false,
-        }
-    }
-}
-
 /// What [`AgentIdentity::sign_call`] can also say.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct SignCallOptions<'a> {
     /// The guard's target. Left out, it is the card's.
     pub target: Option<&'a str>,
@@ -44,16 +35,6 @@ pub struct SignCallOptions<'a> {
     /// for [`HelperOptions::post_quantum`]. Turn it on for an agent whose
     /// ML-DSA key the guard pins: a pinned key always needs its proof.
     pub post_quantum: bool,
-}
-
-impl Default for SignCallOptions<'_> {
-    fn default() -> Self {
-        Self {
-            target: None,
-            parent_credential: None,
-            post_quantum: false,
-        }
-    }
 }
 
 /// What else came with a call that [`Guard::check_call`] decides, as
@@ -256,6 +237,56 @@ mod tests {
             .issue(issued["intent"].clone(), Some(3600), None, true)
             .unwrap();
         (card, json!({"ed25519": ed25519, "mldsa": mldsa}))
+    }
+
+    /// A job card signed with both proofs goes by the same sign rule as any
+    /// grant: one that breaks it is refused, and the card it signs carries
+    /// the job as it is.
+    #[test]
+    fn a_post_quantum_card_goes_by_the_sign_rule() {
+        let owner = AgentIdentity::create().unwrap();
+        let lead = AgentIdentity::create().unwrap();
+        let store = super::super::MemoryJobStore::new().unwrap();
+        let ids = crate::job::new_ids().unwrap();
+        let body = json!({"title": "Look up customers", "endsIn": 3600,
+                          "lines": [{"action": "crm_lookup", "max": 20}]});
+        let issued = crate::job::issue_signed_by(
+            &body,
+            ids["cardId"].as_str().unwrap(),
+            &super::super::JobStore::store_id(&store),
+            &super::super::protocol_time(std::time::SystemTime::now()),
+            owner.did(),
+            lead.did(),
+            "shop",
+            None,
+        )
+        .unwrap();
+        let intent = issued["intent"].clone();
+        let card: Value =
+            parse_json_no_duplicates(&owner.issue(intent.clone(), Some(3600), None, true).unwrap())
+                .unwrap();
+        assert_eq!(
+            card["credentialSubject"]["intent"]["policy"],
+            intent["policy"]
+        );
+        assert_eq!(card["proof"].as_array().map(Vec::len), Some(2));
+        let broken = |name: &str, value: Value| {
+            let mut intent = intent.clone();
+            intent[name] = value;
+            owner
+                .issue(intent, Some(3600), None, true)
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(broken("replicaOf", json!(lead.did())).contains("replicaOf must be the DID"));
+        assert!(broken("amount", json!(5)).contains("amount is what an action spends"));
+        let mut capped = intent.clone();
+        capped["policy"]["maxSpend"] = json!(-1);
+        assert!(owner
+            .issue(capped, Some(3600), None, true)
+            .unwrap_err()
+            .to_string()
+            .contains("max_spend must be a finite number"));
     }
 
     /// With the post-quantum default and only the owner pinned, a helper's

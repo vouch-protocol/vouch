@@ -11,6 +11,7 @@ import argparse
 import codecs
 import contextlib
 import errno
+import glob
 import sys
 import json
 import os
@@ -387,27 +388,112 @@ def _print_made_before_5_0(km: KeyManager, did: str, args: argparse.Namespace) -
     )
 
 
+def _aside_name(path: str, count: int) -> str:
+    """The name a file made before Vouch Protocol 5.0 is moved to: ".before-5.0"
+    added, then "-2", "-3" and on."""
+    return path + _BEFORE_5_0 if count == 1 else f"{path}{_BEFORE_5_0}-{count}"
+
+
+def _one_file(a: str, b: str) -> bool:
+    """Whether ``a`` and ``b`` are two names of one plain file (a move that
+    was cut short between its two steps)."""
+    try:
+        sa, sb = os.lstat(a), os.lstat(b)
+    except OSError:
+        return False
+    return (sa.st_dev, sa.st_ino) == (sb.st_dev, sb.st_ino) and stat.S_ISREG(sa.st_mode)
+
+
+def _move_aside_one(path: str) -> str:
+    """Move ``path`` to the first free aside name, never over a file that is
+    there, even one made a moment ago. A move cut short between its two
+    steps (the file under both names) is finished. Returns the new name.
+
+    Raises:
+      OSError: it could not be moved; nothing was lost.
+    """
+    count = 1
+    while True:
+        target = _aside_name(path, count)
+        try:
+            if os.name == "nt":
+                # Windows never renames over a file that is there.
+                os.rename(path, target)
+                return target
+            # A new name for the same file, made only when the name is free,
+            # then the old name taken away.
+            os.link(path, target)
+        except FileExistsError:
+            if _one_file(path, target):
+                os.unlink(path)
+                return target
+            count += 1
+            continue
+        os.unlink(path)
+        return target
+
+
 def _move_aside_before_5_0(km: KeyManager, did: str) -> Optional[str]:
     """Move the identity file made before Vouch Protocol 5.0, and its key
     file, aside: the same name with ".before-5.0" added (then "-2", "-3" and
-    on when that name is taken). Nothing is deleted. Returns the new name of
-    the identity file, or None when it could not be moved (the reason is
+    on when that name is taken). Nothing is deleted or written over. The key
+    file goes first, so a move cut short leaves the identity file in its
+    place, and running the command again finishes it. Returns the new name
+    of the identity file, or None when it could not be moved (the reason is
     printed)."""
     moved: Optional[str] = None
-    for path in (km._get_filename(did), _key_file_path(km, did)):
+    for path in (_key_file_path(km, did), km._get_filename(did)):
         if not os.path.isfile(path) or os.path.islink(path):
             continue
-        target, count = path + _BEFORE_5_0, 1
-        while os.path.lexists(target):
-            count += 1
-            target = f"{path}{_BEFORE_5_0}-{count}"
         try:
-            os.rename(path, target)
+            moved = _move_aside_one(path)
         except OSError as e:
-            print(f"❌ Error: could not move {path} aside: {e.strerror or e}", file=sys.stderr)
+            print(
+                f"❌ Error: could not move {path} aside: {e.strerror or e}. Nothing was lost: "
+                "run the same command again to finish.",
+                file=sys.stderr,
+            )
             return None
-        moved = moved or target
     return moved
+
+
+def _was_moved_aside(path: str) -> bool:
+    """Whether the file at ``path`` is gone and a copy of it was moved aside."""
+    return not os.path.lexists(path) and (
+        os.path.lexists(_aside_name(path, 1))
+        or bool(glob.glob(glob.escape(path) + _BEFORE_5_0 + "-*"))
+    )
+
+
+def _finish_moves_cut_short(km: KeyManager) -> bool:
+    """Finish a move an earlier run cut short: a key file left in place whose
+    identity file was already moved aside belongs to the old identity, so it
+    is moved aside too. Otherwise a new identity with the same DID (a
+    did:web keeps its DID) would find the old key file at its own key
+    file's place. Returns False when one could not be moved (the reason is
+    printed)."""
+    # Where key files go, as vouch.keys.key_file_path puts them.
+    folder = os.path.join(os.path.dirname(path_as_found(km.key_dir)), "keyfiles")
+    try:
+        names = sorted(os.listdir(folder))
+    except OSError:
+        return True
+    for name in names:
+        key_file = os.path.join(folder, name)
+        if not name.endswith(".json") or os.path.islink(key_file) or not os.path.isfile(key_file):
+            continue
+        if not _was_moved_aside(os.path.join(km.key_dir, name)):
+            continue
+        try:
+            _move_aside_one(key_file)
+        except OSError as e:
+            print(
+                f"❌ Error: could not move {key_file} aside: {e.strerror or e}. Nothing was lost: "
+                "run the same command again to finish.",
+                file=sys.stderr,
+            )
+            return False
+    return True
 
 
 def _replace_old_identities(
@@ -416,13 +502,16 @@ def _replace_old_identities(
     """`vouch init --replace-old-identity`: move aside the identity made
     before Vouch Protocol 5.0, so a new one is made in its place. That is the
     identity for ``did`` (--domain or --did), else every saved did:key
-    identity made before 5.0. An identity made with 5.0 or later is kept.
-    What was moved is said on ``out`` (stdout by default).
+    identity made before 5.0. An identity made with 5.0 or later is kept. A
+    move an earlier run cut short is finished first. What was moved is said
+    on ``out`` (stdout by default).
 
     Returns (whether every such file was moved; the reason is printed when
     not, the DID to make the new identity for: ``did`` for a did:web, None
     for a new did:key).
     """
+    if not _finish_moves_cut_short(km):
+        return False, did
     targets = [did] if did else _saved_dids(km, did_key_only=True)
     for each in targets:
         if km.get_public_key(each) is None or not _made_before_5_0(km, each):
@@ -436,6 +525,17 @@ def _replace_old_identities(
         )
     if did is not None and did.startswith("did:key:"):
         return True, None
+    # The new identity keeps this DID, so its key file goes where the old
+    # one's was: that place must be free.
+    if did is not None and not os.path.lexists(km._get_filename(did)):
+        key_file = _key_file_path(km, did)
+        if os.path.lexists(key_file):
+            print(
+                f"❌ Error: {key_file} still holds a key file with no identity beside it, so no "
+                "new identity was made. Move it aside, then run the same command again.",
+                file=sys.stderr,
+            )
+            return False, did
     return True, did
 
 

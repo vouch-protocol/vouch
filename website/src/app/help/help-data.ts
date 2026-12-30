@@ -1625,6 +1625,8 @@ The only setup is your own pin, with both keys, as shown above. A guard then tak
 
 If the guard pins an agent's own ML-DSA key, that agent passes \`post_quantum=True\` to \`sign_call\`. A pinned key always needs its signature.
 
+This goes for the lead agent too. Under a job card, the agents' own calls carry the Ed25519 signature alone, unless the guard pins that agent with an ML-DSA key. The card limits what those calls can do, and the card itself has both signatures.
+
 A call can also fail because the policy has no ML-DSA key for a \`did:key\` it trusts. The guard's log line then says so and shows the \`trust.keys\` entry to add. The caller is not told.
 
 ### What stays Ed25519
