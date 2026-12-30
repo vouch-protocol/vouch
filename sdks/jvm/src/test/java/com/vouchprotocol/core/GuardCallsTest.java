@@ -233,6 +233,30 @@ class GuardCallsTest {
         }
     }
 
+    // The SDK's own last check, as TaskGrantGuard and InputLevels ask the guard.
+    @Test
+    void aHookedCheckReadsTheCertificateAsCheckDoes() throws IOException {
+        Gate gate = gate(true);
+        for (String workload : Arrays.asList("another long-lived workload", null)) {
+            Call plain = new Call("read_customer", "customers/7").peerSpiffeId(AGENT);
+            Call hooked = new Call("read_customer", "customers/7").peerSpiffeId(AGENT);
+            if (workload != null) {
+                plain.peerCertificate(chain(workload));
+                hooked.peerCertificate(chain(workload));
+            }
+            Decision expected = gate.guard.check(credential(gate.agent, "read_customer", "customers/7"), plain);
+            Decision refused = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"), hooked,
+                    null, first -> null);
+            assertFalse(refused.allowed(), String.valueOf(workload));
+            assertEquals(expected.reason(), refused.reason(), String.valueOf(workload));
+            assertEquals(expected.detail(), refused.detail(), String.valueOf(workload));
+        }
+        Call right = new Call("read_customer", "customers/7").peerCertificate(chain("a long-lived workload"));
+        Decision allowed = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"), right,
+                null, first -> null);
+        assertTrue(allowed.allowed(), allowed.detail());
+    }
+
     @Test
     void withNoReaderACertificateStillSilencesThePassedId() throws IOException {
         Gate gate = gate(false);

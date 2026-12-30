@@ -360,6 +360,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
 
 ### Fixed
 
+- **Java: a hooked check reads the peer certificate the same way as a normal check.** `TaskGrantGuard` and `InputLevels` use this check.
 - **Python reads a sealed amount in one form only, like the other languages.** In the pacing profile, a sealed amount or its secret written with padding or an extra zero in front is refused. Before, Python read it and the other languages did not.
 - **`Signer` now reads a key file.** Before, `Signer(private_key=open("agent.key.json").read())` failed, because it only took a JWK. Now it takes the key file that `vouch init` or the MCP demo setup writes, for example `Signer(private_key=Path("agent.key.json"))`. Given the path, it refuses a file that other users can read or change, and says to run `chmod 600`. You can leave `did` out, since the key file names it. If the file holds a post-quantum key, `sign_post_quantum` signs with it.
 - `vouch run` no longer says that the process watching the agent ended early when some other process on the machine simply finished while it was looking.
