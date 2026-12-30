@@ -8741,6 +8741,38 @@ Each agent gets a score out of 100:
 Grades: A is 90 or above, then B, C and D, and F is below 40. An agent with no
 identity that resolves scores zero.
 
+A `did:web` resolves when the document its domain serves at
+`/.well-known/did.json` names that same DID as its `id`. For `example.com` the
+`id` has to be exactly `did:web:example.com`. A document with another `id`, or
+with no `id`, is some other identifier's document, so it earns no points and
+nothing in it is counted. Neither does a document that is not valid JSON, such
+as one that holds `NaN` or `Infinity`.
+
+The key earns its 40 points only when the grader can read it. It reads a JWK or
+a Multikey of these types: Ed25519, ML-DSA-44, SLH-DSA-SHA2-128s, P-256, P-384,
+secp256k1 and RSA (2048, 3072 or 4096 bits). Each must have its exact codec and
+length (for a JWK, its `kty`, `crv` or `alg`, and the length of each part), and
+Ed25519, P-256, P-384 and secp256k1 keys must be real points on their curve (a
+Multikey holds the compressed point), and an Ed25519 key must not be of small
+order. Any other key, or one of the wrong length,
+earns no key points, with the reason "the grader can't read this key's format".
+A private key never counts, and neither does a post-quantum key that carries its
+private part. Both scored signals come with a reason, in the CLI text and in
+`--json` under `signals.reasons` (`has_did` and `has_verification_method`). A
+reason quotes a key's id only when it is plain printable text.
+
+When a domain has no usable identity at `/.well-known/did.json`, the Index also
+reads the agent card. A DID the card names counts only when it belongs to the
+domain: a `did:web` on the same host (such as `did:web:example.com:agents:one`),
+or a `did:key` that signed the card's `vouchCredential` about itself (its
+`credentialSubject.id` is that did:key), bound to the card's plain https URL on
+that domain (no user name, port, backslash or space).
+
+The Index grades an agent only on hosts that belong to it: the domain its
+registry name stands for (`com.example/weather` stands for `example.com`), or a
+subdomain of it. Another host the agent lists never lends it a grade. A DID the card only mentions earns nothing, and the
+reason says so.
+
 ### Checking the extra signals
 
 `vouch grade <domain>`, the Agent Trust Index and the web grader at

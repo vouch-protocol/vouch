@@ -50,7 +50,9 @@ def _card_naming(count):
 
 def test_at_most_ten_dids_from_one_card_are_checked(monkeypatch):
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     monkeypatch.setattr(
         grade,
         "inspect_domain",
@@ -65,7 +67,9 @@ def test_at_most_ten_dids_from_one_card_are_checked(monkeypatch):
 
 def test_a_card_within_the_cap_is_checked_in_full(monkeypatch):
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     card = _card_naming(3)
     card["self"] = "did:web:few.test"  # the bare domain DID is not counted
     monkeypatch.setattr(
@@ -76,7 +80,7 @@ def test_a_card_within_the_cap_is_checked_in_full(monkeypatch):
 
 
 def test_the_cap_is_noted_in_the_sweep_result(monkeypatch):
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: None)
+    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig, *_: "")
     monkeypatch.setattr(
         grade,
         "inspect_domain",
@@ -97,7 +101,9 @@ def test_the_cap_is_noted_in_the_sweep_result(monkeypatch):
 @pytest.mark.parametrize("count", [0, 1, 10, 11])
 def test_cap_boundaries(monkeypatch, count):
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     monkeypatch.setattr(
         grade,
         "inspect_domain",
@@ -113,10 +119,87 @@ def test_a_card_too_deep_to_search_is_passed_over(monkeypatch):
     for _ in range(3000):
         deep = [deep]
     checked = []
-    monkeypatch.setattr(core, "_resolve_declared_did", lambda did, sig: checked.append(did))
+    monkeypatch.setattr(
+        core, "_resolve_declared_did", lambda did, sig, *_: checked.append(did) or ""
+    )
     cards = [{"x": deep}, _card_naming(2)]
     monkeypatch.setattr(
         grade, "inspect_domain", lambda domain, timeout=5: (grade.empty_signals(), cards)
     )
     core.resolve_domain("deep.test")
     assert len(checked) == 2  # the next card is still searched
+
+
+def _registry_page(servers):
+    return {"servers": [{"server": server} for server in servers], "metadata": {}}
+
+
+def test_an_agent_counts_only_its_own_hosts(monkeypatch):
+    page = _registry_page(
+        [
+            {
+                "name": "com.example/weather",
+                "remotes": [
+                    {"url": "https://example.com/mcp"},
+                    {"url": "https://api.example.com/mcp"},
+                    {"url": "https://vouch-protocol.org/mcp"},
+                    {"url": "https://example.com.evil.test/mcp"},
+                    {"url": "https://notexample.com/mcp"},
+                ],
+            },
+            {
+                "name": "io.github.alice/tool",
+                "remotes": [
+                    {"url": "https://alice.github.io/mcp"},
+                    {"url": "https://bob.github.io/mcp"},
+                ],
+            },
+            {"name": "weather", "remotes": [{"url": "https://example.com/mcp"}]},
+            {"name": "com.ex ample/x", "remotes": [{"url": "https://ex ample.com/mcp"}]},
+        ]
+    )
+    monkeypatch.setattr(core, "_fetch_json", lambda url: page)
+    records = {r.name: r.domains for r in core.fetch_servers(None)}
+    assert records == {
+        "com.example/weather": ["api.example.com", "example.com"],
+        "io.github.alice/tool": ["alice.github.io"],
+        "weather": [],
+        "com.ex ample/x": [],
+    }
+
+
+def test_own_domain_reads_the_reverse_dns_name():
+    assert core.own_domain("com.example/weather") == "example.com"
+    assert core.own_domain("COM.Example.mcp/x") == "mcp.example.com"
+    assert core.own_domain("io.github.alice/tool") == "alice.github.io"
+    for name in ("weather", "com/x", "com..example/x", "com.-bad/x", "", "com.exa_mple/x"):
+        assert core.own_domain(name) is None, name
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "com.\u212aexample/x",  # the Kelvin sign folds to k when lowercased
+        "com.ex\u00e1mple/x",
+        "1.2.3.4/x",
+        "4.3.2.1/x",
+        "123.example/x",
+        "io.github/x",
+        "uk.co/x",
+        "app.vercel/x",
+        "com.herokuapp/x",
+        "dev.pages/x",
+        "app.netlify/x",
+        "dev.fly/x",
+        "com.onrender/x",
+        "dev.workers/x",
+    ],
+)
+def test_own_domain_refuses_names_no_single_owner_holds(name):
+    assert core.own_domain(name) is None
+
+
+def test_own_domain_keeps_a_name_under_a_shared_suffix():
+    assert core.own_domain("io.github.alice/x") == "alice.github.io"
+    assert core.own_domain("uk.co.example/x") == "example.co.uk"
+    assert core.own_domain("com.example123/x") == "example123.com"
