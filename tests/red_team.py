@@ -14,7 +14,6 @@ from datetime import datetime, timedelta, timezone
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from jwcrypto import jwk
 
 from vouch import Signer, Verifier, generate_identity
 from vouch.profiles.reputation.auditor import Auditor
@@ -32,12 +31,16 @@ def test_signer_verifier_roundtrip():
     print("> Test 1: Signer/Verifier Roundtrip...", end=" ")
 
     keys = generate_identity(domain="test-agent.com")
-    signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+    signer = Signer.from_keypair(keys)
 
     intent = {"action": "read_database", "target": "users", "resource": "db:users"}
     credential = signer.sign(intent=intent)
 
-    is_valid, passport = Verifier.verify(credential, public_key=_ed_pub(keys.public_key_jwk))
+    is_valid, passport = Verifier.verify(
+        credential,
+        public_key=_ed_pub(keys.public_key_jwk),
+        mldsa_public_key=keys.mldsa_keypair()[0],
+    )
 
     assert is_valid, "Credential should be valid"
     assert passport.sub == keys.did, f"Subject should match DID: {passport.sub} != {keys.did}"
@@ -50,11 +53,12 @@ def test_auditor_verification():
     """Test Auditor certificate issuance and verification."""
     print("> Test 2: Auditor Certificate...", end=" ")
 
-    authority_key = jwk.JWK.generate(kty="OKP", crv="Ed25519")
-    authority_private = authority_key.export_private()
-    authority_public = authority_key.export_public()
-
-    auditor = Auditor(private_key_json=authority_private, issuer_did="did:web:vouch-authority")
+    authority = generate_identity(domain="vouch-authority")
+    auditor = Auditor(
+        private_key_json=authority.private_key_jwk,
+        issuer_did=authority.did,
+        mldsa_keypair=authority.mldsa_keypair(),
+    )
 
     cert = auditor.issue_vouch(
         {"did": "did:web:test-agent.com", "integrity_hash": "sha256:abc123", "reputation_score": 85}
@@ -62,7 +66,11 @@ def test_auditor_verification():
 
     assert "certificate" in cert, "Should return certificate"
 
-    is_valid, passport = Verifier.verify(cert["certificate"], public_key=_ed_pub(authority_public))
+    is_valid, passport = Verifier.verify(
+        cert["certificate"],
+        public_key=_ed_pub(authority.public_key_jwk),
+        mldsa_public_key=authority.mldsa_keypair()[0],
+    )
 
     assert is_valid, "Certificate should be valid"
     assert passport.intent["target"] == "did:web:test-agent.com", "Certified agent should match"
@@ -75,17 +83,18 @@ def test_expired_credential_rejection():
     print("> Test 3: Expired Credential Rejection...", end=" ")
 
     keys = generate_identity(domain="test-agent.com")
-    signer = Signer(
-        private_key=keys.private_key_jwk,
-        did=keys.did,
-        default_expiry_seconds=60,
-    )
+    signer = Signer.from_keypair(keys, default_expiry_seconds=60)
 
     credential = signer.sign(intent={"action": "test", "target": "svc", "resource": "svc"})
 
     # Check it an hour later, long after it expired.
     later = datetime.now(timezone.utc) + timedelta(hours=1)
-    is_valid, _ = Verifier.verify(credential, public_key=_ed_pub(keys.public_key_jwk), now=later)
+    is_valid, _ = Verifier.verify(
+        credential,
+        public_key=_ed_pub(keys.public_key_jwk),
+        mldsa_public_key=keys.mldsa_keypair()[0],
+        now=later,
+    )
 
     assert not is_valid, "Expired credential should be rejected"
 
@@ -99,11 +108,15 @@ def test_invalid_signature_rejection():
     keys1 = generate_identity(domain="agent1.com")
     keys2 = generate_identity(domain="agent2.com")
 
-    signer = Signer(private_key=keys1.private_key_jwk, did=keys1.did)
+    signer = Signer.from_keypair(keys1)
     credential = signer.sign(intent={"action": "test", "target": "svc", "resource": "svc"})
 
     # Verify with keys2's public key (should fail)
-    is_valid, _ = Verifier.verify(credential, public_key=_ed_pub(keys2.public_key_jwk))
+    is_valid, _ = Verifier.verify(
+        credential,
+        public_key=_ed_pub(keys2.public_key_jwk),
+        mldsa_public_key=keys2.mldsa_keypair()[0],
+    )
 
     assert not is_valid, "Credential signed with a different key should be rejected"
 
@@ -115,12 +128,16 @@ def test_verifier_with_supplied_key():
     print("> Test 5: Supplied-Key Verification...", end=" ")
 
     keys = generate_identity(domain="trusted-agent.com")
-    signer = Signer(private_key=keys.private_key_jwk, did=keys.did)
+    signer = Signer.from_keypair(keys)
     credential = signer.sign(
         intent={"action": "trusted_action", "target": "svc", "resource": "svc"}
     )
 
-    is_valid, passport = Verifier.verify(credential, public_key=_ed_pub(keys.public_key_jwk))
+    is_valid, passport = Verifier.verify(
+        credential,
+        public_key=_ed_pub(keys.public_key_jwk),
+        mldsa_public_key=keys.mldsa_keypair()[0],
+    )
 
     assert is_valid, "Credential from a supplied trusted key should be valid"
     assert passport.sub == keys.did, "Subject should match"
