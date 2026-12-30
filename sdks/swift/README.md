@@ -171,6 +171,20 @@ try Guard(policy, audit: .required)                                // the usual 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```swift
+let gate = try Guard(
+    policy, spiffe: bindings,  // which workload each agent runs as
+    peerCertificate: try PeerCertificate(bundles: ["example.org": caPem]))
+gate.check(credential, Call("read", resource, peerCertificate: chain))  // DER, leaf first
+```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+`Guard.callResource(argumentsJson, template: "reports/{path}")` gives what a call must name as its resource.
+
 ## Trust data
 
 `StatusList`, `Attenuation`, `LivePass`, `RootOfTrust`, `DidKey`, `Multikey` and `ProtocolTime` cover cancelled credential lists, the narrowing check, live passes, following an agent back to its organization, and keys and times. `Policy.checkRules` asks the policy rules alone. Each one gives the same answers as the Python SDK. Sign a status list before you publish it.
@@ -370,6 +384,39 @@ let answer = hook.authenticate([])  // no credential: 401
 // What to say after a no.
 print(Vouch.help(forReason: GuardReason.alreadyUsed) ?? "")
 ```
+
+### Job cards (new in the next release)
+
+A job card is one grant the owner signs for a whole job. It says what the agent, and every helper it makes, may do freely, may do only so many times, and must ask about first. The guard counts every call in one store, so the whole family shares one set of limits.
+
+```swift
+let owner = try AgentIdentity.create()
+let agent = try AgentIdentity.create()
+let store = try MemoryJobStore()
+
+// The owner reads the card and says yes. Only true signs.
+let card = try owner.jobCard(
+    "Look up 20 customers", to: agent.did, tools: #"[{"name":"crm_lookup","arguments":["customer_id"]}]"#,
+    target: "acme-dev",
+    options: JobCardOptions(store: store, approve: { screen, _ in print(screen); return true }))
+
+// The guard trusts the owner and gets the same store.
+let policy = try Rules(target: "acme-dev", trustedRoot: owner.did).allow("crm_lookup", resource: "**").policy()
+let gate = try Guard(policy, jobStore: store)
+
+// A call under the card signs the hash of its arguments.
+let cardId = String((VouchCredentials.Credential(card).resource ?? "").dropFirst("job:".count))
+let arguments = #"{"customer_id":"C1"}"#
+let resource = try Job.callResource(cardId: cardId, arguments: arguments)
+let credential = try agent.sign(
+    action: "crm_lookup", target: "acme-dev", resource: resource,
+    options: SignOptions(parentCredential: card))
+let decision = gate.check(credential, Call("crm_lookup", resource, arguments: arguments))
+```
+
+`MemoryJobStore` counts in this program. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`, or under `VOUCH_DIR`), shared by every guard on the computer. Without a `store`, `jobCard` makes a new `FileJobStore` there. `Job.rule` runs any of the core's job rules on JSON, and `Job.callResource` gives the resource a call signs. A guard refuses every call under a card when it has no `jobStore` and the card's folder is not there. Sign your yes to a waiting call with `owner.signJobApproval(card:request:)` and keep it with `store.approve`. `owner.signJobStop(card:)` signs a stop of that card, for `store.stop`.
+
+When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
 ### More checks on a guard (new in the next release)
 
@@ -783,7 +830,64 @@ let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```swift
+import Foundation
+import VouchCore
+
+// Fresh keys, for trying it out.
+let operatorKeys = try Vouch.generateEd25519()
+let robotKeys = try Vouch.generateEd25519()
+let operatorDid = "did:web:operator.example"
+let robotDid = "did:web:robot.example"
+
+// The operator signs what this robot may do, once.
+var grantOptions = RobotGrantOptions(
+    robot: robotDid, tools: ["move_arm"],
+    area: #"{"type": "box", "minM": [0, 0, 0], "maxM": [1, 1, 1]}"#, valid: 3600)
+grantOptions.limits = #"{"maxForceN": 20, "maxSpeedMps": 0.5}"#
+let grant = try VouchRobotics.issueRobotGrant(
+    operatorDid: operatorDid, operatorSeed: operatorKeys.seed, options: grantOptions)
+
+let spec = #"{"name": "move_arm", "parameters": {"x": "number", "y": "number", "z": "number", "#
+    + #""speed_mps": "number"}, "robotTool": {"force": 0}}"#
+let moveArm = RobotTool(spec: spec) { _ in "moved" }
+
+var options = RobotToolsOptions()
+options.nearHumans = { false }
+options.onRecord = { line in print(line) }   // the record sink
+
+let tools = try RobotTools(
+    tools: [moveArm], robotDid: robotDid, robotSeed: robotKeys.seed, grant: grant,
+    trust: [operatorDid: operatorKeys.publicKey.base64EncodedString()], options: options)
+
+print(tools.call("move_arm", arguments: #"{"x": 0.2, "y": 0.3, "z": 0.1, "speed_mps": 0.2}"#))
+// {"output":"moved"}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations, as JSON, to hand to the model.
+- The guard's copy of the robot's seed is cleared when the guard is released.
+- For a did:web robot, give `checkMotorCommand` the robot's public key in `MotorCommand.robotKey`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Interop
 
 Output is verified byte-for-byte against the shared cross-language vectors in
 `test-vectors/`. A proof built here verifies in every other Vouch SDK.
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`FileLimitStore` keeps totals over a restart on Linux and macOS.
+
+Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
+
+Also new in the next release: the other pacing rules, one type for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.

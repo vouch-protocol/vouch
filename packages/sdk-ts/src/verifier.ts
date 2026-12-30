@@ -82,10 +82,6 @@ export type TrustedRoot = string | string[] | Record<string, PublicKeyInput>;
 
 /** Every vouchVersion this codebase has issued. */
 export const SUPPORTED_VOUCH_VERSIONS: readonly string[] = ['1.0'];
-/** The Verifiable Credentials 2.0 context, which comes first in @context. */
-const VC_CONTEXT_V2 = 'https://www.w3.org/ns/credentials/v2';
-/** The types every Vouch Credential carries. */
-const REQUIRED_TYPES = ['VerifiableCredential', 'VouchCredential'];
 /** Largest encoded delegation chain (compact JSON, UTF-8) a verifier looks at. */
 export const MAX_CHAIN_BYTES = 1024 * 1024;
 
@@ -861,19 +857,6 @@ class KeySource {
     }
     return out;
   }
-}
-
-function coerceMLDSA44PublicKey(key: Uint8Array | string): Uint8Array | null {
-  if (key instanceof Uint8Array) return key.length === 1312 ? key : null;
-  if (typeof key === 'string' && key.startsWith('z')) {
-    try {
-      const { algorithm, rawKey } = decodeMultikey(key);
-      return algorithm === 'ML-DSA-44' ? rawKey : null;
-    } catch {
-      return null;
-    }
-  }
-  return null;
 }
 
 /**

@@ -88,6 +88,7 @@ function issue(request: Record<string, unknown>): Record<string, unknown> {
 
 /** The core's refusal as the reference raises it: a parent of the wrong kind is a TypeError. */
 function refusal(error: unknown): Error {
+  // core-wasm 4.4.0 puts "json error: " in front; removable once sdk-ts needs core-wasm 4.4.1 or later.
   const message = coreMessage(error).replace(/^json error: /, '');
   return message.startsWith('parent_credential must be') ? new TypeError(message) : new Error(message);
 }
@@ -165,6 +166,8 @@ export class Signer {
   // have configured for legacy paths.
   private mldsa44SecretKey?: Uint8Array;
   private mldsa44PublicKey?: Uint8Array;
+  // True when the ML-DSA-44 pair was made by this object and is kept nowhere.
+  private mldsa44MadeHere?: boolean;
 
   // The identity's SLH-DSA-SHA2-128s key (the #key-3 slot), when it has one.
   private slhdsa128SecretKey?: Uint8Array;
@@ -503,6 +506,15 @@ export class Signer {
     return { ...(prepared.credential as Record<string, unknown>), proof } as unknown as VouchCredential;
   }
 
+  /**
+   * The Ed25519 signature (64 bytes) of `input`: the bytes a core rule hands
+   * back to sign, such as a heartbeat's or a live pass's.
+   */
+  async signBytes(input: Uint8Array): Promise<Uint8Array> {
+    if (this.signFunc) return this.signFunc(input);
+    return new Uint8Array(crypto.sign(null, input, await this.rawPrivateKeyPromise));
+  }
+
   /** The Ed25519 seed (base64) of a Signer that holds its key. */
   private async seed(): Promise<string> {
     const jwk = (await this.rawPrivateKeyPromise).export({ format: 'jwk' }) as { d?: string };
@@ -624,6 +636,15 @@ export class Signer {
     return credential as unknown as VouchCredential;
   }
 
+  /**
+   * True when this signer was given an ML-DSA-44 key of its own, such as the
+   * key its identity saves. A key it made up on the spot does not count: it
+   * is gone when the process ends.
+   */
+  hasMLDSA44Key(): boolean {
+    return this.mldsa44SecretKey !== undefined && !this.mldsa44MadeHere;
+  }
+
   /** True when this signer holds an SLH-DSA-SHA2-128s key. */
   hasSLHDSA128Key(): boolean {
     return this.slhdsa128SecretKey !== undefined;
@@ -691,6 +712,7 @@ export class Signer {
     const kp = generateMLDSA44KeyPair();
     this.mldsa44SecretKey = kp.secretKey;
     this.mldsa44PublicKey = kp.publicKey;
+    this.mldsa44MadeHere = true;
   }
 }
 

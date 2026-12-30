@@ -117,11 +117,8 @@ const CRYPTOSUITE = 'eddsa-jcs-2022';
 const PROOF_TYPE = 'DataIntegrityProof';
 const PROOF_PURPOSE = 'assertionMethod';
 const SCID_PLACEHOLDER = '{SCID}';
-const DEFAULT_TTL = 3600;
-const MAX_TTL = 2 ** 31;
 // Numbers every reader holds exactly (JavaScript and Go read JSON numbers as
 // doubles), so a log hashes to the same bytes in every language.
-const MAX_SAFE_INTEGER = Number.MAX_SAFE_INTEGER;
 const NS_PER_SECOND = 1_000_000_000n;
 
 // ---------------------------------------------------------------------------

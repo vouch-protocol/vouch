@@ -26,6 +26,8 @@ import (
 	"golang.org/x/crypto/chacha20poly1305"
 	"golang.org/x/crypto/scrypt"
 	"golang.org/x/term"
+
+	"github.com/vouch-protocol/vouch/go-sidecar/internal/core"
 )
 
 const passphraseEnv = "VOUCH_KEY_PASSPHRASE"
@@ -64,25 +66,99 @@ func openLockedIdentity(top map[string]json.RawMessage, passphrase string) (ciph
 	if err != nil {
 		return nil, "", err
 	}
-	var box map[string]json.RawMessage
-	if err := json.Unmarshal(top["cipher"], &box); err != nil || box == nil {
-		return nil, "", damaged("its locked key is missing")
+	nonce, sealed, err := lockedBox(top)
+	if err != nil {
+		return nil, "", err
 	}
-	nonceText, ok := stringField(box, "nonce")
-	sealedText, sealedOK := stringField(box, "ciphertext")
-	if !ok || !sealedOK {
-		return nil, "", damaged("its locked key is missing")
-	}
-	nonce, nonceOK := canonicalBase64(nonceText)
-	sealed, sealedOK := canonicalBase64(sealedText)
-	if !nonceOK || !sealedOK {
-		return nil, "", damaged("its locked key is malformed")
-	}
-
 	key, err := scrypt.Key([]byte(passphrase), salt, n, r, p, chacha20poly1305.KeySize)
 	if err != nil {
 		return nil, "", err
 	}
+	defer clear(key)
+	return openBox(key, nonce, sealed)
+}
+
+// vaultKDF is the "kdf" algorithm of an identity file whose lock the OS vault
+// keeps (the macOS Keychain, Windows DPAPI, or the TPM or Secret Service on
+// Linux). `vouch init` saves a new identity this way when no passphrase is
+// given.
+const vaultKDF = "os-vault"
+
+// vaultParams is the "kdf" params of an identity file locked by the OS vault,
+// or nil when the file is locked some other way.
+func vaultParams(top map[string]json.RawMessage) json.RawMessage {
+	var kdf map[string]json.RawMessage
+	if json.Unmarshal(top["kdf"], &kdf) != nil || kdf == nil {
+		return nil
+	}
+	if algo, ok := stringField(kdf, "algo"); !ok || algo != vaultKDF {
+		return nil
+	}
+	if params, ok := kdf["params"]; ok {
+		return params
+	}
+	return json.RawMessage("null")
+}
+
+// openVaultIdentity opens a locked identity file with the lock the OS vault
+// keeps for it. The Rust core asks the vault, the same code every SDK runs;
+// a refusal says why in plain words, such as a locked keyring.
+func openVaultIdentity(top map[string]json.RawMessage, did string, params json.RawMessage) (cipher.AEAD, string, error) {
+	nonce, sealed, err := lockedBox(top)
+	if err != nil {
+		return nil, "", err
+	}
+	answer, err := core.IdentityStore(map[string]any{"fn": "vaultGet", "did": did, "params": params})
+	if err != nil {
+		return nil, "", err
+	}
+	defer clear(answer)
+	var got struct {
+		KeyB64  string `json:"keyB64"`
+		Refusal string `json:"refusal"`
+	}
+	if err := json.Unmarshal(answer, &got); err != nil {
+		return nil, "", errors.New("the OS vault gave an answer this release cannot read")
+	}
+	if got.Refusal != "" {
+		return nil, "", errors.New(got.Refusal)
+	}
+	key, err := base64.StdEncoding.DecodeString(got.KeyB64)
+	got.KeyB64 = ""
+	if err != nil || len(key) != chacha20poly1305.KeySize {
+		return nil, "", errors.New("the OS vault gave back a lock that is not 32 bytes")
+	}
+	defer clear(key)
+	aead, privateText, err := openBox(key, nonce, sealed)
+	if errors.Is(err, errWrongPassphrase) {
+		return nil, "", fmt.Errorf("the identity %s: the lock the OS vault keeps does not open it, so it "+
+			"was changed, or its lock was replaced", shownDID(did))
+	}
+	return aead, privateText, err
+}
+
+// lockedBox reads the nonce and sealed text of a locked file's private key.
+func lockedBox(top map[string]json.RawMessage) ([]byte, []byte, error) {
+	var box map[string]json.RawMessage
+	if err := json.Unmarshal(top["cipher"], &box); err != nil || box == nil {
+		return nil, nil, damaged("its locked key is missing")
+	}
+	nonceText, ok := stringField(box, "nonce")
+	sealedText, sealedOK := stringField(box, "ciphertext")
+	if !ok || !sealedOK {
+		return nil, nil, damaged("its locked key is missing")
+	}
+	nonce, nonceOK := canonicalBase64(nonceText)
+	sealed, sealedOK := canonicalBase64(sealedText)
+	if !nonceOK || !sealedOK {
+		return nil, nil, damaged("its locked key is malformed")
+	}
+	return nonce, sealed, nil
+}
+
+// openBox opens a locked file's private key with key, and returns the cipher
+// that opens its further keys.
+func openBox(key, nonce, sealed []byte) (cipher.AEAD, string, error) {
 	aead, err := chacha20poly1305.New(key)
 	if err != nil {
 		return nil, "", err

@@ -55,7 +55,7 @@ describe('the retired ML-DSA-44 code in saved identity files', () => {
     const data = JSON.parse(fs.readFileSync(path.join(FIXTURES, 'python-unlocked.json'), 'utf8'));
     const current = data.keys[0].public_key as string;
     data.keys[0].public_key = retired(current);
-    const store = new EncryptedFileKeyStore({ keyDir: dir });
+    const store = new EncryptedFileKeyStore({ keyDir: dir, plain: true });
     const file = store.filename(expected.main.did);
     fs.writeFileSync(file, JSON.stringify(data));
 

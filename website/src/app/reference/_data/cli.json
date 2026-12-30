@@ -1,7 +1,7 @@
 {
   "program": "vouch",
   "description": "Vouch Protocol CLI - Identity & Reputation for AI Agents",
-  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
+  "usage": "vouch [-h] [-v] [--version] {init,whoami,unsigned,did-document,did-log,sign,delegate,bind,verify,audit,history,trust,untrust,revoke,policy,git,media,root,agent,scan,attribute,trifecta,grade,job,connect,run,mcp-signer,sidecar,keys,vitals,onboard} ...",
   "globalOptions": [
     {
       "name": "-v, --verbose",
@@ -117,11 +117,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job, a Dockerfile, a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         },
         {
           "name": "--no-passphrase",
@@ -129,11 +129,11 @@
             "--no-passphrase"
           ],
           "positional": false,
-          "help": "Save the key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "help": "Save the key with no lock at all (plain text, readable only by you). Without this flag, the key's lock is kept in the OS vault (macOS Keychain, Windows DPAPI, Linux systemd-creds or Secret Service), else a passphrase locks it",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it on a throwaway machine, such as a test container, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set."
+          "useWhen": "Use it on a throwaway machine, such as a test container, with no OS vault, where a passphrase only gets in the way. The key is saved in plain text, readable only by you, even when VOUCH_KEY_PASSPHRASE is set."
         }
       ],
       "examples": [
@@ -357,11 +357,11 @@
             "--key"
           ],
           "positional": false,
-          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
+          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line."
+          "useWhen": "Use it when the key is not the one 'vouch init' saved, such as a key file on a build server. Give it as a file path or ephemeral. The key itself never goes on the command line."
         },
         {
           "name": "--did DID",
@@ -588,11 +588,11 @@
             "--key"
           ],
           "positional": false,
-          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
+          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line."
+          "useWhen": "Use it when the key is not the one 'vouch init' saved, such as a key file on a build server. Give it as a file path or ephemeral. The key itself never goes on the command line."
         },
         {
           "name": "--did DID",
@@ -668,11 +668,11 @@
             "--key"
           ],
           "positional": false,
-          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
+          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the agent's key is not the saved identity: point at a key file, or a system keyring entry."
+          "useWhen": "Use it when the agent's key is not the saved identity: point at a key file."
         },
         {
           "name": "--did DID",
@@ -790,6 +790,72 @@
           "runs": false
         }
       ]
+    },
+    {
+      "path": "audit",
+      "summary": "Work with an audit trail",
+      "description": "",
+      "usage": "vouch audit [-h] {export} ...",
+      "group": true,
+      "source": "python",
+      "options": [],
+      "examples": [],
+      "newIn": "4.5.0"
+    },
+    {
+      "path": "audit export",
+      "summary": "Export an audit trail for a data warehouse",
+      "description": "Check an audit trail's hash chain, then write its entries for a data warehouse. With --format bigquery it writes OUT.ndjson (one row per entry) and OUT.schema.json, ready for: bq load --source_format=NEWLINE_DELIMITED_JSON DATASET.TABLE OUT.ndjson OUT.schema.json. A trail whose chain is broken is refused and nothing is written.",
+      "usage": "vouch audit export [-h] --format {bigquery} [--out NAME] trail",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "trail",
+          "flags": [],
+          "positional": true,
+          "help": "The audit trail file (JSONL)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--format {bigquery}",
+          "flags": [
+            "--format"
+          ],
+          "positional": false,
+          "help": "The warehouse to export for",
+          "required": true,
+          "repeatable": false,
+          "takesValue": true,
+          "choices": [
+            "bigquery"
+          ],
+          "useWhen": "Use it when you want to look at a robot's or agent's decisions in BigQuery. It writes one JSON row per decision and a table schema, ready for 'bq load'. The trail's hash chain is checked first, and a broken trail is not exported."
+        },
+        {
+          "name": "--out NAME",
+          "flags": [
+            "--out"
+          ],
+          "positional": false,
+          "help": "The files to write: NAME.ndjson and NAME.schema.json (default: vouch-actions)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "vouch-actions",
+          "useWhen": "Use it when you want the two files somewhere other than vouch-actions.ndjson and vouch-actions.schema.json, for example robot-actions to match the table name."
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch audit export robot-audit.jsonl --format bigquery --out robot-actions",
+          "says": "Check a robot's audit trail, then write robot-actions.ndjson and robot-actions.schema.json, ready for 'bq load'.",
+          "runs": false
+        }
+      ],
+      "newIn": "4.5.0"
     },
     {
       "path": "history",
@@ -1090,7 +1156,7 @@
           "name": "what",
           "flags": [],
           "positional": true,
-          "help": "The agent's DID, or the file its grant is in. With nothing, show the list",
+          "help": "The agent's DID, the file its grant is in, a job card file, or a job's stop file (a card file writes one for devices that count on their own). With nothing, show the list",
           "required": false,
           "repeatable": false,
           "takesValue": true
@@ -1165,6 +1231,11 @@
         {
           "command": "vouch revoke grant.json",
           "says": "Take back one grant, and every grant made from it.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke robot-card.stop.json",
+          "says": "On a device that counts a job on its own: stop the job there with the owner's signed stop file.",
           "runs": false
         },
         {
@@ -1578,11 +1649,11 @@
             "--key"
           ],
           "positional": false,
-          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
+          "help": "Where the signing key is, in the VOUCH_KEY forms: a key file path or ephemeral[:<domain>]. The key itself is never taken on the command line (default: VOUCH_KEY, else the saved identity)",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the key is not the one 'vouch init' saved: a key file on a build server, or one in the system keyring. Give it as a file path, keyring:<did> or ephemeral. The key itself never goes on the command line."
+          "useWhen": "Use it when the key is not the one 'vouch init' saved, such as a key file on a build server. Give it as a file path or ephemeral. The key itself never goes on the command line."
         },
         {
           "name": "--title TITLE",
@@ -1888,11 +1959,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+          "help": "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and the key is saved encrypted; without it the key is saved in plain text, readable only by you."
+          "useWhen": "Use it when nobody is at the keyboard: a CI job or a setup script. It asks no questions. The key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         },
         {
           "name": "--no-passphrase",
@@ -1900,7 +1971,7 @@
             "--no-passphrase"
           ],
           "positional": false,
-          "help": "Save the key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "help": "Save the key with no lock at all (plain text, readable only by you). Without this flag, the key's lock is kept in the OS vault (macOS Keychain, Windows DPAPI, Linux systemd-creds or Secret Service), else a passphrase locks it",
           "required": false,
           "repeatable": false,
           "takesValue": false,
@@ -2232,11 +2303,11 @@
             "-y"
           ],
           "positional": false,
-          "help": "Non-interactive: ask no questions. A generated agent key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+          "help": "Non-interactive: ask no questions. A generated agent key's lock is kept in the OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. Set VOUCH_KEY_PASSPHRASE first and a newly generated agent key is saved encrypted; without it the key is saved in plain text, readable only by you."
+          "useWhen": "Use it when nobody is at the keyboard, for example a provisioning script. It asks no questions. A newly generated agent key's lock goes to the OS vault; with no vault, set VOUCH_KEY_PASSPHRASE first or nothing is saved."
         },
         {
           "name": "--no-passphrase",
@@ -2244,7 +2315,7 @@
             "--no-passphrase"
           ],
           "positional": false,
-          "help": "Save a generated agent key without a passphrase and without asking (plain text, readable only by you). Without this flag, --yes saves it encrypted when VOUCH_KEY_PASSPHRASE is set",
+          "help": "Save a generated agent key with no lock at all (plain text, readable only by you). Without this flag, its lock is kept in the OS vault, else a passphrase locks it",
           "required": false,
           "repeatable": false,
           "takesValue": false,
@@ -2842,6 +2913,193 @@
       ]
     },
     {
+      "path": "job",
+      "summary": "Give an agent one job card: what it may do freely, so many times, or after asking you",
+      "description": "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the agent under it. With no prompt, show the jobs on this computer. vouch job approve N says yes to request N. To stop a job: vouch revoke <its card file>.",
+      "usage": "vouch job [-h] [--tools FILE] [--contacts FILE] [--workspace DIR] [--ro PATH] [--rx PATH] [--rw PATH] [--target TARGET] [--job ID] [--export N] [--import FILE] [--file FILE] [--unlocked-owner-key] [prompt ...]",
+      "group": false,
+      "source": "python",
+      "options": [
+        {
+          "name": "prompt",
+          "flags": [],
+          "positional": true,
+          "help": "What the agent is to do, in your words; or: approve N",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true
+        },
+        {
+          "name": "--tools FILE",
+          "flags": [
+            "--tools"
+          ],
+          "positional": false,
+          "help": "The agent's tools, as a JSON list",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it so the card names your agent's real tools. The file is a JSON list of tool names, or of objects with name, arguments and an optional label."
+        },
+        {
+          "name": "--contacts FILE",
+          "flags": [
+            "--contacts"
+          ],
+          "positional": false,
+          "help": "Your contacts, as a JSON list of {name, values}",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it when the job mentions people by name, so a send tool is pinned to their exact address. The file is a JSON list of objects with a name and values, for example [{\"name\": \"Asha\", \"values\": {\"email\": \"asha@acme.com\"}}]."
+        },
+        {
+          "name": "--workspace DIR",
+          "flags": [
+            "--workspace"
+          ],
+          "positional": false,
+          "help": "The folder file tools stay inside, and where the agent runs (default: here)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it for a coding job, so file tools stay inside this folder. On Linux the agent runs inside the fence there."
+        },
+        {
+          "name": "--ro PATH",
+          "flags": [
+            "--ro"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may read",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent must read a folder outside its workspace, such as data it works on."
+        },
+        {
+          "name": "--rx PATH",
+          "flags": [
+            "--rx"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may read and run (an interpreter or toolchain)",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent's interpreter or tools live outside the system folders, such as a virtual environment."
+        },
+        {
+          "name": "--rw PATH",
+          "flags": [
+            "--rw"
+          ],
+          "positional": false,
+          "help": "Extra path the agent may change",
+          "required": false,
+          "repeatable": true,
+          "takesValue": true,
+          "useWhen": "Use it on Linux when the agent must change files outside its workspace. Keep it rare: the fence only protects what you leave out."
+        },
+        {
+          "name": "--target TARGET",
+          "flags": [
+            "--target"
+          ],
+          "positional": false,
+          "help": "The guard's target name (default: default)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "default": "default",
+          "useWhen": "Give the name your guard uses as its target. A call signed for one target is not taken at another."
+        },
+        {
+          "name": "--job ID",
+          "flags": [
+            "--job"
+          ],
+          "positional": false,
+          "help": "The job (st_...), for approve, --export and the view",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve, --export or the view when more than one job runs on this computer. Leave it out and every job is looked at; a request number open in two jobs asks you to name one."
+        },
+        {
+          "name": "--export N",
+          "flags": [
+            "--export"
+          ],
+          "positional": false,
+          "help": "Write waiting request N to a file, to carry to the owner (a device on its own)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on a device that counts on its own, with no link to the owner, when a call waits for the owner's yes. It writes request N to a file and prints the command the owner runs on it."
+        },
+        {
+          "name": "--import FILE",
+          "flags": [
+            "--import"
+          ],
+          "positional": false,
+          "help": "Keep the owner's yes from a file at this counter, so that call goes through once",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it on the device when the owner's yes file comes back. The yes is checked, then kept, and the agent's next try of that exact call goes through, once."
+        },
+        {
+          "name": "--file FILE",
+          "flags": [
+            "--file"
+          ],
+          "positional": false,
+          "help": "With approve: sign your yes to a request file, as a file, with no connection",
+          "required": false,
+          "repeatable": false,
+          "takesValue": true,
+          "useWhen": "Use it with approve when a request came as a file, such as from a drone with no link. You see the exact call, and your yes is written as a file to carry back. A yes for a device lasts until the card ends, and only that device can use it."
+        },
+        {
+          "name": "--unlocked-owner-key",
+          "flags": [
+            "--unlocked-owner-key"
+          ],
+          "positional": false,
+          "help": "Sign with your key even though it is not locked with a passphrase",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it only where the agent cannot be fenced (not Linux, or no Landlock), your key has no passphrase, and you accept the risk: the agent runs as you and could read that key. The card then says so."
+        }
+      ],
+      "examples": [
+        {
+          "command": "vouch job \"Fix the login bug and email Asha when done\" --tools tools.json -- python agent.py",
+          "says": "Turn the prompt into a job card, show it, and run the agent under it on Yes.",
+          "runs": false
+        },
+        {
+          "command": "vouch job",
+          "says": "Show the jobs on this computer, their counts and waiting requests.",
+          "runs": false
+        },
+        {
+          "command": "vouch job approve 7",
+          "says": "Say yes to request 7, once, for that exact call.",
+          "runs": false
+        },
+        {
+          "command": "vouch revoke ~/.vouch/jobs/st_.../card.json",
+          "says": "Stop a job: every call under its card is refused.",
+          "runs": false
+        }
+      ],
+      "newIn": "4.5.0"
+    },
+    {
       "path": "connect",
       "summary": "Sign an AI assistant's calls to a protected MCP server (vouch connect URL)",
       "description": "Stand between an AI assistant (Codex, Claude Code, any MCP client) and a protected MCP server (such as one for your files or GitHub), and sign each tool call on the way. In a terminal it connects, shows what each tool's calls are signed for, saves that, and prints the line that adds it to your AI assistant. With VOUCH_GRANT set, it signs under that grant. Alone, it lists the saved connections.",
@@ -3386,11 +3644,11 @@
             "-key"
           ],
           "positional": false,
-          "help": "Where the signing key is, in place of the keystore (or VOUCH_KEY): a key file, keyring:<did>, kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]",
+          "help": "Where the signing key is, in place of the keystore (or VOUCH_KEY): a key file, kms:aws:<key>, kms:gcp:<key version>, or ephemeral[:<domain>]",
           "required": false,
           "repeatable": false,
           "takesValue": true,
-          "useWhen": "Use it when the key is not in the key store: a key file mounted into a container, the system keyring, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run."
+          "useWhen": "Use it when the key is not in the key store: a key file mounted into a container, a cloud key in AWS or GCP (kms:aws:<key> or kms:gcp:<key version>), or ephemeral for a test run."
         },
         {
           "name": "-otel-endpoint string",
@@ -3469,7 +3727,7 @@
       "path": "keys convert",
       "summary": "Convert an older key (a JWK, an identity file, a keystore identity, or the old signing daemon's keyring key) into a Multikey key file, once",
       "description": "Write a Multikey key file (the one key format the sidecar reads) from an older key. The old key is left as it is: delete it once the new file works.",
-      "usage": "vouch keys convert [-h] [--from-keystore DID] [--from-keyring DID] [--from-bridge-keyring] [--did DID] (--out PATH | --to-keyring) [file]",
+      "usage": "vouch keys convert [-h] [--from-keystore DID] [--from-keyring DID] [--from-bridge-keyring] [--did DID] --out PATH [file]",
       "group": false,
       "source": "python",
       "options": [
@@ -3537,22 +3795,10 @@
           ],
           "positional": false,
           "help": "Write the key file here (never overwrites)",
-          "required": false,
+          "required": true,
           "repeatable": false,
           "takesValue": true,
           "useWhen": "Use it to choose where the key file is written. It never overwrites a file that is already there."
-        },
-        {
-          "name": "--to-keyring",
-          "flags": [
-            "--to-keyring"
-          ],
-          "positional": false,
-          "help": "Save the key file in the operating system's keyring under its DID, for vouch sidecar --key keyring:<did> (needs the keyring package)",
-          "required": false,
-          "repeatable": false,
-          "takesValue": false,
-          "useWhen": "Use it when you want the key in the system keyring, so the sidecar can use --key keyring:<did> and no key file lies around. It needs the keyring package."
         }
       ],
       "examples": [
@@ -3567,7 +3813,7 @@
       "path": "vitals",
       "summary": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes",
       "description": "Run a heartbeat vitals service: it checks an agent's signed heartbeats and gives back short-lived live passes. It speaks plain HTTP, so put a TLS proxy in front of it whenever agents reach it over a network. GET /sessions and GET /live-passes answer anyone who can reach it. Revocations made with POST /revoke are kept in --data-dir and survive a restart; each vitals service needs a data directory of its own, and replicas do not share revocations. A lapsed session or a broken canary chain stays refused until POST /reset clears it (same credential as /revoke). To run it as one member of a quorum, list the members in the policy file's heartbeat.vitalsService.quorumMembers. For a local trial: --dev --did did:web:localhost (--dev needs --did).",
-      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
+      "usage": "vouch vitals [-h] [--did DID] [--key KEY] [--dev] [--create-identity] [--no-passphrase] [--policy FILE] [--host HOST] [--port PORT] [--trusted-authority TRUSTED_AUTHORITIES] [--max-authority-state-seconds MAX_AUTHORITY_STATE_SECONDS] [--session-lineage {off,report,enforce}] [--lapse-requires-reset] [--data-dir DATA_DIR]",
       "group": false,
       "source": "python",
       "options": [
@@ -3613,11 +3859,23 @@
             "--create-identity"
           ],
           "positional": false,
-          "help": "When the keystore is empty, make a did:key identity there and keep it. Locked with VOUCH_KEY_PASSPHRASE when that is set",
+          "help": "When the keystore is empty, make a did:key identity there and keep it. Locked with VOUCH_KEY_PASSPHRASE when that is set, else by the OS vault",
           "required": false,
           "repeatable": false,
           "takesValue": false,
-          "useWhen": "Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set."
+          "useWhen": "Use it on a fresh machine where the key store is empty, such as a new server. It makes a did:key identity and keeps it, locked with VOUCH_KEY_PASSPHRASE when that is set, else by the OS vault."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "With --create-identity, keep the new identity with no lock at all, for a container with no OS vault (the heartbeat image sets it). VOUCH_KEY_PASSPHRASE still locks it when that is set",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it with --create-identity in a container with no OS vault, such as the heartbeat image, which sets it. The new key is kept with no lock, so keep its folder on a volume only the service can read. VOUCH_KEY_PASSPHRASE still locks it when set."
         },
         {
           "name": "--policy FILE",
@@ -3743,7 +4001,7 @@
       "path": "onboard",
       "summary": "Guided six-step wizard to adopt Vouch Protocol (identity, allow-list, verifier, heartbeat)",
       "description": "",
-      "usage": "vouch onboard [-h] [--domain DOMAIN] [--tier TIER] [--lang {python,typescript,go}] [--out-dir OUT_DIR] [--resume] [--reset] [--non-interactive] [--quick] [--dry-run] [--post-quantum]",
+      "usage": "vouch onboard [-h] [--domain DOMAIN] [--tier TIER] [--lang {python,typescript,go}] [--out-dir OUT_DIR] [--resume] [--reset] [--non-interactive] [--quick] [--dry-run] [--no-passphrase] [--post-quantum]",
       "group": false,
       "source": "python",
       "options": [
@@ -3860,6 +4118,19 @@
           "repeatable": false,
           "takesValue": false,
           "useWhen": "Use it to see what the wizard would do before it writes anything. Nothing is written to disk."
+        },
+        {
+          "name": "--no-passphrase",
+          "flags": [
+            "--no-passphrase"
+          ],
+          "positional": false,
+          "help": "Save the new key with no lock at all (plain text, readable only by you). Without this flag, the key's lock is kept in the OS vault, else a passphrase locks it (VOUCH_KEY_PASSPHRASE, or typed at the terminal)",
+          "required": false,
+          "repeatable": false,
+          "takesValue": false,
+          "useWhen": "Use it in a script on a machine with no OS vault, such as a container or CI, when the new key may sit in a file with no lock. Otherwise the wizard keeps the lock in the OS vault, or asks for a passphrase at a terminal.",
+          "newIn": "4.5.0"
         },
         {
           "name": "--post-quantum",

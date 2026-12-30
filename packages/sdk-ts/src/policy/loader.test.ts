@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 
 import { Guard, requireGuard } from '../index';
 
@@ -89,8 +90,7 @@ describe('valid files', () => {
 
   it('reads YAML when the name says so, with an injected parser', () => {
     const file = write('vouch-policy.yaml', 'version: 1\ntarget: t\n');
-    const yaml = require('yaml');
-    const p = loadPolicy(file, { env: {}, yamlParse: (t: string) => yaml.parse(t, { schema: 'core' }) });
+    const p = loadPolicy(file, { env: {}, yamlParse: (t: string) => parseYaml(t, { schema: 'core' }) });
     expect(p.target).toBe('t');
   });
 });
@@ -148,7 +148,6 @@ describe('the search order', () => {
     expect(new Guard(path.join(dir, 'vouch-policy.json')).policy.target).toBe('t');
     expect(new Guard(base()).policy.target).toBe('t');
     for (const wrong of [null, 5, true]) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       expect(() => new Guard(wrong as any)).toThrow(PolicyError);
     }
     const rules = [{ did: '*', allow: [{ action: '*', target: '*', resource: '**' }] }];

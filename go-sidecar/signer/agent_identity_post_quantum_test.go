@@ -51,6 +51,7 @@ func TestSavedPostQuantumKeyIsTheOneThatSigns(t *testing.T) {
 	}
 	folder := t.TempDir()
 	t.Setenv("VOUCH_DIR", folder)
+	fakeVault(t)
 	made, err := NewAgentIdentity("agent.example.com")
 	if err != nil {
 		t.Fatal(err)

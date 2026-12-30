@@ -465,6 +465,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_identity_store(RustBuffer request_js
 RustBuffer uniffi_vouch_core_uniffi_fn_func_issue_credential(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_JOB_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_JOB_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_job_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIMITS_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_LIMITS_RULES
 RustBuffer uniffi_vouch_core_uniffi_fn_func_limits_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
@@ -578,6 +583,11 @@ RustBuffer uniffi_vouch_core_uniffi_fn_func_replay_key(RustBuffer issuer, RustBu
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REVOKED_LIST_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_REVOKED_LIST_FILE
 RustBuffer uniffi_vouch_core_uniffi_fn_func_revoked_list_file(RustBuffer request_json, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOT_TOOLS_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOT_TOOLS_RULES
+RustBuffer uniffi_vouch_core_uniffi_fn_func_robot_tools_rules(RustBuffer request_json, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_FN_FUNC_ROBOTICS_ACCEPT_TRUST_STATE_UPDATE
@@ -2314,6 +2324,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_issue_credential(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_JOB_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_JOB_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_job_rules(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIMITS_RULES
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_LIMITS_RULES
 uint16_t uniffi_vouch_core_uniffi_checksum_func_limits_rules(void
@@ -2449,6 +2465,12 @@ uint16_t uniffi_vouch_core_uniffi_checksum_func_replay_key(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REVOKED_LIST_FILE
 #define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_REVOKED_LIST_FILE
 uint16_t uniffi_vouch_core_uniffi_checksum_func_revoked_list_file(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOT_TOOLS_RULES
+#define UNIFFI_FFIDEF_UNIFFI_VOUCH_CORE_UNIFFI_CHECKSUM_FUNC_ROBOT_TOOLS_RULES
+uint16_t uniffi_vouch_core_uniffi_checksum_func_robot_tools_rules(void
     
 );
 #endif

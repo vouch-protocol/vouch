@@ -1068,3 +1068,35 @@ fn compare(got: &Result<Value, String>, expect: &Value, parent: &Value) -> Compa
         Compared::Looser
     }
 }
+
+#[test]
+fn a_call_under_a_job_card_signs_the_hash_of_its_own_arguments() {
+    const CARD: &str = "FQFLEF129tmc3TJ3eN5BdW";
+    let card = json!({"credentialSubject": {"intent": {"target": TARGET, "resource": format!("job:{CARD}")}}});
+    let job = |arguments: Value| vouch_core::job::call_resource(CARD, &arguments).unwrap();
+    // With a template the server publishes, and with none: the card's resource
+    // wins, made from the arguments as sent (no default filled in).
+    let mut s = Session::one(json!([
+        tool("read", json!({"resource": "customers/{id}"}), &["id"]),
+        tool("list", json!({"arguments": "all"}), &["page"]),
+    ]));
+    let sign = signed(&s.call("read", json!({"id": "C1"}), json!(TARGET), card.clone()));
+    assert_eq!(sign["resource"], job(json!({"id": "C1"})));
+    let sign = signed(&s.call("list", json!({}), json!(TARGET), card.clone()));
+    assert_eq!(sign["resource"], job(json!({})));
+    // A helper's grant under the card names the card too.
+    let chain = json!([card.clone(), card.clone()]);
+    let sign = signed(&s.call("read", json!({"id": "C2"}), json!(TARGET), chain));
+    assert_eq!(sign["resource"], job(json!({"id": "C2"})));
+    // A grant for one call's resource is no card.
+    let one = json!({"credentialSubject": {"intent": {"target": TARGET, "resource": format!("job:{CARD}/sha256:00")}}});
+    let sign = signed(&s.call("read", json!({"id": "C1"}), json!(TARGET), one));
+    assert_eq!(sign["resource"], "customers/C1");
+    // A plain function under the card signs the same way.
+    let made = ask(json!({
+        "fn": "functionCall", "name": "lookup", "arguments": {"customer_id": "C9"}, "target": null,
+        "resource": null, "amount": null, "parentCredential": card,
+    }))
+    .unwrap();
+    assert_eq!(made["sign"]["resource"], job(json!({"customer_id": "C9"})));
+}

@@ -111,6 +111,13 @@ EXAMPLES: Dict[str, List[Example]] = {
             True,
         ),
     ],
+    "audit export": [
+        Example(
+            "vouch audit export robot-audit.jsonl --format bigquery --out robot-actions",
+            "Check a robot's audit trail, then write robot-actions.ndjson and "
+            "robot-actions.schema.json, ready for 'bq load'.",
+        ),
+    ],
     "verify": [
         Example(
             "vouch verify credential.json",
@@ -163,6 +170,11 @@ EXAMPLES: Dict[str, List[Example]] = {
         Example(
             "vouch revoke grant.json",
             "Take back one grant, and every grant made from it.",
+        ),
+        Example(
+            "vouch revoke robot-card.stop.json",
+            "On a device that counts a job on its own: stop the job there with the owner's "
+            "signed stop file.",
         ),
         Example("vouch revoke", "List what is stopped."),
         Example(
@@ -333,6 +345,18 @@ EXAMPLES: Dict[str, List[Example]] = {
             "The same for a server that is a program on this machine.",
         ),
         Example("vouch connect", "List the connections you have saved."),
+    ],
+    "job": [
+        Example(
+            'vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py',
+            "Turn the prompt into a job card, show it, and run the agent under it on Yes.",
+        ),
+        Example("vouch job", "Show the jobs on this computer, their counts and waiting requests."),
+        Example("vouch job approve 7", "Say yes to request 7, once, for that exact call."),
+        Example(
+            "vouch revoke ~/.vouch/jobs/st_.../card.json",
+            "Stop a job: every call under its card is refused.",
+        ),
     ],
     "run": [
         Example(

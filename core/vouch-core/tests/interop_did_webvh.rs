@@ -99,7 +99,7 @@ fn the_typed_api_gives_the_same_answers() {
         );
         let expected = &case["expected"];
         if let Err(e) = &got {
-            if e.code != expected["error"]["code"] && common::past_no_std_nesting(&e.text) {
+            if e.code != expected["error"]["code"] && common::past_no_std_nesting(e.text) {
                 continue;
             }
         }

@@ -21,7 +21,7 @@
       "environmentVariables": [
         {
           "name": "VOUCH_KEY",
-          "description": "Where the agent's signing key is: a key file, keyring:<did>, or the key itself. Held only in this server process. Unset, the identity saved by `vouch init` is used.",
+          "description": "Where the agent's signing key is: a key file or the key itself. Held only in this server process. Unset, the identity saved by `vouch init` is used.",
           "isRequired": false,
           "isSecret": true
         },

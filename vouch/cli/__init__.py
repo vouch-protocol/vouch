@@ -97,7 +97,6 @@ from vouch.keys import (
     quiet_plaintext_log as _quiet_plaintext_log,
     write_key_file,
 )
-from vouch.keys.store import check_keyring_entry_fits
 import getpass
 
 # Constants
@@ -530,16 +529,6 @@ def _did_for_domain(domain: str) -> Tuple[Optional[str], Optional[str]]:
     return did, None
 
 
-def _unattended_passphrase(args: argparse.Namespace) -> Optional[str]:
-    """The passphrase for a new identity saved without questions (--yes, or no
-    terminal): VOUCH_KEY_PASSPHRASE when it is set, so an unattended run can
-    still save the key encrypted; None (plain text, owner-only file) with
-    --no-passphrase or when it is not set."""
-    if getattr(args, "no_passphrase", False):
-        return None
-    return passphrase_from_env()
-
-
 def _asks_for_passphrase(args: argparse.Namespace) -> bool:
     """Whether to ask for a passphrase at the terminal: not with --yes or
     --no-passphrase, and never without a terminal, so nothing hangs."""
@@ -550,29 +539,100 @@ def _asks_for_passphrase(args: argparse.Namespace) -> bool:
     )
 
 
+class _NothingSaved(Exception):
+    """No identity was saved; the reason is already printed."""
+
+
+def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Optional[str]:
+    """Run ``save(passphrase, plain)`` the way `vouch init` locks a new
+    identity, and return how it was locked ("locked by <vault>", "encrypted"
+    or "plaintext"). None when nothing was saved; the reason is printed.
+
+    The lock, in this order: none at all with --no-passphrase; a random lock
+    kept in the OS vault; VOUCH_KEY_PASSPHRASE; a passphrase typed at a
+    terminal (never with --yes or without a terminal). Any other error of
+    ``save`` is raised.
+    """
+    from vouch.keys.vault import NoVaultError, no_vault_refusal, rerun_command
+
+    out = out or sys.stdout
+    rerun = rerun_command(list(getattr(args, "argv_given", None) or sys.argv[1:]))
+    try:
+        return save(None, bool(getattr(args, "no_passphrase", False)))
+    except NoVaultError:
+        if not _asks_for_passphrase(args):
+            print(f"❌ Error: {no_vault_refusal(rerun)}", file=sys.stderr)
+            return None
+    print(
+        "\nThis computer has no OS vault to keep the identity's lock in, so it is locked "
+        "with a passphrase.",
+        file=out,
+    )
+    answered, passphrase = ask_new_passphrase(did, out)
+    if not answered:
+        return None
+    if not passphrase:
+        print(
+            "❌ Error: no passphrase was given, so nothing was saved. To save it with no lock "
+            f"at all, run `{rerun}`",
+            file=sys.stderr,
+        )
+        return None
+    return save(passphrase, False)
+
+
+def _print_vault_note(vault: str, file=None) -> None:
+    """Say that a new identity's lock is in the OS vault, and that the file
+    alone is no backup."""
+    print(
+        f"🔒 Its lock is kept in {vault}: it opens on this computer, for you, with no "
+        "passphrase to type.\n"
+        "   It has no backup: a copy of the file opens nowhere else, and it is lost with this "
+        "computer or your user account. To keep a copy, export it once with\n"
+        "   `vouch keys convert --from-keystore <did> --out <file>` and store that file "
+        "somewhere safe.",
+        file=file or sys.stdout,
+    )
+
+
+def _print_how_locked(how: str, what: str = "Key") -> None:
+    """Say how a new identity was locked."""
+    if how.startswith("locked by "):
+        _print_vault_note(how[len("locked by ") :])
+    elif how == "plaintext":
+        print(f"⚠️  Warning: {what} saved in PLAIN TEXT. Use a passphrase for security.")
+
+
 def _save_new_identity(
     km: KeyManager, keys: KeyPair, args: argparse.Namespace, out, key_file: bool = True
 ) -> Optional[NewIdentity]:
-    """Save a new identity with ``vouch.keys.make_identity``, asking for a
-    passphrase at a terminal (unless --yes). Returns what was saved, or None
-    when nothing was (the reason is printed).
+    """Save a new identity with ``vouch.keys.make_identity``. Returns what
+    was saved, or None when nothing was (the reason is printed).
+
+    The lock, in this order: none at all with --no-passphrase; a random lock
+    kept in the OS vault, with nothing to type; VOUCH_KEY_PASSPHRASE; a
+    passphrase typed at a terminal (never with --yes or without a terminal,
+    so `vouch init` never hangs). With none of these nothing is saved, and
+    the message says how to go on.
 
     Raises:
       IdentityExistsError: another program saved this identity a moment ago.
     """
-    # No questions with --yes, --no-passphrase or no terminal (CI, pipes), so
-    # `vouch init` never hangs; VOUCH_KEY_PASSPHRASE still encrypts the key.
-    passphrase = _unattended_passphrase(args)
-    if _asks_for_passphrase(args):
-        answered, passphrase = ask_new_passphrase(keys.did, out)
-        if not answered:
-            return None
     try:
-        made = make_identity(passphrase, km, keys, key_file=key_file)
+        made = _locked_save(
+            args,
+            keys.did,
+            lambda passphrase, plain: make_identity(
+                passphrase, km, keys, key_file=key_file, plain=plain
+            ),
+            out,
+        )
     except IdentityExistsError:
         raise
     except Exception as e:
         print(f"❌ Error saving identity: {e}", file=sys.stderr)
+        return None
+    if made is None:
         return None
     if made.key_file_problem is not None:
         print(f"Warning: the key file was not written ({made.key_file_problem})", file=sys.stderr)
@@ -671,11 +731,13 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
     keys = new_keys(did)
     pq_missing = keys.mldsa44_keypair() is None
     locked = False
+    vault: Optional[str] = None
     try:
         made = _save_new_identity(km, keys, args, out=sys.stderr, key_file=False)
         if made is None:
             return 1
         locked = made.locked
+        vault = made.vault
     except IdentityExistsError:
         # Another program created it a moment ago. Print that one instead.
         existing = _open_saved_identity(km, keys.did)
@@ -683,7 +745,9 @@ def _init_env(args: argparse.Namespace, did: Optional[str]) -> int:
             return 1
         keys, locked = existing, km.is_locked(keys.did)
     note = f"# New identity {keys.did}, saved to {km._get_filename(keys.did)}"
-    if not locked:
+    if vault:
+        note += f", its lock kept in {vault}"
+    elif not locked:
         note += " without a passphrase"
     if pq_missing:
         note += "\n# " + _PQ_PACKAGE_MISSING.format(did=keys.did)
@@ -800,26 +864,25 @@ def _init_webvh(args: argparse.Namespace) -> int:
     did, log = did_webvh.create_log(keys, domain, path)
     keys.did = did
 
-    if not _asks_for_passphrase(args):
-        passphrase = _unattended_passphrase(args)
-    else:
-        print("\n🔐 Secure Storage")
-        passphrase = getpass.getpass(
-            f"Enter passphrase for {did} (leave empty for no encryption): "
-        )
-        confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
-        if passphrase != confirm:
-            print("❌ Error: Passphrases do not match", file=sys.stderr)
-            return 1
-
     log_path = _webvh_log_path(km, did)
     wrote_log = False
+    how: Optional[str] = None
     try:
         with open(log_path, "xb") as f:
             wrote_log = True
             f.write(log)
-        with _quiet_plaintext_log():
-            km.create_identity(keys, passphrase if passphrase else None)
+
+        def save(passphrase: Optional[str], plain: bool) -> str:
+            with _quiet_plaintext_log():
+                return km.create_identity(keys, passphrase, plain=plain)
+
+        how = _locked_save(args, did, save)
+        if how is None:
+            raise _NothingSaved()
+    except _NothingSaved:
+        if wrote_log and not os.path.exists(km._get_filename(did)):
+            os.remove(log_path)
+        return 1
     except Exception as e:
         # Remove only the log this run wrote, and only when no identity
         # was saved with it.
@@ -831,13 +894,12 @@ def _init_webvh(args: argparse.Namespace) -> int:
     print("🔑 NEW AGENT IDENTITY GENERATED\n")
     print(f"DID: {did}")
     print(f"✅ Identity saved to: {km._get_filename(did)}")
-    if not passphrase:
-        print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
+    _print_how_locked(how)
     _print_webvh_next_steps(did)
     several = len(_saved_dids(km)) > 1
     if several:
         _print_commands_for(did)
-    _print_agent_quickstart(keys, several=several, locked=bool(passphrase))
+    _print_agent_quickstart(keys, several=several, locked=how == "encrypted")
     return 0
 
 
@@ -1037,7 +1099,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         print("🔑 NEW AGENT IDENTITY GENERATED\n")
         print(f"DID: {keys.did}")
         print(f"✅ Identity saved to: {path}")
-        if not locked:
+        if made.vault:
+            _print_vault_note(made.vault)
+        elif not locked:
             print("⚠️  Warning: Key saved in PLAIN TEXT. Use a passphrase for security.")
         _print_key_file_note(key_file, locked)
         if pq_missing:
@@ -1199,7 +1263,7 @@ def _ephemeral_identity(domain: str = "", source: str = "VOUCH_KEY") -> Tuple[st
 
 #: The help for a signing command's --key.
 _KEY_OPTION_HELP = (
-    "Where the signing key is, in the VOUCH_KEY forms: a key file path, keyring:<did>, "
+    "Where the signing key is, in the VOUCH_KEY forms: a key file path "
     "or ephemeral[:<domain>]. The key itself is never taken on the command line "
     "(default: VOUCH_KEY, else the saved identity)"
 )
@@ -1208,14 +1272,14 @@ _KEY_OPTION_HELP = (
 _KEY_OPTION_INLINE = (
     "--key takes where the key is, never the key itself: a key typed on the command line "
     "is kept in shell history and shown in the process list. Give a key file path "
-    "(`vouch keys convert` writes one), keyring:<did> or ephemeral, or put the key in "
+    "(`vouch keys convert` writes one) or ephemeral, or put the key in "
     "VOUCH_KEY"
 )
 
 
 def _key_option_spec(value: str) -> Any:
     """Read a signing command's --key, which takes the VOUCH_KEY forms that say
-    where the key is: a key file path, keyring:<did>, or ephemeral[:<domain>].
+    where the key is: a key file path, or ephemeral[:<domain>].
 
     A key given inline (a JWK, a private Multikey, or anything that looks like
     raw key material) is refused, and so is kms: (only the sidecar signs with a
@@ -1244,16 +1308,16 @@ def _key_option_spec(value: str) -> Any:
     if spec.kind == "kms":
         raise KeySourceError(
             "--key kms: is a cloud key, which only `vouch sidecar` signs with; use a key "
-            "file, keyring:<did> or ephemeral"
+            "file or ephemeral"
         )
     return spec
 
 
 def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     """The (private key JWK, DID) to sign with: the key --key names (a key file
-    path, keyring:<did> or ephemeral, never the key itself), else the key
+    path or ephemeral, never the key itself), else the key
     VOUCH_KEY names (with --did, VOUCH_DID, the DID its file names, or its
-    did:key; VOUCH_KEY may also be keyring:<did>, an OS keyring entry), else
+    did:key), else
     the saved identity that --did or VOUCH_DID names, or the only one in the
     keystore folder. None when
     there is none (the error is already printed)."""
@@ -1271,7 +1335,7 @@ def _signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
         if spec is not None and spec.kind == "kms":
             print(
                 "Error: VOUCH_KEY=kms: is a cloud key, which only `vouch sidecar` signs "
-                "with; use a key file, an inline key or keyring:<did>",
+                "with; use a key file or an inline key",
                 file=sys.stderr,
             )
             return None
@@ -3094,6 +3158,27 @@ def cmd_revoke(args: argparse.Namespace) -> int:
 
     path = None
     broken: List[str] = []  # records of published lists that cannot be read
+    # A job card's file stops its job on this computer first: every call under
+    # the card is refused at its counter from the next one on. The card's grant
+    # then goes on this server's revoked list, when there is one.
+    stopped_job = None
+    if args.what is not None and not args.undo and args.list is None and not args.refresh:
+        from vouch.cli._job import is_stop_file, stop_job_of
+
+        stopped_job = stop_job_of(args.what)
+        if stopped_job:
+            print(
+                f"Stopped the job {stopped_job}: every call under its card, by the agent and "
+                "every helper it made, is refused from now on."
+            )
+        if is_stop_file(args.what):
+            if stopped_job is None:
+                print(
+                    "Error: no counter of this stop file's job card is on this computer",
+                    file=sys.stderr,
+                )
+                return 1
+            return 0  # a stop file is for the job's counters only
     try:
         if args.list is not None and (args.what or args.undo or args.refresh):
             print("Error: --list stands alone: vouch revoke --list FILE", file=sys.stderr)
@@ -3113,6 +3198,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         path, personal = policy_in_use(args.policy)
         _reach(path)
         if not personal and not os.path.lexists(path):
+            if stopped_job is not None:
+                return 0  # no server here: the job's own counter is what refuses
             print(f"Error: there is no file {path}", file=sys.stderr)
             return _no_server_policy()
         # The policy of this computer's own signer counts when it is named.
@@ -3165,6 +3252,8 @@ def cmd_revoke(args: argparse.Namespace) -> int:
         if path is None and not slots:
             if broken:
                 return _say_broken(broken)
+            if stopped_job is not None:
+                return 0  # no server here: the job's own counter is what refuses
             print("Error: there is no server policy here", file=sys.stderr)
             return _no_server_policy(args.what)
         ended = ended_note(entry, args.undo)
@@ -4336,6 +4425,30 @@ def _default_audit_trail() -> Optional[str]:
         return None
 
 
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Audit trail commands. ``export``: check the chain, then write the rows."""
+    if getattr(args, "audit_command", None) != "export":
+        print(
+            "Error: say what to do, for example: vouch audit export TRAIL --format bigquery",
+            file=sys.stderr,
+        )
+        return 2
+    from vouch.accountability.bigquery import export_for_bigquery
+
+    try:
+        rows_path, schema_path, count = export_for_bigquery(args.trail, args.out)
+    except (OSError, ValueError) as e:
+        print(f"Error: {e}", file=sys.stderr)
+        return 1
+    print(f"Wrote {count} rows to {rows_path} and the schema to {schema_path}.")
+    print("Load them into BigQuery with:")
+    print(
+        "  bq load --source_format=NEWLINE_DELIMITED_JSON DATASET.TABLE "
+        f"{shlex.quote(rows_path)} {shlex.quote(schema_path)}"
+    )
+    return 0
+
+
 def cmd_history(args: argparse.Namespace) -> int:
     """Show one agent's history from the local sources named, each record
     checked. Exit 1 when any record failed its check, 2 on bad input."""
@@ -4549,7 +4662,7 @@ def _own_did(given: Optional[str]) -> Optional[str]:
 
     try:
         spec = key_spec()
-        if spec is not None and spec.kind in ("inline", "file", "keyring"):
+        if spec is not None and spec.kind in ("inline", "file"):
             key, file_did = load_private_key(spec, passphrase_from_env())
             return given or os.environ.get("VOUCH_DID") or file_did or did_key_for(key, spec)
         named = given or os.environ.get("VOUCH_DID")
@@ -4825,28 +4938,16 @@ def cmd_root_init(args: argparse.Namespace) -> int:
 
     # Non-interactive when --yes is passed or stdin is not a TTY (CI, pipes), so
     # the command never hangs waiting for a passphrase.
-    if not _asks_for_passphrase(args):
-        passphrase = _unattended_passphrase(args)
-    else:
-        print("\nSecure storage")
-        try:
-            passphrase = getpass.getpass(
-                f"Enter passphrase for {keys.did} (leave empty for no encryption): "
-            )
-            confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
-        except (EOFError, KeyboardInterrupt):
-            print("\nCancelled: no root identity was saved.", file=sys.stderr)
-            return 1
-        if passphrase != confirm:
-            print("Error: passphrases do not match", file=sys.stderr)
-            return 1
+    def save(passphrase: Optional[str], plain: bool) -> str:
+        with _quiet_plaintext_log():
+            return km.save_identity(keys, passphrase, plain=plain)
 
     try:
-        with _quiet_plaintext_log():
-            km.save_identity(keys, passphrase if passphrase else None)
+        how = _locked_save(args, keys.did, save)
+        if how is None:
+            return 1
         print(f"Root identity saved to: {km._get_filename(keys.did)}")
-        if not passphrase:
-            print("Warning: root key saved in plain text. Use a passphrase to encrypt it.")
+        _print_how_locked(how, "Root key")
     except Exception as e:
         print(f"Error saving root identity: {e}", file=sys.stderr)
         return 1
@@ -5080,32 +5181,22 @@ def cmd_agent_enroll(args: argparse.Namespace) -> int:
             return 1
 
         km = KeyManager()
-        if not _asks_for_passphrase(args):
-            passphrase = _unattended_passphrase(args)
-        else:
-            try:
-                passphrase = getpass.getpass(
-                    f"Enter passphrase for {agent_keys.did} (leave empty for no encryption): "
-                )
-                confirm = getpass.getpass("Confirm passphrase: ") if passphrase else ""
-            except (EOFError, KeyboardInterrupt):
-                print("\nCancelled: no agent identity was saved.", file=sys.stderr)
-                return 1
-            if passphrase != confirm:
-                print("Error: passphrases do not match", file=sys.stderr)
-                return 1
+
+        def save(passphrase: Optional[str], plain: bool) -> str:
+            with _quiet_plaintext_log():
+                return km.create_identity(agent_keys, passphrase, plain=plain)
 
         try:
-            with _quiet_plaintext_log():
-                km.create_identity(agent_keys, passphrase if passphrase else None)
+            how = _locked_save(args, agent_keys.did, save)
         except Exception as e:
             print(f"Error saving agent identity: {e}", file=sys.stderr)
+            return 1
+        if how is None:
             return 1
 
         agent_did = agent_keys.did
         print(f"Generated agent identity: {agent_did}")
-        if not passphrase:
-            print("Warning: agent key saved in plain text. Use a passphrase to encrypt it.")
+        _print_how_locked(how, "Agent key")
 
     # 5. Attest the agent identity and package the bundle.
     try:
@@ -5190,7 +5281,7 @@ def _env_private_key() -> Optional[str]:
     from vouch.keys.source import key_spec, load_private_key
 
     spec = key_spec()
-    if spec is None or spec.kind not in ("inline", "file", "keyring"):
+    if spec is None or spec.kind not in ("inline", "file"):
         return None
     return load_private_key(spec, passphrase_from_env())[0]
 
@@ -5605,7 +5696,7 @@ def cmd_media_sign(args: argparse.Namespace) -> int:
 def _media_signing_identity(args: argparse.Namespace) -> Optional[Tuple[str, str]]:
     """The (private key JWK, DID) `vouch media sign` signs with.
 
-    --key signs with the key it names (a key file path, keyring:<did> or
+    --key signs with the key it names (a key file path or
     ephemeral; its did:key unless --did, VOUCH_DID or the key file names the
     DID). Otherwise it is the identity the other signing commands use:
     VOUCH_KEY, else the saved identity (--did or VOUCH_DID picks one). With
@@ -6146,14 +6237,17 @@ def _grade(args) -> int:
         return 0
 
     print(f"Agent Trust grade for {report.domain}: {report.grade}  ({report.score}/100)")
-    if report.signals.get("did"):
-        print(f"  identity   : {report.signals['did']}")
-    if report.signals.get("method"):
-        print(f"  key        : {report.signals['method']}")
     reasons = report.signals.get("reasons") or {}
 
     def _why(key: str) -> str:
         return f"  ({reasons[key]})" if reasons.get(key) else ""
+
+    if report.signals.get("did"):
+        print(f"  identity   : {report.signals['did']}")
+    else:
+        print(f"  identity   : no{_why('has_did')}")
+    if report.signals.get("method"):
+        print(f"  key        : {report.signals['method']}")
 
     print(f"  post-quantum: {'yes' if report.signals.get('pq_ready') else 'no'}{_why('pq_ready')}")
     print(
@@ -6385,7 +6479,6 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             ) from None
         return keyring
 
-    rewrite_in_place = False
     locked = False
 
     def opened(load: Any, name: str) -> Any:
@@ -6413,7 +6506,7 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
                 raise keyfile.KeyFileError("the keyring holds no key from the old signing daemon")
             keys = keyfile.from_pem(pem, args.did)
         elif args.from_keyring:
-            blob = keyring_module().get_password(keyfile.KEYRING_SERVICE, args.from_keyring)
+            blob = keyring_module().get_password("vouch-protocol", args.from_keyring)
             if not blob:
                 raise keyfile.KeyFileError(f"the keyring holds no identity for {args.from_keyring}")
             old = _load_json_text(blob)
@@ -6431,7 +6524,6 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
                 None,
             )
             keys = keyfile.from_key_pair(pair, args.did)
-            rewrite_in_place = True
         elif args.from_keystore:
             problem = keystore_problem(args.from_keystore)
             if problem is not None:
@@ -6445,32 +6537,18 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
             pair = opened(lambda p: load_identity_file(args.file, p), args.file)
             keys = keyfile.from_key_pair(pair, args.did)
 
-        if args.out:
-            try:
-                keyfile.save(args.out, keys)
-            except FileExistsError:
-                raise keyfile.KeyFileError(
-                    f"{args.out} already exists; choose a new name"
-                ) from None
-            print(f"Wrote the key file for {keys.did} to {args.out} (readable only by you).")
-            if locked:
-                print(
-                    "The new file has no passphrase: anyone who can read it can sign as "
-                    f"{keys.did}. To keep the key locked away, save it in the system keyring "
-                    "instead: leave out --out."
-                )
-            print(f"Start the sidecar with: vouch sidecar --key {args.out}")
-        else:
-            keyring = keyring_module()
-            if keyring.get_password(keyfile.KEYRING_SERVICE, keys.did) and not rewrite_in_place:
-                raise keyfile.KeyFileError(f"the keyring already holds an entry for {keys.did}")
-            entry = keyfile.dumps(keys)
-            check_keyring_entry_fits(
-                keys.did, entry, "write them to a key file instead with --out <file>"
+        try:
+            keyfile.save(args.out, keys)
+        except FileExistsError:
+            raise keyfile.KeyFileError(f"{args.out} already exists; choose a new name") from None
+        print(f"Wrote the key file for {keys.did} to {args.out} (readable only by you).")
+        if locked:
+            print(
+                "The new file has no passphrase: anyone who can read it can sign as "
+                f"{keys.did}. To keep the key locked away, keep it in the keystore, where "
+                "its lock is kept in the OS vault."
             )
-            keyring.set_password(keyfile.KEYRING_SERVICE, keys.did, entry)
-            print(f"Saved the key file for {keys.did} in the keyring.")
-            print(f"Start the sidecar with: vouch sidecar --key keyring:{keys.did}")
+        print(f"Start the sidecar with: vouch sidecar --key {args.out}")
     except FileNotFoundError as e:
         print(f"Error: no such key: {e.filename or e}", file=sys.stderr)
         return 1
@@ -6480,8 +6558,7 @@ def cmd_keys_convert(args: argparse.Namespace) -> int:
     except (IdentityError, keyfile.KeyFileError, ValueError) as e:
         print(f"Error: {e}", file=sys.stderr)
         return 1
-    if not rewrite_in_place:
-        print("The old key is left as it was: delete it once the new one works.")
+    print("The old key is left as it was: delete it once the new one works.")
     return 0
 
 
@@ -6703,15 +6780,18 @@ def _run_command(argv: "list[str] | None") -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+        help=(
+            "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else "
+            "the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved"
+        ),
     )
     p_init.add_argument(
         "--no-passphrase",
         action="store_true",
         help=(
-            "Save the key without a passphrase and without asking (plain text, readable only "
-            "by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE "
-            "is set"
+            "Save the key with no lock at all (plain text, readable only by you). Without "
+            "this flag, the key's lock is kept in the OS vault (macOS Keychain, Windows DPAPI, "
+            "Linux systemd-creds or Secret Service), else a passphrase locks it"
         ),
     )
 
@@ -6909,6 +6989,29 @@ def _run_command(argv: "list[str] | None") -> int:
     p_verify.add_argument("--json", action="store_true", help="Output as JSON")
 
     # history: one agent's timeline from local sources
+    # audit: work with an audit trail
+    p_audit = subparsers.add_parser("audit", help="Work with an audit trail")
+    audit_subparsers = p_audit.add_subparsers(dest="audit_command")
+    p_audit_export = audit_subparsers.add_parser(
+        "export",
+        help="Export an audit trail for a data warehouse",
+        description="Check an audit trail's hash chain, then write its entries for a data "
+        "warehouse. With --format bigquery it writes OUT.ndjson (one row per entry) and "
+        "OUT.schema.json, ready for: bq load --source_format=NEWLINE_DELIMITED_JSON "
+        "DATASET.TABLE OUT.ndjson OUT.schema.json. A trail whose chain is broken is refused "
+        "and nothing is written.",
+    )
+    p_audit_export.add_argument("trail", help="The audit trail file (JSONL)")
+    p_audit_export.add_argument(
+        "--format", required=True, choices=["bigquery"], help="The warehouse to export for"
+    )
+    p_audit_export.add_argument(
+        "--out",
+        default="vouch-actions",
+        metavar="NAME",
+        help="The files to write: NAME.ndjson and NAME.schema.json (default: vouch-actions)",
+    )
+
     p_history = subparsers.add_parser(
         "history",
         help="Show one agent's history from local records, each one checked",
@@ -7023,7 +7126,9 @@ def _run_command(argv: "list[str] | None") -> int:
     p_revoke.add_argument(
         "what",
         nargs="?",
-        help="The agent's DID, or the file its grant is in. With nothing, show the list",
+        help="The agent's DID, the file its grant is in, a job card file, or a job's stop file "
+        "(a card file writes one for devices that count on their own). With nothing, show the "
+        "list",
     )
     p_revoke.add_argument("--undo", action="store_true", help="Take it off the list again")
     p_revoke.add_argument(
@@ -7247,15 +7352,18 @@ def _run_command(argv: "list[str] | None") -> int:
         "--yes",
         "-y",
         action="store_true",
-        help="Non-interactive: ask no questions. The key is encrypted with VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase",
+        help=(
+            "Non-interactive: ask no questions. The key's lock is kept in the OS vault, else "
+            "the key is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing is saved"
+        ),
     )
     p_root_init.add_argument(
         "--no-passphrase",
         action="store_true",
         help=(
-            "Save the key without a passphrase and without asking (plain text, readable only "
-            "by you). Without this flag, --yes saves the key encrypted when VOUCH_KEY_PASSPHRASE "
-            "is set"
+            "Save the key with no lock at all (plain text, readable only by you). Without "
+            "this flag, the key's lock is kept in the OS vault (macOS Keychain, Windows DPAPI, "
+            "Linux systemd-creds or Secret Service), else a passphrase locks it"
         ),
     )
 
@@ -7377,17 +7485,18 @@ def _run_command(argv: "list[str] | None") -> int:
         "-y",
         action="store_true",
         help=(
-            "Non-interactive: ask no questions. A generated agent key is encrypted with "
-            "VOUCH_KEY_PASSPHRASE when it is set, else saved without a passphrase"
+            "Non-interactive: ask no questions. A generated agent key's lock is kept in the "
+            "OS vault, else it is encrypted with VOUCH_KEY_PASSPHRASE; with neither, nothing "
+            "is saved"
         ),
     )
     p_agent_enroll.add_argument(
         "--no-passphrase",
         action="store_true",
         help=(
-            "Save a generated agent key without a passphrase and without asking (plain text, "
-            "readable only by you). Without this flag, --yes saves it encrypted when "
-            "VOUCH_KEY_PASSPHRASE is set"
+            "Save a generated agent key with no lock at all (plain text, readable only by "
+            "you). Without this flag, its lock is kept in the OS vault, else a passphrase "
+            "locks it"
         ),
     )
 
@@ -7461,6 +7570,10 @@ def _run_command(argv: "list[str] | None") -> int:
     p_grade.add_argument("--json", action="store_true", help="Output the report as JSON")
     p_grade.add_argument("--badge", metavar="FILE", help="Write an embeddable SVG badge to FILE")
     p_grade.add_argument("--timeout", type=int, default=5, help="Network timeout in seconds")
+
+    from vouch.cli._job import add_parser as _add_job_parser
+
+    _add_job_parser(subparsers)
 
     p_connect = subparsers.add_parser(
         "connect",
@@ -7723,13 +7836,8 @@ def _run_command(argv: "list[str] | None") -> int:
     p_keys_convert.add_argument(
         "--did", help="The DID the key belongs to (needed for a bare JWK; checked otherwise)"
     )
-    target = p_keys_convert.add_mutually_exclusive_group(required=True)
-    target.add_argument("--out", metavar="PATH", help="Write the key file here (never overwrites)")
-    target.add_argument(
-        "--to-keyring",
-        action="store_true",
-        help="Save the key file in the operating system's keyring under its DID, for "
-        "vouch sidecar --key keyring:<did> (needs the keyring package)",
+    p_keys_convert.add_argument(
+        "--out", metavar="PATH", required=True, help="Write the key file here (never overwrites)"
     )
 
     p_vitals = subparsers.add_parser(
@@ -7790,6 +7898,15 @@ def _run_command(argv: "list[str] | None") -> int:
         help="Show what would be written without creating files",
     )
     p_onboard.add_argument(
+        "--no-passphrase",
+        action="store_true",
+        help=(
+            "Save the new key with no lock at all (plain text, readable only by you). Without "
+            "this flag, the key's lock is kept in the OS vault, else a passphrase locks it "
+            "(VOUCH_KEY_PASSPHRASE, or typed at the terminal)"
+        ),
+    )
+    p_onboard.add_argument(
         "--post-quantum",
         dest="post_quantum",
         action="store_true",
@@ -7824,7 +7941,16 @@ def _run_command(argv: "list[str] | None") -> int:
     from vouch.cli import _examples
 
     _examples.attach(parser)
+    job_command = None
+    if raw_args and raw_args[0] == "job":
+        from vouch.cli._job import split_command
+
+        argv, job_command = split_command(raw_args)
     args, rest = parser.parse_known_args(argv)
+    if args.command == "job":
+        from vouch.cli._job import take_words
+
+        rest = take_words(args, rest, job_command)
     if rest:
         problem = f"unrecognized arguments: {' '.join(rest)}"
         if args.command == "connect" and "--" not in raw_args:
@@ -7843,6 +7969,9 @@ def _run_command(argv: "list[str] | None") -> int:
         if chosen is None:
             return 0
         args = parser.parse_args(chosen)
+        raw_args = list(chosen)
+    # What was typed, so a refusal can print the exact command to run again.
+    args.argv_given = raw_args
 
     if args.command == "init":
         return cmd_init(args)
@@ -7864,6 +7993,8 @@ def _run_command(argv: "list[str] | None") -> int:
         return cmd_verify(args)
     elif args.command == "history":
         return cmd_history(args)
+    elif args.command == "audit":
+        return cmd_audit(args)
     elif args.command == "policy":
         if not getattr(args, "policy_command", None):
             p_policy.print_help()
@@ -7921,6 +8052,10 @@ def _run_command(argv: "list[str] | None") -> int:
         return attribution_cli.dispatch(args, p_attr.print_help)
     elif args.command == "grade":
         return cmd_grade(args)
+    elif args.command == "job":
+        from vouch.cli._job import cmd_job
+
+        return cmd_job(args)
     elif args.command == "connect":
         from vouch.cli._connect import cmd_connect
 

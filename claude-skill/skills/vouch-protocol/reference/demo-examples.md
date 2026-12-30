@@ -292,7 +292,7 @@ except ValueError:
 
 ## Step 7: Stop an agent the moment its authority changes
 
-Suspend an agent and its old live passes stop working at once.
+Suspend an agent, and a guard that requires a live pass and has the new authority counter refuses old passes for sensitive and critical actions.
 
 Demo: https://vouch-protocol.org/demos/authority-freshness/ . Example file: `examples/demos/authority-freshness.py`.
 

@@ -135,6 +135,34 @@ The guard also takes a revocation registry, authority epochs, SPIFFE bindings an
 
 `Telemetry.enable(hook)` gives your tracer one span for each `VouchAgent` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
+## Job cards (new in the next release)
+
+You give your agent one job. A job card says what it, and every helper it makes, may do freely, may do only so many times, and must ask you about first. You sign it once, and the guard counts every call in one place.
+
+```java
+import com.vouchprotocol.core.*;
+
+AgentIdentity owner = AgentIdentity.create((String) null);
+AgentIdentity agent = AgentIdentity.create((String) null);
+MemoryJobStore store = new MemoryJobStore();
+
+String card = owner.jobCard("Look up 20 customers", new VouchAgent.JobCardOptions()
+        .to(agent.did())
+        .tools("[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]")
+        .target("acme-dev")
+        .store(store)
+        .approve((screen, body) -> { System.out.println(screen); return true; }));   // only true signs
+
+Guard gate = new Guard(Policy.load(), new Guard.Options().jobStore(store));     // the same store
+```
+
+- `approve` gets the card's screen and its body. Without `approve` nothing is signed, and a "no" signs nothing either.
+- `MemoryJobStore` counts in this process. `FileJobStore` counts in a folder (`~/.vouch/jobs/<store>`) that every guard on the computer shares. Both are a `JobStore`.
+- The agent signs each call under the card for `Job.callResource(cardId, argumentsJson)`. `Job.rule(fn, requestJson)` runs any of the core's job rules.
+- A guard with no `jobStore` counts in the folder the card names. Without a store or that folder, every call under a card is refused.
+- Sign your yes to a waiting call with `owner.signJobApproval(card, request)` and keep it with `store.approve(n, approval, card, null)`. `owner.signJobStop(card)` signs a stop of that card, for `store.stop(stop, card, null)`.
+- When the owner's key has an ML-DSA-44 part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
@@ -177,6 +205,21 @@ new Guard(policy, new Guard.Options().audit(Audit.defaultPlace().required()));  
 - When the usual place cannot be written, such as in a read-only container, the guard keeps serving and logs one warning with the fix. A file you named that cannot be written stops the guard from starting, with a `PolicyException`.
 - With `required()`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
+
+## The caller's workload (new in the next release)
+
+The guard can read the caller's SPIFFE ID from its TLS client certificate. An ID your code passes in then does not count.
+
+```java
+Guard gate = new Guard(policy, new Guard.Options()
+        .spiffe(bindings)  // which workload each agent runs as
+        .peerCertificate(new PeerCertificate(Map.of("example.org", caPem))));
+gate.check(credential, new Call("read", resource).peerCertificate(chain));  // DER, leaf first
+```
+
+Certificates may use ECDSA P-256 or P-384 with SHA-256 or SHA-384, RSA (PKCS #1 v1.5 or PSS) of 2048 to 16384 bits with SHA-256, SHA-384 or SHA-512, and ML-DSA-44, ML-DSA-65 and ML-DSA-87 (RFC 9881). An ML-DSA certificate marked for encryption is refused too. Anything else, such as Ed25519, P-521, SHA-1 or a smaller RSA key, is refused by name.
+
+`Guard.callResource(argumentsJson, "reports/{path}")` gives what a call must name as its resource.
 
 ## Check a credential with your agent
 
@@ -660,6 +703,54 @@ for (String name : List.of("customers/7", "customers/vip/1")) {
 }
 ```
 
+### Gemini Robotics tool calls (new in the next release)
+
+A guard checks each robot tool call that Gemini Robotics-ER 2 asks for before the tool runs: it must fit the robot's signed grant, work area and limits. A refused call never reaches the hardware, and the model gets the reason in plain words.
+
+```java
+import com.vouchprotocol.core.*;
+import java.time.Duration;
+import java.util.*;
+
+public class GuardARobot {
+    // The keys come from your own key store: 32-byte seeds, and the operator's public key in base64.
+    static void moveTheArm(String operatorDid, byte[] operatorSeed, String operatorPublicKey,
+                           String robotDid, byte[] robotSeed) {
+        // The operator signs what this robot may do, once.
+        Map<String, Object> grant = RobotTools.issueRobotGrant(operatorDid, operatorSeed, new RobotGrantOptions()
+            .robot(robotDid)
+            .tools(List.of("move_arm"))
+            .area(Map.of("type", "box", "minM", List.of(0, 0, 0), "maxM", List.of(1, 1, 1)))
+            .limits(Map.of("maxForceN", 20, "maxSpeedMps", 0.5))
+            .valid(Duration.ofHours(1)));
+
+        RobotTool moveArm = new RobotTool(Map.of(
+            "name", "move_arm",
+            "parameters", Map.of("x", "number", "y", "number", "z", "number", "speed_mps", "number"),
+            "robotTool", Map.of("force", 0)),
+            call -> "moved");
+
+        RobotToolsOptions options = new RobotToolsOptions()
+            .nearHumans(() -> false)
+            .onRecord(line -> System.out.println(line));   // the record sink
+
+        try (RobotTools tools = new RobotTools(List.of(moveArm), robotDid, robotSeed, grant,
+                Map.of(operatorDid, operatorPublicKey), options)) {
+            Map<String, Object> response =
+                tools.call("move_arm", Map.of("x", 0.2, "y", 0.3, "z", 0.1, "speed_mps", 0.2));
+            System.out.println(response);   // {output=moved}
+        }
+    }
+}
+```
+
+- The record sink is `onRecord`. It gets each decision line before the tool runs. If it throws, the call is refused.
+- `declarations()` gives the Gemini function declarations to hand to the model.
+- `close()` (here through try-with-resources) wipes the guard's copy of the robot's seed. Calls after that throw.
+- For a did:web robot, give `checkMotorCommand` the robot's public key with `MotorCommand.robotKey(...)`.
+
+The full guide, with approvals, stops, image points and hand-off tools, is [Gemini Robotics-ER 2 with Vouch Protocol](https://github.com/vouch-protocol/vouch/blob/main/docs/integrations/gemini-robotics.md).
+
 ## Verified
 
 A standalone smoke test (`VouchSmoke`) and the JUnit suite confirm cross-impl
@@ -670,3 +761,15 @@ exact `proofValue` through the native core. To run the smoke directly:
 javac -cp lib/jna-5.14.0.jar -d build/classes src/main/java/com/vouchprotocol/core/Vouch.java src/test/java/com/vouchprotocol/core/VouchSmoke.java
 java -cp build/classes:lib/jna-5.14.0.jar -Djna.library.path=$(pwd)/lib com.vouchprotocol.core.VouchSmoke
 ```
+
+## Budgets, pacing, reputation and task limits
+
+New in the next release. Give an agent a spending budget, keep its total across a restart, hold a training run to an agreed pace, score an agent from signed receipts, and limit each tool call of a task. The names match Python's, and so do the refusal words.
+
+Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`, `Governor.compileTask`, `TaskGrantGuard`, `IssuingEpochs`. The guide is at https://vouch-protocol.org/help/#limits-every-language
+
+`FileLimitStore` keeps totals over a restart on Linux, macOS and Windows. The file and its folder have to be yours alone. On Windows the store reads who owns them and who may change them, and it makes a new file for your user only. If other users could change them, it refuses and shows the command that fixes it.
+
+Also new in the next release: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
+
+Also new in the next release: the other pacing rules, one class for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.

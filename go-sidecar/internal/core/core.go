@@ -648,7 +648,8 @@ func callSecret(f C.vouch_fn1, request map[string]any, secrets map[string][]byte
 // (vouch_proof_rules): {"op": "hashData" | "prepare" | "attach" | "verify" |
 // "verifySet" | "multikeyDecode" | ...}. secrets (an ML-DSA-44 "secretKey")
 // are spliced into the request and wiped after the call. A refusal of a key
-// or signature by the strict Ed25519 rules starts "crypto error: ".
+// or signature by the strict Ed25519 rules starts "Ed25519 public key " or
+// "Ed25519 signature ".
 func ProofRules(request map[string]any, secrets map[string][]byte) ([]byte, error) {
 	return callSecret(C.vouch_fn1(C.vouch_proof_rules), request, secrets)
 }
@@ -800,6 +801,14 @@ func LimitsRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_limits_rules), request)
 }
 
+// JobRules runs one job card rule (vouch_job_rules): {"fn": "job.check" |
+// "job.guard" | "job.takeStep" | "job.storeTake" | "approval.verify" | ...}.
+// A request can hold the owner's seed, so its text is wiped after the call
+// (see callWiped). An error means no.
+func JobRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_job_rules), request)
+}
+
 // MediaRules runs one media rule (vouch_media_rules): {"fn": "recordSign" |
 // "c2paStep" | "covenantCheck" | ...}. The request text is wiped after the
 // call (see callWiped). An error means no.
@@ -819,6 +828,63 @@ func TransportRules(request any) ([]byte, error) {
 // (see callWiped). An error means no.
 func ToolRules(request any) ([]byte, error) {
 	return callWiped(C.vouch_fn1(C.vouch_tool_rules), request)
+}
+
+// RobotToolsRules runs one rule of the guard for a robot's tools
+// (vouch_robot_tools_rules): {"fn": "start" | "check" | "approval" | "gate" |
+// "record" | "motorCheck" | "readPeer" | ...}. The request holds the robot's
+// seed: its text is wiped after the call (see callWiped). An error means no.
+func RobotToolsRules(request any) ([]byte, error) {
+	return callWiped(C.vouch_fn1(C.vouch_robot_tools_rules), request)
+}
+
+// RobotToolsRulesSigned runs one robot-tools rule that signs ("check",
+// "readPeer", "signedRecord", "peerMessage" or "issueGrant"). The request
+// gets the member who, {"did": did, "seed": <seed in standard base64>}: the
+// seed is spliced into the request text, which is made at its full size once
+// and wiped after the call, so no copy of it is left behind.
+func RobotToolsRulesSigned(request map[string]any, who, did string, seed []byte) ([]byte, error) {
+	if _, taken := request[who]; taken {
+		return nil, errors.New("vouch core: the request already has " + who)
+	}
+	b, err := Marshal(request)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	if len(b) < 2 || b[0] != '{' || b[len(b)-1] != '}' {
+		return nil, errors.New("vouch core: the request must be a JSON object")
+	}
+	name, err := Marshal(who)
+	if err != nil {
+		return nil, err
+	}
+	didText, err := Marshal(did)
+	if err != nil {
+		return nil, err
+	}
+	const (
+		open = `:{"did":`
+		mid  = `,"seed":"`
+	)
+	size := 1 + len(name) + len(open) + len(didText) + len(mid) +
+		base64.StdEncoding.EncodedLen(len(seed)) + 2 + 1 + len(b) - 1
+	buf := make([]byte, 0, size)
+	defer clear(buf[:cap(buf)])
+	buf = append(buf, '{')
+	buf = append(buf, name...)
+	buf = append(buf, open...)
+	buf = append(buf, didText...)
+	buf = append(buf, mid...)
+	start := len(buf)
+	buf = buf[:start+base64.StdEncoding.EncodedLen(len(seed))]
+	base64.StdEncoding.Encode(buf[start:], seed)
+	buf = append(buf, '"', '}')
+	if len(b) > 2 {
+		buf = append(buf, ',')
+	}
+	buf = append(buf, b[1:]...)
+	return call1raw(C.vouch_fn1(C.vouch_robot_tools_rules), buf, true)
 }
 
 // MediaBytes runs one media rule on a whole file or sound (vouch_media_bytes):
@@ -847,4 +913,31 @@ func MediaBytes(request any, data []byte) ([]byte, error) {
 // means no.
 func HeartbeatRules(request any) ([]byte, error) {
 	return call1(C.vouch_fn1(C.vouch_heartbeat_rules), request)
+}
+
+// CanarySecret is a new canary secret (vouch_canary_secret): 32 random
+// bytes as a canary value. The library wipes its own copy.
+func CanarySecret() (string, error) {
+	var cerr *C.char
+	out := C.vouch_canary_secret(&cerr)
+	if out == nil {
+		_, err := take(out, cerr)
+		return "", err
+	}
+	secret := C.GoString(out)
+	C.vouch_string_free(out) // it wipes the text it frees
+	return secret, nil
+}
+
+// CanaryCommitment is the commitment to a canary secret
+// (vouch_canary_commitment).
+func CanaryCommitment(secret string) (string, error) {
+	a, err := cText([]byte(secret))
+	if err != nil {
+		return "", err
+	}
+	defer wipeFree(a, len(secret))
+	var cerr *C.char
+	out, err := take(C.vouch_canary_commitment(a, &cerr), cerr)
+	return string(out), err
 }

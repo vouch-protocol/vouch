@@ -32,7 +32,19 @@ import json
 import logging
 import os
 import threading
-from typing import Any, Callable, Dict, Iterable, List, Optional, Set, Tuple, Union
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Sequence,
+    Set,
+    Tuple,
+    Union,
+)
 
 from vouch._names import one_of
 from vouch._operator_grant import NOT_SIGNED, NoCredentialError, signer_grant
@@ -46,7 +58,7 @@ from vouch.keys import (
     new_slhdsa128_key,
     passphrase_from_env,
 )
-from vouch.keys.store import KeyringEntryTooLargeError, KeyStore, open_keystore
+from vouch.keys.store import KeyStore, open_keystore
 from vouch.crypto import data_integrity_hybrid as hybrid
 from vouch.signer import ParentCredential, Signer, _merge_intent
 from vouch.verifier import (
@@ -83,9 +95,10 @@ class Agent:
     a ``domain`` the identity is ``did:web:<domain>``; without one it is a
     self-certifying ``did:key`` (verifiable offline, no DID document to host).
 
-    Storage (secure by default): a freshly minted identity is persisted to the
-    most secure store available (OS keyring, else an encrypted file when a
-    password is set) so it is not lost when the process exits. Pass ``store=`` to
+    Storage (secure by default): a freshly minted identity is saved in a
+    sealed file in ``~/.vouch/keys`` whose lock the OS vault keeps (the macOS
+    Keychain, Windows DPAPI, or the TPM or Secret Service on Linux), or a
+    passphrase when one is given, so it is not lost when the process exits. Pass ``store=`` to
     choose one explicitly, or ``persist=False`` to keep it in memory (logged
     clearly, since an unsaved identity disappears on exit). See
     :mod:`vouch.keys.store`.
@@ -164,35 +177,12 @@ class Agent:
                     location,
                 )
             except Exception as e:  # never let a storage failure break minting
-                problem: Exception = e
-                fallback = (
-                    _file_store_after_keyring_failure(resolved, password) if store is None else None
+                logger.warning(
+                    "vouch.Agent could not persist identity %s (%s); it is held "
+                    "in memory only. Call agent.save(...) to store it.",
+                    keypair.did,
+                    e,
                 )
-                if fallback is not None:
-                    # The OS keyring came first but cannot be used here (for
-                    # example, no keyring service runs). With a password set,
-                    # the encrypted file store is the next choice.
-                    try:
-                        location = fallback.save(keypair)
-                        self._store = fallback
-                        logger.info(
-                            "vouch.Agent saved identity %s to %s, as the OS keyring "
-                            "cannot be used here (%s).",
-                            keypair.did,
-                            location,
-                            e,
-                        )
-                    except Exception as file_error:
-                        problem = file_error
-                if self._store is None and isinstance(e, KeyringEntryTooLargeError):
-                    problem = self._save_without_post_quantum_keys(resolved, default_expiry_seconds)
-                if self._store is None:
-                    logger.warning(
-                        "vouch.Agent could not persist identity %s (%s); it is held "
-                        "in memory only. Call agent.save(...) to store it.",
-                        keypair.did,
-                        problem,
-                    )
         else:
             note = "did:key, " if is_did_key else ""
             logger.warning(
@@ -346,9 +336,7 @@ class Agent:
         if keypair is None:
             raise IdentityError(
                 f"no identity is saved in {km.key_dir}. Run `vouch init` once to make one, "
-                "and AgentIdentity.load() opens it on every run after that. (An identity "
-                "AgentIdentity() saved in the OS keyring opens when VOUCH_KEY is "
-                "keyring:<its DID>.)"
+                "and AgentIdentity.load() opens it on every run after that."
             )
         try:
             agent = cls.from_keypair(
@@ -396,33 +384,7 @@ class Agent:
         Raises:
           IdentityError: always, saying how to add one.
         """
-        no_room = getattr(self, "_keyring_has_no_room", False)
-        raise IdentityError(_no_post_quantum_key(self.did, self._store, no_room))
-
-    def _save_without_post_quantum_keys(
-        self, store: KeyStore, default_expiry_seconds: int
-    ) -> Optional[Exception]:
-        """Save the new identity with its Ed25519 key alone, when the keyring
-        has no room for its post-quantum keys. It is then kept, and it signs
-        with Ed25519 alone. Returns the error when even that cannot be saved."""
-        plain = dataclasses.replace(self._keypair, additional_keys=[])
-        try:
-            location = store.save(plain)
-        except Exception as e:
-            return e
-        self._keypair = plain
-        self._signer = self._signer_of(plain, default_expiry_seconds)
-        self._store = store
-        self._keyring_has_no_room = True
-        logger.warning(
-            "vouch.Agent saved identity %s to %s with its Ed25519 key alone, as the "
-            "Windows Credential Manager has no room for its post-quantum key. To keep "
-            "that key too, set VOUCH_KEY_PASSPHRASE so a new identity is saved in an "
-            "encrypted key file.",
-            plain.did,
-            location,
-        )
-        return None
+        raise IdentityError(_no_post_quantum_key(self.did, self._store))
 
     @classmethod
     def from_store(
@@ -587,12 +549,104 @@ class Agent:
             reputation_score=reputation_score,
         )
 
+    def job_card(
+        self,
+        prompt: str,
+        *,
+        to: str,
+        tools: Sequence[Any],
+        target: str,
+        approve: Optional[Callable[[str, Dict[str, Any]], bool]] = None,
+        suggest: Optional[Callable[..., Any]] = None,
+        contacts: Optional[Sequence[Any]] = None,
+        ends_in: Optional[int] = None,
+        workspace: Optional[str] = None,
+        store: Any = None,
+    ) -> Dict[str, Any]:
+        """Sign a job card for the agent ``to``, with this identity as the
+        owner: one grant for a whole job, which the agent and every helper it
+        makes work under, with one set of limits counted in one place.
+
+        The prompt and the tools become the card with no model. The card's
+        screen goes to ``approve(screen, body)``, and only True signs; with no
+        ``approve``, a person at a terminal is asked. See
+        :func:`vouch.job.job_card` for every option::
+
+            store = MemoryJobStore()  # or FileJobStore(store_id, folder=..., create=True)
+            card = owner.job_card(
+                "Look up 20 customers and email Asha",
+                to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+                approve=lambda screen, body: show_and_ask(screen), store=store,
+            )
+            guard = Guard(rules, job_store=store)
+
+        Without ``store``, the counts go in a new folder under
+        ``$VOUCH_DIR/jobs`` (default ``~/.vouch/jobs``), where ``vouch job``
+        finds them. Pass the same store to the guard as ``job_store``.
+
+        Raises:
+          ValueError: nobody said yes, or the card is not one the core takes.
+        """
+        from vouch.job import job_card
+
+        return job_card(
+            self._signer,
+            prompt,
+            to=to,
+            tools=tools,
+            target=target,
+            approve=approve,
+            suggest=suggest,
+            contacts=contacts,
+            ends_in=ends_in,
+            workspace=workspace,
+            store=store,
+        )
+
+    def sign_job_approval(
+        self,
+        card: Mapping[str, Any],
+        request: Mapping[str, Any],
+        *,
+        seconds: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Sign your yes, as the card's owner, to one request a job counter
+        filed (``store.read()["requests"]``)::
+
+            yes = owner.sign_job_approval(card, request)
+            store.approve(request["n"], yes, card)
+
+        A yes to a request a device filed on its own (it names its
+        ``store``) names that store, so only that device may spend it, and it
+        lasts until the card ends by default. Any other yes lasts 300 seconds
+        by default and at most 900.
+
+        Raises:
+          ValueError: this identity is not the card's owner, or the request is
+            not one the core takes.
+        """
+        from vouch.job import sign_approval
+
+        return sign_approval(self._signer, card, request, seconds=seconds)
+
+    def sign_job_stop(self, card: Mapping[str, Any]) -> Dict[str, Any]:
+        """Sign your stop of a card, as its owner: a file every counter of
+        that card honours (``store.stop(stop, card)``), for the card's whole
+        window. It stops that card and no other.
+
+        Raises:
+          ValueError: this identity is not the card's owner.
+        """
+        from vouch.job import sign_stop
+
+        return sign_stop(self._signer, card)
+
     def delegate(
         self,
         *,
-        action: str,
-        target: str,
-        resource: str,
+        action: Union[str, Sequence[str]],
+        target: Optional[str] = None,
+        resource: Optional[str] = None,
         to: Optional[str] = None,
         max_spend: Optional[Union[int, float]] = None,
         valid_seconds: Optional[int] = None,
@@ -616,15 +670,27 @@ class Agent:
         When the environment variable ``VOUCH_GRANT`` names the grant this
         agent holds, leave ``parent_credential`` out: what comes back is then
         the whole chain (a list), ready to hand to the delegatee.
+
+        ``action`` may be a list of actions. ``target`` and ``resource`` left
+        out are the ones of the grant this agent holds, so a helper under a
+        job card needs only ``to`` and ``action``::
+
+            helper = AgentIdentity(persist=False)
+            grant = agent.delegate(to=helper.did, action=["crm_lookup"])
         """
-        intent: Dict[str, Any] = {"action": action, "target": target, "resource": resource}
+        under = signer_grant(self._signer, parent_credential)
+        intent: Dict[str, Any] = {
+            "action": _action_value(action),
+            "target": _inherited(target, "target", under.parent),
+            "resource": _inherited(resource, "resource", under.parent),
+        }
         if to:
             intent["delegatee"] = to
         if max_spend is not None:
             from vouch.autosign import check_amount
 
             intent["policy"] = {"maxSpend": check_amount(max_spend, "max_spend")}
-        return signer_grant(self._signer, parent_credential).grant(
+        return under.grant(
             self._signer, intent, valid_seconds=valid_seconds, reputation_score=reputation_score
         )
 
@@ -802,7 +868,6 @@ class Agent:
                 _no_post_quantum_key(
                     self.did,
                     self._store,
-                    getattr(self, "_keyring_has_no_room", False),
                     # Named when it holds another post-quantum key.
                     suite=missing[0] if missing and held else None,
                 )
@@ -1169,8 +1234,8 @@ class Agent:
         """Persist this identity and return where it was saved.
 
         Pass a :class:`KeyStore` to choose the backend. With no store, this saves
-        to the on-disk encrypted keystore (``~/.vouch/keys``); pass a
-        ``password`` to encrypt the private key at rest (strongly recommended).
+        a sealed file in the keystore (``~/.vouch/keys``), locked with
+        ``password`` when one is given, else with a lock the OS vault keeps.
 
         Raises:
           ValueError: the key is held elsewhere (:meth:`from_backend`), so
@@ -1180,14 +1245,12 @@ class Agent:
             raise ValueError(
                 f"the key of {self.did} is held elsewhere, so there is nothing here to save"
             )
-        from vouch.keys.store import EncryptedFileKeyStore, KeyringKeyStore
+        from vouch.keys.store import EncryptedFileKeyStore
 
         if store is None:
             store = EncryptedFileKeyStore(key_dir=key_dir, password=password)
         location = store.save(self._keypair)
         self._store = store
-        if not isinstance(store, KeyringKeyStore):
-            self._keyring_has_no_room = False
         logger.info("vouch.Agent saved identity %s to %s.", self.did, location)
         return location
 
@@ -1195,29 +1258,29 @@ class Agent:
         return f"Agent(did={self.did!r})"
 
 
-def _file_store_after_keyring_failure(
-    failed: KeyStore, password: Optional[str]
-) -> Optional[KeyStore]:
-    """The encrypted file store to save to when the default OS keyring could
-    not save, or None.
+def _action_value(action: Union[str, Sequence[str]]) -> Union[str, List[str]]:
+    """One action, or a list of actions (sorted, each once)."""
+    if isinstance(action, str):
+        return action
+    actions = list(action)
+    if not actions or not all(isinstance(a, str) and a for a in actions):
+        raise ValueError("action must be an action name, or a list of action names")
+    return sorted(set(actions))
 
-    It applies only when the keyring was picked by default (VOUCH_KEY does not
-    name keyring:<did>) and a password is set, as the Agent docstring promises: the
-    OS keyring, else an encrypted file when a password is set.
-    """
-    from vouch.keys.store import EncryptedFileKeyStore, KeyringKeyStore
 
-    if not isinstance(failed, KeyringKeyStore):
-        return None
-    from vouch.keys.source import key_spec
+def _inherited(value: Optional[str], name: str, parent: Any) -> str:
+    """``value``, else the same field of the grant held (``parent``)."""
+    if value is not None:
+        return value
+    from vouch.autosign import _parent_intent
 
-    spec = key_spec()
-    if spec is not None and spec.kind == "keyring":
-        return None
-    password = password or passphrase_from_env()
-    if not password:
-        return None
-    return EncryptedFileKeyStore(password=password)
+    held = _parent_intent(parent).get(name)
+    if isinstance(held, str) and held:
+        return held
+    raise ValueError(
+        f"give {name}=, or delegate under a grant you hold (parent_credential= or "
+        f"VOUCH_GRANT), whose {name} is used"
+    )
 
 
 def _check_amount_without_cap(intent: Dict[str, Any], under: Any) -> None:
@@ -1237,9 +1300,7 @@ def _check_amount_without_cap(intent: Dict[str, Any], under: Any) -> None:
             under.refuse(e)
 
 
-def _no_post_quantum_key(
-    did: str, store: Optional[KeyStore], no_room: bool = False, suite: Optional[str] = None
-) -> str:
+def _no_post_quantum_key(did: str, store: Optional[KeyStore], suite: Optional[str] = None) -> str:
     """Why an identity cannot sign post-quantum, and what to do. Both ways to
     sign post-quantum (sign_post_quantum and signer.sign_hybrid) give these
     words. ``suite`` names the one key missing, when only that one is."""
@@ -1249,17 +1310,7 @@ def _no_post_quantum_key(
     elif suite == _ML_DSA:
         what = MLDSA44
     new = "A new identity made with Agent() holds one from the start"
-    if no_room:
-        # The keyring has no room for the key, so adding one there cannot
-        # work: the identity moves to an encrypted key file first.
-        add = (
-            "The Windows Credential Manager has no room for one. Save the identity in an "
-            f"encrypted key file with agent.save(password=...), then add one with {call}, "
-            "and from then on open it with Agent.from_store(did, "
-            "vouch.keys.store.EncryptedFileKeyStore(password=...))."
-        )
-        new += " when VOUCH_KEY_PASSPHRASE is set"
-    elif store is None:
+    if store is None:
         add = (
             f"Add one with {call}, then save the identity with agent.save() so the "
             "next run has the same key."

@@ -62,8 +62,8 @@ func NewPeerReader(opts PeerOptions) (*PeerReader, error) {
 // PeerFromRequest returns the SPIFFE ID of the client on an HTTP request.
 //
 // It takes the certificates the client presented in the TLS handshake
-// (r.TLS.PeerCertificates) and checks them itself with go-spiffe's
-// x509svid.Verify against the bundle of the trust domain the leaf names. So it
+// (r.TLS.PeerCertificates) and checks them itself (X509SVIDFacts) against the
+// bundle of the trust domain the leaf names. So it
 // works with a server that verifies client certificates in crypto/tls
 // (tls.RequireAndVerifyClientCert, VerifyClientCertIfGiven), with go-spiffe's
 // tlsconfig.MTLSServerConfig (which verifies in its own callback and leaves

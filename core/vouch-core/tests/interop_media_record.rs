@@ -451,7 +451,7 @@ fn record_case(case: &Value, counts: &mut Counts) {
     let core = answer["valid"].as_bool().unwrap();
     let python = case["valid"].as_bool().unwrap();
     assert!(
-        !(core && !python),
+        !core || python,
         "the core allows a record the reference refuses: {case}\n{answer}"
     );
     if core == python {
@@ -533,7 +533,7 @@ fn covenant_check_case(case: &Value, counts: &mut Counts) {
     let core = answer["allowed"].as_bool().unwrap();
     let python = case["allowed"].as_bool().unwrap();
     assert!(
-        !(core && !python),
+        !core || python,
         "the core allows what the reference refuses: {case}\n{answer}"
     );
     if core == python {

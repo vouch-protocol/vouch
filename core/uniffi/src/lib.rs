@@ -24,9 +24,14 @@ pub enum CoreError {
     Core(String),
 }
 
+/// An error's text as the SDKs show it (see `vouch_core::error::plain_words`).
+pub(crate) fn error_words(text: String) -> String {
+    vouch_core::error::plain_words(text)
+}
+
 impl From<vouch_core::CoreError> for CoreError {
     fn from(e: vouch_core::CoreError) -> Self {
-        CoreError::Core(e.to_string())
+        CoreError::Core(error_words(e.to_string()))
     }
 }
 
@@ -34,7 +39,7 @@ impl From<vouch_core::CoreError> for CoreError {
 /// is refused (readers disagree on which copy wins), as are NaN and Infinity.
 fn parse(s: &str) -> Result<Value, CoreError> {
     vouch_core::authority_state::parse_json_no_duplicates(s)
-        .map_err(|e| CoreError::Core(format!("json: {e}")))
+        .map_err(|e| CoreError::Core(error_words(format!("json: {e}"))))
 }
 
 /// A credential's JSON text, read strictly: a key named twice in one object
@@ -42,7 +47,7 @@ fn parse(s: &str) -> Result<Value, CoreError> {
 /// whoever reads the credential after it see the same values.
 fn parse_credential(s: &str) -> Result<Value, CoreError> {
     vouch_core::authority_state::parse_json_no_duplicates(s)
-        .map_err(|e| CoreError::Core(format!("json: {e}")))
+        .map_err(|e| CoreError::Core(error_words(format!("json: {e}"))))
 }
 
 // Records returned to the foreign side (match the UDL dictionaries).
@@ -355,7 +360,7 @@ pub fn replay_key(issuer: String, proof_value: String) -> Result<String, CoreErr
 /// strings. Errors when the JSON does not parse or is not an object.
 pub fn grant_digest(grant_json: String) -> Result<String, CoreError> {
     vouch_core::grant_chain::grant_digest(&parse(&grant_json)?)
-        .map_err(|e| CoreError::Core(e.to_string()))
+        .map_err(|e| CoreError::Core(error_words(e.to_string())))
 }
 
 /// The fields of an authority request: (trusted authorities, nowIso, clock
@@ -2798,6 +2803,11 @@ pub fn limits_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::limits::rules_json_text)
 }
 
+/// The job card rules (see `vouch_job_rules`).
+pub fn job_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::job::rules_json_text)
+}
+
 /// The media rules (see `vouch_media_rules`).
 pub fn media_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::media_rules::rules_json_text)
@@ -2811,6 +2821,11 @@ pub fn transport_rules(request_json: String) -> Result<String, CoreError> {
 /// The tool rules (see `vouch_tool_rules`).
 pub fn tool_rules(request_json: String) -> Result<String, CoreError> {
     secret_json_rule(request_json, vouch_core::tool_rules::rules_json_text)
+}
+
+/// The guard for a robot's tools (see `vouch_robot_tools_rules`).
+pub fn robot_tools_rules(request_json: String) -> Result<String, CoreError> {
+    secret_json_rule(request_json, vouch_core::robot_tools::rules_json_text)
 }
 
 /// The media rules that read a whole file or sound (see `vouch_media_bytes`).

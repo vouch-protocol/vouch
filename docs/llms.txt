@@ -40,8 +40,9 @@ Every guard (MCP server, FastAPI route, Hasura webhook, OpenAI tool call, A2A
 agent card) runs one engine, `vouch.guard.Guard`, and reads one policy file,
 `vouch-policy.json`. `vouch policy init` writes a starter and `vouch policy check`
 validates it. A signing key is named by the one setting `VOUCH_KEY` (a key file,
-`keyring:<did>`, `kms:aws:<key>`, `kms:gcp:<key version>`, the key inline, or
-`ephemeral`), and `vouch init` saves one in `~/.vouch/keys` otherwise.
+`kms:aws:<key>`, `kms:gcp:<key version>`, the key inline, or `ephemeral`), and
+`vouch init` saves one in `~/.vouch/keys` otherwise, with its lock in the OS
+vault (Keychain, DPAPI, TPM or desktop keyring) so no passphrase is needed.
 
 To sign every tool call an agent makes: `from vouch import sign_tools`, then
 `sign_tools([your_tool, ...])`.

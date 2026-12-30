@@ -70,6 +70,16 @@ CODES = [
     "malformed_delegation",
     "delegation_chain_required",
     "nonce_replay",
+    "job_outside",
+    "job_full",
+    "job_ask",
+    "job_arguments_mismatch",
+    "job_no_card",
+    "job_card_misplaced",
+    "job_wrong_store",
+    "job_store_unavailable",
+    "job_stopped",
+    "job_already_used",
 ]
 
 

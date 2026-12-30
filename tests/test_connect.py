@@ -105,13 +105,16 @@ class Place:
         self.server = folder / "server"
         self.server.mkdir()
         for name in list(os.environ):
-            if name.startswith("VOUCH_"):
+            if name.startswith("VOUCH_") and name != "VOUCH_VAULT":
                 monkeypatch.delenv(name)
         monkeypatch.setenv("VOUCH_DIR", str(self.home))
         # The command sets this one itself: here it is put back after the test.
         monkeypatch.setenv("VOUCH_POLICY", "")
         monkeypatch.delenv("VOUCH_POLICY")
-        monkeypatch.setenv("PYTHONPATH", str(ROOT))
+        # The server runs in its own process: this checkout first, then
+        # whatever the caller's path holds (such as another mcp release).
+        caller = os.environ.get("PYTHONPATH", "")
+        monkeypatch.setenv("PYTHONPATH", os.pathsep.join(p for p in (str(ROOT), caller) if p))
         # The key itself is in the environment, so no test reads a real home.
         self.me = Agent(persist=False, allow_key_export=True)
         monkeypatch.setenv("VOUCH_KEY", self.me.private_key_jwk)
@@ -347,20 +350,31 @@ def http(place):
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
-    env = {n: v for n, v in os.environ.items() if not n.startswith("VOUCH_")}
+    env = {
+        n: v for n, v in os.environ.items() if not (n.startswith("VOUCH_") and n != "VOUCH_VAULT")
+    }
     program = subprocess.Popen(
         [sys.executable, "server.py", str(port)],
         cwd=place.server,
         env=env,
         stderr=subprocess.DEVNULL,
     )
-    for _ in range(200):
-        try:
-            socket.create_connection(("127.0.0.1", port), 1).close()
-            break
-        except OSError:
-            assert program.poll() is None
-            time.sleep(0.05)
+    # A busy machine can take a while to start it: wait for it to listen, and
+    # say so if it never does, rather than test a server that is not there.
+    until = time.monotonic() + 60
+    try:
+        while True:
+            try:
+                socket.create_connection(("127.0.0.1", port), 1).close()
+                break
+            except OSError:
+                assert program.poll() is None, "the test server ended before it listened"
+                assert time.monotonic() < until, "the test server did not listen in 60 seconds"
+                time.sleep(0.05)
+    except BaseException:
+        program.kill()
+        program.wait()
+        raise
     yield f"http://127.0.0.1:{port}/mcp", program
     program.kill()
     program.wait()
@@ -840,10 +854,18 @@ def test_an_assistant_that_reads_no_more_holds_nothing_up(place, run):
     )
     try:
         assert program.stdout.read(1) == b"{"
+
+        def written():
+            # The server prints its first line before it writes the file.
+            try:
+                return started.read_text()
+            except FileNotFoundError:
+                return None
+
         until, seen = time.monotonic() + 20, None
-        while seen is None or seen != started.read_text():  # nobody takes more
+        while seen is None or seen != written():  # nobody takes more
             assert time.monotonic() < until
-            seen = started.read_text()
+            seen = written()
             time.sleep(0.5)
         program.terminate()
         assert program.wait(10) == 0
@@ -2209,6 +2231,9 @@ def test_what_the_server_asks_outside_a_call_stays_open(asking):
         asking.how = [b""]
         await post(id=2, method="tools/call")
         await post(id=yes, result={"action": "accept"})
+        # A busy machine is slow: wait for the answer, then a little for any
+        # second one, which must not come.
+        await until(lambda: answers_heard(asking) >= 1)
         await anyio.sleep(0.2)
 
     directly(asking, work)

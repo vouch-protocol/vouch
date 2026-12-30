@@ -71,6 +71,7 @@ function readArguments(raw: unknown): { args: unknown } | { problem: string } {
   } catch (error) {
     if (error instanceof PyRepeatedMember) return { problem: 'an argument is named twice' };
     // Python's str.strip: a byte order mark is not a blank.
+    // eslint-disable-next-line no-control-regex
     if (/[^\t\n\v\f\r\x1c-\x1f \x85\xa0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/.test(raw)) {
       return { problem: 'arguments are not JSON' };
     }
