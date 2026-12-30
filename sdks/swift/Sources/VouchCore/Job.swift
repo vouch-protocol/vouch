@@ -599,6 +599,10 @@ public struct JobCardOptions {
     public var endsIn: Int?
     /// The folder file tools stay inside.
     public var workspace: String?
+    /// Your guard's policy, as JSON text. A draft never goes past it: a tool it
+    /// does not allow is left off, a critical tier asks first, and a sensitive
+    /// tier is at most limited.
+    public var policy: String?
     /// True only when the owner's key is locked with a passphrase. Otherwise the
     /// screen says the key is not locked.
     public var keyLocked: Bool
@@ -606,7 +610,7 @@ public struct JobCardOptions {
     public init(
         store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil,
         suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil,
-        workspace: String? = nil, keyLocked: Bool = false
+        workspace: String? = nil, policy: String? = nil, keyLocked: Bool = false
     ) {
         self.store = store
         self.approve = approve
@@ -614,6 +618,7 @@ public struct JobCardOptions {
         self.contacts = contacts
         self.endsIn = endsIn
         self.workspace = workspace
+        self.policy = policy
         self.keyLocked = keyLocked
     }
 }
@@ -660,6 +665,12 @@ public extension VouchAgent {
             request.append(Json.Member("contacts", list))
         }
         if let workspace = options.workspace { request.append(Json.Member("workspace", .string(workspace))) }
+        if let policy = options.policy {
+            request += [
+                Json.Member("policy", .string(policy)), Json.Member("agentDid", .string(to)),
+                Json.Member("target", .string(target)),
+            ]
+        }
         var body: Json
         if let suggest = options.suggest {
             let proposal = try Job.object(try suggest(Json.object(request).text), "the proposed card")

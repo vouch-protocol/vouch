@@ -6,7 +6,7 @@
 import { vi } from 'vitest';
 
 import { Agent, Guard, MemoryReplayStore, policyFromObject } from '../src';
-import { tierOf } from '../src/policy';
+import { defaultTier, tierOf } from '../src/policy';
 
 const TARGET = 'bank';
 const CALL = { action: 'pay', resource: 'accounts/7' };
@@ -81,5 +81,16 @@ describe('live passes when a vitals service is named', () => {
     const said = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.includes(LINE));
     warn.mockRestore();
     expect(said).toEqual([]);
+  });
+
+  test('a policy built in code from the default tiers still asks for a live pass', async () => {
+    const { policy } = await start(true);
+    const tiers = new Map(['routine', 'sensitive', 'critical'].map((name) => [name, defaultTier(name)]));
+    const built = { ...policy, freshness: { ...policy.freshness, tiers } };
+    for (const tier of ['routine', 'sensitive', 'critical']) expect(tierOf(built, tier).requireSession).toBe(true);
+    // Only an explicit false turns it off.
+    tiers.set('routine', { ...defaultTier('routine'), requireSession: false });
+    expect(tierOf(built, 'routine').requireSession).toBe(false);
+    expect(tierOf(built, 'sensitive').requireSession).toBe(true);
   });
 });

@@ -227,6 +227,8 @@ function SwarmStory() {
   const [suggested, setSuggested] = useState<Suggested | null>(null);
   const [said, setSaid] = useState<'yes' | 'no' | null>(null);
   const [swarm, setSwarm] = useState<Swarm | null>(null);
+  // How many customers the signed card allows, as its line says.
+  const lookupMax = swarm?.lineMax.look_up_customer;
   const [helpers, setHelpers] = useState(false);
   const [story, setStory] = useState<Story>({});
 
@@ -510,7 +512,7 @@ function SwarmStory() {
 
         <Step
           n={4}
-          title="100 lookups, but you allowed 20"
+          title={lookupMax === undefined ? '100 lookups, but the card allows fewer' : `100 lookups, but you allowed ${lookupMax}`}
           command={<Note>20 helpers take turns, 5 tries each, a different customer each time</Note>}
           done={!!story.lookups}
         >
@@ -522,12 +524,14 @@ function SwarmStory() {
               <div className={styles.meter}>
                 <div className={styles.meterHead}>
                   <span>customers on the shared count</span>
-                  <span>{story.lookupSlots} of 20</span>
+                  <span>
+                    {story.lookupSlots} of {lookupMax}
+                  </span>
                 </div>
                 <div className={styles.bar} aria-hidden="true">
                   <div
                     className={styles.fill}
-                    style={{ width: `${Math.min(100, ((story.lookupSlots ?? 0) / 20) * 100)}%`, background: DENY }}
+                    style={{ width: `${Math.min(100, ((story.lookupSlots ?? 0) / (lookupMax || 1)) * 100)}%`, background: DENY }}
                   />
                 </div>
               </div>
@@ -573,6 +577,10 @@ function SwarmStory() {
             <>
               <p className={styles.said}>
                 {DRIFTER} tried again. At {PAUSE_AFTER} tries outside the card, the vitals service paused it, and only it:
+              </p>
+              <p className={styles.said}>
+                This page counts the tries the same way the vitals service does. The pause words, the check of
+                whom a pause covers and the owner&apos;s signed go-on are real core calls.
               </p>
               <Verdicts rows={story.selfPause.tries} />
               <Verdicts rows={story.selfPause.after} />

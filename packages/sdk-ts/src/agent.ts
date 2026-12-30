@@ -780,6 +780,12 @@ export class Agent {
       contacts?: JobContact[];
       endsIn?: number;
       workspace?: string;
+      /**
+       * Your guard's policy (JSON text or an object). A draft never goes past it: a tool it
+       * does not allow is left off, a critical tier asks first, and a sensitive tier is at
+       * most limited.
+       */
+      policy?: string | Record<string, unknown>;
       keyLocked?: boolean;
     }
   ): Promise<VouchCredential> {
@@ -792,6 +798,11 @@ export class Agent {
     const request: JobSuggestRequest = { prompt, tools: opts.tools };
     if (opts.contacts !== undefined) request.contacts = opts.contacts;
     if (opts.workspace !== undefined) request.workspace = opts.workspace;
+    if (opts.policy !== undefined) {
+      request.policy = opts.policy;
+      request.agentDid = opts.to;
+      request.target = opts.target;
+    }
     const body =
       opts.suggest === undefined
         ? suggestJobCard(request).body

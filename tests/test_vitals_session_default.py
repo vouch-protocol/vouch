@@ -122,3 +122,38 @@ def test_a_policy_built_in_code_with_no_tiers_still_asks_for_a_live_pass(two, ca
     assert LINE not in caplog.text
     # With no vitals service, a tier left out still takes calls with no pass.
     assert not bare.freshness.tier("routine").require_session
+
+
+@pytest.mark.parametrize("tier", TIERS)
+def test_a_policy_built_in_code_with_the_default_freshness_asks_for_a_live_pass(two, tier, caplog):
+    import dataclasses
+
+    from vouch.policy import FreshnessPolicy
+
+    agent, vitals = two
+    loaded = Policy.from_dict(_policy(agent.did, tier, [vitals.did]))
+    built = dataclasses.replace(loaded, freshness=FreshnessPolicy())
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        guard = Guard(built)
+    refused = _pay(guard, agent)
+    assert (refused.allowed, refused.reason) == (False, "no live session")
+    assert LINE not in caplog.text
+
+
+def test_only_an_explicit_false_in_code_turns_the_live_pass_off(two, caplog):
+    import dataclasses
+
+    from vouch.policy import FreshnessPolicy, TierPolicy
+
+    agent, vitals = two
+    loaded = Policy.from_dict(_policy(agent.did, "routine", [vitals.did]))
+    tiers = {t: TierPolicy.default(t) for t in TIERS}
+    tiers["routine"] = dataclasses.replace(tiers["routine"], require_session=False)
+    built = dataclasses.replace(loaded, freshness=FreshnessPolicy(tiers=tiers))
+    with caplog.at_level(logging.WARNING, logger="vouch.guard"):
+        guard = Guard(built)
+    assert _pay(guard, agent).allowed
+    assert '"requireSession": false: routine' in caplog.text
+    assert built.freshness.tier("sensitive", True).require_session is True
+    # A policy written back out says what the guard does.
+    assert built.to_dict()["freshness"]["tiers"]["sensitive"]["requireSession"] is True

@@ -174,7 +174,11 @@ pub struct AuthorityRule {
 #[derive(Debug, Clone)]
 pub struct TierPolicy {
     pub status_max_age: u64,
-    pub require_session: bool,
+    /// Whether a call on this tier must carry a live pass. `None` (not said,
+    /// as in a policy built in code) asks for one when the policy names a
+    /// vitals service; only `Some(false)` turns that off. See
+    /// [`Self::requires_session`].
+    pub require_session: Option<bool>,
     pub trust_threshold: f64,
     /// `None` when the policy does not write them: see [`Self::authority_rule`].
     pub authority: Option<AuthorityRule>,
@@ -186,7 +190,7 @@ impl TierPolicy {
     fn of(status_max_age: u64, trust_threshold: f64, epoch: bool, cosign: bool) -> Self {
         TierPolicy {
             status_max_age,
-            require_session: false,
+            require_session: None,
             trust_threshold,
             authority: None,
             intent_seal_max_age: None,
@@ -200,6 +204,12 @@ impl TierPolicy {
     /// The authority checks that hold: the written ones, else the tier's own.
     pub fn authority_rule(&self) -> AuthorityRule {
         self.authority.unwrap_or(self.default_authority)
+    }
+
+    /// Whether a call on this tier must carry a live pass, under a policy
+    /// that does (`vitals`) or does not name a vitals service.
+    pub fn requires_session(&self, vitals: bool) -> bool {
+        self.require_session.unwrap_or(vitals)
     }
 }
 
@@ -482,15 +492,16 @@ impl Policy {
             out.insert("rules".into(), self.rules.to_json());
         }
         let freshness = &self.freshness;
+        let vitals = !self.heartbeat.trusted_vitals.is_empty();
         out.insert(
             "freshness".into(),
             json!({
                 "defaultTier": freshness.default_tier,
                 "authorityEpochMaxStep": freshness.authority_epoch_max_step,
                 "tiers": {
-                    "routine": freshness.routine.to_json(),
-                    "sensitive": freshness.sensitive.to_json(),
-                    "critical": freshness.critical.to_json(),
+                    "routine": freshness.routine.to_json(vitals),
+                    "sensitive": freshness.sensitive.to_json(vitals),
+                    "critical": freshness.critical.to_json(vitals),
                 },
             }),
         );
@@ -598,11 +609,11 @@ impl ChainCheck {
 }
 
 impl TierPolicy {
-    fn to_json(&self) -> Value {
+    fn to_json(&self, vitals: bool) -> Value {
         let rule = self.authority_rule();
         json!({
             "statusMaxAge": human(self.status_max_age),
-            "requireSession": self.require_session,
+            "requireSession": self.requires_session(vitals),
             "trustThreshold": self.trust_threshold,
             "authority": {
                 "enforceEpoch": rule.enforce_epoch,
@@ -1476,7 +1487,7 @@ impl<'s> Reader<'s> {
                 base.status_max_age,
                 (0, 366 * DAY),
             ),
-            require_session: self.boolean(s, "requireSession", &at, live),
+            require_session: Some(self.boolean(s, "requireSession", &at, live)),
             trust_threshold,
             authority,
             intent_seal_max_age,

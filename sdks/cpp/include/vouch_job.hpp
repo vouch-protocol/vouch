@@ -687,6 +687,10 @@ struct JobCardOptions {
   std::string contacts_json;  // the owner's contacts: [{"name", "values"}], or empty
   int64_t ends_in = 0;        // seconds the card lasts (60 to 86400); 0: as the prompt says
   std::string workspace;      // the folder file tools stay inside, or empty
+  // Your guard's policy, as JSON text, or empty. A draft never goes past it: a
+  // tool it does not allow is left off, a critical tier asks first, and a
+  // sensitive tier is at most limited.
+  std::string policy_json;
   bool key_locked = false;    // the owner's key is locked with a passphrase
 };
 
@@ -713,6 +717,11 @@ inline std::string Agent::sign_job_card(const std::string& prompt, const JobCard
   request.set("tools", tools);
   if (!options.contacts_json.empty()) request.set("contacts", job::detail::parsed(options.contacts_json, "contacts_json"));
   if (!options.workspace.empty()) request.set("workspace", Json::text(options.workspace));
+  if (!options.policy_json.empty()) {
+    request.set("policy", Json::text(options.policy_json));
+    request.set("agentDid", Json::text(options.to));
+    request.set("target", Json::text(options.target));
+  }
   Json body;
   if (options.suggest) {
     Json review = request;

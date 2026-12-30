@@ -517,6 +517,42 @@ class JobVectorsTest {
 
     static final String TOOLS = "[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]},{\"name\":\"deploy\"}]";
 
+    static final String CEILING = "{\"version\":1,\"target\":\"acme\",\"trust\":{\"issuers\":[\"did:web:acme.com\"]},"
+            + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read_sales\",\"resource\":\"**\"},"
+            + "{\"action\":\"read_salaries\",\"resource\":\"**\",\"tier\":\"critical\"}]}]}";
+    static final String CEILING_TOOLS =
+            "[{\"name\":\"run_sql\"},{\"name\":\"read_sales\"},{\"name\":\"read_salaries\"},{\"name\":\"deploy\"}]";
+
+    /** {action: free, limited or ask} of a drafted card body. */
+    static Map<String, String> groups(String body) {
+        Map<String, String> out = new java.util.TreeMap<>();
+        for (Object l : (List<?>) JsonReader.objectStrict(body).get("lines")) {
+            Map<?, ?> line = (Map<?, ?>) l;
+            String group = Boolean.TRUE.equals(line.get("ask")) ? "ask"
+                    : line.containsKey("max") || line.containsKey("total") ? "limited" : "free";
+            out.put((String) line.get("action"), group);
+        }
+        return out;
+    }
+
+    @Test
+    void jobCardDraftNeverGoesPastTheOwnersPolicy() {
+        AgentIdentity owner = AgentIdentity.create(null);
+        AgentIdentity agent = AgentIdentity.create(null);
+        String[] body = {null};
+        owner.jobCard("Compare sales and salaries this year", new VouchAgent.JobCardOptions().to(agent.did())
+                .tools(CEILING_TOOLS).target("acme").store(new MemoryJobStore()).policy(CEILING)
+                .approve((screen, b) -> {
+                    body[0] = b;
+                    return true;
+                }));
+        assertEquals(Map.of("read_sales", "free", "read_salaries", "ask"), groups(body[0]));
+        // Adversarial: a policy that does not load is refused, not ignored.
+        assertThrows(RuntimeException.class, () -> owner.jobCard("Compare sales", new VouchAgent.JobCardOptions()
+                .to(agent.did()).tools(CEILING_TOOLS).target("acme").store(new MemoryJobStore())
+                .policy("{\"version\":9}").approve((screen, b) -> true)));
+    }
+
     @Test
     void jobCardSignsOnlyOnAYes() {
         AgentIdentity owner = AgentIdentity.create(null);

@@ -3374,7 +3374,8 @@ def _policy_refusal(policy: Any, intent: Any, issuer: str, as_grant: bool) -> Op
     """:func:`_refusal_under` for a loaded policy, as ``vouch verify
     --policy`` applies it once a credential has verified."""
     rules = policy.rules if policy.rules.present else None
-    return _refusal_under(rules, policy.freshness, policy.target, intent, issuer, as_grant)
+    freshness = policy.freshness.resolved(bool(policy.heartbeat.trusted_vitals))
+    return _refusal_under(rules, freshness, policy.target, intent, issuer, as_grant)
 
 
 def _policy_status_fetch(
@@ -3586,7 +3587,7 @@ def _policy_options(
         # a did:key issuer.
         "issuer_listed": bool(trust.allow_any_issuer or listed),
         "rules": policy.rules if policy.rules.present else None,
-        "freshness": policy.freshness,
+        "freshness": policy.freshness.resolved(bool(policy.heartbeat.trusted_vitals)),
         "target": policy.target,
         # credential.maxGrantLifetime, which vouch.verify checks on every
         # grant the credential carries, and on the credential itself when it

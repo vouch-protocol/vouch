@@ -92,7 +92,11 @@ export interface AuthorityRule {
 export interface TierPolicy {
   name: string;
   statusMaxAge: number;
-  requireSession: boolean;
+  /**
+   * Whether a call on this tier must carry a live pass. Left out, it must when the policy
+   * names a vitals service; only `false` turns that off.
+   */
+  requireSession?: boolean;
   trustThreshold: number;
   /** As written in the policy; undefined means the tier's defaults. */
   authority?: AuthorityRule;
@@ -222,7 +226,7 @@ const TIER_DEFAULTS: Record<string, [number, number, boolean, boolean, number | 
 /** The defaults of one tier. */
 export function defaultTier(name: string): TierPolicy {
   const [age, threshold, , , seal] = TIER_DEFAULTS[name] ?? TIER_DEFAULTS.critical;
-  return { name, statusMaxAge: age, requireSession: false, trustThreshold: threshold, intentSealMaxAge: seal };
+  return { name, statusMaxAge: age, trustThreshold: threshold, intentSealMaxAge: seal };
 }
 
 /** The authority checks a tier applies (written, else its defaults). */
@@ -235,12 +239,12 @@ export function authorityRule(tier: TierPolicy): AuthorityRule {
 /** The settings of tier `name` (an unknown name is the strictest). */
 export function tierOf(policy: Policy, name: string | undefined): TierPolicy {
   const key = name && (TIERS as readonly string[]).includes(name) ? name : 'critical';
-  const found = policy.freshness.tiers.get(key);
-  if (found) return found;
-  // A tier the policy does not hold (one built in code) gets its defaults, and asks for a live
-  // pass when the policy names a vitals service, as a loaded policy's tiers do.
-  const fallback = defaultTier(key);
-  return policy.heartbeat.vitals.length > 0 ? { ...fallback, requireSession: true } : fallback;
+  // A tier the policy does not hold, or one built in code that does not say, asks for a live
+  // pass when the policy names a vitals service, as a loaded policy's tiers do. Only an
+  // explicit `requireSession: false` turns that off.
+  const tier = policy.freshness.tiers.get(key) ?? defaultTier(key);
+  if (tier.requireSession !== undefined) return tier;
+  return { ...tier, requireSession: policy.heartbeat.vitals.length > 0 };
 }
 
 /** Whether delegates (unlisted issuers with a chain from a root) are accepted. */

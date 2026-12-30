@@ -213,6 +213,7 @@ public class VouchAgent {
         private String contacts;
         private Integer endsIn;
         private String workspace;
+        private String policy;
         private boolean keyLocked;
 
         /** The DID of the agent the card is for. */
@@ -282,6 +283,16 @@ public class VouchAgent {
         /** The folder file tools stay inside. */
         public JobCardOptions workspace(String folder) {
             workspace = folder;
+            return this;
+        }
+
+        /**
+         * Your guard's policy, as JSON text. A draft never goes past it: a tool
+         * it does not allow is left off, a critical tier asks first, and a
+         * sensitive tier is at most limited.
+         */
+        public JobCardOptions policy(String policyJson) {
+            policy = policyJson;
             return this;
         }
 
@@ -743,6 +754,11 @@ public class VouchAgent {
         request.put("tools", jsonList(options.tools == null ? "[]" : options.tools, "tools"));
         if (options.contacts != null) request.put("contacts", jsonList(options.contacts, "contacts"));
         if (options.workspace != null) request.put("workspace", options.workspace);
+        if (options.policy != null) {
+            request.put("policy", options.policy);
+            request.put("agentDid", options.to);
+            request.put("target", options.target);
+        }
         Map<String, Object> body;
         try {
             if (options.suggest == null) {

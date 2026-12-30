@@ -295,8 +295,10 @@ export type Pause = {
 };
 
 /**
- * The vitals service's pauses for one card. It counts each refusal the core
- * calls a try (job.isTry), pauses an agent alone after PAUSE_AFTER of them,
+ * The vitals service's pauses for one card. This page counts the tries
+ * itself, the same way the vitals service does (the core has no counting
+ * call): each refusal the core calls a try (job.isTry), an agent alone after
+ * PAUSE_AFTER of them,
  * and pauses the whole family when the rule pauses a second agent in another
  * branch. The owner's signed word pauses an agent with every helper below
  * it, or lets a pause go. The core says which pause covers a call.
@@ -433,6 +435,8 @@ export type Swarm = {
   pauses: Pauses;
   /** Each line's counter key, by action. */
   lineKeys: Record<string, string>;
+  /** Each line's most, by action, as the signed card says (job.lines). */
+  lineMax: Record<string, number | undefined>;
   family: Member[];
 };
 
@@ -482,7 +486,11 @@ export function signCard(core: SwarmCore, s: Suggested): Swarm {
     target: TARGET,
   });
   const card = signed(core, clock, s.owner, issued.intent, null, issued.validSeconds);
-  const { lines, cardDigest } = job<{ lines: { action: string; keyHex: string }[]; cardDigest: string }>(core, 'job.lines', { card });
+  const { lines, cardDigest } = job<{ lines: { action: string; keyHex: string; max?: number }[]; cardDigest: string }>(
+    core,
+    'job.lines',
+    { card },
+  );
   const vitals = new VitalsService(core, clock);
   return {
     core,
@@ -495,6 +503,7 @@ export function signCard(core: SwarmCore, s: Suggested): Swarm {
     counter: new Counter(core, clock, ids.storeId),
     pauses: new Pauses(core, clock),
     lineKeys: Object.fromEntries(lines.map((l) => [l.action, l.keyHex])),
+    lineMax: Object.fromEntries(lines.map((l) => [l.action, l.max])),
     family: [
       { name: 'lead', id: s.lead, chain: [card], beats: new Heartbeats(core, s.lead, vitals.id.did_key), livePass: null, maker: null },
     ],

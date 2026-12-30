@@ -551,6 +551,41 @@ public class JobVectorsTests
         Assert.True(owner.Verify(card));
     }
 
+    internal const string Ceiling = """{"version":1,"target":"acme","trust":{"issuers":["did:web:acme.com"]},"rules":[{"did":"*","allow":[{"action":"read_sales","resource":"**"},{"action":"read_salaries","resource":"**","tier":"critical"}]}]}""";
+
+    /// <summary>{action: free, limited or ask} of a drafted card body.</summary>
+    internal static Dictionary<string, string> Groups(string body)
+    {
+        var out_ = new Dictionary<string, string>();
+        foreach (JsonNode? line in JobTesting.Obj(body)["lines"]!.AsArray())
+        {
+            JsonObject l = line!.AsObject();
+            string action = JobTesting.Text(l["action"])!;
+            out_[action] = l["ask"]?.GetValue<bool>() == true ? "ask" : l.ContainsKey("max") || l.ContainsKey("total") ? "limited" : "free";
+        }
+        return out_;
+    }
+
+    [Fact]
+    public void JobCardDraftNeverGoesPastTheOwnersPolicy()
+    {
+        AgentIdentity owner = AgentIdentity.Create();
+        AgentIdentity agent = AgentIdentity.Create();
+        string? body = null;
+        owner.JobCard("Compare sales and salaries this year", new JobCardOptions
+        {
+            To = agent.Did, Tools = """[{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}]""", Target = "acme", Store = new MemoryJobStore(), Policy = Ceiling,
+            Approve = (_, b) => { body = b; return true; },
+        });
+        Assert.Equal(new Dictionary<string, string> { ["read_sales"] = "free", ["read_salaries"] = "ask" }, Groups(body!));
+        // Adversarial: a policy that does not load is refused, not ignored.
+        Assert.Throws<VouchException>(() => owner.JobCard("Compare sales", new JobCardOptions
+        {
+            To = agent.Did, Tools = """[{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}]""", Target = "acme", Store = new MemoryJobStore(), Policy = """{"version":9}""",
+            Approve = (_, _) => true,
+        }));
+    }
+
     [Fact]
     public void JobCardTakesTheOwnersModelThroughTheFloorAndItsEndsIn()
     {

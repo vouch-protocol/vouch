@@ -1668,6 +1668,10 @@
               "summary": "The folder file tools stay inside."
             },
             {
+              "signature": "public string? Policy",
+              "summary": "Your guard's policy, as JSON text. A draft never goes past it: a tool it does not allow is left off, a critical tier asks first, and a sensitive tier is at most limited."
+            },
+            {
               "signature": "public bool KeyLocked",
               "summary": "True only when the owner's key is locked with a passphrase. Otherwise the screen says it is not."
             }
@@ -6299,7 +6303,7 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1206,
+      "memberCount": 1207,
       "undocumented": 209
     },
     {
@@ -13954,11 +13958,15 @@
               "summary": "The folder file tools stay inside."
             },
             {
+              "signature": "public var policy: String?",
+              "summary": "Your guard's policy, as JSON text. A draft never goes past it: a tool it does not allow is left off, a critical tier asks first, and a sensitive tier is at most limited."
+            },
+            {
               "signature": "public var keyLocked: Bool",
               "summary": "True only when the owner's key is locked with a passphrase. Otherwise the screen says the key is not locked."
             },
             {
-              "signature": "public init(store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil, suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil, workspace: String? = nil, keyLocked: Bool = false)",
+              "signature": "public init(store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil, suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil, workspace: String? = nil, policy: String? = nil, keyLocked: Bool = false)",
               "summary": ""
             }
           ],
@@ -18471,7 +18479,7 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1112,
+      "memberCount": 1113,
       "undocumented": 295
     }
   ],

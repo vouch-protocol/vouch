@@ -92,6 +92,10 @@ type JobTool struct {
 	Name string `json:"name"`
 	// Label is the name the owner's screen shows, when it differs.
 	Label string `json:"label,omitempty"`
+	// Description says what the tool does. It is read for its words only, to
+	// tell what data the tool reaches (pay, health, personal, secrets), and is
+	// never shown.
+	Description string `json:"description,omitempty"`
 	// Group places the tool yourself: "free", "limited" or "ask".
 	Group string `json:"group,omitempty"`
 	// Arguments are the names of the tool's arguments.
@@ -138,6 +142,11 @@ type JobCardOptions struct {
 	EndsIn int
 	// Workspace is the folder file tools stay inside.
 	Workspace string
+	// Policy is your guard's policy, as JSON text or a map. A draft never
+	// goes past it: a tool it does not allow is left off, a critical tier
+	// asks first, and a sensitive tier is at most limited. Nil: no ceiling
+	// but your tools' own groups.
+	Policy any
 	// KeyLocked says the owner's key is locked with a passphrase. Otherwise the
 	// screen says that it is not.
 	KeyLocked bool
@@ -172,6 +181,11 @@ func (a *AgentIdentity) JobCard(prompt string, opts JobCardOptions) (map[string]
 	}
 	if opts.Workspace != "" {
 		request["workspace"] = opts.Workspace
+	}
+	if opts.Policy != nil {
+		request["policy"] = opts.Policy
+		request["agentDid"] = opts.To
+		request["target"] = opts.Target
 	}
 	var suggested map[string]any
 	var err error

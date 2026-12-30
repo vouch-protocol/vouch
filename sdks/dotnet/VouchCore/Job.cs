@@ -767,6 +767,12 @@ public sealed class JobCardOptions
     /// <summary>The folder file tools stay inside.</summary>
     public string? Workspace { get; init; }
 
+    /// <summary>
+    /// Your guard's policy, as JSON text. A draft never goes past it: a tool it does not
+    /// allow is left off, a critical tier asks first, and a sensitive tier is at most limited.
+    /// </summary>
+    public string? Policy { get; init; }
+
     /// <summary>True only when the owner's key is locked with a passphrase. Otherwise the screen says it is not.</summary>
     public bool KeyLocked { get; init; }
 }
@@ -813,6 +819,12 @@ public partial class VouchAgent
         var request = new JsonObject { ["prompt"] = prompt, ["tools"] = tools };
         if (options.Contacts is not null) request["contacts"] = JobList(options.Contacts, "contacts");
         if (options.Workspace is not null) request["workspace"] = options.Workspace;
+        if (options.Policy is not null)
+        {
+            request["policy"] = options.Policy;
+            request["agentDid"] = options.To;
+            request["target"] = options.Target;
+        }
         JsonObject body;
         if (options.Suggest is null)
         {

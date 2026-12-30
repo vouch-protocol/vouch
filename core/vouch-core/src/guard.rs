@@ -407,7 +407,7 @@ fn no_live_pass_line(p: &Policy) -> Option<String> {
     }
     let open: Vec<&str> = tiers(p)
         .into_iter()
-        .filter(|(_, t)| !t.require_session)
+        .filter(|(_, t)| !t.requires_session(true))
         .map(|(name, _)| name)
         .collect();
     (!open.is_empty()).then(|| {
@@ -460,7 +460,10 @@ fn policy_problem(p: &Policy, can: &[&str]) -> Option<String> {
     }
     let vitals_services = &p.heartbeat.trusted_vitals;
     if vitals_services.is_empty() {
-        if let Some((name, _)) = tiers(p).into_iter().find(|(_, t)| t.require_session) {
+        if let Some((name, _)) = tiers(p)
+            .into_iter()
+            .find(|(_, t)| t.require_session == Some(true))
+        {
             return Some(format!(
                 "freshness tier \"{name}\" requires a session but heartbeat.vitals is \
                  empty"
@@ -2147,7 +2150,7 @@ impl<'a> Check<'a> {
             vitals_services.insert(did.clone(), json!(key));
         }
         let mut request = json!({
-            "requireSession": tier.require_session,
+            "requireSession": tier.requires_session(!p.heartbeat.trusted_vitals.is_empty()),
             "trustThreshold": tier.trust_threshold,
             "livePass": self.call.live_pass,
             "issuer": issuer,
@@ -3127,7 +3130,7 @@ mod tests {
         ] {
             let (answer, p) = started(&[VITALS], written);
             assert_eq!(answer, json!({"errors": []}));
-            assert!(tiers(&p).iter().all(|(_, t)| t.require_session));
+            assert!(tiers(&p).iter().all(|(_, t)| t.requires_session(true)));
         }
     }
 
@@ -3135,7 +3138,10 @@ mod tests {
     fn a_tier_written_false_needs_none_and_the_start_says_so() {
         let off = json!({"requireSession": false});
         let (answer, p) = started(&[VITALS], json!({"routine": off, "sensitive": off}));
-        let needs: Vec<bool> = tiers(&p).iter().map(|(_, t)| t.require_session).collect();
+        let needs: Vec<bool> = tiers(&p)
+            .iter()
+            .map(|(_, t)| t.requires_session(true))
+            .collect();
         assert_eq!(needs, [false, false, true]);
         assert_eq!(answer["errors"], json!([]));
         assert_eq!(answer["say"]["level"], "warning");
@@ -3148,7 +3154,7 @@ mod tests {
     fn no_vitals_service_changes_nothing() {
         let (answer, p) = started(&[], json!({}));
         assert_eq!(answer, json!({"errors": []}));
-        assert!(tiers(&p).iter().all(|(_, t)| !t.require_session));
+        assert!(tiers(&p).iter().all(|(_, t)| !t.requires_session(false)));
         let text = json!({
             "version": 1,
             "trust": {"issuers": ["did:web:agent.example"]},
@@ -3164,5 +3170,43 @@ mod tests {
             json!(["freshness tier \"routine\" requires a session but heartbeat.vitals is empty"])
         );
         assert!(refused.get("say").is_none());
+    }
+
+    #[test]
+    fn a_policy_built_in_code_with_a_vitals_service_asks_for_a_live_pass() {
+        let mut p = Policy::default();
+        p.trust.issuers = vec!["did:web:agent.example".into()];
+        p.target = Some("bank".into());
+        p.heartbeat.trusted_vitals = vec![VITALS.into()];
+        assert!(tiers(&p)
+            .iter()
+            .all(|(_, t)| t.require_session.is_none() && t.requires_session(true)));
+        assert_eq!(no_live_pass_line(&p), None);
+        // The text a guard is started from says so, and loads back the same.
+        let text = p.to_json();
+        for name in ["routine", "sensitive", "critical"] {
+            assert_eq!(
+                text["freshness"]["tiers"][name]["requireSession"], true,
+                "{name}"
+            );
+        }
+        let back = policy::load(&text.to_string(), "policy").unwrap();
+        assert!(tiers(&back)
+            .iter()
+            .all(|(_, t)| t.require_session == Some(true)));
+        // Only an explicit false turns it off, and the start says so.
+        p.freshness.routine.require_session = Some(false);
+        let line = no_live_pass_line(&p).unwrap();
+        assert!(
+            line.ends_with("\"requireSession\": false: routine"),
+            "{line}"
+        );
+        // With no vitals service, a tier that does not say needs no pass.
+        p.heartbeat.trusted_vitals.clear();
+        assert!(!p.freshness.sensitive.requires_session(false));
+        assert_eq!(
+            p.to_json()["freshness"]["tiers"]["sensitive"]["requireSession"],
+            false
+        );
     }
 }

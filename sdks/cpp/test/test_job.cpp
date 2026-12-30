@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <map>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -590,6 +591,36 @@ static void guard_last_check_refusal_uses_no_slot() {
   check(asked == 2, "the last check ran once for each call");
 }
 
+static void a_job_card_draft_never_goes_past_the_owners_policy() {
+  const vouch::Agent owner = new_agent();
+  const vouch::Agent agent = new_agent();
+  vouch::JobCardOptions options;
+  options.to = agent.did();
+  options.tools_json = R"([{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}])";
+  options.target = "acme";
+  options.store = std::make_shared<vouch::job::MemoryJobStore>();
+  options.policy_json = R"({"version":1,"target":"acme","trust":{"issuers":["did:web:acme.com"]},"rules":[{"did":"*","allow":[{"action":"read_sales","resource":"**"},{"action":"read_salaries","resource":"**","tier":"critical"}]}]})";
+  std::string drafted;
+  options.approve = [&](const std::string&, const std::string& body) {
+    drafted = body;
+    return true;
+  };
+  owner.job_card("Compare sales and salaries this year", options);
+  std::map<std::string, std::string> groups;
+  const Json read = Json::parse(drafted);
+  for (const Json& line : read.at("lines").as_list()) {
+    const Json* ask = line.find("ask");
+    groups[line.at("action").as_text()] = ask != nullptr && ask->is_boolean() && ask->as_boolean() ? "ask"
+                                          : line.find("max") != nullptr || line.find("total") != nullptr ? "limited"
+                                                                                                        : "free";
+  }
+  check(groups == std::map<std::string, std::string>{{"read_sales", "free"}, {"read_salaries", "ask"}},
+        "the draft stays under the owner's policy");
+  // Adversarial: a policy that does not load is refused, not ignored.
+  options.policy_json = R"({"version":9})";
+  check(!thrown([&] { owner.job_card("Compare sales", options); }).empty(), "a policy that does not load is refused");
+}
+
 static void job_card_signs_only_on_a_yes() {
   const vouch::Agent owner = new_agent();
   const vouch::Agent agent = new_agent();
@@ -991,6 +1022,7 @@ int main(int argc, char** argv) {
   guard_counts_a_tool_call();
   guard_last_check_refusal_uses_no_slot();
   job_card_signs_only_on_a_yes();
+  a_job_card_draft_never_goes_past_the_owners_policy();
   job_card_without_a_store_uses_the_folder();
   guard_takes_no_slot_without_the_audit_entry(folder);
   guard_takes_a_tool_call_signed_as_sent();
