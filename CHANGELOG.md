@@ -110,6 +110,7 @@ Signed records are read more strictly. Records made by earlier versions keep ver
   - A pause by this rule holds the agent that kept trying, and any helper it makes after the pause. The helpers it made before did nothing wrong, so they keep working.
   - The whole job is paused when the rule pauses a second agent in another branch of the job, or when a paused agent keeps trying. Tries an agent reports about itself never pause the rest of the job.
   - A try also counts against the branch it comes from: the helper right below the lead that it works under. So making new helpers does not give new free tries.
+  - Tries from the whole job also count against the lead, at five times the limit. So a lead that makes a fresh helper for each try is paused too.
   - The owner is told again as tries keep coming, at 10 and 25 tries in all and more.
   - See who is paused, why, and the exact command to let each one go on: `vouch job inbox --vitals URL --card <card file>`. From code: `VitalsJobStore.inbox_as(owner, card)` in Python.
   - The tries are kept with the pauses, signed. So a restart of the vitals service does not forget two tries and start again from none.

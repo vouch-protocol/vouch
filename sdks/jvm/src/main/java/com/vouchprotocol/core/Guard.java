@@ -444,7 +444,7 @@ public final class Guard {
         // The arguments go to the job step, and to the tool when it is allowed.
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(call::action,
-                () -> decide(credential, sent[0] = call.toJson(), arguments, arguments, null, null),
+                () -> decide(credential, sent[0] = callJson(call), arguments, arguments, null, null),
                 () -> shown(sent[0])));
     }
 
@@ -458,7 +458,7 @@ public final class Guard {
     Decision checkHooked(String credential, Call call, Map<String, Object> arguments, LastCheck last) {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call.action(),
-                () -> decide(credential, sent[0] = call.toJson(), arguments, null, last), () -> shown(sent[0])));
+                () -> decide(credential, sent[0] = callJson(call), arguments, null, last), () -> shown(sent[0])));
     }
 
     /** Record and log a refusal made before the guard was asked. */

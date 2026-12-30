@@ -307,6 +307,44 @@ def test_fresh_helpers_of_one_branch_share_its_tries():
     ]
 
 
+def test_a_lead_that_makes_a_fresh_helper_for_each_try_is_paused(job):
+    guard = job.guard(job.watchers[0])
+    honest = job.helper()
+    job.beat(honest)
+    job.beat(job.lead)
+    assert job.call(guard, honest, "run_tests", {}).allowed
+    for _ in range(12):
+        fresh = job.helper()
+        job.beat(fresh)
+        _tries(job, guard, fresh, 2)
+        fresh.stop_heartbeats()
+    assert job.paused() == [job.lead.did]
+    (held,) = job.counter.pauses.active()
+    assert held["reach"] == "self" and len(held["why"]["tries"]) == 8
+    # A helper the lead made before is not held by the lead's rule pause.
+    assert job.call(guard, honest, "run_tests", {}).allowed
+    # The owner's word lets the lead go on, and its tries so far count no more.
+    job.store().resume(
+        sign_pause(job.owner, job.card, job.lead.did, pause=held["pause"], resume=True), job.card
+    )
+    _tries(job, guard, honest, 1)
+    assert job.paused() == []
+
+
+def test_an_honest_family_and_a_few_spread_tries_pause_nobody(job):
+    guard = job.guard(job.watchers[0])
+    helpers = [job.helper() for _ in range(6)]
+    for agent in job.agents:
+        job.beat(agent)
+    for agent in job.agents:
+        for _ in range(3):
+            assert job.call(guard, agent, "run_tests", {}).allowed
+    # Twelve tries in all, two from each helper: under every limit.
+    for agent in helpers:
+        _tries(job, guard, agent, 2)
+    assert job.paused() == []
+
+
 def test_the_owner_is_told_again_as_tries_keep_coming(caplog):
     family = _Family({"lead": None, **{f"h{n}": "lead" for n in range(40)}})
     pauses = JobPauses("store")

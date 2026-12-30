@@ -83,7 +83,7 @@ public extension VouchAgent {
     /// Sign one tool call under the job card this agent holds. `arguments` is
     /// the tool's arguments, one JSON object. What comes back is the signed
     /// call, `{"action", "arguments", "credential"}` as JSON text: send it to
-    /// the tool's server, which checks it with ``Guard/checkCall(_:livePass:sessionProof:peerSpiffeId:spiffeBinding:)`` and runs
+    /// the tool's server, which checks it with ``Guard/checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)`` and runs
     /// the tool with exactly these arguments.
     ///
     /// An agent that held no chain keeps the card given here as

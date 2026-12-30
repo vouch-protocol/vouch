@@ -41,6 +41,9 @@ pub struct CheckCallOptions {
     pub amount: Option<f64>,
     /// The live pass that came with the call, or a list of them.
     pub live_pass: Option<Value>,
+    /// The session proof that came with the call, for a card counted at a
+    /// vitals service.
+    pub session_proof: Option<Value>,
     /// The caller's workload, as your server read it from its mTLS certificate.
     pub peer_spiffe_id: Option<String>,
     /// A `VouchSpiffeBinding` that came with the call.
@@ -177,6 +180,7 @@ impl Guard {
         call.tier = with.tier;
         call.amount = with.amount;
         call.live_pass = with.live_pass;
+        call.session_proof = with.session_proof;
         call.peer_spiffe_id = with.peer_spiffe_id;
         call.spiffe_binding = with.spiffe_binding;
         call.peer_certificate = with.peer_certificate;

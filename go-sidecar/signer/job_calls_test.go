@@ -269,3 +269,20 @@ func TestJobCallsTheLeadKeepsTheCardItWasGivenOnce(t *testing.T) {
 		t.Fatal("a refused helper left the plain grant kept")
 	}
 }
+
+func TestJobCallsTheAmountTheToolSpendsIsChecked(t *testing.T) {
+	f := newJobFamily(t, jobPrompt, true)
+	helper, err := f.agent.Helper([]string{"crm_lookup"}, underCard(f))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := helper.SignCall("crm_lookup", map[string]any{"customer_id": "C1"}, signer.SignCallOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Adversarial: the call states no amount, and the tool says it spends 10.
+	spent := 10.0
+	if d := f.guard.CheckCall(request, signer.CheckCallOptions{Amount: &spent}); d.Allowed {
+		t.Fatal("a call that states no amount ran with a spend of 10")
+	}
+}

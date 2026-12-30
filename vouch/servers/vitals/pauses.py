@@ -56,6 +56,10 @@ TALLY_MEMBERS = 5
 #: Tries in all under one card at which the owner is told, each step once.
 #: Past the last step, the owner is told again at each further multiple of it.
 TALLY_STEPS = (10, 25, 50, 100)
+#: How many times ``pause_after`` tries in all, across the whole job and not
+#: yet the reason of a pause, pause the lead: so a lead that makes a fresh
+#: helper for each try is paused too.
+LEAD_TIMES = TALLY_MEMBERS
 #: Seconds after a rule's pause in which more tries by the paused agent do
 #: not pause the family: calls the agent made before it was paused may still
 #: be on their way.
@@ -138,6 +142,10 @@ class JobPauses:
         # signed call ever counted, so none counts twice, even after a resume.
         self._tries: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
         self._counted: Set[str] = set()
+        # (card, lead) -> the guard's and counter's tries anywhere in the job,
+        # by signed call; those that led to a pause still in effect or lifted
+        # do not count toward the lead's own pause.
+        self._lead_tries: Dict[Tuple[str, str], Dict[str, Dict[str, Any]]] = {}
         # Each card's owner was told at this many tries in all (a tally step),
         # or that many of the family keep trying (0 steps).
         self._tallied: Dict[str, int] = {}
@@ -158,16 +166,19 @@ class JobPauses:
 
     def _apply(self, path: str, n: int, entry: Mapping[str, Any]) -> None:
         bad = ValueError(f"{path} line {n} is not a pause this vitals service wrote")
-        if set(entry) == {"try", "did", "card", "at", "code", "action", "by", "branch"}:
-            key, did, card, branch = entry["try"], entry["did"], entry["card"], entry["branch"]
+        if set(entry) == {"try", "did", "card", "at", "code", "action", "by", "branch", "lead"}:
+            key, did, card = entry["try"], entry["did"], entry["card"]
+            branch, lead = entry["branch"], entry["lead"]
             if (
-                not all(isinstance(x, str) for x in (key, did, card, branch))
+                not all(isinstance(x, str) for x in (key, did, card, branch, lead))
                 or key in self._counted
             ):
                 raise bad
             self._counted.add(key)
             for one in {did, branch}:
                 self._tries.setdefault((card, one), {})[key] = dict(entry)
+            if entry["by"] != "self":
+                self._lead_tries.setdefault((card, lead), {})[key] = dict(entry)
             return
         if set(entry) == {"told", "did", "card", "at"}:
             line, did, card = entry["told"], entry["did"], entry["card"]
@@ -309,7 +320,15 @@ class JobPauses:
         agent starts again from no tries. Call with the lock held."""
         held = self._active.pop(pid)
         if held["reach"] != "family":
-            self._tries.pop((held["card"], held["did"]), None)
+            gone = self._tries.pop((held["card"], held["did"]), None) or {}
+            # Tries the owner looked at count against the lead no more; when
+            # the lead itself goes on, none of the job's tries so far do.
+            for (card, lead), pool in self._lead_tries.items():
+                if card == held["card"]:
+                    if lead == held["did"]:
+                        pool.clear()
+                    for key in gone:
+                        pool.pop(key, None)
             self._told = {
                 t: at for t, at in self._told.items() if t[:2] != (held["card"], held["did"])
             }
@@ -425,6 +444,7 @@ class JobPauses:
                     "by": by,
                     # Self-reports hurt the agent that sent them, never its maker.
                     "branch": did if by == "self" else branch,
+                    "lead": lead,
                 }
                 self._counted.add(key)
                 new.append(entry)
@@ -445,6 +465,8 @@ class JobPauses:
             for entry in new:
                 for one in {did, entry["branch"]}:
                     self._tries.setdefault((card, one), {})[entry["try"]] = entry
+                if entry["by"] != "self":
+                    self._lead_tries.setdefault((card, lead), {})[entry["try"]] = entry
             self._tally(card)
             due = [
                 one
@@ -457,7 +479,28 @@ class JobPauses:
             got = self._by_rule(one, card, counted[one], lead, family)
             if one == did or pid is None:
                 pid = got
+        with self._lock:
+            open_tries = self._open_lead_tries(card, lead)
+            lead_paused = any(
+                p["card"] == card and p["did"] == lead and p["reach"] != "family"
+                for p in self._active.values()
+            )
+        if not lead_paused and len(open_tries) >= pause_after * LEAD_TIMES:
+            # Tries spread over many helpers, none of them paused for them:
+            # the lead that made them is.
+            got = self._by_rule(lead, card, open_tries, lead, family)
+            pid = pid or got
         return len(new), pid
+
+    def _open_lead_tries(self, card: str, lead: str) -> List[Dict[str, Any]]:
+        """The job's guard and counter tries under ``lead`` that are not the
+        reason of a rule's pause in effect. Call with the lock held."""
+        held: Set[str] = set()
+        for p in self._active.values():
+            if p["card"] == card and p["reach"] == "self":
+                held |= set(self._tries.get((card, p["did"]), {}))
+        pool = self._lead_tries.get((card, lead), {})
+        return [e for k, e in pool.items() if k not in held]
 
     def _self_pause_over(
         self, card: str, did: str, branch: str, above: Set[str], seen: Optional[str]

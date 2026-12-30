@@ -48,6 +48,21 @@ final class JobCallsTests: XCTestCase {
         return "\(error)"
     }
 
+    func testWhatCameWithTheCallIsCheckedToo() throws {
+        let job = try family()
+        let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))
+        // Adversarial: the call states no amount, and the tool says it spends 10.
+        let spent = job.gate.checkCall(
+            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#), amount: 10)
+        XCTAssertFalse(spent.allowed)
+        // Another target than the card's.
+        let elsewhere = job.gate.checkCall(
+            try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#), target: "another-app")
+        XCTAssertFalse(elsewhere.allowed)
+        let plain = job.gate.checkCall(try helper.signCall("crm_lookup", arguments: #"{"customer_id":"C1"}"#))
+        XCTAssertTrue(plain.allowed, "\(plain.reason ?? "") \(plain.detail ?? "")")
+    }
+
     func testAHelperSignsACallAndTheGuardCountsIt() throws {
         let job = try family()
         let helper = try job.lead.helper(["crm_lookup"], options: HelperOptions(parentCredential: job.card))

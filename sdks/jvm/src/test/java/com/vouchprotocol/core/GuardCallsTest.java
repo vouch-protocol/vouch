@@ -234,6 +234,53 @@ class GuardCallsTest {
     }
 
     @Test
+    void theSDKsOwnLastCheckReadsTheCertificateToo() throws IOException {
+        Gate gate = gate(true);
+        Decision allowed = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"),
+                new Call("read_customer", "customers/7").peerCertificate(chain("a long-lived workload")), null,
+                first -> null);
+        assertTrue(allowed.allowed(), allowed.detail());
+        Decision refused = gate.guard.checkHooked(credential(gate.agent, "read_customer", "customers/7"),
+                new Call("read_customer", "customers/7").peerSpiffeId(AGENT)
+                        .peerCertificate(chain("another long-lived workload")), null, first -> null);
+        assertFalse(refused.allowed());
+    }
+
+    @Test
+    void aSignedJobCallReadsTheCertificateAndNeverThePassedId() throws IOException {
+        Map<String, Object> keys = JsonReader.objectStrict(Vouch.generateEd25519());
+        String seed = (String) keys.get("seed_b64");
+        String did = (String) keys.get("did_key");
+        AgentIdentity lead = AgentIdentity.load(did, seed, (String) keys.get("public_b64"));
+        AgentIdentity owner = AgentIdentity.create(null);
+        Instant now = Instant.ofEpochSecond(Instant.now().getEpochSecond());
+        String binding = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],"
+                + "\"type\":[\"VerifiableCredential\",\"VouchSpiffeBinding\"],"
+                + "\"id\":\"urn:uuid:7a1c2e3f-4b5d-4e6f-8a7b-9c0d1e2f3a4b\",\"issuer\":\"" + did + "\","
+                + "\"validFrom\":\"" + now.minusSeconds(60) + "\",\"validUntil\":\"" + now.plusSeconds(3600) + "\","
+                + "\"credentialSubject\":{\"id\":\"" + did + "\",\"spiffeId\":\"" + AGENT
+                + "\",\"trustDomain\":\"example.org\"}}";
+        String signed = Vouch.attachProof(binding, seed, did + "#" + did.substring("did:key:".length()), now.toString());
+        MemoryJobStore store = new MemoryJobStore();
+        String card = JobGuardTest.issueCard(owner, did, "{\"title\":\"Look up customers\",\"endsIn\":3600,"
+                + "\"lines\":[{\"action\":\"crm_lookup\"}]}", store.storeId());
+        Policy policy = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\""
+                + owner.did() + "\"]},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        Guard guard = new Guard(policy, new Guard.Options().audit(Audit.off()).replayStore(new MemoryReplayStore())
+                .jobStore(store).spiffe(SpiffeBindings.of(Collections.singletonList(signed)))
+                .peerCertificate(new PeerCertificate(bundles())));
+        VouchAgent.SignCallOptions under = new VouchAgent.SignCallOptions().parentCredential(card);
+        // Another workload's certificate, with our own ID passed in beside it: refused.
+        Decision refused = guard.checkCall(lead.signCall("crm_lookup", "{\"customer_id\":\"C1\"}", under),
+                new Guard.CheckCallOptions().peerSpiffeId(AGENT).peerCertificate(chain("another long-lived workload")));
+        assertFalse(refused.allowed());
+        Decision allowed = guard.checkCall(lead.signCall("crm_lookup", "{\"customer_id\":\"C2\"}", under),
+                new Guard.CheckCallOptions().peerCertificate(chain("a long-lived workload")));
+        assertTrue(allowed.allowed(), allowed.detail());
+    }
+
+    @Test
     void withNoReaderACertificateStillSilencesThePassedId() throws IOException {
         Gate gate = gate(false);
         assertTrue(ask(gate, AGENT, null));

@@ -50,6 +50,10 @@ pub struct Call {
     pub consume: bool,
     /// The live pass that came with the call, or a list of them.
     pub live_pass: Option<Value>,
+    /// The session proof that came with a call under a card counted at a
+    /// vitals service: the call credential signed again by the session key
+    /// its job pass names. The job pass goes in [`Self::live_pass`].
+    pub session_proof: Option<Value>,
     /// The caller's workload, as your server read it from its mTLS
     /// certificate. A guard with no [`SpiffeBindings`] refuses a call that
     /// has one.
@@ -78,6 +82,7 @@ impl Call {
             amount: None,
             consume: true,
             live_pass: None,
+            session_proof: None,
             peer_spiffe_id: None,
             spiffe_binding: None,
             peer_certificate: None,
@@ -101,6 +106,9 @@ impl Call {
         }
         if let Some(live_pass) = &self.live_pass {
             call["livePass"] = live_pass.clone();
+        }
+        if let Some(proof) = &self.session_proof {
+            call["sessionProof"] = proof.clone();
         }
         if let Some(peer) = &self.peer_spiffe_id {
             call["peerSpiffeId"] = peer.as_str().into();
@@ -1641,6 +1649,7 @@ mod tests {
             amount: Some(f64::NAN),
             consume: false,
             live_pass: Some(json!({"a": 1})),
+            session_proof: Some(json!({"b": 2})),
             ..Call::new("pay", "accounts/7")
         };
         assert!(gate.check("", &call).allowed);
@@ -1667,7 +1676,7 @@ mod tests {
             asked[1]["call"],
             json!({
                 "action": "pay", "resource": "accounts/7", "consume": false, "target": "files",
-                "tier": "critical", "amount": null, "livePass": {"a": 1},
+                "tier": "critical", "amount": null, "livePass": {"a": 1}, "sessionProof": {"b": 2},
             })
         );
     }

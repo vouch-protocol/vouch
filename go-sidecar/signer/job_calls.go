@@ -192,6 +192,8 @@ type CheckCallOptions struct {
 	Target string
 	// Tier overrides the rule's freshness tier.
 	Tier string
+	// Amount is what this call really spends, as GuardCall has it, or nil.
+	Amount *float64
 	// LivePass is the live pass that came with the call, or nil. Under a
 	// card counted at a vitals service, it is the job pass.
 	LivePass any
@@ -209,7 +211,7 @@ type CheckCallOptions struct {
 // guardCall is the call these options describe.
 func (o CheckCallOptions) guardCall() GuardCall {
 	return GuardCall{
-		Target: o.Target, Tier: o.Tier, LivePass: o.LivePass, SessionProof: o.SessionProof, PeerSpiffeID: o.PeerSpiffeID,
+		Target: o.Target, Tier: o.Tier, Amount: o.Amount, LivePass: o.LivePass, SessionProof: o.SessionProof, PeerSpiffeID: o.PeerSpiffeID,
 		PeerRead: o.PeerRead, SpiffeBinding: o.SpiffeBinding, Transport: o.Transport,
 	}
 }

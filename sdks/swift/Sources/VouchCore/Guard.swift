@@ -734,12 +734,14 @@ public final class Guard: @unchecked Sendable {
     /// never throws.
     ///
     /// What else came with the call goes beside the request, as in ``Call``:
+    /// the guard's target, the freshness tier, what the call really spends,
     /// the live pass, the caller's mTLS workload and its SPIFFE binding. Under
     /// a card counted at a vitals service, the live pass is the job pass, and
     /// the session proof comes with it. The action, the resource and the
     /// arguments come only from the request.
     public func checkCall(
-        _ request: String, livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
+        _ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil,
+        livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil,
         spiffeBinding: String? = nil, peerCertificate: [Data]? = nil
     ) -> Decision {
         let signed = (try? JsonReader.read(request)) ?? .null
@@ -780,8 +782,9 @@ public final class Guard: @unchecked Sendable {
         return check(
             credential.text,
             Call(
-                action, resource, livePass: livePass, peerSpiffeId: peerSpiffeId, spiffeBinding: spiffeBinding,
-                peerCertificate: peerCertificate, arguments: arguments.text, sessionProof: sessionProof))
+                action, resource, target: target, tier: tier, amount: amount, livePass: livePass,
+                peerSpiffeId: peerSpiffeId, spiffeBinding: spiffeBinding, peerCertificate: peerCertificate,
+                arguments: arguments.text, sessionProof: sessionProof))
     }
 
     /// Run `body` only when the call may run, and give back what it gives.
