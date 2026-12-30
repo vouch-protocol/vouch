@@ -999,6 +999,39 @@ Limits on other tools:
 
 `check_intent_freshness` verifies a reasoned action's signature, then whether its escrow-witnessed seal is fresh enough for the action's tier.
 
+## Watching a job's family: `vouch job watch`
+
+A job card is one signed permission an owner gives an AI agent for a job. The agent can make helpers (each with its own DID, its identity name) and replicas (copies of itself), and they all share the card's limits. When the calls are counted at one vitals service (`vouch vitals --counter`), the owner can watch the family live. New in the next release.
+
+```bash
+vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
+```
+
+It prints the tree in the terminal: who made whom, what each may do, what each has used on each limited line, its refusals, and whether it is running, quiet (no call for a while, 60 seconds by default), paused or stopped. In a terminal it is in colour and redraws in place. Piped, it prints one line for each change. `--once` prints the family once and stops. The default `--vitals` is `http://127.0.0.1:8088`. `VITALS_DID` is the did:key `vouch vitals` prints when it starts. The answers must come from it. Fast growth, such as 40 helpers in 10 seconds, is shown as information and blocks nothing.
+
+It also prints a link to a live page that the vitals service serves at `/family/view`, on that computer only. The link carries a one-time code after `#`, a part the browser never sends to a server. The code works once, within 2 minutes. The page trades it for a view token that it keeps only in its memory. No key or token goes in the address.
+
+Every answer and every change in the stream is signed by the vitals service: its DID, its store, and a digest of the very read it answers. `vouch job watch` checks each one against the vitals DID from the card or `--vitals-did`. If anything does not check out, such as another program answering at that address, it prints NOT confirmed in red and shows none of that family. The page checks each change the same way against the DID in its link, and shows NOT confirmed instead of the family.
+
+The code works only for the first browser that uses it. That browser gets a cookie no script can read, and the view token works only with it. If anyone tries the code again, it is refused, and `vouch job watch` says so. If it says the page was opened and your browser shows nothing, someone else on that computer opened it first: run the command again.
+
+The vitals service also signs each line of the family record it keeps on disk, and the job counter's folder keeps a copy of each record's head. So a restart never reads a record that was changed, cut short or put back: it sets that record aside, and the view of that card starts again and says so.
+
+Both are read-only. To stop the job, run `vouch revoke card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID`. To say yes to request N, run `vouch job approve N --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID`.
+
+Only the card's owner can read the family. Each read is signed with the owner's key for that one read and used once, so a copied read is refused.
+
+From Python: `from vouch.job.family import family_as, family_events_as, family_code_as, view_link`, with a store from `VitalsJobStore.of(url, card)`.
+
+Demo, from a copy of the repo with `pip install "vouch-protocol[vitals]"`: `python examples/swarm_family_live.py` starts a vitals service on this computer, prints the page link and grows a swarm (a lead, 20 helpers, helpers of helpers, 2 replicas, a quiet helper, a burst to 100) while the terminal says what each agent does. Enter stops the whole job at the end.
+
+What the view counts: it is what the counter saw. A member is counted from its first call under the card. Each member's "used" is the slots it took on a line, and the family totals are the counter's own. An agent the owner paused shows as paused, and so does every helper it made. An agent the vitals service paused by its rule, after three tries, shows as paused alone: its helpers keep working. A vitals service with a data folder keeps the family record across a restart.
+
+Limits:
+
+- An agent that never calls under the card does not show.
+- The page needs a browser on the same computer as the vitals service. From elsewhere, use `vouch job watch`.
+
 ## Models, media, transports and agent cards
 
 Each of these checks something specific. For each one, here's whom you trust and what the verifier looks at.

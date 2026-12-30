@@ -49,6 +49,20 @@
       ]
     },
     {
+      "id": "changelog-replica-helpers-under-card",
+      "source": "CHANGELOG.md",
+      "text": "**A copy of an agent can make helpers under a job card.** A replica may hand on a part of what it holds, never more, and its helpers count against the same card and stop with the same stop.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::a_replica_signs_a_helper_under_a_card_but_never_another_replica",
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason",
+        "tests/test_job_guard.py::test_a_replica_works_under_the_card_and_counts_with_the_family"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-174-the-first-lesson-shows-unsigned-and-wrong-calls-refused",
       "source": "CHANGELOG.md",
       "text": "**A first lesson you can run.** `examples/notebooks/01-first-guarded-server.ipynb` walks you through it step by step: start a guarded MCP server with a policy, call a tool in one line and see it allowed, see an unsigned or wrong call refused, then give a helper agent a smaller permission and see it stay inside it.",
@@ -58,6 +72,19 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "changelog-a-frozen-agents-calls-now-say-it-is-frozen",
+      "source": "CHANGELOG.md",
+      "text": "**A frozen agent's calls now say it is frozen.** When two sessions open on one agent's key, the vitals service freezes that agent, and every guard now refuses its calls as `job_frozen`, with the command the owner runs to lift it.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_copy_that_opens_before_the_agent_is_frozen_once_the_agent_opens",
+        "core/vouch-core/src/job_pause_tests.rs::a_frozen_answer_gives_the_frozen_refusal"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -179,6 +206,22 @@
       ]
     },
     {
+      "id": "cl-live-pass-detail",
+      "source": "CHANGELOG.md",
+      "text": "**A refused call says what was wrong with its live pass.** \"no live session\" now comes with one of five details: no live pass came, it has expired, it starts later, it is for another agent, or it did not verify.",
+      "tests": [
+        "core/vouch-core/src/live_pass.rs::guard_session_options_are_read_strictly",
+        "core/vouch-core/src/sdk/guard.rs::every_decision_of_the_shared_vectors_is_the_same",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says",
+        "go-sidecar/policy::TestGuardDecisionVector"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "go"
+      ]
+    },
+    {
       "id": "cl-refused-request-says-which-check-failed",
       "source": "CHANGELOG.md",
       "text": "**A refused request says which check failed.** Before, \"credential did not verify\" said only that the signature, the issuer binding or the time window failed.",
@@ -288,12 +331,40 @@
       ]
     },
     {
+      "id": "changelog-slow-count-taken",
+      "source": "CHANGELOG.md",
+      "text": "**A slow job counter no longer refuses a call it counted.** A guard waits up to its `timeout` for the vitals service's count.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_count_answer_that_came_slowly_within_the_wait_is_used",
+        "packages/sdk-ts/tests/job-vitals.test.ts::uses a count answer that came slowly, within the wait, as fresh when it came",
+        "go-sidecar/signer::TestVitalsJobStoreUsesASlowCountAnswerThatCameWithinTheWait",
+        "core/vouch-core/src/job_count_tests.rs::a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-unrel-a-template-fills-in-one-name",
       "source": "CHANGELOG.md",
       "text": "**A template fills in one name, never a pattern.** A rule reads `*` as \"any text\".",
       "tests": [
         "tests/test_template_refuses_a_star.py::test_a_rule_for_one_name_covers_no_call_with_a_star",
         "tests/test_template_refuses_a_star.py::test_a_template_refuses_a_star_wherever_it_stands"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-l7b-token-count-too-large-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**A token count too large to check is refused when you record it.** In Python, a heartbeat could be built that no vitals service would accept.",
+      "tests": [
+        "tests/test_behavioral_attestation.py::test_tokens_stay_below_2_to_the_53"
       ],
       "languages": [
         "python"
@@ -493,6 +564,18 @@
       ]
     },
     {
+      "id": "cl-vitals-every-tier-asks",
+      "source": "CHANGELOG.md",
+      "text": "**Naming a vitals service now asks for a live pass.** If your policy lists a service under `heartbeat.vitals`, every freshness tier (routine, sensitive and critical) refuses a call that comes with no live pass.",
+      "tests": [
+        "tests/test_vitals_session_default.py::test_nothing_written_means_no_call_without_a_live_pass",
+        "tests/test_vitals_session_default.py::test_a_policy_built_in_code_with_no_tiers_still_asks_for_a_live_pass",
+        "packages/sdk-ts/tests/vitals-session-default.test.ts::a policy built in code with no tiers still asks for a live pass",
+        "go-sidecar/signer::TestGuardVitalsServiceAsksForALivePass",
+        "go-sidecar/signer::TestATierLeftOutAsksForALivePassWhenVitalsAreNamed"
+      ]
+    },
+    {
       "id": "cl-go-one-validator-voucher-reason",
       "source": "CHANGELOG.md",
       "text": "**One vitals service's live pass gives the same refusal in Go as in Python.** `VerifyLivePass` with one vitals service and one live pass now says `live_pass_signature_invalid` where it said `live_pass_quorum_not_met:0<1`, and it is still refused.",
@@ -593,6 +676,21 @@
         "core/vouch-core/src/error.rs::a_refusal_is_its_words_and_a_reading_failure_says_json",
         "sdks/dotnet/VouchCore.Tests/GrantStarTests.cs::DelegateMatchesTheSharedVector",
         "sdks/jvm/src/test/java/com/vouchprotocol/core/GrantStarTest.java::delegateMatchesTheSharedVector"
+      ]
+    },
+    {
+      "id": "changelog-live-pass-words",
+      "source": "CHANGELOG.md",
+      "text": "**Some refusal words changed.** A guard now says why a live pass failed: \"no live pass came with the call\", \"the live pass has expired\", \"the live pass is not valid yet\", \"the live pass is not for this identity\" or \"the live pass did not verify\".",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::the_live_pass_detail_says_which_fact_failed_and_no_more",
+        "tests/test_job_simple.py::test_a_missing_live_pass_is_named_as_missing",
+        "tests/test_job_simple.py::test_a_guard_that_needs_a_live_pass_names_a_missing_one_through_check_call",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -1761,6 +1859,19 @@
       ]
     },
     {
+      "id": "changelog-replica-refusal-words",
+      "source": "CHANGELOG.md",
+      "text": "A guard that refuses a copy for this now says so in plain words.",
+      "tests": [
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-a-guard-then-refuses-a-call-with-intent-not",
       "source": "CHANGELOG.md",
       "text": "A guard then refuses a call with `intent not fresh` unless its credential carries a receipt for it from your escrow, signed with the key you gave the guard (`escrow_key` in Python, `escrowKey` in TypeScript).",
@@ -1831,6 +1942,26 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-heartbeat-digest-drift-score-refused",
+      "source": "CHANGELOG.md",
+      "text": "A heartbeat that still sends `intentDriftScore`, or any other unknown member in its summary, is refused with `behavioral_digest_invalid`.",
+      "tests": [
+        "tests/test_behavioral_attestation.py::TestValidation::test_validate_refuses_the_old_drift_score",
+        "tests/test_behavioral_attestation.py::TestValidation::test_validate_refuses_any_unknown_member",
+        "core/vouch-core/tests/interop_heartbeat_basics.rs::a_received_digest_is_checked_in_the_reference_words"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "cpp",
+        "dotnet",
+        "java",
+        "swift"
       ]
     },
     {
@@ -2098,6 +2229,26 @@
         "ebpf/enforcer::TestKernelWalkChecksEveryAncestor"
       ],
       "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "cl-job-pass-3",
+      "source": "CHANGELOG.md",
+      "text": "A pass from another vitals service, for another card, older than 30 seconds, more than 5 seconds ahead, or good for longer than 30 seconds is refused.",
+      "tests": [
+        "core/vouch-core/src/job_pass_tests.rs::an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew",
+        "core/vouch-core/src/job_pass_tests.rs::a_pass_that_widens_its_card_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_pass_from_a_second_trusted_vitals_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_pass_for_another_card_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_session_proof_replayed_on_another_call_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
         "go"
       ]
     },
@@ -2412,6 +2563,28 @@
       ]
     },
     {
+      "id": "changelog-deny-lines-per-caller",
+      "source": "CHANGELOG.md",
+      "text": "A refusal is the same only with the same caller, action, resource and words, so every other agent's refusals still show in full.",
+      "tests": [
+        "tests/test_job_simple.py::test_a_refusal_prints_in_full_again_in_each_new_window",
+        "packages/sdk-ts/tests/job-simple.test.ts::a refusal prints in full again in each new window, and each caller and resource is its own",
+        "go-sidecar/signer::TestRepeatedLinesKeepEachCallerAndResourceApart",
+        "go-sidecar/signer::TestRepeatedLinesStartAFreshWindowEveryTenSeconds",
+        "sdks/dotnet/VouchCore.Tests/JobCallsTests.cs::ARefusalPrintsInFullAgainInEachNewWindow",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobCallsTest.java::aRefusalPrintsInFullAgainInEachNewWindow",
+        "sdks/swift/Tests/VouchCoreTests/JobCallsTests.swift::testARefusalPrintsInFullAgainInEachNewWindow"
+      ],
+      "languages": [
+        "dotnet",
+        "go",
+        "jvm",
+        "python",
+        "swift",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-l7-heartbeat-refusals-match-python",
       "source": "CHANGELOG.md",
       "text": "A refusal says why in the same words as Python, for example when an agent sends a heartbeat to itself, misses too many beats, or sends one twice.",
@@ -2475,6 +2648,20 @@
       "tests": [
         "tests/test_guard_log_caller_text.py::test_the_arguments_digest_follows_the_resource_on_both_lines",
         "packages/sdk-ts/tests/guard-log.test.ts::the arguments digest stays next to the resource digest"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-job-report-3",
+      "source": "CHANGELOG.md",
+      "text": "A report that cannot be sent never slows or changes the guard's answer.",
+      "tests": [
+        "tests/test_job_reports.py::test_a_guard_whose_report_cannot_be_sent_still_answers_at_once",
+        "packages/sdk-ts/tests/job-reports.test.ts::a guard whose report cannot be sent still answers at once",
+        "packages/sdk-ts/tests/job-reports.test.ts::keeps a report it could not send, and sends it with the next try, each call once"
       ],
       "languages": [
         "python",
@@ -3491,6 +3678,18 @@
       ]
     },
     {
+      "id": "cl-job-report-2",
+      "source": "CHANGELOG.md",
+      "text": "An agent's own code can report what it refused itself: `VitalsJobStore.self_report(agent, card, refused)`.",
+      "tests": [
+        "tests/test_job_reports.py::test_three_self_refusals_pause_the_member_and_only_it",
+        "tests/test_job_reports.py::test_a_self_report_can_hurt_only_its_signer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-1821-a-slash-or-boost-that-is-not-an-int-or-float-is-refused",
       "source": "CHANGELOG.md",
       "text": "An amount that is not an int or a float, such as `True` or a fraction object, is refused with a `TypeError`.",
@@ -3511,6 +3710,23 @@
         "core/vouch-core/tests/interop_safe_fetch.rs::an_answer_is_read_by_length_by_chunks_or_to_the_end",
         "core/vouch-core/tests/interop_safe_fetch.rs::the_shared_answer_cases",
         "packages/sdk-ts/tests/safe-fetch.test.ts::takes a log or a status list only when the answer says where it ends"
+      ]
+    },
+    {
+      "id": "changelog-slow-count-was-stale",
+      "source": "CHANGELOG.md",
+      "text": "An answer that took more than 5 seconds, still within that wait, was refused as stale, with the slot already used.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_count_answer_that_came_slowly_within_the_wait_is_used",
+        "packages/sdk-ts/tests/job-vitals.test.ts::uses a count answer that came slowly, within the wait, as fresh when it came",
+        "go-sidecar/signer::TestVitalsJobStoreUsesASlowCountAnswerThatCameWithinTheWait",
+        "core/vouch-core/src/job_count_tests.rs::a_slow_answer_that_came_within_the_wait_is_fresh_when_it_came"
+      ],
+      "languages": [
+        "go",
+        "python",
+        "rust",
+        "typescript"
       ]
     },
     {
@@ -3767,6 +3983,19 @@
       ]
     },
     {
+      "id": "cl-rust-guard-counts-job-cards",
+      "source": "CHANGELOG.md",
+      "text": "Before, it refused every call under a card.",
+      "tests": [
+        "core/vouch-core/src/sdk/job.rs::the_guard_counts_the_story_in_one_shared_store",
+        "core/vouch-core/src/sdk/job.rs::a_store_that_cannot_answer_refuses_every_call_under_the_card",
+        "core/vouch-core/src/sdk/job.rs::a_call_counted_at_another_store_is_refused"
+      ],
+      "languages": [
+        "rust"
+      ]
+    },
+    {
       "id": "cl-44-before-it-refused-the-call-without-a-reason",
       "source": "CHANGELOG.md",
       "text": "Before, it refused the call without a reason.",
@@ -3881,6 +4110,37 @@
         "go-sidecar/cmd/vouch-sidecar::TestBrowserOriginsAreCheckedBeforeAnything"
       ],
       "languages": [
+        "go"
+      ]
+    },
+    {
+      "id": "cl-job-report-1",
+      "source": "CHANGELOG.md",
+      "text": "Each call such a guard refuses as outside the card goes to the vitals service in the background.",
+      "tests": [
+        "tests/test_job_reports.py::test_three_real_off_card_tries_from_a_named_guard_pause_that_helper_alone",
+        "packages/sdk-ts/tests/job-reports.test.ts::signs a report the vitals service can check, of tries only"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-job-pass-1",
+      "source": "CHANGELOG.md",
+      "text": "Each call under it then needs a job pass from that vitals, good for 30 seconds, and a second signature by a session key that the running agent made in memory and never saved.",
+      "tests": [
+        "core/vouch-core/src/job_pass_tests.rs::a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_call_with_no_job_pass_is_refused",
+        "tests/test_job_pass.py::test_the_guard_wants_the_job_pass_and_the_session_proof",
+        "packages/sdk-ts/tests/job-pass.test.ts::wants the job pass and the session proof",
+        "go-sidecar/signer::TestTheGoGuardWantsTheJobPassAndTheSessionProof"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
         "go"
       ]
     },
@@ -4503,6 +4763,25 @@
       ]
     },
     {
+      "id": "cl-job-report-4",
+      "source": "CHANGELOG.md",
+      "text": "Guards in Go, C++, .NET, Java and Swift send these reports too, in the background, so the answer never waits for them.",
+      "tests": [
+        "go-sidecar/signer::TestAGuardTheCardNamesReportsTriesInTheBackground",
+        "sdks/cpp/test/test_job_vitals.cpp::the vitals service paused the agent after three reported tries",
+        "sdks/dotnet/VouchCore.Tests/JobVitalsTests.cs::AGuardTheCardNamesReportsTriesInTheBackground",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobVitalsTest.java::aWatchingGuardReportsTriesInTheBackground",
+        "sdks/swift/Tests/VouchCoreTests/JobVitalsTests.swift::testAGuardTheCardNamesReportsTriesInTheBackground"
+      ],
+      "languages": [
+        "go",
+        "cpp",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-ebpf2-icmp-needs-a-grant-entry",
       "source": "CHANGELOG.md",
       "text": "ICMP is refused unless the grant has an `icmp` entry for the destination, and ping sockets are refused unless every grant in the chain has one.",
@@ -5117,6 +5396,17 @@
       ]
     },
     {
+      "id": "cl-family-view-2",
+      "source": "CHANGELOG.md",
+      "text": "It never refuses a call.",
+      "tests": [
+        "tests/swarm/test_family_view.py::test_growth_shows_as_information_and_blocks_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-help-3-it-never-repeats-what-the-caller-sent",
       "source": "CHANGELOG.md",
       "text": "It never repeats what the caller sent.",
@@ -5196,6 +5486,20 @@
       ]
     },
     {
+      "id": "changelog-replica-never-copies",
+      "source": "CHANGELOG.md",
+      "text": "It still can never make another copy, and without a job card it still hands nothing on.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::the_replica_rule_under_a_card_and_without_one",
+        "core/vouch-core/src/job_calls_tests.rs::without_a_card_a_replica_still_hands_nothing_on",
+        "tests/test_job_simple.py::test_without_a_card_a_replica_still_hands_nothing_on"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "changelog-unreleased-the-replay-store-says-so-when-it-cannot-tell",
       "source": "CHANGELOG.md",
       "text": "It then refuses calls until every credential it forgot has ended.",
@@ -5212,6 +5516,20 @@
         "python",
         "typescript",
         "go"
+      ]
+    },
+    {
+      "id": "cl-job-pause-1",
+      "source": "CHANGELOG.md",
+      "text": "Its calls are refused with the plain reason \"agent paused\", at every server that counts the card there.",
+      "tests": [
+        "tests/test_job_pause.py::test_a_paused_helper_and_its_helpers_are_refused_while_the_rest_work",
+        "tests/test_job_pause.py::test_a_pause_between_the_count_and_the_tool_refuses_the_call",
+        "packages/sdk-ts/tests/job-vitals.test.ts::refuses a paused agent at every guard, even after its count passed, until the owner lets it go on"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -5246,6 +5564,28 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-live-pass-clocks-within-five-seconds",
+      "source": "CHANGELOG.md",
+      "text": "Keep the clocks of your agents, guards and vitals service within 5 seconds of each other, or fresh passes are refused as not yet valid.",
+      "tests": [
+        "tests/test_wave2_r2_liveness_live_pass.py::test_a_live_pass_from_a_clock_more_than_five_seconds_ahead_is_not_yet_valid",
+        "tests/test_wave2_r2_liveness_live_pass.py::test_live_pass_verifiers_give_at_most_five_seconds_of_skew"
+      ]
+    },
+    {
+      "id": "cl-live-pass-skew-1",
+      "source": "CHANGELOG.md",
+      "text": "Keep the clocks of your agents, guards and vitals service within 5 seconds of each other, or fresh passes are refused as not yet valid.",
+      "tests": [
+        "core/vouch-core/src/live_pass.rs::a_live_pass_is_given_at_most_five_seconds_of_clock_drift",
+        "tests/test_wave2_r2_liveness_live_pass.py::test_live_pass_verifiers_give_at_most_five_seconds_of_skew"
+      ],
+      "languages": [
+        "rust",
+        "python"
       ]
     },
     {
@@ -5552,6 +5892,27 @@
       ]
     },
     {
+      "id": "changelog-deny-lines-counted",
+      "source": "CHANGELOG.md",
+      "text": "One caller sending the same refused call again and again prints it five times, then one line with a count, such as \"DENY x20\".",
+      "tests": [
+        "tests/test_job_simple.py::test_twenty_helpers_say_minted_once_and_one_helpers_repeated_refusal_is_counted",
+        "packages/sdk-ts/tests/job-simple.test.ts::twenty helpers say \"minted\" once, and one helper's repeated refusal is counted",
+        "go-sidecar/signer::TestJobCallsOneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows",
+        "sdks/dotnet/VouchCore.Tests/JobCallsTests.cs::OneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/JobCallsTest.java::oneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows",
+        "sdks/swift/Tests/VouchCoreTests/JobCallsTests.swift::testOneHelperRepeatingARefusalIsCountedAndEveryOtherHelperStillShows"
+      ],
+      "languages": [
+        "dotnet",
+        "go",
+        "jvm",
+        "python",
+        "swift",
+        "typescript"
+      ]
+    },
+    {
       "id": "cl-44-one-that-goes-on-after-it-is-refused-as",
       "source": "CHANGELOG.md",
       "text": "One that goes on after it is refused as `replica_chain_too_long`.",
@@ -5686,6 +6047,19 @@
       ]
     },
     {
+      "id": "cl-family-view-1",
+      "source": "CHANGELOG.md",
+      "text": "Only the card's owner can read it, and it only reads: it never allows or stops a call.",
+      "tests": [
+        "tests/swarm/test_family_view.py::test_only_the_owner_reads_and_each_read_works_once",
+        "tests/swarm/test_family_view.py::test_a_revoked_owner_reads_nothing",
+        "tests/swarm/test_family_view.py::test_growth_shows_as_information_and_blocks_nothing"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-only-then-do-they-verify-it-or-look-anything",
       "source": "CHANGELOG.md",
       "text": "Only then do they verify it or look anything up.",
@@ -5789,6 +6163,17 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-job-draft-private-never-free",
+      "source": "CHANGELOG.md",
+      "text": "Pay, health, personal and secret data is never free unless your rules say so, and tools such as `run_sql` or a shell always ask first.",
+      "tests": [
+        "core/vouch-core/src/job_suggest_tests.rs::private_and_secret_data_is_free_only_when_the_owner_says_so",
+        "core/vouch-core/src/job_suggest_tests.rs::a_broad_tool_asks_first_even_when_the_prompt_names_it",
+        "tests/test_job_card_narrow.py::test_hidden_words_in_a_tool_label_cannot_free_it",
+        "tests/test_job_card_narrow.py::test_a_description_marks_health_data"
       ]
     },
     {
@@ -6098,6 +6483,19 @@
       ]
     },
     {
+      "id": "cl-sidecar-signing-never-waits-for-a-heartbeat",
+      "source": "CHANGELOG.md",
+      "text": "Signing never waits for a heartbeat.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestSidecarKeepsSigningWhileVitalsIsDownAndBeatsAgainAfter",
+        "tests/test_sidecar_heartbeat.py::test_the_sidecar_signs_while_vitals_is_away_and_beats_once_it_is_back"
+      ],
+      "languages": [
+        "go",
+        "python"
+      ]
+    },
+    {
       "id": "cl-122-signing-refuses-a-lifetime-of-zero-or-less-or-on",
       "source": "CHANGELOG.md",
       "text": "Signing refuses a lifetime of zero or less, or one that is not a whole number of seconds, for every signed object in Python and TypeScript.",
@@ -6188,6 +6586,20 @@
         "go",
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-job-report-8",
+      "source": "CHANGELOG.md",
+      "text": "So a burst signed before the agent heard \"full\" is never a try, however slowly it lands, as long as its calls are still valid (an hour at most).",
+      "tests": [
+        "tests/test_job_pause.py::test_a_slow_burst_signed_before_the_agent_heard_is_never_tries_grace",
+        "tests/test_job_pause.py::test_calls_signed_before_full_that_land_70_seconds_late_pause_nobody_grace",
+        "tests/test_job_pause.py::test_calls_signed_after_the_agent_heard_are_tries_grace",
+        "tests/test_job_pause.py::test_a_signed_time_is_believed_only_so_far"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -6345,6 +6757,24 @@
       "languages": [
         "python",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-job-pass-2",
+      "source": "CHANGELOG.md",
+      "text": "Someone who copies the agent's key file has neither, so the guard refuses their calls.",
+      "tests": [
+        "core/vouch-core/src/job_pass_tests.rs::a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_call_with_no_job_pass_is_refused",
+        "tests/test_job_pass.py::test_the_guard_wants_the_job_pass_and_the_session_proof",
+        "packages/sdk-ts/tests/job-pass.test.ts::wants the job pass and the session proof",
+        "go-sidecar/signer::TestTheGoGuardWantsTheJobPassAndTheSessionProof"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
       ]
     },
     {
@@ -6946,6 +7376,32 @@
       ]
     },
     {
+      "id": "cl-l7b-heartbeat-answers-match-every-language",
+      "source": "CHANGELOG.md",
+      "text": "The answers and the refusal words are the same as in the other languages.",
+      "tests": [
+        "sdks/cpp/test/test_heartbeat.cpp::a replayed heartbeat is refused",
+        "sdks/cpp/test/test_heartbeat.cpp::a heartbeat to itself is refused",
+        "sdks/cpp/test/test_heartbeat.cpp::an ok answer with no live pass is not a pass",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::AHeartbeatToItselfIsRefused",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::ALapsedSessionIsRefused",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::TheSameHeartbeatTwiceIsRefused",
+        "sdks/dotnet/VouchCore.Tests/HeartbeatTests.cs::TheVitalsServiceAnswersAsTheReference",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HeartbeatTest.java::neverLetsAnAgentBeItsOwnVitalsService",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HeartbeatTest.java::lapsesASessionThatMissedTooManyHeartbeats",
+        "sdks/jvm/src/test/java/com/vouchprotocol/core/HeartbeatTest.java::refusesTheSameHeartbeatTwice",
+        "sdks/swift/Tests/VouchCoreTests/HeartbeatTests.swift::testAnAgentIsNeverItsOwnVitalsService",
+        "sdks/swift/Tests/VouchCoreTests/HeartbeatTests.swift::testLapsesASessionThatMissedTooManyHeartbeats",
+        "sdks/swift/Tests/VouchCoreTests/HeartbeatTests.swift::testRefusesAReplayedHeartbeat"
+      ],
+      "languages": [
+        "cpp",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "cl-32-the-authority-freshness-check-refuses-a-pol",
       "source": "CHANGELOG.md",
       "text": "The authority freshness check refuses a policy flag that is not true or false.",
@@ -7340,6 +7796,49 @@
       "languages": [
         "go",
         "python"
+      ]
+    },
+    {
+      "id": "cl-job-pause-2",
+      "source": "CHANGELOG.md",
+      "text": "The new refusal code is `job_paused`.",
+      "tests": [
+        "tests/test_refusal_codes.py::test_the_list_is_the_same_everywhere",
+        "tests/test_job_pause.py::test_a_paused_helper_and_its_helpers_are_refused_while_the_rest_work",
+        "packages/sdk-ts/tests/job-vitals.test.ts::refuses a paused agent at every guard, even after its count passed, until the owner lets it go on"
+      ],
+      "languages": [
+        "python",
+        "typescript"
+      ]
+    },
+    {
+      "id": "cl-job-pass-4",
+      "source": "CHANGELOG.md",
+      "text": "The new refusal codes are `job_pass_missing`, `job_pass_wrong_vitals`, `job_pass_stale`, `job_session_proof_missing` and `job_session_proof_invalid`.",
+      "tests": [
+        "packages/sdk-ts/tests/job-pass.test.ts::lists the new reasons",
+        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "changelog-requests-asks-first-wording",
+      "source": "CHANGELOG.md",
+      "text": "The owner's list of waiting requests says \"(asks first)\" where it said \"(waiting)\", and puts refused calls of one limit on one line.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::full_requests_are_one_entry_per_line_with_each_agent_and_asks_come_first",
+        "tests/test_job_simple.py::test_the_owner_sees_one_entry_per_full_limit_and_the_ask_first",
+        "tests/test_job_cli.py::test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -7764,6 +8263,20 @@
       ]
     },
     {
+      "id": "cl-sidecar-pins-the-vitals-identity",
+      "source": "CHANGELOG.md",
+      "text": "The vitals service's DID must be pinned in `heartbeat.vitals`, as its only entry, as in the example: the sidecar never asks the service who it is, and it does not start without it.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestTheVitalsIdentityMustBePinned",
+        "go-sidecar/cmd/vouch-sidecar::TestTheSidecarNeverAsksTheServiceWhoItIs",
+        "go-sidecar/cmd/vouch-sidecar::TestAServiceThatIsNotThePinnedOneGivesNoPass",
+        "go-sidecar/cmd/vouch-sidecar::TestALivePassThatDoesNotCheckOutIsNeitherKeptNorShown"
+      ],
+      "languages": [
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-they-never-follow-a-download-from-https-to-plain",
       "source": "CHANGELOG.md",
       "text": "They never follow a download from https to plain http, not even to this machine.",
@@ -8102,6 +8615,18 @@
       ]
     },
     {
+      "id": "cl-job-report-7",
+      "source": "CHANGELOG.md",
+      "text": "Tries an agent reports about itself never pause the rest of the job.",
+      "tests": [
+        "tests/test_job_pause_reach.py::test_an_agent_and_its_own_helper_cannot_pause_the_whole_job",
+        "tests/test_job_pause_reach.py::test_two_agents_in_different_branches_reporting_themselves_do_not_pause_the_job"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-35-typescript-and-go-the-composite-post-quantum-pro",
       "source": "CHANGELOG.md",
       "text": "TypeScript and Go: the composite post-quantum proof is refused everywhere, matching the 4.0 rule.",
@@ -8280,6 +8805,19 @@
       ]
     },
     {
+      "id": "cl-sidecar-pass-ends-guards-refuse",
+      "source": "CHANGELOG.md",
+      "text": "When its last pass ends, guards that ask for one refuse its calls until a heartbeat gets through.",
+      "tests": [
+        "go-sidecar/cmd/vouch-sidecar::TestASidecarThatStopsSendingLosesItsLivePass",
+        "tests/test_sidecar_heartbeat.py::test_a_sidecar_that_stops_loses_its_live_pass_within_the_window"
+      ],
+      "languages": [
+        "go",
+        "python"
+      ]
+    },
+    {
       "id": "cl-119-when-the-agent-ends-vouch-run-says-if-it",
       "source": "CHANGELOG.md",
       "text": "When the agent ends, `vouch run` says if it changed the workspace's `.git/config`, `.git/hooks` or `.gitmodules`, and records them as `gitChanged`.",
@@ -8375,6 +8913,18 @@
       "tests": [
         "tests/test_fence.py::test_the_agent_runs_in_a_pid_namespace_of_its_own",
         "tests/test_fence.py::test_everyday_tools_work_in_the_pid_namespace"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-job-report-5",
+      "source": "CHANGELOG.md",
+      "text": "While cut off, it refuses every call under the card.",
+      "tests": [
+        "tests/test_job_cut_off.py::test_cut_off_a_device_refuses_every_job_call_even_lines_allowed_offline",
+        "tests/test_job_cut_off.py::test_tries_a_cut_off_guard_saw_are_sent_with_the_next_try_and_count"
       ],
       "languages": [
         "python"
@@ -9064,6 +9614,14 @@
       ]
     },
     {
+      "id": "cl-verify-refuses-session-tiers",
+      "source": "CHANGELOG.md",
+      "text": "`vouch verify --policy` cannot check a live pass, so it now refuses calls in the tiers that ask for one.",
+      "tests": [
+        "tests/test_verify_applies_rules.py::test_a_vitals_service_makes_an_unwritten_tier_one_only_a_guard_can_check"
+      ]
+    },
+    {
       "id": "cl-4.4-verify-applies-revoked-list",
       "source": "CHANGELOG.md",
       "text": "`vouch verify` and `vouch agent verify` refuse what the list names too.",
@@ -9323,9 +9881,23 @@
       ]
     },
     {
+      "id": "spec-job-pass-5",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A card counted at a store MUST NOT carry `watchedBy` or `offline`.",
+      "tests": [
+        "core/vouch-core/src/job_pass_tests.rs::the_cards_stage2_members_are_read_strictly"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "spec-job-793-1",
       "source": "docs/specs/w3c-cg-report.md",
-      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash or control character anywhere, is refused.",
+      "text": "A card is read strictly: an unknown member, a line in two groups, a count of calls or values past 100,000, a total past 2^53 - 1, or a `within` path with a `.` or `..` segment, or a `?`, `#`, `%`, backslash, control character or non-ASCII sign anywhere (a two-dot leader or a fullwidth full stop, say: only letters, digits and accents may be non-ASCII), is refused.",
       "tests": [
         "core/vouch-core/src/job_tests.rs::a_card_that_is_not_well_formed_is_refused",
         "core/vouch-core/src/job_tests.rs::total_lines_add_up_exactly"
@@ -9385,6 +9957,20 @@
       ]
     },
     {
+      "id": "spec-778-second-replica-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A chain that holds a second replica grant after the first is refused in both cases, so a copy never makes another copy, and a copy never hands on the right to make copies.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::the_replica_rule_under_a_card_and_without_one",
+        "core/vouch-core/src/job_calls_tests.rs::a_replica_signs_a_helper_under_a_card_but_never_another_replica",
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-719-a-child-resource-containing-a-or-path-segment-ra",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A child resource containing a `.` or `..` path segment (raw or percent-encoded as `%2e`), a backslash, `%2F` or `%5C` in any case, or an ASCII control character is refused, because a server that normalizes the URL could land outside the parent's resource.",
@@ -9420,6 +10006,17 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-job-pass-9",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A counted slot can go to a call that never runs: a call counts once the counter says so, and a guard that then fails its last look refuses it, so counted calls are the calls that ran plus those refused after asking.",
+      "tests": [
+        "tests/swarm/test_minute25.py::test_the_swarm_keeps_every_limit_and_every_refusal"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -9562,6 +10159,26 @@
       ]
     },
     {
+      "id": "spec-1235-a-digest-with-any-other-member-is-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A digest with any other member is refused (`behavioral_digest_invalid`).",
+      "tests": [
+        "tests/test_behavioral_attestation.py::TestValidation::test_validate_refuses_the_old_drift_score",
+        "tests/test_behavioral_attestation.py::TestValidation::test_validate_refuses_any_unknown_member",
+        "core/vouch-core/tests/interop_heartbeat_basics.rs::a_received_digest_is_checked_in_the_reference_words"
+      ],
+      "languages": [
+        "python",
+        "rust",
+        "typescript",
+        "go",
+        "cpp",
+        "dotnet",
+        "java",
+        "swift"
+      ]
+    },
+    {
       "id": "spec-661-a-dimension-a-non-root-link-writes-as-null-or-wi",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A dimension a non-root link writes as `null`, or with the wrong type, refuses the step, so a bound cannot be erased; a malformed parent bound refuses the step too.",
@@ -9682,6 +10299,42 @@
       ]
     },
     {
+      "id": "spec-job-pass-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard MUST refuse the call when the pass is missing or names another card or no session key (`job_pass_missing`), is not signed by the card's vitals service alone (`job_pass_wrong_vitals`), lasts more than 30 seconds, ends after the card, starts more than 5 seconds after the guard's clock or more than 30 seconds before it (`job_pass_stale`), when the session proof is missing (`job_session_proof_missing`), or when it does not verify under the pass's `sessionKey` over this call, or was made more than 35 seconds before or 5 seconds after the guard's clock, or its `created` falls outside the job pass's `validFrom` minus 5 seconds to `validUntil` plus 5 seconds (`job_session_proof_invalid`).",
+      "tests": [
+        "core/vouch-core/src/job_pass_tests.rs::an_old_or_early_pass_is_refused_whatever_the_guards_clock_skew",
+        "core/vouch-core/src/job_pass_tests.rs::a_pass_that_widens_its_card_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_pass_from_a_second_trusted_vitals_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_pass_for_another_card_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_copied_did_key_with_the_agents_pass_but_no_session_key_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::a_session_proof_replayed_on_another_call_is_refused",
+        "core/vouch-core/src/job_pass_tests.rs::the_job_pass_vectors_give_the_same_answers",
+        "tests/test_job_pause_reach.py::test_a_session_proof_dated_before_its_job_pass_is_refused"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
+      "id": "spec-797-signed-call-read",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard reads that request, works the resource out again from `action` and `arguments`, and refuses a request with any other member, with a credential that is not an object, or whose credential's resource is not the one the arguments give (`credential does not match request`).",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::a_signed_call_that_cannot_be_read_is_refused_in_fixed_words",
+        "core/vouch-core/src/job_calls_tests.rs::changed_arguments_give_a_resource_the_credential_does_not_name",
+        "tests/test_job_simple.py::test_a_forged_or_odd_request_is_refused_and_never_raises",
+        "tests/test_job_simple.py::test_changed_arguments_are_refused_and_take_no_slot"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-a-default-the-guard-sees-counts-and-others-are-refused",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A guard that can see the handler's own default, and that nothing else on the route can read the amount with another, counts that default for a request that leaves the amount out, and any other guard refuses such a request.",
@@ -9706,6 +10359,19 @@
       "languages": [
         "python",
         "rust"
+      ]
+    },
+    {
+      "id": "cl-job-pass-10",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that counts at that vitals service then asks it for its signed look at the card, and when the card is stopped the guard MUST refuse with `job_stopped` and the same reason it gives a call the counter refused as stopped.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_after_a_stop_every_refusal_says_the_job_was_stopped",
+        "packages/sdk-ts/tests/job-pass-agent.test.ts::gets job passes, and the counter takes 20 of 100 lookups, 1 of 20 emails, then one stop"
+      ],
+      "languages": [
+        "python",
+        "typescript"
       ]
     },
     {
@@ -9782,6 +10448,19 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-778-replica-refusal-detail",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A guard that refuses a chain for this rule gives the detail \"a copy of an agent cannot hand this on: ask the agent it was copied from\", because the rule is about the chain's shape and leaks no key or signature.",
+      "tests": [
+        "tests/test_job_simple.py::test_a_copy_that_makes_a_copy_is_refused_with_its_reason",
+        "tests/test_guard_decision_vector.py::test_the_guard_decides_as_the_vector_says"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -10275,6 +10954,19 @@
       ]
     },
     {
+      "id": "spec-797-tool-runs-with-request-arguments",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "A tool MUST run with exactly the request's `arguments`.",
+      "tests": [
+        "core/vouch-core/src/job_calls_tests.rs::a_signed_call_reads_back_as_the_call_it_signed",
+        "tests/test_job_simple.py::test_check_call_takes_what_came_with_the_call"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-1326-a-trust-layer-credential-must-carry-exactly-one",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "A trust-layer credential MUST carry exactly one of the three type values defined below in addition to `VerifiableCredential`.",
@@ -10539,18 +11231,6 @@
       "languages": [
         "rust",
         "go"
-      ]
-    },
-    {
-      "id": "spec-705-a-verifier-refuses-a-chain-that-goes-on-past-a-r",
-      "source": "docs/specs/w3c-cg-report.md",
-      "text": "A verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on.",
-      "tests": [
-        "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
-        "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on"
-      ],
-      "languages": [
-        "python"
       ]
     },
     {
@@ -11569,6 +12249,20 @@
       ]
     },
     {
+      "id": "cl-job-pass-7",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It MUST NOT give a pass to a session whose first heartbeat had a lineage warning (unless the agent's sessions before it are all gone), named a predecessor and showed a wrong restart secret, or named a predecessor that went on beating afterwards.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_copy_that_opens_a_session_of_its_own_freezes_job_passes",
+        "tests/test_job_pass_vitals.py::test_a_secret_seen_on_the_path_does_not_hand_a_session_over",
+        "tests/test_job_pass_vitals.py::test_a_copy_that_follows_the_live_session_gets_no_job_pass",
+        "tests/test_job_pass_vitals.py::test_a_new_process_after_a_clean_stop_gets_job_passes"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "spec-653-it-must-not-repeat-what-the-caller-sent",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "It MUST NOT repeat what the caller sent.",
@@ -11593,6 +12287,18 @@
         "python",
         "rust",
         "typescript"
+      ]
+    },
+    {
+      "id": "cl-job-pass-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "It MUST refuse it when `sessionKey` is not the key the session's first heartbeat named, when the session has no live pass from this vitals service, is latched, or belongs to a revoked agent or authority, and when the card is stopped.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_session_key_other_than_the_one_the_session_opened_with_gets_no_pass",
+        "tests/test_vitals_stop_passes.py::test_a_job_pass_for_a_stopped_card_is_refused_whoever_holds_it"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -11930,6 +12636,20 @@
       ]
     },
     {
+      "id": "spec-778-outside-a-card-replica-chain-refused",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "Outside a job card, a verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`, code `malformed_delegation`), and a signer refuses to sign a grant under one, so a replica cannot hand its authority on.",
+      "tests": [
+        "tests/test_wave2_r6_lineage_fixes.py::test_a_chain_past_a_replica_grant_fails_plain_verification",
+        "tests/test_wave2_h1m1.py::test_replicas_act_under_one_grant_and_cannot_hand_it_on",
+        "core/vouch-core/src/job_calls_tests.rs::without_a_card_a_replica_still_hands_nothing_on"
+      ],
+      "languages": [
+        "python",
+        "rust"
+      ]
+    },
+    {
       "id": "spec-546-private-keys-must-not-be-transmitted-logged-or-e",
       "source": "docs/specs/w3c-cg-report.md",
       "text": "Private keys MUST NOT be transmitted, logged, or exposed to the LLM context window.",
@@ -12087,6 +12807,17 @@
         "tests/test_policy_rules.py::test_empty_rules_deny_everything",
         "tests/test_policy_rules.py::test_denies_on_resource_mismatch_with_a_distinct_reason",
         "tests/test_policy_except.py::test_the_roots_fence_holds_for_a_helper_whose_own_rules_are_broader"
+      ]
+    },
+    {
+      "id": "cl-job-report-6",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The arguments go only to the owner's vitals service, are used in memory for that check, and MUST NOT be stored or logged there.",
+      "tests": [
+        "tests/test_job_reports.py::test_no_part_of_a_secret_argument_is_kept_or_said"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -12257,6 +12988,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "spec-job-pass-7",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The pass's subject MUST be the caller and its trust MUST reach the tier's threshold, as for any live pass.",
+      "tests": [
+        "core/vouch-core/src/job_pass_tests.rs::a_call_with_its_job_pass_and_session_proof_goes_on",
+        "tests/test_job_pass.py::test_the_core_gives_each_vector_its_code"
+      ],
+      "languages": [
+        "rust",
+        "python",
+        "typescript",
+        "go"
       ]
     },
     {
@@ -12527,6 +13273,31 @@
       "tests": [
         "tests/test_report_codes_and_action_tree.py::test_a_grant_to_its_own_issuer_is_a_cycle_when_it_is_not_embedded",
         "tests/test_report_codes_and_action_tree.py::test_the_code_of_a_malformed_grant_is_the_one_the_report_names"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-job-pass-5",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The vitals service MUST refuse a request with any other member, one made more than 30 seconds before its clock or more than 5 seconds after it, or one whose proof does not verify under the agent's key.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_a_job_pass_request_is_the_agents_own"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-job-pass-8",
+      "source": "docs/specs/w3c-cg-report.md",
+      "text": "The vitals service stops giving job passes to an agent, and the counter refuses every job pass that agent holds, when it sees two holders of the agent's key.",
+      "tests": [
+        "tests/test_job_pass_vitals.py::test_two_sessions_that_follow_one_session_freeze_job_passes",
+        "tests/test_job_pass_vitals.py::test_a_copy_that_opens_before_the_agent_is_frozen_once_the_agent_opens",
+        "tests/test_job_pass_vitals.py::test_a_stopped_session_ends_with_a_signed_last_heartbeat",
+        "tests/test_job_pass_vitals.py::test_a_freeze_outlives_a_restart_and_only_the_owners_word_lifts_it"
       ],
       "languages": [
         "python"

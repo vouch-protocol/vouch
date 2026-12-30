@@ -370,3 +370,74 @@ fn what_a_service_says_is_cut_and_escaped() {
         "{out}"
     );
 }
+
+/// A session key for tests: the Ed25519 public key of seed `n`, as a Multikey.
+fn session_key(n: u8) -> String {
+    let pair = Ed25519KeyPair::from_seed_slice(&[n; 32]).unwrap();
+    vouch_core::multikey::encode_ed25519_public(&pair.public_key()).unwrap()
+}
+
+fn commitment_of(secret: &str) -> String {
+    vouch_core::canary::commitment(secret).unwrap()
+}
+
+fn new_secret() -> String {
+    vouch_core::canary::new_secret().unwrap().to_string()
+}
+
+/// `beat`, revealing `reveal` (the secret the last heartbeat committed to);
+/// also gives the secret this one commits to.
+fn beat_on(agent: &Value, reveal: Option<&str>) -> (Value, Value, String) {
+    let secret = new_secret();
+    let mut event = json!({"type": "build", "now": "2026-03-01T12:00:00Z",
+        "commitment": commitment_of(&secret)});
+    if let Some(r) = reveal {
+        event["reveal"] = json!(r);
+    }
+    let out = step(agent, event);
+    let input = STANDARD
+        .decode(out["sign"]["signingInput"].as_str().unwrap())
+        .unwrap();
+    let signature = STANDARD.encode(key().sign(&input));
+    let done = step(&out["agent"], json!({"type": "signed", "signature": signature}));
+    (done["agent"].clone(), done["request"].clone(), secret)
+}
+
+#[test]
+fn only_the_opening_names_the_session_key_and_a_new_session_drops_it() {
+    let mut request = json!({
+        "fn": "agentStart", "did": did(), "publicKey": multikey(),
+        "sessionId": sid(1), "audience": VITALS,
+        "sessionKey": session_key(1), "restartCommitment": commitment_of(&new_secret()),
+    });
+    let agent = rules_json(&request).unwrap()["agent"].clone();
+    let (agent, opening, secret) = beat_on(&agent, None);
+    assert_eq!(opening["sessionKey"], session_key(1));
+    assert!(opening["restartCommitment"].is_string());
+    // A session that follows none shows no secret.
+    assert!(opening.get("predecessorReveal").is_none());
+    let (agent, second, _) = beat_on(&agent, Some(&secret));
+    assert!(second.get("sessionKey").is_none() && second.get("restartCommitment").is_none());
+    // Too late for a key now.
+    let late = rules_json(&json!({"fn": "agentStep", "agent": agent, "event": {
+        "type": "jobKey", "sessionKey": session_key(2),
+        "restartCommitment": commitment_of(&new_secret())}}));
+    assert!(late.is_err());
+    // A new session has no key until the host gives it one, then shows the
+    // restart secret of the session it follows.
+    let fresh = step(&agent, json!({"type": "newSession", "sessionId": sid(2)}));
+    let (_, bare, _) = beat_on(&fresh["agent"], None);
+    assert!(bare.get("sessionKey").is_none());
+    let reveal = new_secret();
+    let keyed = step(&fresh["agent"], json!({"type": "jobKey", "sessionKey": session_key(2),
+        "restartCommitment": commitment_of(&new_secret()), "predecessorReveal": reveal}));
+    let (_, opening, _) = beat_on(&keyed["agent"], None);
+    assert_eq!(opening["sessionKey"], session_key(2));
+    assert_eq!(opening["predecessorReveal"], json!(reveal));
+    assert_eq!(opening["predecessor"], json!({"session": sid(1)}));
+    // A key that is not an Ed25519 Multikey, or a commitment with no key, is refused.
+    request["sessionKey"] = json!("z6Mk-not-a-key");
+    assert!(rules_json(&request).is_err());
+    request.as_object_mut().unwrap().remove("sessionKey");
+    assert!(rules_json(&request).is_err());
+}

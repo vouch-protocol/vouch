@@ -94,7 +94,12 @@ func (g *Guard) jobStep(text []byte, call GuardCall, target string, spend bool, 
 // its own the guard counts in the folder store the card names, under
 // JobsFolder(), as every SDK's guard does; a folder that is not there refuses
 // the call with nothing counted.
-func (g *Guard) jobTake(step map[string]any, call GuardCall) map[string]any {
+func (g *Guard) jobTake(step map[string]any, call GuardCall, text []byte) map[string]any {
+	if counter, ok := g.jobs.(signedCallCounter); ok {
+		// A store on another server (a vitals counter) is handed the signed
+		// call, which it checks again before it counts.
+		return counter.count(json.RawMessage(text), call.Arguments, call.LivePass, call.SessionProof, jobTime(g.now()))
+	}
 	jobs := g.jobs
 	if jobs == nil {
 		storeID, _ := step["storeId"].(string)
@@ -151,4 +156,34 @@ func jobReason(code string) string {
 		}
 	}
 	return "outside the job card"
+}
+
+// jobLastLook asks a vitals counter, right before the guard allows a call it
+// counted there, whether the job was stopped, or the caller paused, after
+// the count. A stop, a pause, or a counter that cannot answer at this moment,
+// refuses the call; the slot or
+// the yes the count took stays used, so a stopped job runs nothing more and
+// a limit is never passed. Nil when the call may run.
+func (g *Guard) jobLastLook(text []byte, checked map[string]any) *GuardDecision {
+	counter, ok := g.jobs.(signedCallCounter)
+	if !ok {
+		return nil
+	}
+	said := counter.lastLook(json.RawMessage(text), jobTime(g.now()))
+	switch said {
+	case "allowed":
+		return nil
+	case "stopped", "paused":
+		answer, err := jobRule("job.answer", map[string]any{"check": checked, "taken": map[string]any{"answer": said}})
+		if err == nil {
+			d := jobRefusal(map[string]any{"decision": answer})
+			return &d
+		}
+	}
+	return &GuardDecision{
+		Reason: jobReason("job_store_unavailable"),
+		Code:   "job_store_unavailable",
+		Detail: "The job counter could not be reached right before the tool was to run, so the call was refused. " +
+			"It was counted already.",
+	}
 }

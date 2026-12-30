@@ -1350,6 +1350,7 @@ impl VitalsService {
             live_pass_id: id.as_deref(),
             authority: pass_authority.as_ref(),
             session_id: Some(&session_id),
+            job: None,
         };
         match build_live_pass(&parts) {
             Ok(pass) => Ok(Verdict {

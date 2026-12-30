@@ -330,11 +330,28 @@ function countingStore(check: JobCheck): unknown {
   return check.countStore ?? check.cardStore;
 }
 
-/** Hold one line's lock file until the returned function lets it go. */
-function lockLine(fs: Fs, folder: string, until: number): () => void {
+/** Which holder has the lock file now (its inode and when it was made), or '' when there is none. */
+function holderOf(fs: Fs, lock: string): string {
+  try {
+    const info = fs.lstatSync(lock);
+    return `${info.ino}:${info.mtimeMs}`;
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Hold one line's lock file until the returned function lets it go. It waits
+ * while the lock changes hands, and gives up only when one holder has kept it
+ * for `waitMs`, as the core does: a queue that moves, however long, is
+ * waited out.
+ */
+function lockLine(fs: Fs, folder: string, waitMs: number): () => void {
   const lock = pathOf().join(folder, LOCK_NAME);
   const ours = lockText(fs);
   let pause = 1;
+  let seen = holderOf(fs, lock);
+  let until = Date.now() + waitMs;
   for (;;) {
     if (makeNew(fs, lock, ours)) {
       return () => {
@@ -347,7 +364,14 @@ function lockLine(fs: Fs, folder: string, until: number): () => void {
       };
     }
     if (clearIfLeftBehind(fs, lock)) continue;
-    if (Date.now() >= until) throw new Error(`the job counter at ${folder} stayed locked`);
+    const now = holderOf(fs, lock);
+    if (now !== seen) {
+      seen = now;
+      until = Date.now() + waitMs;
+    }
+    if (Date.now() >= until) {
+      throw new Error(`the job counter at ${folder} stayed locked by one holder for ${Math.round(waitMs / 1000)} s`);
+    }
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, pause);
     pause = Math.min(pause * 2, 8);
   }
@@ -505,14 +529,13 @@ export class FileJobStore implements JobStore {
     if (!Array.isArray(takes) || takes.length === 0) throw new Error('the check has nothing for the counter to take');
     const keys = takes.map((t) => (typeof t.keyHex === 'string' ? t.keyHex : ''));
     if (keys.some((k) => !HEX64.test(k))) throw new Error("a take's key is not 64 hex digits");
-    const until = Date.now() + LOCK_WAIT_MS;
     const held: Array<() => void> = [];
     let out: JobTaken;
     try {
       for (const key of [...new Set(keys)].sort()) {
         const folder = this.at('lines', key);
         makeFolder(fs, pathOf().join(folder, 'v'));
-        held.push(lockLine(fs, folder, until));
+        held.push(lockLine(fs, folder, LOCK_WAIT_MS));
       }
       // Everything below is decided on what the store holds now.
       const stored: Record<string, Obj> = {};

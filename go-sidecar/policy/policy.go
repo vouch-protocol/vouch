@@ -99,7 +99,10 @@ type PinnedKey struct {
 
 // Tier is one freshness tier.
 type Tier struct {
-	RequireSession bool
+	// RequireSession is the tier's requireSession, or nil when it is not
+	// written: the guard then asks for a live pass whenever the policy names
+	// a vitals service, even one added in code after the file was read.
+	RequireSession *bool
 	TrustThreshold float64
 	// StatusMaxAge is in seconds: the written value, else the tier's
 	// default. "0s" is exactly zero.
@@ -192,6 +195,11 @@ type Policy struct {
 	// TrustedVitals and Quorum are the heartbeat section.
 	TrustedVitals []string
 	Quorum        int64
+	// ClientVitals and ClientInterval are heartbeat.client: the vitals
+	// service (its http:// or https:// address) this sidecar sends its own
+	// heartbeats to, and how often, in seconds. Empty: it sends none.
+	ClientVitals   string
+	ClientInterval int64
 }
 
 // DelegatesAccepted reports whether an issuer that is not listed is
@@ -1093,8 +1101,13 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 			sealAge = &age
 		}
 		maxAge := r.seconds(tv, "statusMaxAge", tp, defaults.statusMaxAge, "statusMaxAge")
+		var requireSession *bool
+		if _, has := tv["requireSession"]; has {
+			said := r.boolean(tv, "requireSession", tp, true)
+			requireSession = &said
+		}
 		p.Tiers[name] = Tier{
-			RequireSession:   r.boolean(tv, "requireSession", tp, false),
+			RequireSession:   requireSession,
 			TrustThreshold:   threshold,
 			StatusMaxAge:     maxAge,
 			IntentSealMaxAge: sealAge,
@@ -1135,8 +1148,10 @@ func (r *reader) policy(doc interface{}, getenv func(string) string) (*Policy, e
 	cl := r.obj(h["client"], "/heartbeat/client", "vitals", "interval")
 	if url, has := r.str(cl, "vitals", "/heartbeat/client", 2048); has && !urlRE.MatchString(url) {
 		r.err("/heartbeat/client/vitals", "must be an http:// or https:// URL")
+	} else if has {
+		p.ClientVitals = url
 	}
-	r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
+	p.ClientInterval = r.seconds(cl, "interval", "/heartbeat/client", 60, "clientInterval")
 	vitalsServices := r.dids(h, "vitals", "/heartbeat", false, 16)
 	quorum := r.integer(h, "quorum", "/heartbeat", 1, 1, 16)
 	p.TrustedVitals, p.Quorum = vitalsServices, quorum

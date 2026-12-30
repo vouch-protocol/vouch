@@ -64,6 +64,33 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 
+## Heartbeats and live passes (new in 4.5.0)
+
+An agent can show every minute that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent sends with its calls.
+
+```csharp
+using System;
+using System.Text.Json.Nodes;
+using VouchProtocol.Core;
+
+var me = AgentIdentity.Create();
+var service = new Vitals(AgentIdentity.Create());
+
+JsonObject pass = service.Check(me.Heartbeat(service.Did));   // one heartbeat, one live pass
+
+me.StopHeartbeats();
+me.StartHeartbeats(service, every: 60, onProblem: Console.WriteLine);
+Console.WriteLine(me.LivePass?["validUntil"]);                // send me.LivePass with each call
+me.StopHeartbeats();
+```
+
+- `Check` gives the signed live pass, or throws `HeartbeatRefused`. Its message says why in plain words, and `Reasons` holds the codes.
+- For a vitals service on another server, call `StartHeartbeats(did, send)`. `send` delivers the heartbeat and gives back the service's answer.
+- `me.Heartbeat(did)` makes one heartbeat for you to send yourself. `me.Heartbeat(did, retry: true)` makes the last one again after a lost answer.
+- An agent cannot be its own vitals service.
+- `HeartbeatSession` and `CanaryChain` are there when you want to drive the steps yourself.
+
+
 ## Stop an agent from code (new in 4.5.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.

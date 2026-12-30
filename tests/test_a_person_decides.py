@@ -591,6 +591,36 @@ def test_ctrl_c_at_the_question_stops_the_program(agent, admin):
     assert not (vouch_dir / "keys").exists() or not list((vouch_dir / "keys").glob("*.json"))
 
 
+@pytest.mark.skipif(not hasattr(__import__("signal"), "pthread_kill"), reason="needs pthread_kill")
+def test_ctrl_c_handed_to_another_thread_still_stops_the_question_at_once():
+    """The system may hand a terminal's Ctrl-C to any thread of the program.
+    Python acts on it only on the main thread, once its wait ends, so the
+    question must not wait in one long step: it would hold the program until
+    the answer's deadline (a minute) instead of stopping it."""
+    import signal
+    import threading
+
+    read, write = os.pipe()
+    waiting = threading.Event()
+    other = threading.Thread(target=waiting.wait, args=(30,), daemon=True)
+    other.start()
+
+    def ctrl_c() -> None:
+        time.sleep(0.2)
+        signal.pthread_kill(other.ident, signal.SIGINT)
+
+    threading.Thread(target=ctrl_c, daemon=True).start()
+    started = time.monotonic()
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            _person.read_line(read, time.monotonic() + 30)
+        assert time.monotonic() - started < 5
+    finally:
+        waiting.set()
+        os.close(read)
+        os.close(write)
+
+
 @_TERMINAL
 def test_no_runs_the_call_unsigned_when_the_admin_let_such_calls_run(agent):
     """The admin account let such calls run unsigned: on no, the call runs

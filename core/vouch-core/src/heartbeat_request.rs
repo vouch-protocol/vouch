@@ -84,7 +84,13 @@ impl ShapeProblem {
 }
 
 /// The members that carry canary values.
-const CANARY_MEMBERS: [&str; 3] = ["canaryCommitment", "canaryReveal", "canaryEarlierReveals"];
+const CANARY_MEMBERS: [&str; 5] = [
+    "canaryCommitment",
+    "canaryReveal",
+    "canaryEarlierReveals",
+    "restartCommitment",
+    "predecessorReveal",
+];
 
 /// A heartbeat as received: at most [`MAX_HEARTBEAT_BYTES`], JSON, and an
 /// object. NaN and Infinity are not JSON. A name given twice in one object
@@ -179,8 +185,8 @@ fn for_each_count(d: &mut Map<String, Value>, mut f: impl FnMut(&mut Value)) {
 /// must be a whole number put as `false`, so the rules refuse it at that
 /// member's place in their order: the reference reads `-0.0` as a float,
 /// which is no count. ([`read_request`] has already put back each `-0` it
-/// can tell apart.) A negative zero in a member that may be any number, such
-/// as `intentDriftScore`, is a number like any other.
+/// can tell apart.) A negative zero in a member that may be any number is a
+/// number like any other.
 fn counts_as_read(d: &Map<String, Value>) -> Map<String, Value> {
     let mut body = strip_sidecars(d);
     for_each_count(&mut body, |v| {
@@ -310,8 +316,18 @@ pub fn first_heartbeat_problem(d: &Map<String, Value>) -> Option<&'static str> {
         if d.contains_key("canaryReveal") || d.contains_key("canaryEarlierReveals") {
             return Some("a session's first heartbeat has no canary reveal");
         }
+        if d.contains_key("sessionEnd") {
+            return Some("a session's first heartbeat cannot be its last");
+        }
     } else if d.contains_key("predecessor") {
         return Some("only a session's first heartbeat names a predecessor");
+    } else if d.contains_key("sessionKey") || d.contains_key("restartCommitment") {
+        return Some("only a session's first heartbeat names its session key");
+    }
+    let follows = d.get("predecessor").is_some_and(Value::is_object);
+    let first = d.get("interval_index").and_then(Value::as_u64) == Some(0);
+    if d.contains_key("predecessorReveal") && !(follows && first) {
+        return Some("only a first heartbeat that follows a session shows that session's secret");
     }
     None
 }
@@ -393,6 +409,10 @@ fn content_members(d: &Map<String, Value>, include_audience: bool) -> Map<String
         "audience",
         "authorityStateDigest",
         "predecessor",
+        "sessionKey",
+        "restartCommitment",
+        "predecessorReveal",
+        "sessionEnd",
     ] {
         if name == "audience" && !include_audience {
             continue;
@@ -682,7 +702,7 @@ mod tests {
             "actionMerkleRoot": "ubjQLnP-zepicpUTmu3gKLHiQHT-zNzh2hRGjBhevoB0",
             "canaryCommitment": "uUv5glHQ7_U-b5DIdmK3H4jwatiKwuoMOJx0e4cv9eFA",
             "behavioralDigest": {"apiCalls": 0, "tokensConsumed": 0,
-                "resourcesAccessed": [], "intentDriftScore": 0.0},
+                "resourcesAccessed": []},
             "actionLeafHashes": [],
             "audience": "did:web:vitals.example.com",
             "predecessor": "genesis"
@@ -1075,7 +1095,6 @@ mod tests {
                 "\"interval_index\":0",
                 "\"interval_index\":0,\"authorityEpoch\":-0",
             ),
-            ("\"intentDriftScore\":0.0", "\"intentDriftScore\":-0.0"),
             ("\"interval_index\":0", "\"interval_index\":0,\"x\":-0.0"),
             (
                 "\"interval_index\":0",

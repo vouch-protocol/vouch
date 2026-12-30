@@ -104,6 +104,11 @@ public class ReplicaCosignWebvhTests
         verifier.Trust(parent.Did, parent.PublicKeyB64);
         verifier.Trust(copy.Did, copy.PublicKeyB64);
         Assert.True(verifier.Verify(action));
+        // The replica is an AgentIdentity that remembers its grant: no parent credential needed.
+        Assert.IsType<AgentIdentity>(copy);
+        Assert.True(verifier.Verify(copy.Sign("read", "crm", "customers/8", new SignOptions())));
+        Assert.True(verifier.Verify(copy.Sign("read", "crm", "customers/9")));
+        Assert.Throws<VouchException>(() => copy.Sign("read", "crm", "salaries/7", new SignOptions()));
 
         // Wider than the grant.
         Assert.Throws<VouchException>(() => copy.Sign("read", "crm", "salaries/7", under));

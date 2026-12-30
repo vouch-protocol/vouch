@@ -83,7 +83,7 @@ Vouch Protocol turns each action into a signed record that answers those questio
 
 Python, TypeScript and Go all run on the same Rust core. Published test vectors keep every language giving the same answers.
 
-Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go and Rust. Python, TypeScript, Go and Rust can all check the live passes and authority state they produce.`,
+Live trust ships too. Agents send heartbeats, and a vitals service checks them, in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python).`,
       },
       {
         q: 'Is it free? What is the license?',
@@ -214,7 +214,7 @@ Each identity can hold only one live heartbeat session. Two copies on one DID lo
 
 So your agent signs each copy a replica grant. The copy gets its own DID and may do only what the grant says. If one copy misbehaves, revoke that copy alone, and the other nine keep working.
 
-The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScript), \`IssueReplica\` (Go, .NET), \`issue_replica\` (Rust, C++), \`issueReplica\` (Java, Swift).`,
+The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScript), \`IssueReplica\` (Go, .NET), \`issue_replica\` (Rust, C++), \`issueReplica\` (Java, Swift). Each gives back the copy as an identity of its own, which remembers its grant.`,
         helpLinks: [
           { label: 'Copies of an agent', href: '/help/#replica-identities' },
           { label: 'See it: one agent, many copies', href: '/demos/replicas/' },
@@ -222,14 +222,77 @@ The call: \`issue_replica_identity\` (Python), \`issueReplicaIdentity\` (TypeScr
       },
       {
         q: 'Can a copy of my agent hand its permission on?',
-        a: `No. A copy may act, and that's all.
+        a: `Not on its own. Outside a job card, a copy may act, and that's all.
 
 A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`.
 
-To give permission to another agent, issue the grant from your original agent.`,
+Under a job card, a copy may make helpers, as the lead does: \`copy.helper(actions=[...])\`. Each helper gets no more than the copy holds, counts against the same card, and stops with the same stop. A copy can never make another copy.
+
+To give permission to another agent outside a job, issue the grant from your original agent.`,
         helpLinks: [
           { label: 'Copies of an agent', href: '/help/#replica-identities' },
         ],
+      },
+      {
+        q: 'Can I watch my agent\'s helpers live?',
+        a: `Yes. If your job's calls are counted at your vitals service (\`vouch vitals --counter\`), run this:
+
+\`vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID\`
+
+Put the did:key the vitals service prints when it starts in place of \`VITALS_DID\`. The command draws the family as a tree in your terminal: who made whom, what each one has used, and who is quiet, paused or stopped. It also prints a link to a live page on the same computer. Only you, the owner of the job card, can read it.`,
+        helpLinks: [{ label: 'Watch a swarm grow', href: '/help/#watch-a-swarm' }],
+      },
+      {
+        q: 'How do I make a helper and sign a call under a job card?',
+        a: `One line each.
+
+\`\`\`python
+helper = lead.helper(actions=["look_up_customer"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)
+\`\`\`
+
+\`helper\` makes a new identity with a grant for those actions under the card. Its calls count against the card's limits with the whole family's. \`sign_call\` finds the card and signs the call for exactly these arguments. On the tool's server, \`check_call\` gives the same answer as \`check\`, and a changed argument is refused.
+
+The names are the same in every language, in its own style: \`helper\`, \`signCall\` and \`checkCall\` in TypeScript, Java and Swift, \`Helper\`, \`SignCall\` and \`CheckCall\` in Go and .NET, \`helper\`, \`sign_call\` and \`check_call\` in Rust and C++.`,
+        helpLinks: [{ label: 'Copies of an agent', href: '/help/#replica-identities' }],
+      },
+      {
+        q: 'Who writes the limits on a job card?',
+        a: `You do. That is the main way.
+
+\`\`\`yaml
+job: Find out why sales dropped in March
+free:
+  - read_sales
+limited:
+  - send_email: { max: 1, to: asha@acme.com }
+ask_first:
+  - deploy
+\`\`\`
+
+Run \`vouch job --limits card.yaml -- python agent.py\`, or pass the same text as \`limits=\` to \`owner.job_card(...)\`. The card is shown, and you sign it on Yes.
+
+If you'd rather start from your prompt, give it with your agent's tools and you get a draft card to check. The draft comes from word rules, with no model. It does not understand your prompt. It only narrows your own rules:
+
+- A tool the prompt does not clearly name asks you first. It is never free.
+- Pay, health, personal and secret data is never free unless your rules say so.
+- A broad tool such as \`run_sql\` or a shell always asks first. The draft names a narrower tool, or says to give it a read-only login.
+- If the prompt is too vague, every tool asks first, and you get one short question.
+
+So "Find out why sales dropped in March" gives \`read_sales\` free and everything else ask-first, \`read_salaries\` included.
+
+Read every line before you say Yes. A draft is a draft.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
+      },
+      {
+        q: 'Can Vouch Protocol tell if my agent is still doing what I meant?',
+        a: `No. It checks actions, not thoughts.
+
+Each guarded action is checked against the limits you set, before it runs. One that goes past them is refused. Every allowed action is signed, so you can see later exactly what was done and under which limits.
+
+What it cannot see is why the agent did it. A mistake the limits allow still gets through, such as reading April's sales when you meant March. So keep the limits as narrow as the job.`,
+        helpLinks: [{ label: 'Write a job card', href: '/help/#job-card-limits' }],
       },
       {
         q: 'What is the heartbeat?',
@@ -241,12 +304,14 @@ If the agent crashes, goes offline or stops sending, the live pass runs out and 
 
 In code it is one line: \`live_pass = vitals.check(agent.heartbeat(to=vitals.did))\`. For an agent that keeps running, \`agent.start_heartbeats(...)\` sends them on a timer.
 
-Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.`,
+Each heartbeat also reveals a secret that the heartbeat before it locked in. That links the heartbeats into one unbroken session, so a second copy of the agent's key gets noticed.
+
+This protects a call only where the guard requires a live pass. Once a guard's policy names a vitals service in \`heartbeat.vitals\`, every tier asks for one, unless a tier says \`"requireSession": false\`. The guard says at start-up which tiers don't ask.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
         q: 'Which languages can send heartbeats and run a vitals service?',
-        a: `Python, TypeScript, Go and Rust. The names follow each language's style:
+        a: `All eight: Python, TypeScript, Go, Rust, C++, .NET, Java and Swift (new in 4.5.0 outside Python). The names follow each language's style:
 
 | Language | Send one | Check it | Keep beating |
 |---|---|---|---|
@@ -254,10 +319,14 @@ Each heartbeat also reveals a secret that the heartbeat before it locked in. Tha
 | TypeScript | \`agent.heartbeat({ to })\` | \`new Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, { every: 60 })\` |
 | Go | \`agent.Heartbeat(to)\` | \`signer.NewVitals(identity)\`, then \`v.Check(heartbeat)\` | \`agent.StartHeartbeats(v, time.Minute, nil)\` |
 | Rust | \`agent.heartbeat(to)\` | \`Vitals::new(identity)?\`, then \`vitals.check(&heartbeat)\` | \`agent.start_heartbeats(&vitals, every)\` |
+| C++ | \`agent.heartbeat(to)\` | \`vouch::Vitals vitals(identity)\`, then \`vitals.check(heartbeat)\` | \`agent.start_heartbeats(vitals, 60)\` |
+| .NET | \`agent.Heartbeat(to)\` | \`new Vitals(identity).Check(heartbeat)\` | \`agent.StartHeartbeats(vitals, every: 60)\` |
+| Java | \`agent.heartbeat(to)\` | \`new Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, 60, System.err::println)\` |
+| Swift | \`agent.heartbeat(to: did)\` | \`Vitals(identity).check(heartbeat)\` | \`agent.startHeartbeats(vitals, every: 60)\` |
 
 \`stop_heartbeats\` (\`stopHeartbeats\`, \`StopHeartbeats\`) ends it, and \`live_pass\` (\`livePass\`, \`LivePass()\`) is the latest pass. For the step-by-step form there is \`HeartbeatSession\`, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
 
-All four run the same rules from the shared Rust core. A refusal says why in the same plain words everywhere, for example when an agent sends a heartbeat to itself, sends the same one twice, or misses too many.`,
+All eight run the same rules from the shared Rust core. A refusal says why in the same plain words everywhere, for example when an agent sends a heartbeat to itself, sends the same one twice, or misses too many.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
       {
@@ -278,7 +347,7 @@ A vitals service has an identity of its own. It never gives a live pass to a hea
 
 A short-lived credential is fine for one call. But agents now work for hours, and somebody has to be able to tell, minute by minute, that the agent is still alive and still allowed to act.
 
-So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the TypeScript, Go and Rust SDKs. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
+So heartbeats, live passes (live_passes), authority freshness and the accountability records are part of \`pip install vouch-protocol\`, and of the SDKs in the other seven languages. The Rust core checks live passes, decayed trust and authority state, the same way it checks signatures.`,
         helpLinks: [{ label: 'Heartbeat quickstart', href: '/help/#state-verifiability-quickstart' }],
       },
     ],
@@ -355,7 +424,7 @@ On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` (n
 
 Signed media, sealed envelopes and signed tool checks come to every one of these in the next release.
 
-Heartbeats and the vitals service run in Python, TypeScript, Go and Rust (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
+Heartbeats and the vitals service run in all eight (the Rust SDK is \`vouch-core\` with its \`sdk\` feature).
 
 Every one passes the same cross-language [test vectors](https://github.com/vouch-protocol/vouch/tree/main/test-vectors).`,
         helpLinks: [
@@ -758,6 +827,22 @@ A few things keep it honest:
 
 It uses a small helper program, \`vouch-ebpf\`, and needs administrator rights to load it.`,
         helpLinks: [{ label: 'Kernel enforcement from a grant', href: '/help/#fenced-run' }],
+      },
+      {
+        q: 'Can someone who copies my agent\'s key file work under its job card?',
+        a: `Not when the card is counted at your vitals service. Name it in the card: \`countedAt: {"vitals": "<its DID>"}\`.
+
+Then every call under the card needs two more things:
+
+- A job pass from that vitals service, good for 30 seconds. The vitals service gives one only to the agent's running heartbeat session, and only for a card it counts, signed by an owner it trusts.
+- A second signature over that very call, by a session key the running agent made in memory and never saved.
+
+A copied key file has neither, so every guard refuses the call, with \`job_pass_missing\` or \`job_session_proof_missing\`.
+
+If two copies of the key run at once, the vitals service sees two sessions and stops giving that agent job passes, old ones too. Only you, the job's owner, can lift that: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`.
+
+Someone who takes over the running agent itself, with its memory, can still act as it until you stop the job or pause that agent.`,
+        helpLinks: [{ label: 'Reading a refusal', href: '/help/#reading-a-refusal' }],
       },
       {
         q: 'What stops a copied key from running two sessions?',
@@ -1233,6 +1318,77 @@ The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outco
 
 For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in the next release: these outside Python.`,
         helpLinks: [{ label: 'Sign pictures and sound', href: '/help/#signed-media' }],
+      },
+    ],
+  },
+
+  // =====================================================================
+  // SWARMS
+  // =====================================================================
+  {
+    id: 'swarms',
+    audience: 'Swarms',
+    title: 'Swarms of agents and job cards',
+    items: [
+      {
+        q: 'What if my agent makes 100 helpers?',
+        a: `Each helper gets its own identity and signs its own calls, so you can see which one did what. Each gets the same permission or less, never more.
+
+There is no built-in cap on how many helpers an agent makes, because a cap pushes people to share keys instead.
+
+All 100 share one set of limits from your job card, so 100 helpers can't do more than one agent could.`,
+        helpLinks: [
+          { label: 'Job cards', href: '/help/#job-cards' },
+          { label: 'Swarms of agents, explained', href: '/concepts/swarms/' },
+        ],
+        meta: 'Specification 9.2.1. New in 5.0.0.',
+      },
+      {
+        q: 'Do they share one limit?',
+        a: `Yes. Every call by the agent and any helper counts against the limits on the job card you approved.
+
+"20 different customers" means 20 for the whole family, never 20 each. Looking up the same customer twice uses one slot.`,
+        helpLinks: [{ label: 'Try it: one limit for the whole family', href: '/demos/job-card/' }],
+        meta: 'Specification 9.2.1. New in 5.0.0.',
+      },
+      {
+        q: 'My agent works all night. How does it stay trusted, and how do I stop it?',
+        a: `Heartbeats keep trust live while the agent works. The job card keeps it inside the job.
+
+Its heartbeat shows it is alive and still allowed. It does not show the agent is behaving. Guards decide that, one call at a time, against the job card.
+
+To stop it in the middle, run \`vouch revoke\` with the card's file, and every call under the card is refused from then on. Work done before the stop stays done.`,
+        helpLinks: [
+          { label: 'Long sessions, explained', href: '/concepts/long-sessions/' },
+          { label: 'Stopping an agent', href: '/help/#stop-an-agent' },
+        ],
+      },
+      {
+        q: 'Can I stop them all?',
+        a: `Yes, at a server. Revoke the lead, and every helper under it is refused there at once. Other servers see it within about 5 minutes.
+
+To stop a whole job, revoke its card:
+
+\`\`\`bash
+vouch revoke ~/.vouch/jobs/<job>/card.json
+\`\`\`
+
+Every call under that card is then refused on this computer. Work done before the stop stays done.`,
+        helpLinks: [{ label: 'Stopping an agent or a grant', href: '/help/#stop-an-agent' }],
+      },
+      {
+        q: 'What if a helper is made in secret?',
+        a: `It still works under your job card. A helper can only act through a grant that comes from the card, and that grant carries the card's limits.
+
+So whatever it does counts against the same family limits, and anything off the card is refused. A call made with the lead's own key counts the same way.`,
+        helpLinks: [{ label: 'Job cards', href: '/help/#job-cards' }],
+      },
+      {
+        q: 'What about actions I never asked for?',
+        a: `Anything not on the job card is refused, before your tool does anything, and the guard says why.
+
+Things that cannot be undone, like a deploy, a delete or a payment, wait for your yes. You say yes to that one call, for that one agent, with \`vouch job approve\`.`,
+        helpLinks: [{ label: 'Why was my call refused?', href: '/help/#why-refused' }],
       },
     ],
   },

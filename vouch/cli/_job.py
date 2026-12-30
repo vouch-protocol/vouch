@@ -1,9 +1,17 @@
 """``vouch job``: give an agent one job card for a whole job.
 
+The main way: write the limits yourself, in a small YAML file, and run
+
+    vouch job --limits card.yaml -- python agent.py
+
+Or give a prompt and the agent's tools, and check the draft card it gives:
+
     vouch job "Fix the login bug and email Asha when done" --tools tools.json -- python agent.py
 
-The prompt and the agent's tools become a card (no model: the core's
-suggester). The card is shown; on Yes it is signed with your own saved
+The draft comes from word rules, with no model, and it does not understand
+the prompt. It starts from your own rules and only narrows them. A prompt too
+vague to go on gets every tool in ask-first, and one short question. Either
+way, the card is shown; on Yes it is signed with your own saved
 identity, a fresh identity is made for the agent, a counter is made on this
 computer, and the command runs with that identity and the card as its grant.
 Every helper the agent makes works under the same card.
@@ -47,6 +55,7 @@ from vouch.job import FileJobStore, approve_request, sign_approval
 from vouch.job._rules import card_id_of, issue_card, jobs_folder, job_of, rule
 from vouch.job._report import report_lines
 from vouch.job.store import CARD_FILE
+from vouch.job.vitals import NotConfirmed
 
 
 def _say(text: str) -> None:
@@ -278,14 +287,33 @@ def cmd_job_start(args: Any) -> int:
     command: List[str] = list(args.agent_command or [])
     if not command:
         raise SystemExit("vouch job: give the agent's command after --, as in: -- python agent.py")
-    tools = _tools(args.tools)
-    request: Dict[str, Any] = {"prompt": args.prompt, "tools": tools}
-    if args.contacts:
-        request["contacts"] = _read_json(args.contacts, "contacts")
-    if args.workspace:
-        request["workspace"] = args.workspace
-    suggested = rule("job.suggest", **request)
-    body, target = suggested["body"], args.target
+    limits = getattr(args, "limits", None)
+    if limits:
+        try:
+            with open(limits, encoding="utf-8") as f:
+                text = f.read()
+        except OSError as e:
+            raise SystemExit(f"vouch job: cannot read {limits}: {e.strerror}") from None
+        from vouch.job import limits_text
+
+        try:
+            written = rule("job.fromText", text=limits_text(text, args.prompt))
+        except ValueError as e:
+            raise SystemExit(f"vouch job: {limits}: {e}") from None
+        tools = _tools(args.tools) if args.tools else []
+        body, target = written["body"], written.get("target", args.target)
+    else:
+        tools = _tools(args.tools)
+        request: Dict[str, Any] = {"prompt": args.prompt, "tools": tools}
+        if args.contacts:
+            request["contacts"] = _read_json(args.contacts, "contacts")
+        if args.workspace:
+            request["workspace"] = args.workspace
+        suggested = rule("job.suggest", **request)
+        body, target = suggested["body"], args.target
+        print("vouch job: this card is a draft from your prompt's words. Check every line.")
+        if suggested.get("question"):
+            print(f"vouch job: {suggested['question']}")
     fenced = _can_fence()
     owner, locked = _owner(args.unlocked_owner_key, fenced)
     agent = AgentIdentity(persist=False, allow_key_export=True)
@@ -461,8 +489,184 @@ def _ask_about(n: Any, request: Dict[str, Any]) -> bool:
     return True
 
 
+def _vitals_store(url: str, card: Dict[str, Any], vitals_did: Optional[str], command: str) -> Any:
+    """The card's counter at the vitals service ``url``, with the count token
+    from ``VOUCH_VITALS_COUNT_TOKEN`` when it is set. The vitals service's
+    DID comes from the card or ``--vitals-did``, never from the service:
+    ``command`` is the command to run again with it."""
+    from vouch.job.vitals import MissingVitalsDid, VitalsJobStore
+    from vouch.servers.vitals.flags import VITALS_COUNT_TOKEN_ENV
+
+    try:
+        return VitalsJobStore.of(
+            url, card, vitals_did=vitals_did, token=os.environ.get(VITALS_COUNT_TOKEN_ENV)
+        )
+    except MissingVitalsDid as e:
+        raise SystemExit(
+            f"vouch: {e}.\nRun: {command} --vitals-did <the vitals service's did:key>"
+        ) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch job: {e}") from None
+
+
+def _card_file(path: Optional[str]) -> Dict[str, Any]:
+    """A job card file you signed, for --card."""
+    if not path:
+        raise SystemExit(
+            "vouch job approve: with --vitals, name the job's card too: --card <card file>"
+        )
+    card = _yours_checked(_read_json(path, "card"))
+    if card is None:
+        raise SystemExit(
+            f"vouch job approve: {path} is not a job card signed by an identity on this computer"
+        )
+    return card
+
+
+def cmd_job_approve_at_vitals(args: Any) -> int:
+    """``vouch job approve <n> --vitals URL --card FILE``: read request n at
+    the vitals service that counts the card, show it, and keep your signed
+    yes there. It is used once, at whichever server the call comes to."""
+    card = _card_file(getattr(args, "card", None))
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    try:
+        command = f"vouch job approve {args.n} --vitals {args.vitals} --card {args.card}"
+        store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+        try:
+            filed = store.requests_as(owner, card, args.n)
+        except ValueError as e:
+            raise SystemExit(f"vouch job approve: {e}") from None
+        request = next((r for r in filed if r.get("n") == args.n and not r.get("used")), None)
+        if request is None:
+            raise SystemExit(
+                f"vouch job approve: there is no open request {args.n} for this card at "
+                f"{args.vitals}"
+            )
+        if not _ask_about(args.n, request):
+            return 1
+        again = command + (f" --vitals-did {store.vitals}" if args.vitals_did else "")
+        try:
+            approve_request(owner, store, args.n, card)
+        except NotConfirmed as e:
+            raise SystemExit(_not_confirmed("yes", e, again)) from None
+        except ValueError as e:
+            raise SystemExit(f"vouch job approve: {e}") from None
+        # A second, signed read: the request now holds the yes.
+        try:
+            kept = store.requests_as(owner, card, args.n)
+        except ValueError as e:
+            raise SystemExit(_not_confirmed("yes", e, again)) from None
+        if not any(r.get("n") == args.n and (r.get("approved") or r.get("used")) for r in kept):
+            raise SystemExit(
+                _not_confirmed("yes", "the vitals service does not show it on the request", again)
+            )
+    finally:
+        _forget(owner)
+    print(f"Approved request {args.n}, once, at {args.vitals}.")
+    return 0
+
+
+def _not_confirmed(what: str, why: Any, again: str) -> str:
+    """The words for a stop or yes the vitals service did not confirm."""
+    if what == "stop":
+        lead = "The stop is NOT confirmed, so the job may still be running."
+    else:
+        lead = "The yes is NOT confirmed, so the call may not run."
+    return f"{lead}\nWhy: {why}.\nCheck again with: {again}"
+
+
+def stop_at_vitals(card_path: str, url: str, vitals_did: Optional[str] = None) -> str:
+    """``vouch revoke <card file> --vitals URL``: sign the owner's stop of the
+    card and send it to the vitals service that counts it. Every guard that
+    counts there refuses the card's calls from its next one on. Returns the
+    card's store id."""
+    from vouch.job import sign_stop
+
+    card = _yours_checked(_read_json(card_path, "card"))
+    if card is None:
+        raise SystemExit(
+            f"vouch revoke: {card_path} is not a job card signed by an identity on this computer"
+        )
+    command = f"vouch revoke {card_path} --vitals {url}"
+    store = _vitals_store(url, card, vitals_did, command)
+    # Sending the same card's stop again changes nothing more, so the check
+    # is the same command.
+    again = command + (f" --vitals-did {vitals_did}" if vitals_did else "")
+    # A stop only stops: an unlocked owner key may sign one.
+    owner, _ = _owner(True, False)
+    try:
+        store.stop(sign_stop(owner, card), card)
+    except NotConfirmed as e:
+        raise SystemExit(_not_confirmed("stop", e, again)) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch revoke: {e}") from None
+    finally:
+        _forget(owner)
+    # A second, signed look: the vitals service says the card is stopped.
+    looked = store.look_card(card)
+    if looked != "stopped":
+        why = (
+            "the vitals service gave no signed answer to the check"
+            if looked == "unavailable"
+            else "the vitals service says the job still runs"
+        )
+        raise SystemExit(_not_confirmed("stop", why, again))
+    return store.store_id
+
+
+def cmd_job_watch(args: Any, card_path: str) -> int:
+    """``vouch job watch <card file> [--vitals URL] [--once]``: the job's
+    family, live, read as its owner from the vitals service that counts it,
+    with the link to the live page. Read-only."""
+    from vouch.cli._watch import watch
+    from vouch.servers.vitals.flags import DEFAULT_VITALS_PORT
+
+    card = _yours_checked(_read_json(card_path, "card"))
+    if card is None:
+        raise SystemExit(
+            f"vouch job watch: {card_path} is not a job card signed by an identity on this computer"
+        )
+    url = getattr(args, "vitals", None) or f"http://127.0.0.1:{DEFAULT_VITALS_PORT}"
+    command = f"vouch job watch {card_path} --vitals {url}"
+    store = _vitals_store(url, card, getattr(args, "vitals_did", None), command)
+    # A read only reads: an unlocked owner key may sign it.
+    owner, _ = _owner(True, False)
+    try:
+        return watch(store, owner, card, once=bool(getattr(args, "once", False)))
+    except ValueError as e:
+        raise SystemExit(f"vouch job watch: {e}") from None
+    finally:
+        _forget(owner)
+
+
+def cmd_job_unfreeze(args: Any) -> int:
+    """``vouch job unfreeze <agent did> --vitals URL --card FILE``: lift the
+    job pass freeze of one agent of your job with your signed word. A
+    vitals service freezes an agent when it sees two holders of its key, or
+    when the agent crashed and came back while its old session still looked
+    live."""
+    card = _card_file(getattr(args, "card", None))
+    did = args.did
+    command = f"vouch job unfreeze {did} --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    try:
+        lifted = store.unfreeze(owner, card, did)
+    except ValueError as e:
+        raise SystemExit(f"vouch job unfreeze: {e}") from None
+    finally:
+        _forget(owner)
+    if not lifted:
+        print(f"{did} is not frozen at {args.vitals}.")
+    else:
+        print(f"{did} may get job passes again at {args.vitals}.")
+    return 0
+
+
 def cmd_job_approve(args: Any) -> int:
     """``vouch job approve <n>``: show the exact call first, then sign the yes."""
+    if getattr(args, "vitals", None):
+        return cmd_job_approve_at_vitals(args)
     store_id, request = _find_request(args.n, args.job)
     card = _card_of(store_id)
     if card is None:
@@ -757,22 +961,116 @@ def take_words(args: Any, rest: List[str], command: Optional[List[str]]) -> List
     return [w for w in rest if w.startswith("-")]
 
 
+def cmd_job_pause(args: Any) -> int:
+    """``vouch job pause <agent did> --vitals URL --card FILE``: pause one
+    agent of your job, with every helper it made, at the vitals service that
+    counts the card. The rest of the job keeps working. A pause only stops,
+    so an unlocked owner key may sign it."""
+    from vouch.job import sign_pause
+
+    card = _card_file(getattr(args, "card", None))
+    did = args.did
+    command = f"vouch job pause {did} --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(True, False)
+    try:
+        pause = store.pause(sign_pause(owner, card, did), card)
+    except NotConfirmed as e:
+        raise SystemExit(
+            f"The pause is NOT confirmed, so the agent may still be working.\nWhy: {e}.\n"
+            f"Check again with: {command}"
+        ) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch job pause: {e}") from None
+    finally:
+        _forget(owner)
+    print(f"Paused {did}, with any helper it made. The rest of the job keeps working.")
+    print(
+        f"To let it go on: vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}"
+    )
+    return 0
+
+
+def cmd_job_resume(args: Any) -> int:
+    """``vouch job resume <agent did> <pause id> --vitals URL --card FILE``:
+    let one paused agent of your job go on, with your signed word. It lifts
+    that one pause, once."""
+    from vouch.job import sign_pause
+
+    card = _card_file(getattr(args, "card", None))
+    did, pause = args.did, args.pause
+    command = f"vouch job resume {did} {pause} --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(args.unlocked_owner_key, _can_fence())
+    try:
+        store.resume(sign_pause(owner, card, did, pause=pause, resume=True), card)
+    except NotConfirmed as e:
+        raise SystemExit(
+            f"The go-on is NOT confirmed, so the agent may still be paused.\nWhy: {e}.\n"
+            f"Check again with: {command}"
+        ) from None
+    except ValueError as e:
+        raise SystemExit(f"vouch job resume: {e}") from None
+    finally:
+        _forget(owner)
+    print(f"{did} may go on at {args.vitals}: pause {pause} is lifted.")
+    return 0
+
+
+def cmd_job_inbox(args: Any) -> int:
+    """``vouch job inbox --vitals URL --card FILE``: what you should know
+    about your job at the vitals service that counts the card, in plain
+    words: who is paused and why, the exact command to let each one go on,
+    and the requests that wait for you. A read only, so an unlocked owner key
+    may sign it."""
+    card = _card_file(getattr(args, "card", None))
+    command = f"vouch job inbox --vitals {args.vitals} --card {args.card}"
+    store = _vitals_store(args.vitals, card, getattr(args, "vitals_did", None), command)
+    owner, _ = _owner(True, False)
+    try:
+        said = store.inbox_as(owner, card)
+    except ValueError as e:
+        raise SystemExit(f"vouch job inbox: {e}") from None
+    finally:
+        _forget(owner)
+    for note in said["notes"]:
+        print(f"- {note.get('words')}")
+    say_yes = f"vouch job approve {{n}} --vitals {args.vitals} --card {args.card}"
+    for line in rule("job.requests", requests=said["requests"], command=say_yes)["lines"]:
+        print(line if line.startswith("  - ") else f"- {line}")
+    if not said["notes"] and not said["requests"]:
+        print("Nothing waits for you: nobody in this job is paused.")
+    elif said["open"] > len(said["requests"]):
+        print(f"{said['open']} requests wait in all; the newest are shown.")
+    return 0
+
+
 def add_parser(subparsers: Any) -> None:
     """``vouch job``: start a job, show the jobs, or ``approve <n>``."""
     p = subparsers.add_parser(
         "job",
         help="Give an agent one job card: what it may do freely, so many times, or after asking you",
         description=(
-            "Turn a prompt into a job card, show it, sign it with your key on Yes, and run the "
-            "agent under it. With no prompt, show the jobs on this computer. vouch job approve N "
-            "says yes to request N. To stop a job: vouch revoke <its card file>."
+            "Give an agent a job card: the limits you write in a file (--limits), or a draft "
+            "from your prompt's words for you to check. It is shown, signed with your key on "
+            "Yes, and the agent runs under it. With no prompt, show the jobs on this computer. "
+            "vouch job approve N says yes to request N. vouch job watch <card file> shows the "
+            "job's family live, from the vitals service that counts it, with a link to the live "
+            "page. To stop a job: vouch revoke <its card file>."
         ),
     )
     p.add_argument(
         "words",
         nargs="*",
         metavar="prompt",
-        help="What the agent is to do, in your words; or: approve N",
+        help="What the agent is to do, in your words; or: approve N; unfreeze DID; pause DID; "
+        "resume DID PAUSE_ID; inbox; or: watch <card file>",
+    )
+    p.add_argument(
+        "--limits",
+        metavar="FILE",
+        help="Your own limits for the job, as job card YAML (free, limited, ask_first). "
+        "Without it, the prompt gives a draft card for you to check",
     )
     p.add_argument("--tools", metavar="FILE", help="The agent's tools, as a JSON list")
     p.add_argument(
@@ -818,6 +1116,25 @@ def add_parser(subparsers: Any) -> None:
         help="With approve: sign your yes to a request file, as a file, with no connection",
     )
     p.add_argument(
+        "--vitals",
+        metavar="URL",
+        help="With approve, unfreeze, pause, resume, inbox or watch: the vitals service that counts "
+        "the job for its servers (vouch vitals --counter); give --card too, except for watch. "
+        "Default for watch: http://127.0.0.1:8088",
+    )
+    p.add_argument(
+        "--once",
+        action="store_true",
+        help="With watch: print the family once and stop, instead of following it live",
+    )
+    p.add_argument("--card", metavar="FILE", help="With --vitals: the job's card file")
+    p.add_argument(
+        "--vitals-did",
+        metavar="DID",
+        help="With --vitals, when the card does not name its vitals service: the did:key "
+        "`vouch vitals` prints when it starts. Its answers must be signed by this DID",
+    )
+    p.add_argument(
         "--unlocked-owner-key",
         action="store_true",
         help="Sign with your key even though it is not locked with a passphrase",
@@ -847,6 +1164,44 @@ def cmd_job(args: Any) -> int:
         return cmd_job_export(args) if export is not None else cmd_job_import(args)
     if words == ["approve"] and file is not None and command is None:
         return cmd_job_approve_file(args)
+    if words[:1] == ["watch"] and command is None:
+        if len(words) != 2:
+            raise SystemExit(
+                "vouch job watch: name the job's card file, as in: "
+                "vouch job watch card.json --vitals http://127.0.0.1:8088"
+            )
+        return cmd_job_watch(args, words[1])
+    if words[:1] == ["unfreeze"] and command is None:
+        if len(words) != 2 or not words[1].startswith("did:"):
+            raise SystemExit(
+                "vouch job unfreeze: give the agent's DID, as in: "
+                "vouch job unfreeze did:key:z6Mk... --vitals URL --card FILE"
+            )
+        if not getattr(args, "vitals", None):
+            raise SystemExit("vouch job unfreeze: give --vitals URL and --card FILE")
+        args.did = words[1]
+        return cmd_job_unfreeze(args)
+    if words[:1] in (["pause"], ["resume"]) and command is None:
+        verb = words[0]
+        shape = "did:key:z6Mk..." + (" pz_..." if verb == "resume" else "")
+        wanted = 2 if verb == "pause" else 3
+        if len(words) != wanted or not words[1].startswith("did:"):
+            raise SystemExit(
+                f"vouch job {verb}: give the agent's DID"
+                + (" and the pause id" if verb == "resume" else "")
+                + f", as in: vouch job {verb} {shape} --vitals URL --card FILE"
+            )
+        if not getattr(args, "vitals", None):
+            raise SystemExit(f"vouch job {verb}: give --vitals URL and --card FILE")
+        args.did = words[1]
+        if verb == "pause":
+            return cmd_job_pause(args)
+        args.pause = words[2]
+        return cmd_job_resume(args)
+    if words == ["inbox"] and command is None:
+        if not getattr(args, "vitals", None):
+            raise SystemExit("vouch job inbox: give --vitals URL and --card FILE")
+        return cmd_job_inbox(args)
     if words[:1] == ["approve"] and command is None:
         if len(words) != 2 or not words[1].isdigit():
             raise SystemExit(
@@ -854,6 +1209,9 @@ def cmd_job(args: Any) -> int:
             )
         args.n = int(words[1])
         return cmd_job_approve(args)
+    if not words and getattr(args, "limits", None):
+        args.prompt = ""
+        return cmd_job_start(args)
     if not words:
         if command is not None:
             raise SystemExit('vouch job: say what the agent is to do, as in: vouch job "<prompt>"')

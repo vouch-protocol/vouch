@@ -136,7 +136,15 @@ def test_a_job_runs_under_its_card_and_an_approval_lets_one_call_go(home, monkey
     assert "outside the job card: 'to' is not the value on the job card" in out
     assert "Waiting: 'deploy' needs the owner's yes first" in out
     shown = _vouch(home, "job")
-    assert "request 3 (waiting): deploy" in shown.stdout, shown.stdout
+    out = shown.stdout
+    assert "deploy: 1 call from 1 agent waits for you, because it needs your yes." in out, out
+    assert "Say yes to its first with: vouch job approve 3" in out, out
+    # What asks first comes before the full lines.
+    assert out.index("deploy: 1 call") < out.index("crm_lookup: 1 call"), out
+    assert (
+        "crm_lookup: 1 call from 1 agent waits for you, because its limit of 2 is reached." in out
+    ), out
+    assert "Say yes to its first with: vouch job approve 1" in out, out
     assert "crm_lookup: 2 of 2 customers used" in shown.stdout, shown.stdout
     assert "family: the agent and 0 helpers, 0 levels deep" in shown.stdout, shown.stdout
     capfd.readouterr()
@@ -357,7 +365,8 @@ def test_under_the_fence_the_agent_works_and_cannot_reach_your_key(home, tmp_pat
     assert "KEYS BLOCKED" in out and "JOBS BLOCKED" in out
     assert "SELF-APPROVE EXIT 0" not in out and "SELF-APPROVE EXIT" in out
     shown = _vouch(home, "job")
-    assert "request 2 (waiting): deploy" in shown.stdout, shown.stdout
+    assert "deploy: 1 call from 1 agent waits for you" in shown.stdout, shown.stdout
+    assert "Say yes to its first with: vouch job approve 2" in shown.stdout, shown.stdout
     approved = _vouch(home, "job", "approve", "2", stdin="y\n")
     assert approved.returncode == 0, approved.stderr
     assert "request 2 (approved): deploy" in _vouch(home, "job").stdout

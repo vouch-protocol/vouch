@@ -33,6 +33,9 @@ public final class Job {
 
     private Job() {}
 
+    /** The MCP {@code _meta} key that carries a call's session proof. */
+    public static final String SESSION_PROOF_META_KEY = "com.vouch-protocol/session-proof";
+
     /** What every job resource starts with. */
     static final String RESOURCE_PREFIX = "job:";
 
@@ -90,6 +93,107 @@ public final class Job {
         String request = "{\"fn\":\"job.callResource\",\"cardId\":" + GuardNative.write(cardId) + ",\"arguments\":"
                 + arguments + "}";
         return (String) JsonReader.objectStrict(call(request)).get("resource");
+    }
+
+    // -- job passes and session proofs ---------------------------------------
+
+    /**
+     * What a call under a card counted at a vitals service needs a job pass for.
+     *
+     * @param credentialJson the signed call credential, as JSON text
+     * @return {@code {"vitals","cardDigest","cardUntil"}} as JSON text, or null
+     *     when the call needs no job pass
+     * @throws Vouch.VouchException when the core refuses the request
+     */
+    public static String passContext(String credentialJson) {
+        String request = "{\"fn\":\"job.passContext\",\"credential\":"
+                + LimitRules.object(credentialJson, "credential") + "}";
+        Object job = JsonReader.objectStrict(call(request)).get("job");
+        return job == null ? null : GuardNative.write(job);
+    }
+
+    /**
+     * The session proof of a call, made now.
+     *
+     * @param callJson the signed call credential, as JSON text
+     * @param sessionSeed the session key's 32-byte Ed25519 seed
+     * @return the session proof, as JSON text
+     * @see #sessionProof(String, byte[], String)
+     */
+    public static String sessionProof(String callJson, byte[] sessionSeed) {
+        return sessionProof(callJson, sessionSeed, time(Instant.now()));
+    }
+
+    /**
+     * The session proof of a call by the session key its job pass names. It
+     * travels beside the call: as {@code _meta} member
+     * {@link #SESSION_PROOF_META_KEY} in MCP, or in {@link Call#sessionProof}.
+     *
+     * @param callJson the signed call credential, as JSON text
+     * @param sessionSeed the session key's 32-byte Ed25519 seed
+     * @param created when it is made, {@code YYYY-MM-DDTHH:MM:SSZ}
+     * @return the session proof, as JSON text
+     * @throws IllegalArgumentException when the seed is not 32 bytes
+     * @throws Vouch.VouchException when the core refuses the request
+     */
+    public static String sessionProof(String callJson, byte[] sessionSeed, String created) {
+        Object proof = buildSessionProof(LimitRules.object(callJson, "call"), sessionSeed, created)
+                .get("sessionProof");
+        return GuardNative.write(proof);
+    }
+
+    /**
+     * The session key (an Ed25519 Multikey) of a session seed. The vitals
+     * service names it in each job pass it signs for the agent.
+     *
+     * @param sessionSeed the 32-byte Ed25519 seed
+     * @return the session key, such as {@code z6Mk...}
+     * @throws IllegalArgumentException when the seed is not 32 bytes
+     */
+    public static String sessionKeyOf(byte[] sessionSeed) {
+        return (String) buildSessionProof("{}", sessionSeed, "1970-01-01T00:00:00Z").get("sessionKey");
+    }
+
+    /**
+     * Why a proof is not the session key's proof of a call now.
+     *
+     * @param proofJson the session proof, as JSON text
+     * @param callJson the signed call credential, as JSON text
+     * @param sessionKey the session key the job pass names
+     * @return the problem, or null when the proof holds
+     */
+    public static String sessionProofProblem(String proofJson, String callJson, String sessionKey) {
+        return sessionProofProblem(proofJson, callJson, sessionKey, time(Instant.now()));
+    }
+
+    /**
+     * Why a proof is not the session key's proof of a call at {@code now}.
+     *
+     * @param proofJson the session proof, as JSON text
+     * @param callJson the signed call credential, as JSON text
+     * @param sessionKey the session key the job pass names
+     * @param now the time of the check, {@code YYYY-MM-DDTHH:MM:SSZ}
+     * @return the problem, or null when the proof holds
+     * @throws Vouch.VouchException when the core refuses the request
+     */
+    public static String sessionProofProblem(String proofJson, String callJson, String sessionKey, String now) {
+        String request = "{\"fn\":\"job.sessionProofVerify\",\"sessionProof\":"
+                + LimitRules.object(proofJson, "sessionProof") + ",\"call\":" + LimitRules.object(callJson, "call")
+                + ",\"sessionKey\":" + GuardNative.write(sessionKey) + ",\"now\":" + GuardNative.write(now) + "}";
+        return (String) JsonReader.objectStrict(call(request)).get("problem");
+    }
+
+    private static Map<String, Object> buildSessionProof(String call, byte[] sessionSeed, String created) {
+        if (sessionSeed == null || sessionSeed.length != 32) {
+            throw new IllegalArgumentException("the session seed must be 32 bytes");
+        }
+        StringBuilder hex = new StringBuilder(64);
+        for (byte b : sessionSeed) {
+            hex.append(Character.forDigit((b >> 4) & 0xf, 16)).append(Character.forDigit(b & 0xf, 16));
+        }
+        String request = "{\"fn\":\"job.sessionProofBuild\",\"call\":" + call + ",\"sessionSeed\":\"" + hex
+                + "\",\"created\":" + GuardNative.write(created) + "}";
+        return JsonReader.objectStrict(call(request));
     }
 
     // -- for this package ----------------------------------------------------

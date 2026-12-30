@@ -24,6 +24,7 @@ public final class Call {
     private Double amount;
     private boolean consume = true;
     private String livePass;
+    private String sessionProof;
     private String peerSpiffeId;
     private String spiffeBinding;
     private String arguments;
@@ -96,6 +97,18 @@ public final class Call {
      */
     public Call livePass(String livePassJson) {
         this.livePass = livePassJson;
+        return this;
+    }
+
+    /**
+     * The session proof that came with a call under a job card counted at a
+     * vitals service. The session key its job pass names made it.
+     *
+     * @param sessionProofJson the session proof as JSON text
+     * @return this call
+     */
+    public Call sessionProof(String sessionProofJson) {
+        this.sessionProof = sessionProofJson;
         return this;
     }
 
@@ -179,6 +192,8 @@ public final class Call {
         call.put("consume", consume);
         String pass = livePass;
         if (pass != null) call.put("livePass", JsonReader.parseStrict(pass));
+        String proof = sessionProof;
+        if (proof != null) call.put("sessionProof", JsonReader.parseStrict(proof));
         putGiven(call, "peerSpiffeId", peerSpiffeId);
         String binding = spiffeBinding;
         if (binding != null) call.put("spiffeBinding", JsonReader.parseStrict(binding));

@@ -45,3 +45,10 @@ func CheckWithLastCheck(g *Guard, credential any, call GuardCall, last func(Guar
 	call.then = last
 	return g.Check(credential, call)
 }
+
+// GuardDenyLines points the guard's default log at write, and gives back the
+// function that says every count not said yet.
+func GuardDenyLines(g *Guard, write func(string)) (flush func()) {
+	g.denyLines.write = write
+	return g.denyLines.flush
+}

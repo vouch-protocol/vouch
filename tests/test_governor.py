@@ -164,7 +164,9 @@ class World:
                 "trust": {"roots": [self.owner.did]},
                 "checks": {"chain": "required"},
                 "heartbeat": {"vitals": [self.vitals.did]},
-                "freshness": {"tiers": {"critical": critical}},
+                "freshness": {
+                    "tiers": {"routine": {"requireSession": False}, "critical": critical}
+                },
                 "rules": [
                     {
                         "did": "*",
@@ -2254,7 +2256,16 @@ def test_the_tool_policy_writes_every_tier_in_full(w):
         assert (rule.enforce_epoch, rule.require_live_cosign) == (epoch, False)
     assert full.freshness.tiers["critical"].intent_seal_max_age == 30
     assert full.freshness.tiers["critical"].require_session
-    assert not full.freshness.tiers["sensitive"].require_session  # no tool uses it
+    # Unwritten, so a policy with a vitals service asks for a live pass there.
+    assert full.freshness.tiers["sensitive"].require_session is None
+    assert full.freshness.tier("sensitive", bool(full.heartbeat.trusted_vitals)).require_session
+    mixed = gv.tool_policy(
+        owner_did=w.owner.did,
+        target=TARGET,
+        tools={"send_email": "routine", "delete_file": "critical"},
+        vitals_dids=[w.vitals.did],
+    )
+    assert not mixed.freshness.tiers["routine"].require_session  # nothing live
     with pytest.raises(Exception, match="authority source"):
         Guard(full, replay_store=MemoryNonceTracker())  # the epoch check needs one
     for tools in ({}, {"x": "urgent"}, {"": "routine"}):

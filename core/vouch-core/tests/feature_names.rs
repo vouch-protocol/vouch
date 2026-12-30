@@ -127,6 +127,8 @@ fn every_name_in_the_feature_list_exists() {
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::call;
     #[cfg(feature = "sdk")]
+    let _ = vouch_core::sdk::AgentIdentity::helper;
+    #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::issue_replica;
     #[cfg(feature = "sdk")]
     let _ = vouch_core::sdk::AgentIdentity::load_saved;
