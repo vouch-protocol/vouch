@@ -47,26 +47,55 @@ case "${version%%+*}" in
 esac
 
 if [ "$tag" = latest ]; then
-  # A package that was never published has no latest (E404). Any other
-  # error stops here, so the check is never skipped by accident.
-  if ! current=$(npm view "$name" version 2>&1); then
-    case "$current" in
-      *E404*) current="" ;;
-      *)
-        echo "$current" >&2
-        echo "::error::could not read the latest version of ${name}"
-        exit 1
-        ;;
-    esac
+  # A package that was never published has no latest (npm says "code E404"
+  # on a line of its own). Any other error stops here, so the check is never
+  # skipped by accident. Warnings go to stderr and never into the version.
+  err=$(mktemp)
+  if current=$(npm view "$name" version 2>"$err"); then
+    :
+  elif grep -qE '(^|[[:space:]])code E404[[:space:]]*$' "$err"; then
+    current=""
+  else
+    cat "$err" >&2
+    rm -f "$err"
+    echo "::error::could not read the latest version of ${name}"
+    exit 1
   fi
+  rm -f "$err"
+  current=$(printf '%s' "$current" | tr -d '[:space:]')
+  semver='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$'
+  if [ -n "$current" ] && ! printf '%s' "$current" | grep -qE "$semver"; then
+    echo "::error::npm gave an unreadable latest version for ${name}: ${current}"
+    exit 1
+  fi
+  # Semantic-version order: numbers first, then a release sorts above its
+  # pre-releases, and pre-release parts compare number by number.
   if [ -n "$current" ] && ! node -e '
     const parse = (v) => {
-      const [core, ...pre] = v.split("+")[0].split("-");
-      return [...core.split(".").map(Number), pre.length ? 0 : 1];
+      const s = v.split("+")[0];
+      const i = s.indexOf("-");
+      const core = i < 0 ? s : s.slice(0, i);
+      return { n: core.split(".").map(Number), pre: i < 0 ? null : s.slice(i + 1).split(".") };
+    };
+    const part = (x, y) => {
+      const a = /^[0-9]+$/.test(x), b = /^[0-9]+$/.test(y);
+      if (a && b) return Number(x) - Number(y);
+      if (a !== b) return a ? -1 : 1;
+      return x < y ? -1 : x > y ? 1 : 0;
+    };
+    const cmp = (a, b) => {
+      for (let k = 0; k < 3; k++) if (a.n[k] !== b.n[k]) return a.n[k] - b.n[k];
+      if (!a.pre || !b.pre) return (a.pre ? -1 : 1) - (b.pre ? -1 : 1);
+      for (let k = 0; k < Math.max(a.pre.length, b.pre.length); k++) {
+        if (k >= a.pre.length) return -1;
+        if (k >= b.pre.length) return 1;
+        const c = part(a.pre[k], b.pre[k]);
+        if (c) return c;
+      }
+      return 0;
     };
     const [a, b] = process.argv.slice(1).map(parse);
-    const i = a.findIndex((n, k) => n !== b[k]);
-    process.exit(i >= 0 && a[i] < b[i] ? 1 : 0);
+    process.exit(cmp(a, b) < 0 ? 1 : 0);
   ' "$version" "$current"; then
     echo "::error::refusing to publish ${name}@${version}: latest is already ${current}"
     exit 1

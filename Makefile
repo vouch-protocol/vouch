@@ -92,6 +92,6 @@ dev-setup: clean install-all build-ts ## Prepare a local development environment
 # Publish all packages (use with caution!)
 publish-all: ## Publish all packages (maintainers only)
 	@echo "📤 Publishing packages..."
-	@echo "Publishing @vouch-protocol/sdk to npm..."
-	cd packages/sdk-ts && npm publish --access public
+	@echo "Publishing @vouch-protocol-official/sdk to npm..."
+	cd packages/sdk-ts && bash ../../.github/scripts/npm-publish-once.sh
 	@echo "✅ All packages published!"

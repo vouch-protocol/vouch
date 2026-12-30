@@ -15,7 +15,8 @@ FAKE_NPM = """#!/usr/bin/env bash
 # records its arguments and adds the version to the registry.
 reg="$REGISTRY"
 if [ "$1" = view ]; then
-  if [ -n "$VIEW_FAILS" ]; then echo "npm ERR! code ETIMEDOUT" >&2; exit 1; fi
+  if [ -n "$VIEW_FAILS" ]; then echo "${VIEW_FAILS}" >&2; exit 1; fi
+  echo "npm warn config production Use --omit=dev instead." >&2
   spec="$2"
   case "$spec" in
     *@[0-9]*) v="${spec##*@}"; grep -qx "$v" "$reg/versions" 2>/dev/null && echo "$v"; exit 0 ;;
@@ -37,7 +38,7 @@ needs_tools = pytest.mark.skipif(
 )
 
 
-def run(tmp_path, version, latest="", on_registry=(), view_fails=False):
+def run(tmp_path, version, latest="", on_registry=(), view_fails=""):
     pkg = tmp_path / "pkg"
     pkg.mkdir()
     (pkg / "package.json").write_text(json.dumps({"name": "@example/pkg", "version": version}))
@@ -51,7 +52,7 @@ def run(tmp_path, version, latest="", on_registry=(), view_fails=False):
     npm.write_text(FAKE_NPM)
     npm.chmod(0o755)
     env = dict(os.environ, PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", REGISTRY=str(reg))
-    env["VIEW_FAILS"] = "1" if view_fails else ""
+    env["VIEW_FAILS"] = view_fails
     done = subprocess.run(
         ["bash", str(SCRIPT)], cwd=pkg, env=env, capture_output=True, text=True, timeout=60
     )
@@ -98,7 +99,35 @@ def test_a_version_already_on_npm_is_skipped(tmp_path):
 
 
 @needs_tools
-def test_a_registry_error_stops_the_publish(tmp_path):
-    done, published = run(tmp_path, "6.0.0", latest="5.4.1", view_fails=True)
+@pytest.mark.parametrize(
+    "error",
+    ["npm ERR! code ETIMEDOUT", "npm ERR! network request to https://example.test/E404 failed"],
+)
+def test_a_registry_error_stops_the_publish(tmp_path, error):
+    done, published = run(tmp_path, "6.0.0", latest="5.4.1", view_fails=error)
     assert done.returncode != 0
     assert published is None
+
+
+@needs_tools
+def test_an_npm_warning_never_hides_a_newer_latest(tmp_path):
+    # npm prints warnings on stderr; they must not be read as the version.
+    done, published = run(tmp_path, "6.0.0", latest="7.0.0")
+    assert done.returncode != 0
+    assert published is None
+    assert "refusing" in done.stdout
+
+
+@needs_tools
+def test_an_unreadable_latest_stops_the_publish(tmp_path):
+    done, published = run(tmp_path, "6.0.0", latest="not-a-version")
+    assert done.returncode != 0
+    assert published is None
+
+
+@needs_tools
+@pytest.mark.parametrize(("version", "ok"), [("6.0.0", True), ("5.4.2", False)])
+def test_a_release_is_compared_with_a_test_version_in_semver_order(tmp_path, version, ok):
+    done, published = run(tmp_path, version, latest="6.0.0-rc.2")
+    assert (done.returncode == 0) is ok, done.stdout + done.stderr
+    assert (published is not None) is ok
