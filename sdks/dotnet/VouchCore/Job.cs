@@ -77,6 +77,92 @@ public static class Job
         return LimitRules.Text(Ask("job.callResource", ("cardId", cardId), ("arguments", arguments))["resource"]);
     }
 
+    // -- job passes and session proofs -------------------------------------------
+
+    // A call under a card counted at a vitals service must come with a job pass
+    // (a LivePass from that service, naming the agent's session key and the card)
+    // and a session proof by that key over the signed call. Give both to the guard
+    // as Call.LivePass and Call.SessionProof.
+
+    /// <summary>Where the session proof travels in an MCP tool call's <c>_meta</c>.</summary>
+    public const string SessionProofMetaKey = "com.vouch-protocol/session-proof";
+
+    /// <summary>
+    /// What the guard's session step needs of a call under a card counted at a
+    /// vitals service, as JSON: <c>{"vitals", "cardDigest", "cardUntil"}</c>.
+    /// Null for any other call.
+    /// </summary>
+    /// <param name="credentialJson">The signed call credential.</param>
+    /// <example>
+    /// <code>
+    /// string? context = Job.PassContext(signedCall); // null: no job pass is needed
+    /// </code>
+    /// </example>
+    public static string? PassContext(string credentialJson)
+        => Ask("job.passContext", ("credential", LimitRules.Object(credentialJson, "credential")))["job"]?.ToJsonString(TrustNative.Writing);
+
+    /// <summary>
+    /// The session proof of the signed call credential, by the session key with
+    /// this 32-byte Ed25519 seed. It travels beside the call, in MCP as
+    /// <c>_meta</c> under <see cref="SessionProofMetaKey"/>.
+    /// </summary>
+    /// <param name="callJson">The signed call credential.</param>
+    /// <param name="seed">The session key's 32-byte seed.</param>
+    /// <param name="created">A protocol time (<c>YYYY-MM-DDTHH:MM:SSZ</c>), or null for now.</param>
+    /// <returns>The proof, as JSON.</returns>
+    /// <exception cref="ArgumentException">The seed is not 32 bytes.</exception>
+    /// <example>
+    /// <code>
+    /// byte[] seed = RandomNumberGenerator.GetBytes(32);
+    /// string proof = Job.SessionProof(signedCall, seed);
+    /// </code>
+    /// </example>
+    public static string SessionProof(string callJson, byte[] seed, string? created = null)
+        => BuildSessionProof(LimitRules.Object(callJson, "call"), seed, Time(created))["sessionProof"]?.ToJsonString(TrustNative.Writing)
+            ?? throw LimitRules.NoStep();
+
+    /// <summary>
+    /// The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals
+    /// service names it in each job pass it signs for the agent.
+    /// </summary>
+    /// <param name="seed">The session key's 32-byte seed.</param>
+    /// <exception cref="ArgumentException">The seed is not 32 bytes.</exception>
+    /// <example>
+    /// <code>
+    /// string sessionKey = Job.SessionKeyOf(seed); // "z6Mk..."
+    /// </code>
+    /// </example>
+    public static string SessionKeyOf(byte[] seed)
+        => LimitRules.Text(BuildSessionProof(new JsonObject(), seed, "1970-01-01T00:00:00Z")["sessionKey"]);
+
+    /// <summary>Why the proof is not the session key's proof of the call, or null when it holds.</summary>
+    /// <param name="sessionProofJson">The session proof.</param>
+    /// <param name="callJson">The signed call credential.</param>
+    /// <param name="sessionKey">The session key the job pass names.</param>
+    /// <param name="now">A protocol time, or null for now.</param>
+    /// <example>
+    /// <code>
+    /// string? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed)); // null
+    /// </code>
+    /// </example>
+    public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null)
+    {
+        ArgumentNullException.ThrowIfNull(sessionKey);
+        return LimitRules.MaybeText(Ask("job.sessionProofVerify",
+            ("sessionProof", LimitRules.Object(sessionProofJson, "session proof")),
+            ("call", LimitRules.Object(callJson, "call")),
+            ("sessionKey", sessionKey),
+            ("now", Time(now)))["problem"]);
+    }
+
+    /// <summary><c>{sessionProof, sessionKey}</c> for a call by the session key with this seed.</summary>
+    private static JsonObject BuildSessionProof(JsonObject call, byte[] seed, string created)
+    {
+        ArgumentNullException.ThrowIfNull(seed);
+        if (seed.Length != 32) throw new ArgumentException("the session seed must be 32 bytes", nameof(seed));
+        return Ask("job.sessionProofBuild", ("call", call), ("sessionSeed", Convert.ToHexString(seed).ToLowerInvariant()), ("created", created));
+    }
+
     // -- for this package --------------------------------------------------------
 
     /// <summary>One rule, with its members. A member that is null is sent as null.</summary>
@@ -681,6 +767,12 @@ public sealed class JobCardOptions
     /// <summary>The folder file tools stay inside.</summary>
     public string? Workspace { get; init; }
 
+    /// <summary>
+    /// Your guard's policy, as JSON text. A draft never goes past it: a tool it does not
+    /// allow is left off, a critical tier asks first, and a sensitive tier is at most limited.
+    /// </summary>
+    public string? Policy { get; init; }
+
     /// <summary>True only when the owner's key is locked with a passphrase. Otherwise the screen says it is not.</summary>
     public bool KeyLocked { get; init; }
 }
@@ -727,6 +819,12 @@ public partial class AgentIdentity
         var request = new JsonObject { ["prompt"] = prompt, ["tools"] = tools };
         if (options.Contacts is not null) request["contacts"] = JobList(options.Contacts, "contacts");
         if (options.Workspace is not null) request["workspace"] = options.Workspace;
+        if (options.Policy is not null)
+        {
+            request["policy"] = options.Policy;
+            request["agentDid"] = options.To;
+            request["target"] = options.Target;
+        }
         JsonObject body;
         if (options.Suggest is null)
         {
@@ -821,8 +919,11 @@ public partial class AgentIdentity
             ? (secret.GetValue<string>(), shown.GetValue<string>())
             : null;
 
-    // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop.
-    private string OwnerSeedHex()
+    /// <summary>True when this identity holds its own Ed25519 key here, so the core can sign with it.</summary>
+    internal bool HoldsKey => _backend is null;
+
+    // This identity's Ed25519 seed as hex, for the core to sign the owner's yes or stop, or a guard's report.
+    internal string OwnerSeedHex()
     {
         if (_backend is not null)
             throw new VouchException($"the key of {_did} is held elsewhere, so this identity cannot sign the owner's yes or stop here");
@@ -855,7 +956,7 @@ public partial class AgentIdentity
         request["prepare"] = true;
         JsonObject prepared = LimitRules.Obj(JsonNode.Parse(Vouch.IssueCredential(request.ToJsonString(TrustNative.Writing)),
             documentOptions: new JsonDocumentOptions { MaxDepth = 256 }));
-        byte[] signature = SignRaw(Convert.FromBase64String(LimitRules.Text(prepared["signingInput"])));
+        byte[] signature = SignBytes(Convert.FromBase64String(LimitRules.Text(prepared["signingInput"])));
         JsonObject answer = Rules(new JsonObject
         {
             ["fn"] = "attach",

@@ -3,7 +3,8 @@
     "The job card YAML the owner reads and edits: job.toText writes exactly this text, and job.fromText reads it back to the same body.",
     "A plain path that ends in / is 'inside this folder'; quoted text is always a value; a list is 'one of these'.",
     "Each text under 'refused' is refused, and the message names the line when 'line' is given.",
-    "Devices that count on their own are listed under 'alone', and a limited line gives each its part with 'shares'. Each case under 'named' also gives the owner's 'names' for the devices (store id to name): job.toText takes them, and job.fromText gives them back."
+    "Devices that count on their own are listed under 'alone', and a limited line gives each its part with 'shares'. Each case under 'named' also gives the owner's 'names' for the devices (store id to name): job.toText takes them, and job.fromText gives them back.",
+    "A card counted at a vitals service names it with 'counted_at', lists the guards that watch it under 'watched_by', and says under 'offline' what may still run once the vitals service cannot be reached: 'at once' or 'after 10m', then the actions (every line of each) or, for one line of an action with several, the line's id."
   ],
   "cases": [
     {
@@ -189,6 +190,70 @@
         ]
       },
       "text": "job: Buy stock\nends_in: 10m\nlimited:\n  - buy: { max: 2, \"shares\": 10 }\n"
+    },
+    {
+      "body": {
+        "title": "Fix the login bug",
+        "endsIn": 3600,
+        "lines": [
+          {
+            "action": "read_file",
+            "where": {
+              "path": {
+                "within": "app/"
+              }
+            }
+          },
+          {
+            "action": "read_file",
+            "where": {
+              "path": {
+                "within": "docs/"
+              }
+            }
+          },
+          {
+            "action": "run_tests"
+          },
+          {
+            "action": "crm_lookup",
+            "max": 20
+          },
+          {
+            "action": "deploy",
+            "ask": true
+          }
+        ],
+        "vitals": "did:web:vitals.acme.com",
+        "watchedBy": [
+          "did:web:guard-a.acme.com",
+          "did:web:guard-b.acme.com"
+        ],
+        "offline": [
+          {
+            "after": 0,
+            "lines": [
+              "f1",
+              "f2",
+              "f3",
+              "l1"
+            ]
+          },
+          {
+            "after": 600,
+            "lines": [
+              "f1",
+              "f3"
+            ]
+          },
+          {
+            "after": 3600,
+            "lines": []
+          }
+        ]
+      },
+      "target": "acme-dev",
+      "text": "job: Fix the login bug\nends_in: 1h\ntarget: acme-dev\ncounted_at: did:web:vitals.acme.com\nwatched_by:\n  - did:web:guard-a.acme.com\n  - did:web:guard-b.acme.com\nfree:\n  - read_file: { path: app/ }\n  - read_file: { path: docs/ }\n  - run_tests\nlimited:\n  - crm_lookup: { max: 20 }\nask_first:\n  - deploy\noffline:\n  - at once: [read_file, run_tests, crm_lookup]\n  - after 10m: [f1, run_tests]\n  - after 1h: []\n"
     }
   ],
   "named": [
@@ -277,6 +342,13 @@
     {
       "text": "job: x\nends_in: 1h\nalone:\n  - Drone A: st_37EWfWxhwVEGTT5BcjfE2L\nfree:\n  - a: { shares: { Drone A: 1 } }\n",
       "line": 6
+    },
+    {
+      "text": "job: x\nends_in: 1h\nfree:\n  - a\noffline:\n  - at once: [a]\n"
+    },
+    {
+      "text": "job: x\nends_in: 1h\ncounted_at: did:web:v.example\nfree:\n  - a\noffline:\n  - at once: [b]\n",
+      "line": 7
     }
   ]
 }

@@ -150,6 +150,9 @@ def tool_policy(
     tiers: Dict[str, Dict[str, Any]] = {}
     for name, settings in _TIERS.items():
         tier = {k: v for k, v in settings.items() if k != "epoch"} if name in used else {}
+        if name == "routine" and name in used and vitals_dids:
+            # A routine tool asks for nothing live, so the policy says so.
+            tier["requireSession"] = False
         epoch = bool(settings.get("epoch")) and name in used
         tier["authority"] = {"enforceEpoch": epoch, "requireLiveCosign": False}
         tiers[name] = tier

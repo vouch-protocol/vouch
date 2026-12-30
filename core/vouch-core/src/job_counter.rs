@@ -69,12 +69,14 @@ fn counting_store(check: &Value) -> &str {
 
 impl Counter {
     /// A new, empty counter for the store `store_id` (`st_` and 16 bytes in
-    /// base58btc, as the card names it). `boot` is this start's own text (see
-    /// the module notes); empty only when the counter's state survives a
-    /// restart.
+    /// base58btc, or the vitals service's DID, as the card names it). `boot`
+    /// is this start's own text (see the module notes); empty only when the
+    /// counter's state survives a restart.
     pub fn new(store_id: &str, boot: &str) -> Result<Counter> {
-        if !job::store_id_ok(store_id) {
-            return Err(bad("the store id must be \"st_\" and 16 bytes in base58"));
+        if !job::counter_id_ok(store_id) {
+            return Err(bad(
+                "the store id must be \"st_\" and 16 bytes in base58, or the vitals service's DID",
+            ));
         }
         Ok(Counter {
             store_id: store_id.into(),

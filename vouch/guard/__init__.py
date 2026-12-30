@@ -34,6 +34,8 @@ from vouch.guard._resource import (
     CREDENTIAL_ARG,
     CREDENTIAL_META_KEY,
     LIVE_PASS_META_KEY,
+    SESSION_PROOF_HEADER,
+    SESSION_PROOF_META_KEY,
     call_resource,
     http_resource,
 )
@@ -59,6 +61,8 @@ __all__ = [
     "CREDENTIAL_ARG",
     "CREDENTIAL_META_KEY",
     "LIVE_PASS_META_KEY",
+    "SESSION_PROOF_META_KEY",
+    "SESSION_PROOF_HEADER",
     "BODY_BOUND_METHODS",
     "REASONS",
 ]

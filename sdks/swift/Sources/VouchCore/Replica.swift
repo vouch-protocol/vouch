@@ -24,17 +24,22 @@ public extension AgentIdentity {
     /// grant: a grant that names the copy as its delegatee and carries
     /// `replicaOf`, this agent's DID. The copy may do this action, at this
     /// service, on this resource and what is under it, and no more than this
-    /// agent may. It signs with the grant as its `parentCredential`. It cannot
-    /// hand the grant on: every verifier refuses that (`replica_chain_too_long`).
+    /// agent may. The replica works under its grant from then on: its `sign`,
+    /// `signCall` and, under a job card, `helper` need no `parentCredential`.
+    /// Without a job card it cannot hand the grant on, and under one it may
+    /// make helpers but never another copy: every verifier refuses that
+    /// (`replica_chain_too_long`).
     ///
-    /// The grant is signed by this identity alone, never under the grant
+    /// An identity made by ``helper(_:options:)`` (or a replica) signs the
+    /// replica grant under the chain it holds, so the replica works under the
+    /// same job card, and the grant that comes back is that whole chain, root
+    /// first. Any other identity signs the grant alone, never under the grant
     /// VOUCH_GRANT names.
     ///
     /// ```swift
     /// let agent = try AgentIdentity.create()
     /// let (copy, grant) = try agent.issueReplica(action: "read", target: "crm", resource: "customers")
-    /// let signed = try copy.sign(action: "read", target: "crm", resource: "customers/7",
-    ///                            options: SignOptions(parentCredential: grant))
+    /// let signed = try copy.sign(action: "read", target: "crm", resource: "customers/7")
     /// ```
     ///
     /// Throws when the replica has this agent's own DID, the status entry is not
@@ -55,6 +60,14 @@ public extension AgentIdentity {
             }
             what["credentialStatus"] = entry
         }
-        return (replica, try signAlone(what))
+        if let held = held {
+            let grant = try made(what, validSeconds: nil, reputationScore: nil, parentCredential: held, postQuantum: false)
+            let chain = try AgentIdentity.chained(try JsonReader.read(held), grant)
+            replica.held = chain
+            return (replica, chain)
+        }
+        let grant = try signAlone(what)
+        replica.held = "[\(grant)]"
+        return (replica, grant)
     }
 }

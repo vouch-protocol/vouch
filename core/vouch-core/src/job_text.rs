@@ -30,6 +30,22 @@
 //!   - crm_lookup: { different: customer_id, max: 10, shares: { Drone A: 4, Drone B: 6 } }
 //! ```
 //!
+//! A card counted at a vitals service names it with `counted_at`, may name
+//! the guards that watch it under `watched_by`, and may say what may still
+//! run when the vitals service cannot be reached, under `offline`. A step
+//! names actions (every line of that action) or, for one line of an action
+//! that has several, the line's id (`f2`, `l1`, `a1`):
+//!
+//! ```yaml
+//! counted_at: did:web:vitals.acme.com
+//! watched_by:
+//!   - did:web:guard-a.acme.com
+//! offline:
+//!   - at once: [run_tests, read_file]
+//!   - after 10m: [run_tests]
+//!   - after 1h: []
+//! ```
+//!
 //! The names live only in the text and on the owner's screen (`names`:
 //! store id to name): the card itself names stores. An argument whose name
 //! is one of the line's own words (`max`, `different`, `total`, `shares`) is
@@ -48,7 +64,10 @@ use alloc::collections::{BTreeMap, BTreeSet};
 use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
-use crate::job::{read_body, store_id_ok, Card, Kind, Line, Rule, MAX_ALONE};
+use crate::job::{
+    read_body, read_offline, read_watchers, store_id_ok, vitals_did_ok, Card, Kind, Line, Offline,
+    Rule, MAX_ALONE,
+};
 use crate::rule_request::object;
 
 fn bad(message: impl Into<String>) -> CoreError {
@@ -62,11 +81,18 @@ const TOP_KEYS: &[&str] = &[
     "job",
     "ends_in",
     "target",
+    "counted_at",
+    "watched_by",
     "alone",
     "free",
     "limited",
     "ask_first",
+    "offline",
 ];
+
+/// What the text says of a vitals card: `counted_at`, `watched_by`, `offline`.
+const VITALS_ONLY: &str =
+    "\"watched_by\" and \"offline\" are for a card counted at a vitals service: add \"counted_at: <its DID>\"";
 const LINE_WORDS: &[&str] = &["different", "max", "total", "shares"];
 
 /// The longest name of a device, in characters.
@@ -305,6 +331,20 @@ pub fn to_text_named(body: &Value, target: Option<&str>, names: &Names) -> Resul
     if let Some(target) = target {
         out.push_str(&format!("target: {}\n", flow(&json!(target))));
     }
+    if let Some(vitals) = body.get("vitals") {
+        match vitals.as_str() {
+            Some(did) if vitals_did_ok(did) => {
+                out.push_str(&format!("counted_at: {}\n", flow(&json!(did))))
+            }
+            _ => return Err(bad("\"vitals\" must be the vitals service's DID")),
+        }
+    }
+    if let Some(list) = body.get("watchedBy") {
+        out.push_str("watched_by:\n");
+        for did in watchers_sorted(list)? {
+            out.push_str(&format!("  - {}\n", flow(&json!(did))));
+        }
+    }
     if !devices.is_empty() {
         out.push_str("alone:\n");
         for store in &devices {
@@ -336,7 +376,134 @@ pub fn to_text_named(body: &Value, target: Option<&str>, names: &Names) -> Resul
             out.push('\n');
         }
     }
+    let offline = read_offline(body.get("offline"), &lines)?;
+    if !offline.is_empty() {
+        out.push_str("offline:\n");
+        for step in &offline {
+            let items = offline_items(step, &lines)?;
+            out.push_str(&format!(
+                "  - {}: {}\n",
+                when_text(step.after),
+                flow(&Value::Array(items))
+            ));
+        }
+    }
     Ok(out)
+}
+
+/// `watchedBy` as the card will hold it: sorted, each once.
+fn watchers_sorted(list: &Value) -> Result<Vec<String>> {
+    let mut dids: Vec<Value> = list
+        .as_array()
+        .ok_or_else(|| bad("\"watchedBy\" lists guard DIDs"))?
+        .clone();
+    dids.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    dids.dedup();
+    read_watchers(Some(&Value::Array(dids)))
+}
+
+/// When an offline step starts: "at once", or "after 10m".
+fn when_text(after: u64) -> String {
+    if after == 0 {
+        "at once".into()
+    } else {
+        format!("after {}", duration_text(after as i64))
+    }
+}
+
+/// The seconds of "at once" or "after 10m".
+fn when_of(text: &str) -> Option<u64> {
+    if text == "at once" {
+        return Some(0);
+    }
+    let seconds = duration_of(text.strip_prefix("after ")?)?;
+    (seconds > 0).then_some(seconds as u64)
+}
+
+/// An offline step's lines as the text names them: the action when the step
+/// holds every line of it, else the line's id.
+fn offline_items(step: &Offline, lines: &[Line]) -> Result<Vec<Value>> {
+    let mut items: Vec<Value> = Vec::new();
+    for id in &step.lines {
+        let Some(line) = lines.iter().find(|l| &l.id == id) else {
+            return Err(bad(format!(
+                "an \"offline\" step names {id}, which is not a line on the card"
+            )));
+        };
+        let all = lines
+            .iter()
+            .filter(|l| l.action == line.action)
+            .all(|l| step.lines.contains(&l.id));
+        let item = if all { &line.action } else { id };
+        if !all && lines.iter().any(|l| &l.action == id) {
+            return Err(bad(format!(
+                "an \"offline\" step names line {id}, and an action has that name too: \
+                 the text cannot say which"
+            )));
+        }
+        if !items.iter().any(|i| i.as_str() == Some(item)) {
+            items.push(json!(item));
+        }
+    }
+    Ok(items)
+}
+
+/// The line ids an offline step's items name, in the card's order.
+fn offline_lines(items: &[String], lines: &[Line], line_no: usize) -> Result<Vec<String>> {
+    let mut wanted: BTreeSet<&str> = BTreeSet::new();
+    for item in items {
+        let by_action: Vec<&Line> = lines.iter().filter(|l| &l.action == item).collect();
+        let by_id = lines.iter().find(|l| &l.id == item);
+        match (by_action.is_empty(), by_id) {
+            (false, Some(_)) => {
+                return Err(bad(format!(
+                    "line {line_no}: \"{item}\" is both an action and a line id on the card"
+                )))
+            }
+            (false, None) => wanted.extend(by_action.iter().map(|l| l.id.as_str())),
+            (true, Some(line)) => {
+                wanted.insert(line.id.as_str());
+            }
+            (true, None) => {
+                return Err(bad(format!(
+                    "line {line_no}: \"{item}\" is not an action or a line id on this card"
+                )))
+            }
+        }
+    }
+    Ok(lines
+        .iter()
+        .filter(|l| wanted.contains(l.id.as_str()))
+        .map(|l| l.id.clone())
+        .collect())
+}
+
+/// `- at once: [run_tests]` or `- after 10m: [run_tests, l1]`.
+fn read_offline_step(text: &str, line_no: usize) -> Result<(u64, Vec<String>)> {
+    let mut r = Reader::new(text, line_no);
+    let when = item_name(&mut r)?;
+    let after = when_of(&when).ok_or_else(|| {
+        bad(format!(
+            "line {line_no}: an offline step starts \"at once:\" or \"after 10m:\""
+        ))
+    })?;
+    r.skip_space();
+    if r.peek() != Some(':') {
+        return Err(r.err("after the time comes \":\" and the list of what may run"));
+    }
+    r.at += 1;
+    let Flow::List(items) = r.value(false, 0)? else {
+        return Err(r.err("an offline step lists what may run, such as [run_tests]"));
+    };
+    r.end()?;
+    let mut names = Vec::with_capacity(items.len());
+    for item in items {
+        match item {
+            Flow::Plain(t) | Flow::Quoted(t) => names.push(t),
+            _ => return Err(bad(format!("line {line_no}: an offline step lists names"))),
+        }
+    }
+    Ok((after, names))
 }
 
 // ---------------------------------------------------------------------------
@@ -784,6 +951,9 @@ pub fn from_text(text: &str) -> Result<Value> {
     let mut devices: Vec<String> = Vec::new();
     let mut names = Names::new();
     let mut by_name: BTreeMap<String, String> = BTreeMap::new();
+    let mut vitals: Option<String> = None;
+    let mut watchers: Vec<String> = Vec::new();
+    let mut offline: Vec<(usize, u64, Vec<String>)> = Vec::new();
     for (i, raw) in text.lines().enumerate() {
         let n = i + 1;
         let trimmed = raw.trim_end();
@@ -797,11 +967,30 @@ pub fn from_text(text: &str) -> Result<Value> {
         if let Some(item) = content.strip_prefix("- ") {
             let Some(g) = group else {
                 return Err(bad(format!(
-                    "line {n}: a \"- \" line belongs under alone, free, limited or ask_first"
+                    "line {n}: a \"- \" line belongs under watched_by, alone, free, limited, \
+                     ask_first or offline"
                 )));
             };
             if trimmed.len() == content.len() {
                 return Err(bad(format!("line {n}: indent the lines under {g}")));
+            }
+            if g == "watched_by" {
+                let mut r = Reader::new(item, n);
+                let did = match r.value(false, 0)? {
+                    Flow::Plain(t) | Flow::Quoted(t) => t,
+                    _ => return Err(bad(format!("line {n}: a watcher is a guard's DID"))),
+                };
+                r.end()?;
+                if watchers.contains(&did) {
+                    return Err(bad(format!("line {n}: {did} is listed twice")));
+                }
+                watchers.push(did);
+                continue;
+            }
+            if g == "offline" {
+                let (after, items) = read_offline_step(item, n)?;
+                offline.push((n, after, items));
+                continue;
             }
             if g == "alone" {
                 let (name, store) = read_device(item, n)?;
@@ -843,7 +1032,7 @@ pub fn from_text(text: &str) -> Result<Value> {
         }
         let rest = rest.trim();
         match key {
-            "alone" | "free" | "limited" | "ask_first" => {
+            "watched_by" | "offline" | "alone" | "free" | "limited" | "ask_first" => {
                 if !rest.is_empty() {
                     return Err(bad(format!(
                         "line {n}: the lines of {key} go below it, each starting \"- \""
@@ -868,6 +1057,15 @@ pub fn from_text(text: &str) -> Result<Value> {
                 match key {
                     "job" => title = Some(value),
                     "target" => target = Some(value),
+                    "counted_at" => {
+                        if !vitals_did_ok(&value) {
+                            return Err(bad(format!(
+                                "line {n}: \"counted_at\" is the vitals service's DID: a did:key \
+                                 with an Ed25519 key, or a did:web"
+                            )));
+                        }
+                        vitals = Some(value)
+                    }
                     _ => {
                         ends = Some(duration_of(&value).ok_or_else(|| {
                             bad(format!(
@@ -912,7 +1110,25 @@ pub fn from_text(text: &str) -> Result<Value> {
     if !devices.is_empty() {
         body["alone"] = json!(devices);
     }
-    read_body(&body)?;
+    if vitals.is_none() && (!watchers.is_empty() || !offline.is_empty()) {
+        return Err(bad(VITALS_ONLY));
+    }
+    if let Some(did) = vitals {
+        body["vitals"] = json!(did);
+    }
+    if !watchers.is_empty() {
+        body["watchedBy"] = json!(watchers_sorted(&json!(watchers))?);
+    }
+    let (_, _, card_lines) = read_body(&body)?;
+    if !offline.is_empty() {
+        let mut steps = Vec::with_capacity(offline.len());
+        for (n, after, items) in &offline {
+            let lines = offline_lines(items, &card_lines, *n)?;
+            steps.push(json!({"after": after, "lines": lines}));
+        }
+        body["offline"] = Value::Array(steps);
+        read_offline(body.get("offline"), &card_lines)?;
+    }
     let mut out = json!({ "body": body });
     if let Some(target) = target {
         out["target"] = json!(target);
@@ -927,54 +1143,64 @@ pub fn from_text(text: &str) -> Result<Value> {
 // The screen
 // ---------------------------------------------------------------------------
 
+/// The Latin letter a Greek or Cyrillic letter looks like, if it looks like
+/// one.
+pub(crate) fn latin_look_alike(c: char) -> Option<char> {
+    Some(match c {
+        'а' => 'a',
+        'е' => 'e',
+        'о' => 'o',
+        'р' => 'p',
+        'с' => 'c',
+        'у' => 'y',
+        'х' => 'x',
+        'і' => 'i',
+        'ј' => 'j',
+        'ѕ' => 's',
+        'ԁ' => 'd',
+        'ӏ' => 'l',
+        'ο' => 'o',
+        'α' => 'a',
+        'ν' => 'v',
+        'ρ' => 'p',
+        'τ' => 't',
+        'ι' => 'i',
+        'κ' => 'k',
+        'Α' => 'A',
+        'Β' => 'B',
+        'Ε' => 'E',
+        'Η' => 'H',
+        'Ι' => 'I',
+        'Κ' => 'K',
+        'Μ' => 'M',
+        'Ν' => 'N',
+        'Ο' => 'O',
+        'Ρ' => 'P',
+        'Τ' => 'T',
+        'Χ' => 'X',
+        'Υ' => 'Y',
+        'Ζ' => 'Z',
+        'А' => 'A',
+        'В' => 'B',
+        'Е' => 'E',
+        'К' => 'K',
+        'М' => 'M',
+        'Н' => 'H',
+        'О' => 'O',
+        'Р' => 'P',
+        'С' => 'C',
+        'Т' => 'T',
+        'Х' => 'X',
+        'Ѕ' => 'S',
+        'І' => 'I',
+        'Ј' => 'J',
+        _ => return None,
+    })
+}
+
 /// Letters that look like Latin ones but are not.
 fn confusable(c: char) -> bool {
-    matches!(
-        c,
-        'а' | 'е'
-            | 'о'
-            | 'р'
-            | 'с'
-            | 'у'
-            | 'х'
-            | 'і'
-            | 'ј'
-            | 'ѕ'
-            | 'ԁ'
-            | 'ӏ'
-            | 'ο'
-            | 'α'
-            | 'ν'
-            | 'ρ'
-            | 'τ'
-            | 'ι'
-            | 'κ'
-            | 'Α'
-            | 'Β'
-            | 'Ε'
-            | 'Η'
-            | 'Ι'
-            | 'Κ'
-            | 'Μ'
-            | 'Ν'
-            | 'Ο'
-            | 'Ρ'
-            | 'Τ'
-            | 'Χ'
-            | 'Υ'
-            | 'Ζ'
-            | 'А'
-            | 'В'
-            | 'Е'
-            | 'К'
-            | 'М'
-            | 'Н'
-            | 'О'
-            | 'Р'
-            | 'С'
-            | 'Т'
-            | 'Х'
-    )
+    latin_look_alike(c).is_some()
 }
 
 fn script_of(c: char) -> Option<&'static str> {
@@ -993,23 +1219,43 @@ const TLDS: &[&str] = &[
     "ai", "app", "co", "com", "dev", "edu", "gov", "io", "net", "org",
 ];
 
+/// The marks a sentence puts around a word: they are never part of an
+/// address or a domain, so "asha@acme.com." names acme.com.
+const SENTENCE_MARKS: &[char] = &[
+    '.', ',', ';', ':', '!', '?', '(', ')', '[', ']', '{', '}', '"', '\'', '<', '>', '\u{201c}',
+    '\u{201d}', '\u{2018}', '\u{2019}', '\u{ab}', '\u{bb}',
+];
+
 /// Why a value shown on the screen may not be what it looks like, if it may
-/// not.
+/// not. The answer follows "it", as in "Check the title: it ...".
+///
+/// The text is read word by word, each word without the sentence marks
+/// around it ([`SENTENCE_MARKS`]), so a full stop or a bracket next to an
+/// address is never read as part of its domain. A word that mixes scripts,
+/// holds a letter that only looks Latin, or names a domain that only starts
+/// like a familiar one (acme.com.evil.io) is flagged.
 pub fn look_alike(text: &str) -> Option<String> {
-    let scripts: BTreeSet<&str> = text.chars().filter_map(script_of).collect();
+    text.split_whitespace()
+        .map(|word| word.trim_matches(SENTENCE_MARKS))
+        .filter(|word| !word.is_empty())
+        .find_map(word_look_alike)
+}
+
+fn word_look_alike(word: &str) -> Option<String> {
+    let scripts: BTreeSet<&str> = word.chars().filter_map(script_of).collect();
     if scripts.len() > 1 {
         return Some(format!(
             "mixes letters from {} scripts",
             scripts.into_iter().collect::<Vec<_>>().join(" and ")
         ));
     }
-    if let Some(c) = text.chars().find(|c| confusable(*c)) {
+    if let Some(c) = word.chars().find(|c| confusable(*c)) {
         return Some(format!(
             "has \"{c}\" (U+{:04X}), which looks like a Latin letter",
             c as u32
         ));
     }
-    let domain = text.rsplit_once('@').map(|(_, d)| d).unwrap_or(text);
+    let domain = word.rsplit_once('@').map(|(_, d)| d).unwrap_or(word);
     if domain.contains('.') && !domain.contains('/') {
         let labels: Vec<&str> = domain.split('.').collect();
         if labels.len() > 2
@@ -1019,11 +1265,11 @@ pub fn look_alike(text: &str) -> Option<String> {
                 .any(|l| TLDS.contains(l))
         {
             return Some(format!(
-                "the domain {domain} only starts like a familiar one"
+                "names the domain {domain}, which only starts like a familiar one"
             ));
         }
         if domain.chars().count() > 40 {
-            return Some(format!("the domain {domain} is very long"));
+            return Some(format!("names the domain {domain}, which is very long"));
         }
     }
     None
@@ -1053,6 +1299,30 @@ pub fn duration_words(seconds: i64) -> String {
             unit(m, "minute", "minutes")
         ),
     }
+}
+
+/// One line per `offline` step: from when on, which actions still run.
+fn offline_words(steps: &[Offline], lines: &[Line]) -> String {
+    let mut out = String::new();
+    for step in steps {
+        let actions: Vec<&str> = step
+            .lines
+            .iter()
+            .filter_map(|id| lines.iter().find(|l| &l.id == id))
+            .map(|l| l.action.as_str())
+            .collect();
+        let what = if actions.is_empty() {
+            "nothing".to_string()
+        } else {
+            actions.join(", ")
+        };
+        let when = match step.after {
+            0 => "at once".to_string(),
+            s => format!("after {}", duration_words(s as i64)),
+        };
+        out.push_str(&format!("  {when}: {what}\n"));
+    }
+    out
 }
 
 fn value_words(value: &Value) -> String {
@@ -1096,6 +1366,9 @@ fn line_words(line: &Line, warnings: &mut Vec<String>) -> String {
             }
         }
         parts.push(shown);
+    }
+    if crate::job_suggest::sends_to_anyone(line) {
+        parts.push("to anyone".into());
     }
     parts.join(", ")
 }
@@ -1171,22 +1444,38 @@ pub fn show(request: &Value) -> Result<Value> {
             "names",
         ],
     )?;
-    let (title, seconds, lines, devices) = match (m.get("body"), m.get("card")) {
-        (Some(body), None) => {
-            let (title, seconds, lines) = read_body(body)?;
-            let devices = devices_of(body, &lines)?;
-            (title, seconds, lines, devices)
-        }
-        (None, Some(card)) => {
-            let card = Card::read(card)?;
-            (card.title, 0, card.lines, card.alone)
-        }
-        _ => {
-            return Err(bad(
-                "give \"body\" (a card being made) or \"card\" (policy.job)",
-            ))
-        }
-    };
+    let (title, seconds, lines, devices, vitals, watchers, offline) =
+        match (m.get("body"), m.get("card")) {
+            (Some(body), None) => {
+                let (title, seconds, lines) = read_body(body)?;
+                let devices = devices_of(body, &lines)?;
+                let vitals = body.get("vitals").and_then(Value::as_str).map(String::from);
+                let watchers = body
+                    .get("watchedBy")
+                    .and_then(Value::as_array)
+                    .map_or(0, Vec::len);
+                let offline = read_offline(body.get("offline"), &lines)?;
+                (title, seconds, lines, devices, vitals, watchers, offline)
+            }
+            (None, Some(card)) => {
+                let card = Card::read(card)?;
+                let watchers = card.watched_by.len();
+                (
+                    card.title,
+                    0,
+                    card.lines,
+                    card.alone,
+                    card.vitals,
+                    watchers,
+                    card.offline,
+                )
+            }
+            _ => {
+                return Err(bad(
+                    "give \"body\" (a card being made) or \"card\" (policy.job)",
+                ))
+            }
+        };
     let agent = m
         .get("agentDid")
         .and_then(Value::as_str)
@@ -1194,10 +1483,16 @@ pub fn show(request: &Value) -> Result<Value> {
     let labels = m.get("labels").and_then(Value::as_object);
     let fence = m.get("fence").and_then(Value::as_str).unwrap_or("off");
     let key_locked = m.get("keyLocked").and_then(Value::as_bool).unwrap_or(false);
-    let counted = m
-        .get("countedAt")
-        .and_then(Value::as_str)
-        .unwrap_or("this computer");
+    let vitals_words = vitals
+        .as_deref()
+        .map(|did| format!("the vitals service {}", short_did(did)));
+    let counted = match &vitals_words {
+        Some(words) => words.as_str(),
+        None => m
+            .get("countedAt")
+            .and_then(Value::as_str)
+            .unwrap_or("this computer"),
+    };
     let names = read_names(m.get("names"))?;
     names_fit(&names, &devices)?;
     let device_name = |store: &str| {
@@ -1269,6 +1564,20 @@ pub fn show(request: &Value) -> Result<Value> {
     }
     out.push_str("\nEverything else is refused.\n");
     out.push_str(&format!("Counted at: {counted}\n"));
+    if vitals.is_some() {
+        out.push_str(
+            "Each call needs a pass from it, renewed every 30 seconds, and the agent's session key.\n",
+        );
+        match watchers {
+            0 => {}
+            1 => out.push_str("Watched by: 1 guard\n"),
+            n => out.push_str(&format!("Watched by: {n} guards\n")),
+        }
+        if !offline.is_empty() {
+            out.push_str(&format!("If {counted} cannot be reached:\n"));
+            out.push_str(&offline_words(&offline, &lines));
+        }
+    }
     if !devices.is_empty() {
         let listed: Vec<String> = devices
             .iter()
@@ -1316,19 +1625,58 @@ pub fn show(request: &Value) -> Result<Value> {
 /// The most members the family view reads.
 const MAX_MEMBERS: usize = 1_000_000;
 
+/// What a member may carry into the family view besides its DID and its
+/// parent: passed through as given (each only when given).
+const MEMBER_FACTS: &[&str] = &["replica", "may", "used", "refused", "seenAt", "activeAt"];
+
+/// A member counts as quiet after this many seconds without a call, unless
+/// the request says otherwise.
+const QUIET_AFTER: f64 = 60.0;
+
+/// Growth is measured over this many seconds, unless the request says
+/// otherwise.
+const GROWTH_WINDOW: f64 = 10.0;
+
 /// `job.family`: the tree of the agents that called under a card, from the
 /// store's members (each its DID and its parent's DID), with how deep it
 /// goes. `last` is the member count when a growth note was last given, and
 /// `lastAt`/`now` its time in seconds: a note is given when the count has
 /// doubled since, at most once in 10 minutes.
+///
+/// The live view adds facts per member: `replica`, `may` (the actions its
+/// grant allows), `used` (line key to the slots it took), `refused`,
+/// `seenAt` and `activeAt` (seconds), each passed through when given; and
+/// `paused`, `pausedAlone`, `revoked` (each true or absent) and `lapsed` (why
+/// its session ended), which decide its state. With `now`, each member gets `state`
+/// (running, quiet, paused or stopped) and `why`, and the answer gets
+/// `growth`: how many helpers joined in the last `window` seconds (default
+/// 10), and whether that is unusual. Growth is information only: nothing is
+/// refused for it. `stopped` says the owner stopped the whole card;
+/// `quietAfter` (default 60) is how long without a call makes a member
+/// quiet. A pause (`paused`) or a revocation covers the member and every
+/// helper below it; a pause of the member alone (`pausedAlone`, a rule's
+/// pause) and a lapsed session cover the member alone.
 pub fn family(request: &Value) -> Result<Value> {
-    let m = object(request, &["fn", "members", "last", "lastAt", "now"])?;
+    let m = object(
+        request,
+        &[
+            "fn",
+            "members",
+            "last",
+            "lastAt",
+            "now",
+            "stopped",
+            "quietAfter",
+            "window",
+        ],
+    )?;
     let members = m
         .get("members")
         .and_then(Value::as_array)
         .filter(|l| l.len() <= MAX_MEMBERS)
         .ok_or_else(|| bad("\"members\" must be a list of {did, parent}"))?;
-    let mut parent_of: alloc::collections::BTreeMap<String, Option<String>> = Default::default();
+    let mut parent_of: BTreeMap<String, Option<String>> = Default::default();
+    let mut facts: BTreeMap<String, &Value> = Default::default();
     for member in members {
         let did = member
             .get("did")
@@ -1338,9 +1686,12 @@ pub fn family(request: &Value) -> Result<Value> {
             .get("parent")
             .and_then(Value::as_str)
             .map(String::from);
-        parent_of.entry(did.into()).or_insert(parent);
+        if !parent_of.contains_key(did) {
+            parent_of.insert(did.into(), parent);
+            facts.insert(did.into(), member);
+        }
     }
-    let mut children: alloc::collections::BTreeMap<String, Vec<String>> = Default::default();
+    let mut children: BTreeMap<String, Vec<String>> = Default::default();
     let mut roots: Vec<String> = Vec::new();
     for (did, parent) in &parent_of {
         match parent {
@@ -1350,11 +1701,40 @@ pub fn family(request: &Value) -> Result<Value> {
             _ => roots.push(did.clone()),
         }
     }
+    // Helpers in the order they joined, when the members say (`seenAt`);
+    // else by DID.
+    let joined = |did: &String| {
+        facts
+            .get(did)
+            .and_then(|f| f.get("seenAt"))
+            .and_then(Value::as_f64)
+            .unwrap_or(0.0)
+    };
+    for kids in children.values_mut() {
+        kids.sort_by(|a, b| joined(a).total_cmp(&joined(b)).then_with(|| a.cmp(b)));
+    }
+    roots.sort_by(|a, b| joined(a).total_cmp(&joined(b)).then_with(|| a.cmp(b)));
+    let now = m.get("now").and_then(Value::as_f64);
+    let card_stopped = m.get("stopped").and_then(Value::as_bool).unwrap_or(false);
+    let quiet_after = m
+        .get("quietAfter")
+        .and_then(Value::as_f64)
+        .filter(|q| *q > 0.0)
+        .unwrap_or(QUIET_AFTER);
+    let window = m
+        .get("window")
+        .and_then(Value::as_f64)
+        .filter(|w| *w > 0.0)
+        .unwrap_or(GROWTH_WINDOW);
     // Walk from each root, breadth first; a member reached twice (a loop in
-    // what the store holds) is shown once.
+    // what the store holds) is shown once. A parent is always walked before
+    // its helpers, so what covers a parent is known when a helper is reached.
     let mut seen = BTreeSet::new();
     let mut deepest = 0usize;
+    let mut recent = 0u64;
     let mut tree: Vec<Value> = Vec::new();
+    // (paused, revoked) inherited from above, per member.
+    let mut covered: BTreeMap<String, (bool, bool)> = Default::default();
     let mut queue: alloc::collections::VecDeque<(String, usize)> =
         roots.iter().map(|r| (r.clone(), 0)).collect();
     while let Some((did, depth)) = queue.pop_front() {
@@ -1363,12 +1743,65 @@ pub fn family(request: &Value) -> Result<Value> {
         }
         deepest = deepest.max(depth);
         let kids = children.get(&did).cloned().unwrap_or_default();
-        tree.push(json!({
+        let parent = parent_of.get(&did).cloned().flatten();
+        let mut out = json!({
             "did": did,
-            "parent": parent_of.get(&did).cloned().flatten(),
+            "parent": parent,
             "depth": depth,
             "helpers": kids.len(),
-        }));
+        });
+        let given = facts.get(&did).copied().unwrap_or(&Value::Null);
+        for k in MEMBER_FACTS {
+            if let Some(v) = given.get(*k) {
+                out[*k] = v.clone();
+            }
+        }
+        let flag = |k: &str| given.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let (above_paused, above_revoked) = parent
+            .as_ref()
+            .and_then(|p| covered.get(p).copied())
+            .unwrap_or((false, false));
+        // `pausedAlone`: a rule's pause, which holds this member and not
+        // the helpers below it.
+        let covers = flag("paused") || above_paused;
+        let paused = covers || flag("pausedAlone");
+        let revoked = flag("revoked") || above_revoked;
+        covered.insert(did.clone(), (covers, revoked));
+        if let Some(now) = now {
+            let lapsed = given.get("lapsed").and_then(Value::as_str);
+            let active = given.get("activeAt").and_then(Value::as_f64);
+            let (state, why): (&str, Option<String>) = if card_stopped {
+                ("stopped", Some("the owner stopped the job".into()))
+            } else if revoked {
+                let why = if flag("revoked") {
+                    "revoked"
+                } else {
+                    "an agent above it was revoked"
+                };
+                ("stopped", Some(why.into()))
+            } else if let Some(why) = lapsed {
+                ("stopped", Some(why.chars().take(120).collect()))
+            } else if paused {
+                let why = if flag("paused") || flag("pausedAlone") {
+                    "paused"
+                } else {
+                    "an agent above it is paused"
+                };
+                ("paused", Some(why.into()))
+            } else if active.is_some_and(|a| now - a >= quiet_after) {
+                let idle = active.map(|a| (now - a) as u64).unwrap_or(0);
+                ("quiet", Some(format!("no call for {idle} s")))
+            } else {
+                ("running", None)
+            };
+            out["state"] = json!(state);
+            out["why"] = json!(why);
+            let joined = given.get("seenAt").and_then(Value::as_f64);
+            if depth > 0 && joined.is_some_and(|j| now - j < window && j <= now) {
+                recent += 1;
+            }
+        }
+        tree.push(out);
         for k in kids {
             queue.push_back((k, depth + 1));
         }
@@ -1377,9 +1810,9 @@ pub fn family(request: &Value) -> Result<Value> {
     let helpers = count.saturating_sub(roots.len() as u64);
     let last = m.get("last").and_then(Value::as_u64).unwrap_or(0);
     let last_at = m.get("lastAt").and_then(Value::as_i64);
-    let now = m.get("now").and_then(Value::as_i64);
+    let now_whole = now.map(|n| n as i64);
     let doubled = helpers >= 2 && helpers >= last.saturating_mul(2).max(2);
-    let quiet = match (last_at, now) {
+    let quiet = match (last_at, now_whole) {
         (Some(at), Some(now)) => now - at >= 600,
         _ => true,
     };
@@ -1391,13 +1824,101 @@ pub fn family(request: &Value) -> Result<Value> {
             if deepest == 1 { "" } else { "s" }
         )
     });
-    Ok(json!({
+    let mut out = json!({
         "members": tree,
         "count": count,
         "helpers": helpers,
         "depth": deepest,
         "note": note,
-    }))
+    });
+    if now.is_some() {
+        out["growth"] = growth(recent, helpers, window);
+    }
+    Ok(out)
+}
+
+/// How fast the family grew: `recent` helpers joined in the last `window`
+/// seconds, out of `helpers`. Unusual is 10 or more in the window, or 4 or
+/// more that at least doubled the family.
+fn growth(recent: u64, helpers: u64, window: f64) -> Value {
+    let unusual = recent >= 10 || (recent >= 4 && recent * 2 >= helpers);
+    let secs = window.round() as u64;
+    json!({
+        "recent": recent,
+        "window": secs,
+        "unusual": unusual,
+        "text": format!(
+            "{recent} helper{} in {secs} s",
+            if recent == 1 { "" } else { "s" }
+        ),
+    })
+}
+
+/// `job.familyOf`: who a signed call says it is in the family, from its
+/// chain of grants, root first: `{members: [{did, parent, replica, may}]}`.
+/// The card's agent may do the card's actions; each helper what its grant
+/// names; a replica is marked. The caller, when no grant names it, acts on
+/// the last grant. The view trusts this only once the call's signatures
+/// and chain have been checked.
+pub fn family_of(request: &Value) -> Result<Value> {
+    crate::nesting::deep_guard!(Err(crate::nesting::too_deep()); request);
+    let m = object(request, &["fn", "credential"])?;
+    let credential = m
+        .get("credential")
+        .filter(|c| c.is_object())
+        .ok_or_else(|| bad("\"credential\" must be a signed call"))?;
+    let grants = crate::job::chain_grants(credential);
+    let issuer = |v: &Value| crate::decision::issuer_did(v).map(String::from);
+    let actions = |g: &Value, root: bool| -> Vec<String> {
+        if root {
+            if let Some(card) = crate::job::job_of(g).and_then(|j| Card::read(j).ok()) {
+                let set: BTreeSet<String> = card.lines.iter().map(|l| l.action.clone()).collect();
+                return set.into_iter().collect();
+            }
+        }
+        let action = g
+            .get("credentialSubject")
+            .and_then(|s| s.get("intent"))
+            .and_then(|i| i.get("action"));
+        let mut out: Vec<String> = match action {
+            Some(Value::String(a)) => vec![a.clone()],
+            Some(Value::Array(list)) => list
+                .iter()
+                .filter_map(Value::as_str)
+                .map(String::from)
+                .collect(),
+            _ => Vec::new(),
+        };
+        out.sort();
+        out.dedup();
+        out
+    };
+    let mut members: Vec<Value> = Vec::new();
+    for (i, g) in grants.iter().enumerate() {
+        let Some(who) = g
+            .get("credentialSubject")
+            .and_then(|s| s.get("intent"))
+            .and_then(|i| i.get("delegatee"))
+            .and_then(Value::as_str)
+        else {
+            continue;
+        };
+        members.push(json!({
+            "did": who,
+            "parent": issuer(g),
+            "replica": crate::grant_chain::is_replica_grant(g),
+            "may": actions(g, i == 0),
+        }));
+    }
+    let caller = issuer(credential).unwrap_or_default();
+    if !caller.is_empty() && !members.iter().any(|x| x["did"] == caller.as_str()) {
+        let (parent, may) = members
+            .last()
+            .map(|x| (x["did"].clone(), x["may"].clone()))
+            .unwrap_or((Value::Null, json!([])));
+        members.push(json!({"did": caller, "parent": parent, "replica": false, "may": may}));
+    }
+    Ok(json!({"members": members}))
 }
 
 // ---------------------------------------------------------------------------
@@ -1422,6 +1943,147 @@ pub(crate) fn look_alike_json(request: &Value) -> Result<Value> {
         .and_then(Value::as_str)
         .ok_or_else(|| bad("\"text\" must be text"))?;
     Ok(json!({ "warning": look_alike(text) }))
+}
+
+/// The owner's list of open requests, in plain words: `{lines: [...]}`.
+///
+/// One entry for each line of the card and kind (ask first, or full),
+/// whoever asked, as the vitals service's inbox gives them: the line says
+/// how many calls from how many agents wait and why, and under it each
+/// agent that asked there, how many times, and the exact command that says
+/// yes to its first request. So 20 helpers that each hit a full line add to
+/// one entry, never to the owner's messages. Ask-first entries come first,
+/// then full lines, in the order each first came. Requests already said yes
+/// to are listed last, one line each. A used request is left out.
+///
+/// `requests` is what a counter's `read()` gives, or the inbox's entries,
+/// which already carry `agents: [{caller, count, n}]`. `card` (its
+/// `policy.job`), when given, adds each full line's limit. `command` is how
+/// the owner says yes, with `{n}` for the request's number (default `vouch
+/// job approve {n}`).
+pub fn requests_lines(requests: &[Value], card: Option<&Card>, command: &str) -> Vec<String> {
+    let open: Vec<&Value> = requests
+        .iter()
+        .filter(|r| !r.get("used").and_then(Value::as_bool).unwrap_or(false))
+        .collect();
+    let text = |r: &Value, name: &str| {
+        r.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    let number = |r: &Value| r.get("n").and_then(Value::as_u64).unwrap_or(0);
+    let approved = |r: &Value| r.get("approved").and_then(Value::as_bool).unwrap_or(false);
+    let say_yes = |n: u64| command.replace("{n}", &n.to_string());
+    let plural = |n: u64, one: &str| {
+        if n == 1 {
+            format!("{n} {one}")
+        } else {
+            format!("{n} {one}s")
+        }
+    };
+    // (kind, line, action) -> [(caller, count, first n)], in the order each came.
+    type Entry = (bool, String, String, Vec<(String, u64, u64)>);
+    let mut entries: Vec<Entry> = Vec::new();
+    for r in open.iter().filter(|r| !approved(r)) {
+        let full = text(r, "kind") == "full";
+        let (line, action) = (text(r, "lineId"), text(r, "action"));
+        let at = match entries
+            .iter()
+            .position(|(f, l, a, _)| *f == full && *l == line && *a == action)
+        {
+            Some(at) => at,
+            None => {
+                entries.push((full, line, action, Vec::new()));
+                entries.len() - 1
+            }
+        };
+        let asked: Vec<(String, u64, u64)> = match r.get("agents").and_then(Value::as_array) {
+            Some(agents) => agents
+                .iter()
+                .map(|a| {
+                    let count = a.get("count").and_then(Value::as_u64).unwrap_or(1).max(1);
+                    (text(a, "caller"), count, number(a))
+                })
+                .collect(),
+            None => vec![(text(r, "caller"), 1, number(r))],
+        };
+        let agents = &mut entries[at].3;
+        for (caller, count, n) in asked {
+            match agents.iter_mut().find(|(c, _, _)| *c == caller) {
+                Some((_, held, first)) => {
+                    *held += count;
+                    *first = (*first).min(n);
+                }
+                None => agents.push((caller, count, n)),
+            }
+        }
+    }
+    entries.sort_by_key(|(full, ..)| *full);
+    let mut out = Vec::new();
+    for (full, line, action, agents) in entries {
+        let calls: u64 = agents.iter().map(|(_, count, _)| count).sum();
+        let why = if full {
+            match card
+                .and_then(|c| c.line(&line))
+                .and_then(|l| l.kind.limit())
+            {
+                Some(max) => format!("its limit of {max} is reached"),
+                None => "its line is full".to_string(),
+            }
+        } else {
+            "it needs your yes".to_string()
+        };
+        out.push(format!(
+            "{action}: {} from {} {} for you, because {why}.",
+            plural(calls, "call"),
+            plural(agents.len() as u64, "agent"),
+            if calls == 1 { "waits" } else { "wait" },
+        ));
+        for (caller, count, n) in agents {
+            let who = if caller.is_empty() {
+                "an agent"
+            } else {
+                caller.as_str()
+            };
+            out.push(format!(
+                "  - {who} asked {}. Say yes to its first with: {}",
+                plural(count, "time"),
+                say_yes(n)
+            ));
+        }
+    }
+    for r in open.iter().filter(|r| approved(r)) {
+        let arguments = r
+            .get("arguments")
+            .map(crate::jcs::canonicalize_to_string)
+            .unwrap_or_else(|| "{}".into());
+        out.push(format!(
+            "request {} (approved): {} {arguments}. The agent's next try of it runs once",
+            number(r),
+            text(r, "action")
+        ));
+    }
+    out
+}
+
+pub(crate) fn requests_json(request: &Value) -> Result<Value> {
+    let m = object(request, &["fn", "requests", "card", "command"])?;
+    let requests = match m.get("requests") {
+        None | Some(Value::Null) => Vec::new(),
+        Some(Value::Array(r)) if r.iter().all(Value::is_object) => r.clone(),
+        Some(_) => return Err(bad("\"requests\" must be the list a counter's read gives")),
+    };
+    let card = match m.get("card") {
+        None | Some(Value::Null) => None,
+        Some(card) => Some(Card::read(card)?),
+    };
+    let command = match m.get("command") {
+        None | Some(Value::Null) => "vouch job approve {n}",
+        Some(Value::String(c)) if c.contains("{n}") && !c.contains(['\n', '\r']) => c.as_str(),
+        Some(_) => return Err(bad("\"command\" must be one line of text with {n} in it")),
+    };
+    Ok(json!({"lines": requests_lines(&requests, card.as_ref(), command)}))
 }
 
 pub(crate) fn from_text_json(request: &Value) -> Result<Value> {

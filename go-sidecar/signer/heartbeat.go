@@ -18,6 +18,7 @@ package signer
 import (
 	"bytes"
 	"crypto/ed25519"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -143,6 +144,61 @@ type HeartbeatSession struct {
 	state  string
 	chain  CanaryChain
 	signer *Signer
+	// save and saved: HeartbeatOptions.Save, and what it last kept.
+	save  func(HeartbeatSaved) error
+	saved HeartbeatSaved
+	// With HeartbeatOptions.SessionKey: the job key of the session keyed
+	// last, and the restart secret a stopped run kept.
+	sessionKeys bool
+	job         *jobKey
+	restart     *HeartbeatRestart
+}
+
+// jobKey is one session's session seed (kept in memory only) and restart
+// secret. The session's first heartbeat names the key of the seed and the
+// commitment to the secret; the first heartbeat of the session after it
+// shows the secret.
+type jobKey struct {
+	sessionID string
+	seed      []byte
+	restart   string
+}
+
+// HeartbeatOptions are the choices of NewSignerHeartbeatSessionWith.
+type HeartbeatOptions struct {
+	// SessionKey makes a session key for each session, in memory only, and
+	// names it in the session's signed first heartbeat, with a commitment
+	// to a restart secret that no heartbeat shows. The first heartbeat of
+	// the session that follows shows that secret, so the vitals service
+	// knows the same holder goes on, and gives that session job passes at
+	// once.
+	SessionKey bool
+	// Lineage is the text of the agent's lineage file, as Save last kept
+	// it, or "" for a new one. Nil keeps no lineage: the first session
+	// names no session before it.
+	Lineage *string
+	// Restart is the session and restart secret Save last kept, from a run
+	// of this agent that stopped. The first heartbeat shows the secret only
+	// when its session follows that session.
+	Restart *HeartbeatRestart
+	// Save keeps what a restarted agent needs, before any heartbeat that
+	// changes it is sent. A heartbeat is not sent when Save fails; the next
+	// Send tries again.
+	Save func(HeartbeatSaved) error
+}
+
+// HeartbeatRestart is the session and restart secret of an agent's last run.
+type HeartbeatRestart struct {
+	Session string `json:"session"`
+	Secret  string `json:"secret"`
+}
+
+// HeartbeatSaved is what HeartbeatOptions.Save keeps: the lineage file's text
+// and the current session's restart secret (empty without SessionKey). Keep
+// both as private as the agent's key.
+type HeartbeatSaved struct {
+	Lineage string
+	Restart HeartbeatRestart
 }
 
 // NewHeartbeatSession starts a session of agent for the vitals services to
@@ -151,15 +207,43 @@ func NewHeartbeatSession(agent *AgentIdentity, to ...string) (*HeartbeatSession,
 	return newHeartbeatSession(agent, to, "")
 }
 
+// NewSignerHeartbeatSession starts a heartbeat session signed with s, for a
+// program that holds a Signer and no AgentIdentity (the signing sidecar,
+// whose key may live in a cloud key service). Only s's Ed25519 key signs.
+func NewSignerHeartbeatSession(s *Signer, to ...string) (*HeartbeatSession, error) {
+	if s == nil {
+		return nil, errors.New("a heartbeat session needs a signer")
+	}
+	return newSignerSession(s, to, "")
+}
+
+// NewSignerHeartbeatSessionWith is NewSignerHeartbeatSession with a session
+// key for each session and a lineage kept across restarts (see
+// HeartbeatOptions).
+func NewSignerHeartbeatSessionWith(s *Signer, opts HeartbeatOptions, to ...string) (*HeartbeatSession, error) {
+	if s == nil {
+		return nil, errors.New("a heartbeat session needs a signer")
+	}
+	return newSessionWith(s, to, "", opts)
+}
+
 func newHeartbeatSession(agent *AgentIdentity, to []string, follow string) (*HeartbeatSession, error) {
+	return newSignerSession(agent.signer, to, follow)
+}
+
+func newSignerSession(s *Signer, to []string, follow string) (*HeartbeatSession, error) {
+	return newSessionWith(s, to, follow, HeartbeatOptions{})
+}
+
+func newSessionWith(s *Signer, to []string, follow string, opts HeartbeatOptions) (*HeartbeatSession, error) {
 	id, err := newUUIDURN()
 	if err != nil {
 		return nil, err
 	}
 	start := map[string]any{
 		"fn":        "agentStart",
-		"did":       agent.DID(),
-		"publicKey": ed25519Multikey(agent.PublicKey()),
+		"did":       s.DID(),
+		"publicKey": ed25519Multikey(s.PublicKeyEd25519()),
 		"sessionId": id,
 		"to":        to,
 		"asText":    true,
@@ -167,11 +251,116 @@ func newHeartbeatSession(agent *AgentIdentity, to []string, follow string) (*Hea
 	if follow != "" {
 		start["predecessor"] = map[string]any{"session": follow}
 	}
+	if opts.Lineage != nil {
+		var file any
+		if *opts.Lineage != "" {
+			file = *opts.Lineage
+		}
+		start["lineage"] = map[string]any{"file": file, "create": false}
+	}
+	if opts.Restart != nil && !IsCanaryValue(opts.Restart.Secret) {
+		return nil, errors.New("the restart secret kept from the last run is not a canary value")
+	}
 	out, err := heartbeatRules(start)
 	if err != nil {
 		return nil, err
 	}
-	return &HeartbeatSession{state: out["agent"].(string), signer: agent.signer}, nil
+	h := &HeartbeatSession{state: out["agent"].(string), signer: s, save: opts.Save, sessionKeys: opts.SessionKey}
+	if opts.SessionKey {
+		h.restart = opts.Restart
+	}
+	if opts.Lineage != nil {
+		h.saved.Lineage = *opts.Lineage
+	}
+	if opts.Restart != nil {
+		h.saved.Restart = *opts.Restart
+	}
+	return h, nil
+}
+
+// SessionKey is the current session's session key (an Ed25519 Multikey), or
+// "" for a session made without HeartbeatOptions.SessionKey.
+func (h *HeartbeatSession) SessionKey() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	id, _ := h.view()["sessionId"].(string)
+	if h.job == nil || h.job.sessionID != id {
+		return ""
+	}
+	return ed25519Multikey(ed25519.NewKeyFromSeed(h.job.seed).Public().(ed25519.PublicKey))
+}
+
+// keyed is the session state with the current session's job key given to
+// the core, and that key: a new one for a session not keyed yet, before its
+// first heartbeat. Its first heartbeat shows the restart secret of the
+// session it follows, when this program holds it (call with the lock held).
+func (h *HeartbeatSession) keyed() (string, *jobKey, error) {
+	if !h.sessionKeys {
+		return h.state, nil, nil
+	}
+	v := h.view()
+	id, _ := v["sessionId"].(string)
+	if h.job != nil && h.job.sessionID == id {
+		return h.state, h.job, nil
+	}
+	if n, _ := v["intervalIndex"].(json.Number).Int64(); n != 0 {
+		return h.state, h.job, nil
+	}
+	seed := make([]byte, ed25519.SeedSize)
+	if _, err := rand.Read(seed); err != nil {
+		return "", nil, err
+	}
+	restart, err := core.CanarySecret()
+	if err != nil {
+		return "", nil, coreError(err)
+	}
+	commitment, err := core.CanaryCommitment(restart)
+	if err != nil {
+		return "", nil, coreError(err)
+	}
+	event := map[string]any{
+		"type":              "jobKey",
+		"sessionKey":        ed25519Multikey(ed25519.NewKeyFromSeed(seed).Public().(ed25519.PublicKey)),
+		"restartCommitment": commitment,
+	}
+	before, _ := v["predecessor"].(map[string]any)
+	follows, _ := before["session"].(string)
+	switch {
+	case follows == "":
+	case h.job != nil && h.job.sessionID == follows:
+		event["predecessorReveal"] = h.job.restart
+	case h.restart != nil && h.restart.Session == follows:
+		event["predecessorReveal"] = h.restart.Secret
+	}
+	out, err := h.step(event)
+	if err != nil {
+		return "", nil, err
+	}
+	return out["agent"].(string), &jobKey{sessionID: id, seed: seed, restart: restart}, nil
+}
+
+// keepSaved hands what a restart needs to Save when it changed (call with
+// the lock held, before the heartbeat in out is sent and before out's
+// session is kept).
+func (h *HeartbeatSession) keepSaved(out map[string]any, job *jobKey) error {
+	if h.save == nil {
+		return nil
+	}
+	now := h.saved
+	if text, ok := out["lineageFile"].(string); ok {
+		now.Lineage = text
+	}
+	if job != nil {
+		now.Restart = HeartbeatRestart{Session: job.sessionID, Secret: job.restart}
+	}
+	if now == h.saved {
+		return nil
+	}
+	if err := h.save(now); err != nil {
+		return fmt.Errorf("the heartbeat was not sent: what a restart needs could not be saved: %w", err)
+	}
+	h.saved = now
+	return nil
 }
 
 func (h *HeartbeatSession) step(event map[string]any) (map[string]any, error) {
@@ -218,22 +407,108 @@ func (h *HeartbeatSession) RecordAction(action string) error {
 }
 
 // RecordAPICall records one call the agent made, for the activity summary.
-// resource may be empty, and drift negative for none.
-func (h *HeartbeatSession) RecordAPICall(endpoint string, tokens uint64, resource string, drift float64) error {
+// resource may be empty. The next heartbeat's lastCallAt is now.
+func (h *HeartbeatSession) RecordAPICall(endpoint string, tokens uint64, resource string) error {
 	call := map[string]any{"endpoint": endpoint, "tokens": tokens}
 	if resource != "" {
 		call["resource"] = resource
 	}
-	if drift >= 0 {
-		call["drift"] = drift
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	_, err := h.keep(map[string]any{"type": "record", "calls": []any{call}})
+	_, err := h.keep(map[string]any{"type": "record", "calls": []any{call}, "now": heartbeatNow()})
 	return err
 }
 
-func (h *HeartbeatSession) finish(out map[string]any) (map[string]any, error) {
+// recordChunk is the most calls one record step carries, so a large count
+// never makes one large request to the core.
+const recordChunk = 1000
+
+// RecordCalls records count calls the agent made, the last of them at at,
+// for the activity summary: the next heartbeat's apiCalls grows by count
+// and its lastCallAt is at. No tokens and no resource are recorded. It
+// records all of them or, on an error, none.
+func (h *HeartbeatSession) RecordCalls(endpoint string, count int, at time.Time) error {
+	if count <= 0 {
+		return nil
+	}
+	now := at.UTC().Format(time.RFC3339Nano)
+	call := map[string]any{"endpoint": endpoint}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	state := h.state
+	for count > 0 {
+		n := min(count, recordChunk)
+		calls := make([]any, n)
+		for i := range calls {
+			calls[i] = call
+		}
+		out, err := heartbeatRules(map[string]any{"fn": "agentStep", "agent": state,
+			"event": map[string]any{"type": "record", "calls": calls, "now": now}})
+		if err != nil {
+			return err
+		}
+		state = out["agent"].(string)
+		count -= n
+	}
+	h.state = state
+	return nil
+}
+
+// HeartbeatSent is what Send did with one heartbeat.
+type HeartbeatSent struct {
+	// LivePass is the live pass, when the vitals service accepted it.
+	LivePass map[string]any
+	// Resend says the next Send should send the same heartbeat again.
+	Resend bool
+	// Problem, when not empty, says what went wrong, in plain words.
+	Problem string
+	// Outcome is the core's reading of the answer: pass, newSession,
+	// frozen, keyCopy, chainBroken or refused; empty when no answer came.
+	// On newSession the heartbeat sent is dropped: what it carried was
+	// never counted, and the next heartbeat opens a new session.
+	Outcome string
+	// Heartbeat is the heartbeat sent, nil when none could be made.
+	Heartbeat map[string]any
+}
+
+// Send makes the next heartbeat (or, with again, the last one once more),
+// sends it to target and reads the answer, as the heartbeat timer does.
+func (h *HeartbeatSession) Send(target HeartbeatTarget, again bool) HeartbeatSent {
+	var heartbeat map[string]any
+	var err error
+	if again {
+		heartbeat, err = h.Retry()
+	} else {
+		heartbeat, err = h.Build()
+	}
+	if err != nil {
+		return HeartbeatSent{Resend: again, Problem: err.Error()}
+	}
+	sent := HeartbeatSent{Heartbeat: heartbeat, Resend: true}
+	answer, err := target.Answer(heartbeat)
+	if err != nil {
+		sent.Problem = "the heartbeat was not delivered: " + err.Error()
+		return sent
+	}
+	outcome, resend, problem, err := h.readAnswer(answer)
+	if err != nil {
+		// Until the answer is read as accepted, the next beat sends this one again.
+		sent.Problem = err.Error()
+		return sent
+	}
+	sent.Outcome, sent.Resend, sent.Problem = outcome, resend, problem
+	if outcome != "pass" {
+		return sent
+	}
+	if pass, ok := answer["livePass"].(map[string]any); ok {
+		sent.LivePass, sent.Resend, sent.Problem = pass, false, ""
+		return sent
+	}
+	sent.Resend, sent.Problem = false, "the answer carries no live pass"
+	return sent
+}
+
+func (h *HeartbeatSession) finish(out map[string]any, job *jobKey) (map[string]any, error) {
 	sign, ok := out["sign"].(map[string]any)
 	if !ok {
 		return nil, errors.New("no heartbeat waits for a signature")
@@ -254,7 +529,14 @@ func (h *HeartbeatSession) finish(out map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Kept only once Save has it: a heartbeat that is not sent moves nothing.
+	if err := h.keepSaved(done, job); err != nil {
+		return nil, err
+	}
 	h.state = done["agent"].(string)
+	if job != nil {
+		h.job = job
+	}
 	return done["request"].(map[string]any), nil
 }
 
@@ -266,15 +548,19 @@ func (h *HeartbeatSession) Build() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	state, job, err := h.keyed()
+	if err != nil {
+		return nil, err
+	}
 	event := map[string]any{"type": "build", "now": heartbeatNow(), "commitment": step.Commitment, "reveal": nil}
 	if step.Reveal != "" {
 		event["reveal"] = step.Reveal
 	}
-	out, err := h.step(event)
+	out, err := heartbeatRules(map[string]any{"fn": "agentStep", "agent": state, "event": event})
 	if err != nil {
 		return nil, err
 	}
-	heartbeat, err := h.finish(out)
+	heartbeat, err := h.finish(out, job)
 	if err != nil {
 		return nil, err
 	}
@@ -291,7 +577,7 @@ func (h *HeartbeatSession) Retry() (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return h.finish(out)
+	return h.finish(out, h.job)
 }
 
 // StartNewSession starts a new session that follows this one (or follow,
@@ -600,38 +886,14 @@ func beatsFor(agent *AgentIdentity, to []string) (*beatsState, error) {
 }
 
 func (b *beatsState) beat(target HeartbeatTarget) string {
-	var heartbeat map[string]any
-	var err error
-	if b.resend {
-		heartbeat, err = b.session.Retry()
-	} else {
-		heartbeat, err = b.session.Build()
-	}
-	if err != nil {
-		return err.Error()
-	}
-	answer, err := target.Answer(heartbeat)
-	if err != nil {
-		b.resend = true
-		return "the heartbeat was not delivered: " + err.Error()
-	}
-	// Until the answer is read as accepted, the next beat sends this one again.
-	b.resend = true
-	outcome, resend, problem, err := b.session.readAnswer(answer)
-	if err != nil {
-		return err.Error()
-	}
-	b.resend = resend
-	if outcome != "pass" {
-		return problem
-	}
-	if pass, ok := answer["livePass"].(map[string]any); ok {
+	sent := b.session.Send(target, b.resend)
+	b.resend = sent.Resend
+	if sent.LivePass != nil {
 		b.mu.Lock()
-		b.livePass = pass
+		b.livePass = sent.LivePass
 		b.mu.Unlock()
-		return ""
 	}
-	return "the answer carries no live pass"
+	return sent.Problem
 }
 
 // Heartbeat makes one signed heartbeat for the vitals service to (its DID,

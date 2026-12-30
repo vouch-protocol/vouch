@@ -57,6 +57,8 @@ public final class Guard {
     private final ReplayStore store;
     private final Clock clock;
     private final Log log;
+    /** Refused lines for the default log, said once each, then counted; null with a log of your own. */
+    final RepeatedLines denyLines;
     private final Map<String, Ask> sources;
     private final DidVersions versions;
     private final String escrowKey;
@@ -70,6 +72,8 @@ public final class Guard {
     private volatile String told;
     private final Recording recording;
     private final JobStore jobStore;
+    // Sends this guard's reports of tries to the vitals service; null without an identity.
+    private final TryReporter reporter;
 
     /**
      * A guard for a policy.
@@ -102,6 +106,7 @@ public final class Guard {
         this.store = storeFor(policy, options.replayStore);
         this.clock = options.clock;
         this.log = options.log;
+        this.denyLines = options.logSet ? null : new RepeatedLines(line -> LOGGER.warning(line));
         this.sources = new LinkedHashMap<>(options.sources);
         this.versions = options.versions;
         this.versions.keep(policy.trustedRoot());
@@ -114,11 +119,26 @@ public final class Guard {
         this.span = options.span;
         this.partners = options.partners;
         this.jobStore = options.jobStore;
+        if (options.identity != null) {
+            if (!options.identity.did().startsWith("did:key:") || !options.identity.holdsOwnKey()) {
+                throw new PolicyException("a guard's identity is a did:key with an Ed25519 key it holds");
+            }
+            if (!(jobStore instanceof ReportTaker)) {
+                throw new PolicyException("a guard with an identity reports to a vitals service: give it a "
+                        + "VitalsJobStore (Options.jobStore)");
+            }
+            this.reporter = new TryReporter(options.identity, (ReportTaker) jobStore, clock);
+        } else {
+            this.reporter = null;
+        }
         String listed = revoked.read();
         Map<String, Object> request = request("start");
         request.put("revokedList", listed);
         if (spiffe != null) request.put("workspace", spiffe.toJson());
-        GuardNative.askOrFail(core::guardRules, request, policy.source());
+        Object said = GuardNative.askOrFail(core::guardRules, request, policy.source()).get("say");
+        if (said instanceof Map && ((Map<?, ?>) said).get("text") instanceof String) {
+            LOGGER.warning((String) ((Map<?, ?>) said).get("text"));
+        }
         sayAtStart(listed);
         this.recording = startRecording(policy, options.audit);
     }
@@ -130,6 +150,16 @@ public final class Guard {
      */
     public String auditPath() {
         return recording == null ? null : recording.path;
+    }
+
+    /**
+     * How many reports of tries this guard sent and the vitals service signed
+     * that it read.
+     *
+     * @return the count; zero for a guard with no identity
+     */
+    public long reportsSent() {
+        return reporter == null ? 0 : reporter.sent();
     }
 
     /**
@@ -264,6 +294,163 @@ public final class Guard {
         Map<String, Object>[] sent = holder();
         return spanned("function", sent, decided(() -> call == null ? null : call.action(),
                 () -> decide(credential, sent[0] = callJson(call), null, call.jobArguments(), null, null),
+                () -> shown(sent[0])));
+    }
+
+    /**
+     * Decide one call signed with {@link AgentIdentity#signCall}: the same
+     * decision as {@link #check}, with the action and the resource read from
+     * the signed call by the core. When it allows the call, run the tool with
+     * exactly the request's {@code arguments}. It never throws because of what
+     * the caller sent.
+     *
+     * @param request the signed call, {@code {"action", "arguments", "credential"}}, as the text received
+     * @return the decision
+     */
+    public Decision checkCall(String request) {
+        return checkCall(request, null);
+    }
+
+    /**
+     * What else came with a call that {@link #checkCall(String, CheckCallOptions)}
+     * decides, such as the agent's live pass. The action, the resource and the
+     * arguments come from the signed call alone, so they are not here.
+     */
+    public static final class CheckCallOptions {
+        private String target;
+        private String tier;
+        private Double amount;
+        private Boolean consume;
+        private String livePass;
+        private String sessionProof;
+        private String peerSpiffeId;
+        private String spiffeBinding;
+        private List<byte[]> peerCertificate;
+
+        /** As {@link Call#target(String)}. */
+        public CheckCallOptions target(String value) {
+            target = value;
+            return this;
+        }
+
+        /** As {@link Call#tier(String)}. */
+        public CheckCallOptions tier(String value) {
+            tier = value;
+            return this;
+        }
+
+        /** As {@link Call#amount(double)}. */
+        public CheckCallOptions amount(double value) {
+            amount = value;
+            return this;
+        }
+
+        /** As {@link Call#consume(boolean)}. */
+        public CheckCallOptions consume(boolean value) {
+            consume = value;
+            return this;
+        }
+
+        /** As {@link Call#livePass(String)}: the live pass that came with the call, as JSON text. */
+        public CheckCallOptions livePass(String livePassJson) {
+            livePass = livePassJson;
+            return this;
+        }
+
+        /**
+         * As {@link Call#sessionProof(String)}: the session proof that came with
+         * a call under a card counted at a vitals service, as JSON text. The
+         * job pass goes in {@link #livePass(String)}.
+         */
+        public CheckCallOptions sessionProof(String sessionProofJson) {
+            sessionProof = sessionProofJson;
+            return this;
+        }
+
+        /** As {@link Call#peerSpiffeId(String)}. */
+        public CheckCallOptions peerSpiffeId(String id) {
+            peerSpiffeId = id;
+            return this;
+        }
+
+        /** As {@link Call#spiffeBinding(String)}. */
+        public CheckCallOptions spiffeBinding(String bindingJson) {
+            spiffeBinding = bindingJson;
+            return this;
+        }
+
+        /** As {@link Call#peerCertificate(List)}. */
+        public CheckCallOptions peerCertificate(List<byte[]> chain) {
+            peerCertificate = chain;
+            return this;
+        }
+
+        Call onto(Call call) {
+            if (target != null) call.target(target);
+            if (tier != null) call.tier(tier);
+            if (amount != null) call.amount(amount);
+            if (consume != null) call.consume(consume);
+            if (livePass != null) call.livePass(livePass);
+            if (sessionProof != null) call.sessionProof(sessionProof);
+            if (peerSpiffeId != null) call.peerSpiffeId(peerSpiffeId);
+            if (spiffeBinding != null) call.spiffeBinding(spiffeBinding);
+            if (peerCertificate != null) call.peerCertificate(peerCertificate);
+            return call;
+        }
+    }
+
+    /**
+     * {@link #checkCall(String)}, with what else came with the call, such as
+     * the live pass: {@code guard.checkCall(request, new Guard.CheckCallOptions().livePass(pass))}.
+     *
+     * @param request the signed call, as the text received
+     * @param options what else came with the call, or null for nothing
+     * @return the decision
+     */
+    public Decision checkCall(String request, CheckCallOptions options) {
+        Map<String, Object> read;
+        try {
+            Object signed;
+            try {
+                signed = request == null ? null : JsonReader.parseStrict(request);
+            } catch (RuntimeException e) {
+                signed = null;
+            }
+            Map<String, Object> members = new LinkedHashMap<>();
+            members.put("request", signed);
+            read = Job.ask("job.readCall", members);
+        } catch (Throwable e) {
+            Decision unfinished = Decision.unfinished(nameOf(e), null);
+            return refuseCall(new Call(null, null), unfinished);
+        }
+        Object refusal = read.get("refusal");
+        if (refusal instanceof Map) {
+            Map<?, ?> said = (Map<?, ?>) refusal;
+            Object reason = said.get("reason");
+            Object detail = said.get("detail");
+            Decision denied;
+            try {
+                denied = Decision.refused(String.valueOf(reason), detail instanceof String ? (String) detail : null,
+                        null, null, null);
+            } catch (Throwable e) {
+                denied = Decision.unfinished(nameOf(e), null);
+            }
+            return refuseCall(new Call(null, null), denied);
+        }
+        Map<?, ?> asked = read.get("call") instanceof Map ? (Map<?, ?>) read.get("call") : new LinkedHashMap<>();
+        Object action = asked.get("action");
+        Object resource = asked.get("resource");
+        Call made = new Call(action instanceof String ? (String) action : "",
+                resource instanceof String ? (String) resource : "");
+        Call call = options == null ? made : options.onto(made);
+        Map<String, Object> arguments = asked.get("arguments") instanceof Map
+                ? GuardNative.object(asked.get("arguments")) : null;
+        Object signed = read.get("credential");
+        String credential = signed == null ? null : GuardNative.write(signed);
+        // The arguments go to the job step, and to the tool when it is allowed.
+        Map<String, Object>[] sent = holder();
+        return spanned("function", sent, decided(call::action,
+                () -> decide(credential, sent[0] = callJson(call), arguments, arguments, null, null),
                 () -> shown(sent[0])));
     }
 
@@ -618,7 +805,11 @@ public final class Guard {
         // Recorded first, then logged once: a refusal for the trail is the one line.
         decision = recorded(seen, decision);
         try {
-            log.write(decision.log(), decision);
+            if (denyLines != null && !decision.allowed() && !LOGGER.isLoggable(Level.FINE)) {
+                denyLines.say(decision.log());
+            } else {
+                log.write(decision.log(), decision);
+            }
         } catch (Throwable e) {
             decision = Decision.unfinished("the log: " + nameOf(e), action.get());
         }
@@ -840,8 +1031,52 @@ public final class Guard {
         return decide(input, consume, livePass, arguments, arguments, amount, null);
     }
 
-    @SuppressWarnings("unchecked")
     private Decision decide(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
+            Map<String, Object> jobArguments, Supplier<Double> amount, LastCheck last) throws Exception {
+        Decision decision = rounds(input, consume, livePass, arguments, jobArguments, amount, last);
+        if (decision.allowed()) return decision;
+        decision = stoppedInstead(input, decision);
+        if (reporter != null) {
+            reporter.note(input.get("credential"), input.get("call"), jobArguments != null ? jobArguments : arguments,
+                    decision.code());
+        }
+        return decision;
+    }
+
+    /**
+     * A call refused for a job pass that is gone, or out of date, when the job
+     * was stopped or the caller paused: that is the reason, so the guard says
+     * so, the same way every time. The vitals counter's signed look decides;
+     * nothing is counted, and any other answer keeps the refusal as it was.
+     */
+    private Decision stoppedInstead(Map<String, Object> input, Decision decision) {
+        String code = decision.code();
+        if (!"job_pass_missing".equals(code) && !"job_pass_stale".equals(code)
+                && !"job_session_proof_missing".equals(code)) {
+            return decision;
+        }
+        Object credential = input.get("credential");
+        if (!(jobStore instanceof SignedCallCounter) || !(credential instanceof String)) return decision;
+        try {
+            String said = ((SignedCallCounter) jobStore).lastLook((String) credential, Job.time(now()));
+            if (!"stopped".equals(said) && !"paused".equals(said)) return decision;
+            Map<String, Object> taken = new LinkedHashMap<>();
+            taken.put("answer", said);
+            Map<String, Object> asked = new LinkedHashMap<>();
+            asked.put("check", new LinkedHashMap<String, Object>());
+            asked.put("taken", taken);
+            Map<String, Object> answer = JsonReader.objectStrict(Job.rule("job.answer", GuardNative.write(asked)));
+            Object reason = answer.get("reason");
+            Object detail = answer.get("detail");
+            return Decision.refused(reason instanceof String ? (String) reason : decision.reason(),
+                    detail instanceof String ? (String) detail : null, "job pass gone after " + said, null, decision);
+        } catch (RuntimeException e) {
+            return decision;
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private Decision rounds(Map<String, Object> input, boolean consume, String livePass, Map<String, Object> arguments,
             Map<String, Object> jobArguments, Supplier<Double> amount, LastCheck last) throws Exception {
         Map<String, Object> request = request("step");
         request.putAll(input);
@@ -853,6 +1088,8 @@ public final class Guard {
         request.put("job", job);
         // A job call asks this SDK's own last check at its mark, never again.
         boolean lastAsked = false;
+        // A call counted at a counter elsewhere gets one last look there.
+        boolean looked = false;
         request.put("revokedList", revokedNow());
         if (escrowKey != null) request.put("escrowKey", escrowKey);
         if (spiffe != null) request.put("workspace", spiffe.toJson());
@@ -884,10 +1121,23 @@ public final class Guard {
                 // The entry the policy requires must be writable before a slot
                 // or a yes is taken.
                 if (!auditReady()) return Decision.auditNotWritten(null);
-                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now));
+                job.put("taken", take(GuardNative.object(answer.get("take")), jobArguments, now, input));
                 continue;
             }
             Decision decision;
+            if ("done".equals(next) && job.containsKey("taken") && !looked && jobStore instanceof SignedCallCounter
+                    && Boolean.TRUE.equals(GuardNative.object(answer.get("decision")).get("allowed"))) {
+                // A call counted elsewhere gets a last look there, as the
+                // guard's last step. A stop since the count, or no answer, is
+                // given to the core as what the store said, and the core
+                // refuses the call; the slot stays used.
+                looked = true;
+                Map<String, Object> said = lastLook((SignedCallCounter) jobStore, input, now);
+                if (said != null) {
+                    job.put("taken", said);
+                    continue;
+                }
+            }
             if ("done".equals(next)) {
                 decision = new Decision(noted(answer.get("decision"), trouble[0]), arguments);
                 // A call under a job card was marked before it was counted.
@@ -1019,8 +1269,22 @@ public final class Guard {
      * the folder store the card names in the default folder. A store that
      * cannot answer is unavailable, and the core refuses the call.
      */
-    private Map<String, Object> take(Map<String, Object> take, Map<String, Object> arguments, Instant now) {
+    private Map<String, Object> take(Map<String, Object> take, Map<String, Object> arguments, Instant now,
+            Map<String, Object> input) {
         try {
+            if (jobStore instanceof SignedCallCounter) {
+                // A store on another server is handed the signed call, which
+                // it checks again before it counts.
+                Map<String, Object> call = GuardNative.object(input.get("call"));
+                Object credential = input.get("credential");
+                if (!(credential instanceof String)) throw new BadAnswer("no credential to count");
+                String said = ((SignedCallCounter) jobStore).count((String) credential,
+                        GuardNative.write(arguments == null ? new LinkedHashMap<>() : arguments),
+                        call.get("livePass") == null ? null : GuardNative.write(call.get("livePass")),
+                        call.get("sessionProof") == null ? null : GuardNative.write(call.get("sessionProof")),
+                        Job.time(now));
+                return new LinkedHashMap<>(JsonReader.objectStrict(said));
+            }
             JobStore at = jobStore != null ? jobStore : new FileJobStore((String) take.get("storeId"));
             String check = GuardNative.write(take.get("check"));
             String said = "free".equals(take.get("store"))
@@ -1034,6 +1298,31 @@ public final class Guard {
             unavailable.put("answer", "unavailable");
             return unavailable;
         }
+    }
+
+    /**
+     * What a counter elsewhere says right before the guard allows a call it
+     * counted: null when the call may run, else the store's answer the core
+     * refuses it for.
+     */
+    private static Map<String, Object> lastLook(SignedCallCounter counter, Map<String, Object> input, Instant now) {
+        String said;
+        try {
+            Object credential = input.get("credential");
+            said = credential instanceof String ? counter.lastLook((String) credential, Job.time(now)) : "unavailable";
+        } catch (RuntimeException e) {
+            said = "unavailable";
+        }
+        if ("allowed".equals(said)) return null;
+        Map<String, Object> out = new LinkedHashMap<>();
+        if ("stopped".equals(said) || "paused".equals(said)) {
+            out.put("answer", said);
+            return out;
+        }
+        out.put("answer", "unavailable");
+        out.put("why", "the job counter could not be reached right before the tool was to run, "
+                + "and the call was counted already");
+        return out;
     }
 
     /** Reads the clock again, and refuses when the credential has ended by now. */
@@ -1245,6 +1534,7 @@ public final class Guard {
         private ReplayStore replayStore;
         private Clock clock = Clock.systemUTC();
         private Log log = (line, decision) -> LOGGER.log(decision.allowed() ? Level.INFO : Level.WARNING, line);
+        private boolean logSet;
         final Map<String, Ask> sources = new LinkedHashMap<>();
         DidVersions versions = DidVersions.SHARED;
         private String escrowKey;
@@ -1254,6 +1544,7 @@ public final class Guard {
         private Consumer<Map<String, Object>> span;
         private List<String> partners = Collections.emptyList();
         private JobStore jobStore;
+        private AgentIdentity identity;
 
         /** The settings a guard has by itself. */
         public Options() {}
@@ -1456,6 +1747,21 @@ public final class Guard {
         }
 
         /**
+         * The guard's own key (a did:key with an Ed25519 key it holds), so it
+         * can report tries to the vitals service of a job card that names it in
+         * {@code watchedBy}. Each call it refuses as outside such a card is
+         * reported in the background: the answer never waits for it, and never
+         * changes. The job store must then be a {@link VitalsJobStore}.
+         *
+         * @param identity the guard's identity
+         * @return this
+         */
+        public Options identity(AgentIdentity identity) {
+            this.identity = Objects.requireNonNull(identity, "identity");
+            return this;
+        }
+
+        /**
          * The clock, for tests.
          *
          * @param clock the clock
@@ -1467,14 +1773,19 @@ public final class Guard {
         }
 
         /**
-         * Where the one line for each decision goes. By default it is the
-         * {@code java.util.logging} logger named {@code vouch.guard}.
+         * Where the one line for each decision goes, every line. By default it
+         * is the {@code java.util.logging} logger named {@code vouch.guard},
+         * where the same refusal again (the same caller, action, resource and words)
+         * prints in full five times and is then counted: one line says how
+         * many, 10 seconds later and when the program ends. With that logger
+         * at {@code FINE}, every line prints.
          *
          * @param log the function
          * @return this
          */
         public Options log(Log log) {
             this.log = Objects.requireNonNull(log, "log");
+            this.logSet = true;
             return this;
         }
 

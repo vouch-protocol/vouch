@@ -230,7 +230,6 @@
       "isReplicaGrant",
       "isStrictEd25519Signature",
       "isWeakEd25519Point",
-      "issueReplicaIdentity",
       "jobAnswer",
       "jobCallDigest",
       "jobCallResource",

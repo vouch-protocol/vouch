@@ -437,7 +437,7 @@ assert not read(3, stop_copy_3).valid
 print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
 ```
 
-## Step 9: Make every action say why
+## Step 11: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -511,7 +511,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-## Step 10: Make irreversible actions wait for a veto
+## Step 12: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -580,7 +580,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-## Step 11: Keep a rule binding two hops down
+## Step 13: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -650,7 +650,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-## Step 12: Recheck intent at the moment of action
+## Step 14: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -724,7 +724,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-## Step 13: A log nobody can rewrite
+## Step 15: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -789,7 +789,7 @@ assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-## Step 14: Prove where an output came from
+## Step 16: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -846,7 +846,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-## Step 15: Mark AI-made content
+## Step 17: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -902,7 +902,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-## Step 17: Robots that check before they act
+## Step 19: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -966,7 +966,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-## Step 18: A robot’s safety black box
+## Step 20: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

@@ -66,7 +66,7 @@ pub struct OwnerTrust<'a> {
 
 impl<'a> OwnerTrust<'a> {
     /// `ownerMldsa44PublicKey` and `requirePostQuantum` of a JSON request.
-    fn of(m: &'a serde_json::Map<String, Value>) -> Result<Self> {
+    pub(crate) fn of(m: &'a serde_json::Map<String, Value>) -> Result<Self> {
         let mldsa44 = match m.get("ownerMldsa44PublicKey") {
             None | Some(Value::Null) => None,
             Some(Value::String(key)) => Some(key.as_str()),
@@ -87,7 +87,7 @@ impl<'a> OwnerTrust<'a> {
 /// The ML-DSA-44 key the second proof of a card, yes or stop is checked
 /// with: the pin, which the card must name; or, with no pin, the card's own
 /// key, unless `require_post_quantum` refuses it.
-fn trusted_mldsa44(card: &Value, trust: OwnerTrust<'_>) -> Result<Option<String>> {
+pub(crate) fn trusted_mldsa44(card: &Value, trust: OwnerTrust<'_>) -> Result<Option<String>> {
     let named = card_mldsa44(card)?;
     let raw = |key: &str| crate::decision::mldsa44_key_from_json(&json!(key));
     match trust.mldsa44 {
@@ -177,7 +177,7 @@ pub(crate) fn owner_proofs(
     Ok(Some(alone))
 }
 
-fn card_issuer(card: &Value) -> Result<String> {
+pub(crate) fn card_issuer(card: &Value) -> Result<String> {
     crate::decision::issuer_did(card)
         .map(String::from)
         .ok_or_else(|| bad("the job card names no issuer"))
@@ -426,7 +426,7 @@ pub fn verify_parts(approval: &Value, wanted: &Wanted<'_>, now_iso: &str) -> Res
 }
 
 /// The one approval check's reason, in the words an owner reads.
-fn approval_words(why: &str, longest: i64) -> String {
+pub(crate) fn approval_words(why: &str, longest: i64) -> String {
     if why.starts_with("not a ") {
         return "this is not an approval".into();
     }
@@ -497,7 +497,7 @@ pub(crate) fn build_json(request: &Value) -> Result<Value> {
 /// with the Ed25519 proof alone, or, when the card names the owner's
 /// ML-DSA-44 key, with the Ed25519 proof and then the ML-DSA-44 proof made
 /// with `mldsa44_secret` (base64), which must be that key's.
-fn owner_signed(
+pub(crate) fn owner_signed(
     doc: &Value,
     card: &Value,
     seed: &Value,

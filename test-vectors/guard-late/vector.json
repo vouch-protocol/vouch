@@ -6448,12 +6448,12 @@
    "expect": {
     "allowed": false,
     "reason": "no live session",
-    "detail": null,
+    "detail": "no live pass came with the call",
     "issuer": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",
     "ruleId": null,
     "tier": "routine",
     "note": "live_pass_missing",
-    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session [live_pass_missing]",
+    "log": "DENY   did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH  sha256:3316348dbadfb7b1  sha256:6c222e49cb7eaa38  no live session (no live pass came with the call) [live_pass_missing]",
     "code": null,
     "passport": {
      "sub": "did:key:z6Mko9hTggMwjSTEaJaPUfE6tqcy2xvU6BnNq3e3o8qVBiyH",

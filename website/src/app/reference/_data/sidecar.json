@@ -330,7 +330,7 @@
       "path": "/health",
       "method": "GET",
       "summary": "Is the sidecar up",
-      "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window and when it last signed.",
+      "description": "Whether the sidecar is ready, which DID it signs as, where its key came from, whether it signs with the post-quantum proof, its validity window, when it last signed, and how its own heartbeats go.",
       "auth": false,
       "consent": false,
       "request": null,

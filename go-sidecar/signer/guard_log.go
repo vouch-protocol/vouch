@@ -50,6 +50,13 @@ var guardFixedDetails = map[string]bool{
 	GuardDetailNotCanonical:                              true,
 	GuardDetailOwnCredential:                             true,
 	GuardDetailStarFromFunction:                          true,
+	GuardDetailReplica:                                   true,
+	GuardDetailPassMissing:                               true,
+	GuardDetailPassExpired:                               true,
+	GuardDetailPassNotYet:                                true,
+	GuardDetailPassOther:                                 true,
+	GuardDetailPassFailed:                                true,
+	GuardDetailSignedCall:                                true,
 }
 
 // guardFixedNotes are the notes a refused line shows as written.

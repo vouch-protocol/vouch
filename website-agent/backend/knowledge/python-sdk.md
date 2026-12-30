@@ -251,6 +251,34 @@ guard = Guard(rules)
 
 `Rules` writes the policy file's own text and reads it with the same loader, so the checks and the messages are the same. `Rules()` allows nothing. Each `.allow(...)` adds one rule, and every rule needs a resource. A rule is for every caller the policy trusts, unless `did=` names one. Use it wherever a policy goes: `Guard`, `FastMCP(policy=...)`, the MCP signer and `vouch.verify(..., policy=...)`, which then checks the credential against the rules too. `rules.to_dict()` gives the policy file's JSON.
 
+## Job cards in a few lines
+
+A job card is the one grant an owner signs for a whole job (`vouch job`, or `owner.job_card(...)`). Vouch Protocol checks actions, not thoughts: each guarded action is checked against the card before it runs, and a mistake the card allows still gets through, so keep it as narrow as the job.
+
+The main way is to write the limits yourself, as `limits=` (the card's YAML, or `vouch job --limits card.yaml`):
+
+```python
+card = owner.job_card("Find out why sales dropped in March", to=agent.did, target="acme",
+                      limits="free:\n  - read_sales\nask_first:\n  - deploy\n")
+```
+
+Without `limits`, give `tools=` and the prompt gives a draft card for the owner to check. The draft comes from word rules, with no model, and it does not understand the prompt. It starts from the owner's own rules (each tool's `group`, and `policy=` when given) and only narrows them: a tool the prompt does not clearly name asks first, pay, health, personal and secret data is never free unless the owner's rules say so (a tool counts by its name and description, so `read_salaries` is pay data), a broad tool such as `run_sql` or a shell always asks first with a narrower tool or a read-only login named, and a prompt too vague to go on puts every tool in ask-first and gives one short `question`.
+
+Under the card, a lead makes helpers and each one signs calls in one line:
+
+```python
+helper = lead.helper(actions=["look_up_customer", "send_email"], parent_credential=card)
+request = helper.sign_call("look_up_customer", customer_id="C1")
+decision = guard.check_call(request)   # on the tool's server
+```
+
+- `lead.helper(actions=[...])` makes a new identity and a grant for those actions under the card. A helper is never wider than the agent that made it, and its calls count against the card's limits with the whole family's. Give the card once as `parent_credential=`; a helper remembers its chain, and so does an agent run under `VOUCH_GRANT`.
+- `helper.sign_call(action, **arguments)` finds the card and signs the call for exactly these arguments. It refuses, before signing, an action that is not on the card or not in the helper's grant. `target=` picks the service when the grant names more than one.
+- `guard.check_call(request)` takes the request as a dict or as JSON text, and gives the same decision as `guard.check`. Run the tool with exactly the request's `arguments`: a changed argument is refused.
+- `vouch job` lists what waits for the owner short: one entry per card line, whoever asked, such as "look_up_customer: 80 calls from 20 agents wait for you, because its limit of 20 is reached." Under it comes each agent that asked there, how many times, and its `vouch job approve N`. Lines that ask first come first.
+- A copy of an agent (`issue_replica_identity`) comes back as an `AgentIdentity`. Under a job card it may make helpers too, never another copy. Without a card it hands nothing on.
+- The same names are in every language, in its own style (`helper`, `signCall`, `checkCall` in TypeScript; `Helper`, `SignCall`, `CheckCall` in Go and .NET).
+
 ## Session Live passes (Heartbeat Protocol)
 
 A live pass lets a long-running agent keep proving it's still healthy. The agent checks in regularly (a heartbeat), and its trust fades if it stops. This applies where the guard requires a live pass.

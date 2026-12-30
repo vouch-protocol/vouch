@@ -160,6 +160,39 @@ public final class AgentIdentity {
         }
     }
 
+    /** What {@link #helper(List, HelperOptions)} can also say. */
+    public static final class HelperOptions {
+        private String parentCredential;
+
+        /**
+         * The job card (or the chain down to this agent's grant) to make the
+         * helper under, as JSON. Left out, it is the chain this identity was
+         * made with, else the grant VOUCH_GRANT names.
+         */
+        public HelperOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+    }
+
+    /** What {@link #signCall(String, String, SignCallOptions)} can also say. */
+    public static final class SignCallOptions {
+        private String target;
+        private String parentCredential;
+
+        /** The guard's target. Left out, it is the card's. */
+        public SignCallOptions target(String value) {
+            target = value;
+            return this;
+        }
+
+        /** As for {@link HelperOptions#parentCredential(String)}. */
+        public SignCallOptions parentCredential(String value) {
+            parentCredential = value;
+            return this;
+        }
+    }
+
     /**
      * What {@link #jobCard(String, JobCardOptions)} needs: who the card is for,
      * the agent's tools, the guard's target, and who says yes. The rest can be
@@ -175,6 +208,7 @@ public final class AgentIdentity {
         private String contacts;
         private Integer endsIn;
         private String workspace;
+        private String policy;
         private boolean keyLocked;
 
         /** The DID of the agent the card is for. */
@@ -244,6 +278,16 @@ public final class AgentIdentity {
         /** The folder file tools stay inside. */
         public JobCardOptions workspace(String folder) {
             workspace = folder;
+            return this;
+        }
+
+        /**
+         * Your guard's policy, as JSON text. A draft never goes past it: a tool
+         * it does not allow is left off, a critical tier asks first, and a
+         * sensitive tier is at most limited.
+         */
+        public JobCardOptions policy(String policyJson) {
+            policy = policyJson;
             return this;
         }
 
@@ -323,6 +367,23 @@ public final class AgentIdentity {
     // a key held elsewhere.
     private Map<String, Object> extra = new LinkedHashMap<>();
     private Function<byte[], byte[]> backend;
+    // The grant chain this identity works under (root first), when it was
+    // made by helper or as a replica; null otherwise.
+    private volatile List<Object> held;
+
+    // The grant (or chain) to sign under, as JSON: the one given, else the
+    // chain this identity was made with, else null (then VOUCH_GRANT).
+    final String under(String given) {
+        if (given != null && !given.isEmpty()) return given;
+        List<Object> chain = held;
+        return chain == null ? null : GuardNative.write(chain);
+    }
+
+    // True when the grant to sign under is one the code gave, or the chain
+    // this identity was made with, rather than the one VOUCH_GRANT names.
+    final boolean named(String given) {
+        return (given != null && !given.isEmpty()) || held != null;
+    }
 
     // One call of the core; a refusal is thrown.
     private static Map<String, Object> call(java.util.function.BiFunction<String, PointerByReference, Pointer> run,
@@ -370,10 +431,11 @@ public final class AgentIdentity {
         return store(request);
     }
 
-    // The grant to sign under, or null: the one given, else the one
-    // VOUCH_GRANT names.
+    // The grant to sign under, or null: the one given, else the chain this
+    // identity was made with, else the one VOUCH_GRANT names.
     final Object grantUnder(String given) {
-        if (given != null && !given.isEmpty()) return grantOf(given);
+        String chosen = under(given);
+        if (chosen != null) return grantOf(chosen);
         return store(request("fn", "grant", "did", did)).get("parentCredential");
     }
 
@@ -468,11 +530,6 @@ public final class AgentIdentity {
         return found;
     }
 
-    // The Ed25519 signature of input, with the key or the function that holds it.
-    final byte[] signBytes(byte[] input) {
-        return backend != null ? backend.apply(input.clone()) : LimitRules.ed25519(seedB64, input);
-    }
-
     final void adopt(Map<String, Object> postQuantum, Function<byte[], byte[]> signer) {
         this.extra = postQuantum;
         this.backend = signer;
@@ -535,6 +592,90 @@ public final class AgentIdentity {
 
     private static Map<String, Object> intent(String action, String target, String resource) {
         return request("action", action, "target", target, "resource", resource);
+    }
+
+    /**
+     * One signed heartbeat, as JSON, for the vitals service {@code to} (its
+     * DID). Send it to the service: {@code vitals.check(heartbeat)} gives the
+     * live pass.
+     *
+     * @throws AgentIdentityException {@code to} names this agent, or another vitals
+     *     service than the first call named (call {@link #stopHeartbeats} first
+     *     to move)
+     */
+    public final String heartbeat(String to) {
+        return Heartbeats.heartbeat(this, to, false);
+    }
+
+    /** With {@code retry}, the last heartbeat again with a fresh time (after a failed send or a lost answer). */
+    public final String heartbeat(String to, boolean retry) {
+        return Heartbeats.heartbeat(this, to, retry);
+    }
+
+    /** {@link #heartbeat(String)} for the DIDs of several vitals services. */
+    public final String heartbeat(List<String> to) {
+        return Heartbeats.heartbeat(this, to, false);
+    }
+
+    /** {@link #heartbeat(String, boolean)} for the DIDs of several vitals services. */
+    public final String heartbeat(List<String> to, boolean retry) {
+        return Heartbeats.heartbeat(this, to, retry);
+    }
+
+    /** {@link #startHeartbeats(Vitals, double, java.util.function.Consumer)} every 60 seconds. */
+    public final void startHeartbeats(Vitals vitals) {
+        startHeartbeats(vitals, 60, null);
+    }
+
+    /**
+     * Send a heartbeat to {@code vitals} now and then every {@code every}
+     * seconds, until {@link #stopHeartbeats}. {@link #livePass} is the latest
+     * live pass. {@code onProblem} (may be null) hears each refusal or failed
+     * send in plain words.
+     */
+    public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem) {
+        Heartbeats.start(this, vitals.did(), vitals::answer, every, onProblem);
+    }
+
+    /** {@link #startHeartbeats(String, Function, double, java.util.function.Consumer)} every 60 seconds. */
+    public final void startHeartbeats(String did, Function<String, String> send) {
+        startHeartbeats(did, send, 60, null);
+    }
+
+    /**
+     * The same for a vitals service somewhere else: its DID, and your own
+     * {@code send}, which takes the heartbeat and gives back the service's
+     * answer, both as JSON.
+     */
+    public final void startHeartbeats(String did, Function<String, String> send, double every,
+            java.util.function.Consumer<String> onProblem) {
+        Heartbeats.start(this, did, send, every, onProblem);
+    }
+
+    /** Stop the heartbeats. The next session follows the one that ended. */
+    public final void stopHeartbeats() {
+        Heartbeats.stop(this);
+    }
+
+    /** The latest live pass the heartbeat timer got, as JSON, while it is valid, or null. */
+    public final String livePass() {
+        return Heartbeats.livePass(this);
+    }
+
+    // The Ed25519 signature of loose bytes, by the seed or by whoever holds the key.
+    final byte[] signBytes(byte[] input) {
+        byte[] signature;
+        try {
+            signature = backend != null
+                    ? backend.apply(input.clone())
+                    : Base64.getDecoder().decode(Heartbeats.ed25519Sign(seedB64, Base64.getEncoder().encodeToString(input)));
+        } catch (RuntimeException e) {
+            throw new AgentIdentityException("the signing backend did not sign");
+        }
+        if (signature == null || signature.length != 64) {
+            throw new AgentIdentityException("the signing backend did not sign");
+        }
+        return signature;
     }
 
     /** Sign with an amount, under a grant, or with post-quantum proofs. */
@@ -604,6 +745,11 @@ public final class AgentIdentity {
         request.put("tools", jsonList(options.tools == null ? "[]" : options.tools, "tools"));
         if (options.contacts != null) request.put("contacts", jsonList(options.contacts, "contacts"));
         if (options.workspace != null) request.put("workspace", options.workspace);
+        if (options.policy != null) {
+            request.put("policy", options.policy);
+            request.put("agentDid", options.to);
+            request.put("target", options.target);
+        }
         Map<String, Object> body;
         try {
             if (options.suggest == null) {
@@ -718,6 +864,16 @@ public final class AgentIdentity {
         return hex.toString();
     }
 
+    // The seed a guard signs its reports of tries with (Guard.Options#identity).
+    final String reportSeedHex() {
+        return ownerSeedHex();
+    }
+
+    // True when this identity holds its Ed25519 key itself.
+    final boolean holdsOwnKey() {
+        return backend == null && seedB64 != null;
+    }
+
     // True when this identity keeps an ML-DSA-44 key pair of its own. The card, the
     // yes and the stop then carry two proofs; the core decides by the card.
     private boolean holdsMldsa44() {
@@ -805,7 +961,8 @@ public final class AgentIdentity {
     }
 
     private String signing(Map<String, Object> what, Integer validSeconds, Integer reputationScore,
-            String parentCredential, boolean postQuantum) {
+            String chosen, boolean postQuantum) {
+        String parentCredential = under(chosen);
         what.put("defaultValidSeconds", (long) defaultExpirySeconds);
         if (validSeconds != null) what.put("validSeconds", (long) validSeconds);
         if (reputationScore != null) what.put("reputationScore", (long) reputationScore);
@@ -853,11 +1010,12 @@ public final class AgentIdentity {
     /** How long a replica grant lasts when nothing is said: one day. */
     public static final int DEFAULT_REPLICA_SECONDS = 86400;
 
-    // A replica grant, signed by this identity alone. It is never signed under
-    // the grant VOUCH_GRANT names: the replica copies this identity, it is not
-    // a step further down a chain.
+    // A replica grant, signed by this identity alone, or under the chain this
+    // identity holds when it was made by helper (then the replica works under
+    // the same job card). It is never signed under the grant VOUCH_GRANT names:
+    // the replica copies this identity, it is not a step further down a chain.
     private String replicaGrant(String replicaDid, String action, String target, String resource, int validSeconds,
-            String credentialStatus) {
+            String credentialStatus, List<Object> chain) {
         if (did.equals(replicaDid)) throw new AgentIdentityException("a replica needs a DID of its own");
         Map<String, Object> what = request("action", action, "target", target, "resource", resource,
                 "delegatee", replicaDid, "replicaOf", did, "validSeconds", (long) validSeconds);
@@ -873,6 +1031,7 @@ public final class AgentIdentity {
             }
             what.put("credentialStatus", status);
         }
+        if (chain != null) what.put("parentCredential", chain);
         Object credential;
         if (backend == null) {
             credential = rules(request("fn", "sign", "keys", keys(), "now", iso(Instant.now()), "sign", what,
@@ -889,31 +1048,201 @@ public final class AgentIdentity {
                     "signature", signature == null ? "" : Base64.getEncoder().encodeToString(signature)))
                     .get("credential");
         }
+        // Under a chain the core gives the chain back: the grant is its last.
+        if (credential instanceof List && !((List<?>) credential).isEmpty()) {
+            List<?> links = (List<?>) credential;
+            credential = links.get(links.size() - 1);
+        }
         return GuardNative.write(credential);
     }
 
     /**
      * Make a replica identity of this agent: a running copy with a DID of its
      * own, and the grant it acts under. The replica may do this action, at this
-     * service, on this resource and what is under it, and no more. It signs with
-     * {@link Replica#grant()} as its parent credential. It cannot hand the grant
-     * on: every verifier refuses a chain that goes on past a replica grant
-     * ({@code replica_chain_too_long}).
+     * service, on this resource and what is under it, and no more. The replica
+     * works under its grant from then on: its own {@code sign}, {@code signCall}
+     * and, under a job card, {@code helper} need no parent credential. Without
+     * a job card it cannot hand the grant on: every verifier refuses a chain
+     * that goes on past a replica grant ({@code replica_chain_too_long}).
      *
+     * <p>An identity made by {@link #helper} signs the replica grant under the
+     * chain it holds, so the replica works under the same job card.
+     *
+     * <pre>
+     *   Map.Entry&lt;AgentIdentity, String&gt; made = parent.issueReplica("read", "crm", "customers");
+     *   AgentIdentity copy = made.getKey();
+     *   String grant = made.getValue();
+     * </pre>
+     *
+     * @return the replica (key) and its replica grant as JSON (value)
      * @throws AgentIdentityException the replica has this identity's own DID, the
      *     status entry is not a JSON object or list, or the core refuses to sign
      */
-    public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options) {
+    public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource,
+            ReplicaOptions options) {
         ReplicaOptions o = options == null ? new ReplicaOptions() : options;
         AgentIdentity replica = o.replica() != null ? o.replica() : AgentIdentity.create((String) null);
+        List<Object> chain = held;
         String grant = replicaGrant(replica.did(), action, target, resource,
-                o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus());
-        return new Replica(replica, grant);
+                o.validSeconds() != null ? o.validSeconds() : DEFAULT_REPLICA_SECONDS, o.credentialStatus(), chain);
+        Object signed = JsonReader.parseStrict(grant);
+        if (chain == null) {
+            List<Object> one = new ArrayList<>();
+            one.add(signed);
+            replica.held = one;
+        } else {
+            replica.held = chainWith(chain, signed);
+        }
+        return new java.util.AbstractMap.SimpleImmutableEntry<>(replica, grant);
     }
 
     /** {@link #issueReplica(String, String, String, ReplicaOptions)} with a fresh did:key replica, for one day. */
-    public final Replica issueReplica(String action, String target, String resource) {
+    public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource) {
         return issueReplica(action, target, resource, null);
+    }
+
+    // -- job cards in one line each -------------------------------------------
+
+    // The whole chain (root first) that grant joins, by the core's grantChain rule.
+    @SuppressWarnings("unchecked")
+    private static List<Object> chainWith(List<Object> chain, Object grant) {
+        Map<String, Object> answer = call(Holder.CORE::vouch_grant_chain_rules,
+                request("fn", "grantChain", "parent", chain, "grant", grant));
+        if (answer.get("error") != null) throw new AgentIdentityException(String.valueOf(answer.get("error")));
+        return new ArrayList<>((List<Object>) answer.get("ok"));
+    }
+
+    // The whole chain this identity works under, root first: the one given,
+    // the one it was made with, or the one VOUCH_GRANT names.
+    @SuppressWarnings("unchecked")
+    private List<Object> heldChain(String given) {
+        Object found;
+        if (given != null && !given.isEmpty()) {
+            found = grantOf(given);
+        } else if (held != null) {
+            found = held;
+        } else {
+            found = store(request("fn", "grant", "did", did)).get("parentCredential");
+        }
+        if (found instanceof List && !((List<?>) found).isEmpty()) {
+            return new ArrayList<>((List<Object>) found);
+        }
+        if (found instanceof Map) {
+            List<Object> one = new ArrayList<>();
+            one.add(found);
+            return one;
+        }
+        throw new AgentIdentityException("this agent holds no job card. Give the card the owner signed for it once, "
+                + "as parent_credential, or run it under: vouch job");
+    }
+
+    // The core's words for a refusal, without the error kind in front.
+    private static String coreWords(RuntimeException e) {
+        String text = String.valueOf(e.getMessage());
+        return text.startsWith("json error: ") ? text.substring("json error: ".length()) : text;
+    }
+
+    /** {@link #helper(List, HelperOptions)} under the chain this agent holds. */
+    public final AgentIdentity helper(List<String> actions) {
+        return helper(actions, null);
+    }
+
+    /**
+     * Make a helper: a new identity, kept in memory, with a grant from this
+     * agent for {@code actions} under the job card this agent holds. Its calls
+     * count against the card's limits with the whole family's. It may do only
+     * what this agent may, and only the actions named; a helper may make
+     * helpers of its own the same way.
+     *
+     * <pre>
+     *   AgentIdentity helper = lead.helper(List.of("crm_lookup"),
+     *       new AgentIdentity.HelperOptions().parentCredential(card));
+     *   String request = helper.signCall("crm_lookup", "{\"customer_id\":\"C1\"}");
+     * </pre>
+     *
+     * @param actions the tool names the helper may call
+     * @param options the card to make it under, when this agent was not made with one. This agent
+     *     keeps the card given, so later calls need no parent credential
+     * @return the helper, which remembers its whole chain
+     * @throws AgentIdentityException this agent holds no grant, or the actions are
+     *     not ones it may hand on
+     */
+    public final AgentIdentity helper(List<String> actions, HelperOptions options) {
+        if (actions == null || actions.isEmpty() || actions.stream().anyMatch(a -> a == null || a.isEmpty())) {
+            throw new AgentIdentityException("actions must be a list of tool names");
+        }
+        String given = options == null ? null : options.parentCredential;
+        List<Object> chain = heldChain(given);
+        Object policy = intentOf(chain.get(0)).get("policy");
+        if (!(policy instanceof Map) || !((Map<?, ?>) policy).containsKey("job")) {
+            throw new AgentIdentityException("this agent holds no job card: the first grant of its chain is not one. "
+                    + "A helper is made under a job card (vouch job, or owner.job_card(...))");
+        }
+        Map<String, Object> own = intentOf(chain.get(chain.size() - 1));
+        List<Object> names = new ArrayList<>(new java.util.TreeSet<>(actions));
+        AgentIdentity made = AgentIdentity.create((String) null);
+        Map<String, Object> what = request("action", names, "target", own.get("target"), "resource",
+                own.get("resource"), "delegatee", made.did());
+        String grant = made(what, null, null, GuardNative.write(chain), false);
+        made.held = chainWith(chain, JsonReader.parseStrict(grant));
+        keep(chain, given);
+        return made;
+    }
+
+    // Remember the card given once, so later calls need no parent credential.
+    // A chain this identity already holds is kept.
+    private synchronized void keep(List<Object> chain, String given) {
+        if (given != null && !given.isEmpty() && held == null) held = chain;
+    }
+
+    private static Map<String, Object> intentOf(Object grant) {
+        Object subject = grant instanceof Map ? ((Map<?, ?>) grant).get("credentialSubject") : null;
+        Object intent = subject instanceof Map ? ((Map<?, ?>) subject).get("intent") : null;
+        return intent instanceof Map ? object(intent) : new LinkedHashMap<>();
+    }
+
+    /** {@link #signCall(String, String, SignCallOptions)} with the card's target. */
+    public final String signCall(String action, String argumentsJson) {
+        return signCall(action, argumentsJson, null);
+    }
+
+    /**
+     * Sign one tool call under the job card this agent holds. What comes back
+     * is the signed call, {@code {"action", "arguments", "credential"}} as JSON
+     * text: send it to the tool's server, which checks it with
+     * {@link Guard#checkCall(String)} and runs the tool with exactly these
+     * arguments.
+     *
+     * @param action the tool's name
+     * @param argumentsJson the tool's arguments, as the text of a JSON object
+     * @param options the guard's target, or the card to sign under
+     * @return the signed call, as JSON text
+     * @throws AgentIdentityException this agent holds no job card, the action is
+     *     not on the card or not in this agent's grant, or the arguments are not
+     *     an object a card can take
+     */
+    public final String signCall(String action, String argumentsJson, SignCallOptions options) {
+        SignCallOptions o = options == null ? new SignCallOptions() : options;
+        List<Object> chain = heldChain(o.parentCredential);
+        String cannot = "cannot sign '" + action + "': ";
+        Object arguments;
+        try {
+            arguments = JsonReader.parseStrict(argumentsJson == null ? "{}" : argumentsJson);
+        } catch (RuntimeException e) {
+            throw new AgentIdentityException(cannot + "the arguments are not valid JSON");
+        }
+        Map<String, Object> asked;
+        try {
+            asked = Job.ask("job.callIntent", "chain", chain, "action", action, "arguments", arguments, "target",
+                    o.target);
+        } catch (RuntimeException e) {
+            throw new AgentIdentityException(cannot + coreWords(e));
+        }
+        String credential = made(new LinkedHashMap<>(object(asked.get("intent"))), null, null, GuardNative.write(chain),
+                false);
+        keep(chain, o.parentCredential);
+        return GuardNative.write(request("action", action, "arguments", arguments, "credential",
+                JsonReader.parseStrict(credential)));
     }
 
     // True when the Ed25519 key is held elsewhere, so no seed is here.
@@ -1054,7 +1383,7 @@ public final class AgentIdentity {
 
     public final String sign(String action, String target, String resource, int validSeconds) {
         // Under VOUCH_GRANT, and with a key held elsewhere, the core signs.
-        if (backend != null || environment().get("VOUCH_GRANT") != null) {
+        if (backend != null || held != null || environment().get("VOUCH_GRANT") != null) {
             return sign(action, target, resource, new SignOptions().validSeconds(validSeconds));
         }
         return signPlain(action, target, resource, validSeconds);

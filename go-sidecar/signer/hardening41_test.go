@@ -123,10 +123,10 @@ func TestAGuardTierThatChecksAuthorityStateIsRefused(t *testing.T) {
 func TestAnUnknownTierIsCritical(t *testing.T) {
 	p := GuardPolicy{Tiers: map[string]GuardTier{
 		"routine":  {TrustThreshold: 0.1},
-		"critical": {RequireSession: true, TrustThreshold: 0.95, StatusMaxAge: Seconds(60)},
+		"critical": {RequireSession: ptrTrue(), TrustThreshold: 0.95, StatusMaxAge: Seconds(60)},
 	}}
 	got, name := p.tierSettings("no-such-tier")
-	if name != "critical" || !got.RequireSession || got.TrustThreshold != 0.95 || *got.StatusMaxAge != 60 {
+	if name != "critical" || (got.RequireSession == nil || !*got.RequireSession) || got.TrustThreshold != 0.95 || *got.StatusMaxAge != 60 {
 		t.Fatalf("unknown tier read as %q %+v", name, got)
 	}
 	got, _ = GuardPolicy{}.tierSettings("sensitive")

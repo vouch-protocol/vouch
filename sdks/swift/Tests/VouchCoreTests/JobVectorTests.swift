@@ -359,6 +359,37 @@ final class JobVectorTests: XCTestCase {
 
     private let tools = #"[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"deploy"}]"#
 
+    func testAJobCardDraftNeverGoesPastTheOwnersPolicy() throws {
+        let owner = try AgentIdentity.create()
+        let agent = try AgentIdentity.create()
+        let ceiling = #"{"version":1,"target":"acme","trust":{"issuers":["did:web:acme.com"]},"rules":[{"did":"*","allow":[{"action":"read_sales","resource":"**"},{"action":"read_salaries","resource":"**","tier":"critical"}]}]}"#
+        let draftTools = #"[{"name":"run_sql"},{"name":"read_sales"},{"name":"read_salaries"},{"name":"deploy"}]"#
+        var drafted = ""
+        _ = try owner.jobCard(
+            "Compare sales and salaries this year", to: agent.did, tools: draftTools, target: "acme",
+            options: JobCardOptions(store: try MemoryJobStore(), approve: { _, body in
+                drafted = body
+                return true
+            }, policy: ceiling))
+        var groups: [String: String] = [:]
+        for line in try VJ.parse(drafted)["lines"]?.array ?? [] {
+            let action = line["action"]?.string ?? ""
+            if line["ask"] == .bool(true) {
+                groups[action] = "ask"
+            } else if line["max"] != nil || line["total"] != nil {
+                groups[action] = "limited"
+            } else {
+                groups[action] = "free"
+            }
+        }
+        XCTAssertEqual(groups, ["read_sales": "free", "read_salaries": "ask"])
+        // Adversarial: a policy that does not load is refused, not ignored.
+        XCTAssertThrowsError(
+            try owner.jobCard(
+                "Compare sales", to: agent.did, tools: draftTools, target: "acme",
+                options: JobCardOptions(store: try MemoryJobStore(), approve: { _, _ in true }, policy: #"{"version":9}"#)))
+    }
+
     func testAJobCardIsSignedOnlyOnAYes() throws {
         let owner = try AgentIdentity.create()
         let agent = try AgentIdentity.create()

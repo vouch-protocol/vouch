@@ -95,7 +95,6 @@ def raw_beat(agent, **over):
             "apiCalls": 0,
             "tokensConsumed": 0,
             "resourcesAccessed": [],
-            "intentDriftScore": 0.0,
         },
         "actionLeafHashes": [],
     }

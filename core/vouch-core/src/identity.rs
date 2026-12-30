@@ -43,6 +43,7 @@ const RULES: &[&str] = &[
     "httpAnswer",
     "fetched",
     "sidecarRequest",
+    "vitalsRequest",
     "nearbyAddresses",
 ];
 
@@ -71,6 +72,7 @@ pub fn rules_json(request: &Value) -> Result<Value> {
         "httpAnswer" => http_answer::http_answer_json(request),
         "fetched" => fetch_rules::fetched_json(request),
         "sidecarRequest" => fetch_rules::sidecar_request_json(request),
+        "vitalsRequest" => fetch_rules::vitals_request_json(request),
         "nearbyAddresses" => fetch_rules::nearby_addresses_json(request),
         _ => unknown_rule(RULES),
     }

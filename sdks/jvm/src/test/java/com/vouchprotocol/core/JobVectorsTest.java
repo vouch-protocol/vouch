@@ -517,6 +517,42 @@ class JobVectorsTest {
 
     static final String TOOLS = "[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]},{\"name\":\"deploy\"}]";
 
+    static final String CEILING = "{\"version\":1,\"target\":\"acme\",\"trust\":{\"issuers\":[\"did:web:acme.com\"]},"
+            + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"read_sales\",\"resource\":\"**\"},"
+            + "{\"action\":\"read_salaries\",\"resource\":\"**\",\"tier\":\"critical\"}]}]}";
+    static final String CEILING_TOOLS =
+            "[{\"name\":\"run_sql\"},{\"name\":\"read_sales\"},{\"name\":\"read_salaries\"},{\"name\":\"deploy\"}]";
+
+    /** {action: free, limited or ask} of a drafted card body. */
+    static Map<String, String> groups(String body) {
+        Map<String, String> out = new java.util.TreeMap<>();
+        for (Object l : (List<?>) JsonReader.objectStrict(body).get("lines")) {
+            Map<?, ?> line = (Map<?, ?>) l;
+            String group = Boolean.TRUE.equals(line.get("ask")) ? "ask"
+                    : line.containsKey("max") || line.containsKey("total") ? "limited" : "free";
+            out.put((String) line.get("action"), group);
+        }
+        return out;
+    }
+
+    @Test
+    void jobCardDraftNeverGoesPastTheOwnersPolicy() {
+        AgentIdentity owner = AgentIdentity.create(null);
+        AgentIdentity agent = AgentIdentity.create(null);
+        String[] body = {null};
+        owner.jobCard("Compare sales and salaries this year", new AgentIdentity.JobCardOptions().to(agent.did())
+                .tools(CEILING_TOOLS).target("acme").store(new MemoryJobStore()).policy(CEILING)
+                .approve((screen, b) -> {
+                    body[0] = b;
+                    return true;
+                }));
+        assertEquals(Map.of("read_sales", "free", "read_salaries", "ask"), groups(body[0]));
+        // Adversarial: a policy that does not load is refused, not ignored.
+        assertThrows(RuntimeException.class, () -> owner.jobCard("Compare sales", new AgentIdentity.JobCardOptions()
+                .to(agent.did()).tools(CEILING_TOOLS).target("acme").store(new MemoryJobStore())
+                .policy("{\"version\":9}").approve((screen, b) -> true)));
+    }
+
     @Test
     void jobCardSignsOnlyOnAYes() {
         AgentIdentity owner = AgentIdentity.create(null);
@@ -603,13 +639,13 @@ class JobVectorsTest {
         AgentIdentity local = AgentIdentity.create(null);
         byte[] seed = Base64.getDecoder().decode(local.seedB64());
         AgentIdentity held = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
-                in -> LimitRules.ed25519(Base64.getEncoder().encodeToString(seed), in));
+                in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(Base64.getEncoder().encodeToString(seed), Base64.getEncoder().encodeToString(in))));
         String card = held.jobCard("Look up 20 customers", new AgentIdentity.JobCardOptions()
                 .to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev").store(new MemoryJobStore())
                 .approve((s, b) -> true));
         assertTrue(local.verify(card));
         AgentIdentity wrong = AgentIdentity.fromBackend(local.did(), jwk(local.publicKeyB64()),
-                in -> LimitRules.ed25519(AgentIdentity.create(null).seedB64(), in));
+                in -> Base64.getDecoder().decode(Heartbeats.ed25519Sign(AgentIdentity.create(null).seedB64(), Base64.getEncoder().encodeToString(in))));
         assertThrows(AgentIdentity.AgentIdentityException.class, () -> wrong.jobCard("Look up 20 customers",
                 new AgentIdentity.JobCardOptions().to(AgentIdentity.create(null).did()).tools(TOOLS).target("acme-dev")
                         .store(new MemoryJobStore()).approve((s, b) -> true)));

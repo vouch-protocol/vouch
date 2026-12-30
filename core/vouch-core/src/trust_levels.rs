@@ -684,6 +684,9 @@ fn tool_policy(m: &Map<String, Value>) -> Result<Value> {
         let mut settings = Map::new();
         if live {
             settings.insert("requireSession".into(), json!(true));
+        } else if tier == "routine" && used.contains(&tier) && !vitals.is_empty() {
+            // A routine tool asks for nothing live, so the policy says so.
+            settings.insert("requireSession".into(), json!(false));
         }
         settings.insert(
             "authority".into(),

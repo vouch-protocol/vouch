@@ -314,7 +314,7 @@
             },
             {
               "signature": "public string Delegate(string to, string action, string target, string resource, DelegateOptions? options = null)",
-              "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+              "summary": "Give another agent (to, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity holds (`Helper`) the whole chain, ready to hand on."
             },
             {
               "signature": "public VerifyOutcome VerifyWithOptions(string credentialJson, AgentVerifyOptions options)",
@@ -946,6 +946,10 @@
               "summary": "The live pass that came with the call, as JSON."
             },
             {
+              "signature": "public string? SessionProof",
+              "summary": "The session proof that came with a call under a job card counted at a vitals service, as JSON. It is made by the session key the job pass names."
+            },
+            {
               "signature": "public string? PeerSpiffeId",
               "summary": "The caller's workload, as your server read it from its mTLS certificate. A guard that cannot check it refuses the call."
             },
@@ -1113,8 +1117,12 @@
               "summary": "Where calls under a job card are counted, such as a `MemoryJobStore`: give it the same store the card was signed for. Left out, a call under a card is counted in the `FileJobStore` the card names, in its default folder, and is refused when that folder is not there."
             },
             {
+              "signature": "public AgentIdentity? Identity",
+              "summary": "The guard's own key (a did:key it holds), so it can report tries to the vitals service of a job card that names it in watchedBy. Each call it refuses as outside such a card goes there in the background, never holding up the answer. Needs a `VitalsJobStore` as `JobStore`."
+            },
+            {
               "signature": "public Action<string>? Log",
-              "summary": "Takes one line for each decision. Leave it out to write them to standard error."
+              "summary": "Takes one line for each decision, every line. Leave it out to write them to standard error, where the same refusal again (the same caller, action, resource and words) prints in full five times and is then counted: one line says how many, 10 seconds later and when the program ends."
             },
             {
               "signature": "public Audit? Audit",
@@ -1162,8 +1170,16 @@
               "summary": "What this server has revoked: one entry for each agent (\"did\") or grant (\"grant\"), as \"vouch revoke\" lists it."
             },
             {
+              "signature": "public void Dispose()",
+              "summary": "Say the counts of refusals not said yet on the default log, now. A guard you drop without this says them when the program ends."
+            },
+            {
               "signature": "public Decision Check(string? credential, Call call)",
               "summary": "Decide one call. It never throws: what goes wrong is a refusal. A yes uses the credential up, so check a call once, right before it runs."
+            },
+            {
+              "signature": "public Decision CheckCall(string? request, CheckCallOptions? options = null)",
+              "summary": "Decide one call signed with `AgentIdentity.SignCall`: {\"action\", \"arguments\", \"credential\"} as JSON text. The same decision as `Check`. Run the tool with exactly the request's arguments: they are the ones the credential signed (their hash is its resource), and the guard checks them against the job card. Never throws."
             },
             {
               "signature": "public Decision CheckWithAmount(string? credential, Call call, Func<double?> amount)",
@@ -1200,6 +1216,10 @@
             {
               "signature": "public static string CallResource(string argumentsJson, string? template = null)",
               "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. argumentsJson is the call's arguments as a JSON object; an argument named \"credential\" is left out. Without template it is the canonical text of all of them; with one, such as \"reports/{path}\", the template filled from them."
+            },
+            {
+              "signature": "public int ReportsSent()",
+              "summary": "How many reports of tries this guard has sent and the vitals service signed that it read. Zero without an identity."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Guard.cs",
@@ -1465,6 +1485,199 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "HeartbeatRefused",
+          "kind": "class",
+          "summary": "A vitals service refused a heartbeat. The message says why in plain words; `Reasons` holds the codes, `Answer` the service's whole answer.",
+          "members": [
+            {
+              "signature": "public IReadOnlyList<string> Reasons",
+              "summary": ""
+            },
+            {
+              "signature": "public JsonObject Answer",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryChain",
+          "kind": "class",
+          "summary": "The agent's side of the canary chain: each heartbeat promises a fresh secret (its commitment) and shows the secret promised the heartbeat before. A vitals service checks each shown secret against the last promise, so a second copy of the agent's key breaks the chain at once.",
+          "members": [
+            {
+              "signature": "public (string Commitment, string? Reveal, string Fresh) Peek()",
+              "summary": "The next step, without moving the chain. `Keep` the fresh secret once it was sent."
+            },
+            {
+              "signature": "public void Keep(string fresh)",
+              "summary": "Keep fresh as the secret the next heartbeat shows."
+            },
+            {
+              "signature": "public (string Commitment, string? Reveal) Next()",
+              "summary": "Move the chain one heartbeat on."
+            },
+            {
+              "signature": "public bool HasPendingReveal",
+              "summary": "True when the next heartbeat shows a secret."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatSession",
+          "kind": "class",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "members": [
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, string to, string? follow = null) : this(identity, new[] { to }, follow)",
+              "summary": "A session for one vitals service."
+            },
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, IReadOnlyList<string> to, string? follow = null)",
+              "summary": "A session for the vitals services to (several make a quorum). follow is the session this one follows, when it is known. Throws when to names the agent itself, or no vitals service."
+            },
+            {
+              "signature": "public string SessionId",
+              "summary": "This session's id."
+            },
+            {
+              "signature": "public int IntervalIndex",
+              "summary": "The number of the next heartbeat in this session, from 0."
+            },
+            {
+              "signature": "public void RecordAction(string action)",
+              "summary": "Record one action the agent took. The next heartbeat reports it."
+            },
+            {
+              "signature": "public void RecordApiCall(string endpoint, long tokens = 0, string? resource = null)",
+              "summary": "Record one call the agent made, for the activity summary. The next heartbeat's lastCallAt is now."
+            },
+            {
+              "signature": "public JsonObject Build()",
+              "summary": "The next heartbeat, signed. Send it to the vitals service."
+            },
+            {
+              "signature": "public JsonObject Retry()",
+              "summary": "The last heartbeat again, dated at least a second later."
+            },
+            {
+              "signature": "public string StartNewSession(string? follow = null)",
+              "summary": "Start a new session that follows this one (or follow). Returns its id."
+            },
+            {
+              "signature": "public void Confirm(string sessionId)",
+              "summary": "A vitals service accepted a heartbeat of sessionId."
+            },
+            {
+              "signature": "public void CheckTo(string to)",
+              "summary": "Refuse another vitals service than this session's."
+            },
+            {
+              "signature": "public void CheckTo(IReadOnlyList<string> to)",
+              "summary": "Refuse other vitals services than this session's."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Vitals",
+          "kind": "class",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "members": [
+            {
+              "signature": "public Vitals(AgentIdentity identity, double? every = null, JsonObject? settings = null)",
+              "summary": "every is the heartbeat interval in seconds (60 by default). settings holds other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used."
+            },
+            {
+              "signature": "public string Did",
+              "summary": "The service's DID: what agents name in agent.Heartbeat(to)."
+            },
+            {
+              "signature": "public JsonObject Answer(JsonObject heartbeat)",
+              "summary": "The service's answer to one heartbeat: {\"ok\": true, \"livePass\"} with the signed live pass, or {\"ok\": false, \"reasons\", \"words\"}."
+            },
+            {
+              "signature": "public JsonObject Answer(string heartbeat)",
+              "summary": "The same, for a heartbeat as JSON text."
+            },
+            {
+              "signature": "public JsonObject Check(JsonObject heartbeat)",
+              "summary": "Check one heartbeat and give back the signed live pass. Throws `HeartbeatRefused` when the service refuses it."
+            },
+            {
+              "signature": "public JsonObject Check(string heartbeat)",
+              "summary": "The same, for a heartbeat as JSON text."
+            },
+            {
+              "signature": "public (bool Kept, string Reason) PushAuthorityState(JsonObject state)",
+              "summary": "Take a newer authority state about an agent. Says whether it was kept, and why."
+            },
+            {
+              "signature": "public bool ResetSession(string agentDid, string sessionId)",
+              "summary": "The operator's reset of one session. True when it was latched."
+            },
+            {
+              "signature": "public bool RotateAgentKey(string agentDid, string newKey)",
+              "summary": "The operator's reset after an agent rotated its key. True when it was frozen."
+            },
+            {
+              "signature": "public int ResetAuthority(string agentDid, string? issuer = null)",
+              "summary": "The operator's reset of the authority records kept for an agent. Returns how many went."
+            },
+            {
+              "signature": "public JsonObject? SessionState(string agentDid, string sessionId)",
+              "summary": "What the service keeps of one session, or null."
+            },
+            {
+              "signature": "public IReadOnlyList<string> KnownSessions()",
+              "summary": "The sessions the service keeps."
+            },
+            {
+              "signature": "public JsonObject Lineage(string agentDid)",
+              "summary": "An agent's lineage records: its chain head, frozen keys and proofs."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public JsonObject Heartbeat(string to, bool retry = false)",
+              "summary": "One signed heartbeat for the vitals service to (its DID). Send it to the service: vitals.Check(heartbeat) gives the live pass. With retry, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when to names this agent, or another vitals service than the first call named (call `StopHeartbeats` first to move)."
+            },
+            {
+              "signature": "public JsonObject Heartbeat(IReadOnlyList<string> to, bool retry = false)",
+              "summary": "The same, for several vitals services (a quorum)."
+            },
+            {
+              "signature": "public void StartHeartbeats(Vitals vitals, double every = 60, Action<string>? onProblem = null)",
+              "summary": "Send a heartbeat to vitals now and then every every seconds, until `StopHeartbeats`. `LivePass` is the latest live pass. onProblem hears each refusal or failed send in plain words. The first heartbeat has been answered when this returns."
+            },
+            {
+              "signature": "public void StartHeartbeats(string did, Func<JsonObject, JsonObject> send, double every = 60, Action<string>? onProblem = null)",
+              "summary": "The same, for a vitals service elsewhere: did is its DID, and send delivers a heartbeat and gives back the service's answer."
+            },
+            {
+              "signature": "public void StopHeartbeats()",
+              "summary": "Stop the heartbeats. The next session follows the one that ended."
+            },
+            {
+              "signature": "public JsonObject? LivePass",
+              "summary": "The latest live pass the heartbeat timer got, while it is valid, or null."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/Heartbeat.cs",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Job",
           "kind": "class",
           "summary": "Job cards: one owner-signed grant for a whole job.\n\nYou give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity.JobCard`. Every call goes through a guard (`GuardOptions.JobStore`), which checks it against the card and counts it in one place (`IJobStore`), so the whole family shares one set of limits. Every rule is the core's, so .NET decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.\n\n<example>\n\nvar store = new MemoryJobStore(); string card = owner.JobCard(\"Look up 20 customers\", new JobCardOptions { To = agent.Did, Tools = \"\"\"[{\"name\":\"crm_lookup\",\"arguments\":[\"customer_id\"]}]\"\"\", Target = \"acme-dev\", Store = store, Approve = (screen, body) => ShowAndAsk(screen), }); string resource = Job.CallResource(cardId, \"\"\"{\"customer_id\":\"C1\"}\"\"\");\n\n</example>",
@@ -1476,6 +1689,26 @@
             {
               "signature": "public static string CallResource(string cardId, string argumentsJson)",
               "summary": "The resource a call under a card signs: job:&lt;card id&gt;/sha256:&lt;hex&gt;, the hex being SHA-256 of the JCS of the call's arguments."
+            },
+            {
+              "signature": "public const string SessionProofMetaKey = \"com.vouch-protocol/session-proof\"",
+              "summary": "Where the session proof travels in an MCP tool call's _meta."
+            },
+            {
+              "signature": "public static string? PassContext(string credentialJson)",
+              "summary": "What the guard's session step needs of a call under a card counted at a vitals service, as JSON: {\"vitals\", \"cardDigest\", \"cardUntil\"}. Null for any other call.\n\n<example>\n\nstring? context = Job.PassContext(signedCall); // null: no job pass is needed\n\n</example>"
+            },
+            {
+              "signature": "public static string SessionProof(string callJson, byte[] seed, string? created = null)",
+              "summary": "The session proof of the signed call credential, by the session key with this 32-byte Ed25519 seed. It travels beside the call, in MCP as _meta under `SessionProofMetaKey`.\n\n<example>\n\nbyte[] seed = RandomNumberGenerator.GetBytes(32); string proof = Job.SessionProof(signedCall, seed);\n\n</example>"
+            },
+            {
+              "signature": "public static string SessionKeyOf(byte[] seed)",
+              "summary": "The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals service names it in each job pass it signs for the agent.\n\n<example>\n\nstring sessionKey = Job.SessionKeyOf(seed); // \"z6Mk...\"\n\n</example>"
+            },
+            {
+              "signature": "public static string? SessionProofProblem(string sessionProofJson, string callJson, string sessionKey, string? now = null)",
+              "summary": "Why the proof is not the session key's proof of the call, or null when it holds.\n\n<example>\n\nstring? problem = Job.SessionProofProblem(proof, signedCall, Job.SessionKeyOf(seed)); // null\n\n</example>"
             }
           ],
           "file": "sdks/dotnet/VouchCore/Job.cs",
@@ -1609,6 +1842,10 @@
               "summary": "The folder file tools stay inside."
             },
             {
+              "signature": "public string? Policy",
+              "summary": "Your guard's policy, as JSON text. A draft never goes past it: a tool it does not allow is left off, a critical tier asks first, and a sensitive tier is at most limited."
+            },
+            {
               "signature": "public bool KeyLocked",
               "summary": "True only when the owner's key is locked with a passphrase. Otherwise the screen says it is not."
             }
@@ -1635,6 +1872,159 @@
             }
           ],
           "file": "sdks/dotnet/VouchCore/Job.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HelperOptions",
+          "kind": "class",
+          "summary": "What `AgentIdentity.Helper` can also say.",
+          "members": [
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "The job card (or the chain down to this agent's grant, root first), as JSON, to make the helper under. Left out, it is the chain this identity was made with, else the grant VOUCH_GRANT names."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignCallOptions",
+          "kind": "class",
+          "summary": "What `AgentIdentity.SignCall` can also say.",
+          "members": [
+            {
+              "signature": "public string? Target",
+              "summary": "The guard's target. Left out, it is the card's."
+            },
+            {
+              "signature": "public string? ParentCredential",
+              "summary": "As for `HelperOptions.ParentCredential`."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CheckCallOptions",
+          "kind": "class",
+          "summary": "What else came with a call that `Guard.CheckCall` decides, as in `Call`. The action, resource and arguments are not here: they come only from the signed request.",
+          "members": [
+            {
+              "signature": "public string? Target",
+              "summary": "The target the credential must name. Leave it out for the policy's own."
+            },
+            {
+              "signature": "public string? Tier",
+              "summary": "\"routine\", \"sensitive\" or \"critical\". Leave it out for what the rule or the policy says."
+            },
+            {
+              "signature": "public double? Amount",
+              "summary": "What this call really spends, read from its own arguments. The credential must then state the same amount."
+            },
+            {
+              "signature": "public string? LivePass",
+              "summary": "The live pass that came with the call, as JSON. Under a card counted at a vitals service, the job pass."
+            },
+            {
+              "signature": "public string? SessionProof",
+              "summary": "The session proof that came with the call, as JSON, for a card counted at a vitals service."
+            },
+            {
+              "signature": "public string? PeerSpiffeId",
+              "summary": "The caller's workload, as your server read it from its mTLS certificate."
+            },
+            {
+              "signature": "public string? SpiffeBinding",
+              "summary": "A VouchSpiffeBinding that came with the call, as JSON."
+            },
+            {
+              "signature": "public IReadOnlyList<byte[]>? PeerCertificate",
+              "summary": "The client certificate the caller's TLS connection showed, in DER, leaf first, for a guard that reads certificates (`GuardOptions.PeerCertificate`)."
+            },
+            {
+              "signature": "public bool PeerRead",
+              "summary": "Your server looked which workload calls, whatever it found."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "class",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public AgentIdentity Helper(IReadOnlyList<string> actions, HelperOptions? options = null)",
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for actions under the job card this agent holds. The helper's calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named. It remembers its chain, so its own `SignCall`, Sign and `Helper` need no parent credential. An agent that held no chain remembers the card it was given here, so its next helper needs none either.\n\n<example>\n\nAgentIdentity helper = lead.Helper(new[] { \"crm_lookup\" }); string request = helper.SignCall(\"crm_lookup\", \"\"\"{\"customer_id\":\"C1\"}\"\"\"); Decision decision = guard.CheckCall(request);\n\n</example>"
+            },
+            {
+              "signature": "public string SignCall(string action, string argumentsJson, SignCallOptions? options = null)",
+              "summary": "Sign one tool call under the job card this agent holds. What comes back is the signed call, {\"action\", \"arguments\", \"credential\"} as JSON text: send it to the tool's server, which checks it with `Guard.CheckCall` and runs the tool with exactly these arguments."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobCalls.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ISignedCallCounter",
+          "kind": "interface",
+          "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A guard given one hands it the signed call in place of `IJobStore.Take` and `IJobStore.Free`, and takes a last look there right before it allows a call it counted. Everything goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/dotnet/VouchCore/JobVitals.cs",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VitalsJobStore",
+          "kind": "class",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (vouch vitals --counter).\n\nFor each call under the card, the guard sends the signed call to the vitals service (POST /count). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's job.countVerify). Once the count says yes, the guard takes a last look (POST /still-allowed) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as job_store_unavailable, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, Java's and Swift's.\n\n<example>\n\nvar guard = new Guard(policy, new GuardOptions { JobStore = new VitalsJobStore(\"http://127.0.0.1:8088\", vitalsDid, storeId) });\n\n</example>",
+          "members": [
+            {
+              "signature": "public VitalsJobStore(string url, string vitals, string storeId, string? token = null, TimeSpan? timeout = null, VouchNetwork? network = null)",
+              "summary": ""
+            },
+            {
+              "signature": "public string StoreId",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string Count(string credentialJson, string argumentsJson, string? livePassJson, string? sessionProofJson, string? now)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public string LastLook(string credentialJson, string? now)",
+              "summary": "<inheritdoc/>"
+            },
+            {
+              "signature": "public bool StillAllowed(string credentialJson, string? now = null)",
+              "summary": "True only when the counter says, signed for this call, that calls under its card may still run."
+            },
+            {
+              "signature": "public string Take(string checkJson, string? argumentsJson, string? now = null)",
+              "summary": "A vitals counter needs the signed call, which a `Guard` given this store hands it."
+            },
+            {
+              "signature": "public string Free(string checkJson)",
+              "summary": "<inheritdoc cref=\"Take\"/>"
+            },
+            {
+              "signature": "public void Stop(string? stopJson = null, string? cardJson = null, string? now = null)",
+              "summary": "The owner stops the job at the vitals service, with the owner's key."
+            },
+            {
+              "signature": "public string Read()",
+              "summary": "The counts are at the vitals service."
+            },
+            {
+              "signature": "public string Report(string reportJson, string cardJson)",
+              "summary": "Send a signed report of tries (job.reportBuild) to the vitals service: {counted, pause?}, how many of its tries were new real ones, and the pause id when they paused the agent. A guard given `GuardOptions.Identity` sends these itself."
+            },
+            {
+              "signature": "public void Approve(long n, string approvalJson, string cardJson, string? now = null)",
+              "summary": "The owner approves a request at the vitals service."
+            }
+          ],
+          "file": "sdks/dotnet/VouchCore/JobVitals.cs",
           "newIn": "4.5.0"
         },
         {
@@ -2859,14 +3249,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "ReplicaIdentity",
-          "kind": "record",
-          "summary": "A replica identity and the grant it acts under.",
-          "members": [],
-          "file": "sdks/dotnet/VouchCore/Replica.cs",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "AgentIdentity",
           "kind": "class",
           "summary": "",
@@ -2876,8 +3258,8 @@
               "summary": "How long a replica grant lasts when nothing is said: one day."
             },
             {
-              "signature": "public ReplicaIdentity IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)",
-              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `ReplicaIdentity.Grant` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (replica_chain_too_long)."
+              "signature": "public (AgentIdentity Replica, string Grant) IssueReplica(string action, string target, string resource, ReplicaOptions? options = null)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It remembers its grant, so its own Sign and `SignCall` need no parent credential. Without a job card it cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (replica_chain_too_long). An identity made by `Helper` signs the replica grant under the chain it holds, so the replica works under the same job card, and may make helpers there, never more copies."
             }
           ],
           "file": "sdks/dotnet/VouchCore/Replica.cs",
@@ -5717,8 +6099,8 @@
           "file": "sdks/dotnet/VouchCore/VouchRobotics.cs"
         }
       ],
-      "memberCount": 1089,
-      "undocumented": 206
+      "memberCount": 1162,
+      "undocumented": 209
     },
     {
       "id": "jvm",
@@ -5828,6 +6210,14 @@
               "summary": "What `#delegate(String, String, String, String, DelegateOptions)` can also say."
             },
             {
+              "signature": "public static final class HelperOptions",
+              "summary": "What `#helper(List, HelperOptions)` can also say."
+            },
+            {
+              "signature": "public static final class SignCallOptions",
+              "summary": "What `#signCall(String, String, SignCallOptions)` can also say."
+            },
+            {
               "signature": "public static final class JobCardOptions",
               "summary": "What `#jobCard(String, JobCardOptions)` needs: who the card is for, the agent's tools, the guard's target, and who says yes. The rest can be left out."
             },
@@ -5864,6 +6254,46 @@
               "summary": "`#save(String)` into another folder."
             },
             {
+              "signature": "public final String heartbeat(String to)",
+              "summary": "One signed heartbeat, as JSON, for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass.\n\nservice than the first call named (call `#stopHeartbeats` first to move)"
+            },
+            {
+              "signature": "public final String heartbeat(String to, boolean retry)",
+              "summary": "With `retry`, the last heartbeat again with a fresh time (after a failed send or a lost answer)."
+            },
+            {
+              "signature": "public final String heartbeat(List<String> to)",
+              "summary": "`#heartbeat(String)` for the DIDs of several vitals services."
+            },
+            {
+              "signature": "public final String heartbeat(List<String> to, boolean retry)",
+              "summary": "`#heartbeat(String, boolean)` for the DIDs of several vitals services."
+            },
+            {
+              "signature": "public final void startHeartbeats(Vitals vitals)",
+              "summary": "`#startHeartbeats(Vitals, double, java.util.function.Consumer)` every 60 seconds."
+            },
+            {
+              "signature": "public final void startHeartbeats(Vitals vitals, double every, java.util.function.Consumer<String> onProblem)",
+              "summary": "Send a heartbeat to `vitals` now and then every `every` seconds, until `#stopHeartbeats`. `#livePass` is the latest live pass. `onProblem` (may be null) hears each refusal or failed send in plain words."
+            },
+            {
+              "signature": "public final void startHeartbeats(String did, Function<String, String> send)",
+              "summary": "`#startHeartbeats(String, Function, double, java.util.function.Consumer)` every 60 seconds."
+            },
+            {
+              "signature": "public final void startHeartbeats(String did, Function<String, String> send, double every, java.util.function.Consumer<String> onProblem)",
+              "summary": "The same for a vitals service somewhere else: its DID, and your own `send`, which takes the heartbeat and gives back the service's answer, both as JSON."
+            },
+            {
+              "signature": "public final void stopHeartbeats()",
+              "summary": "Stop the heartbeats. The next session follows the one that ended."
+            },
+            {
+              "signature": "public final String livePass()",
+              "summary": "The latest live pass the heartbeat timer got, as JSON, while it is valid, or null."
+            },
+            {
               "signature": "public final String sign(String action, String target, String resource, SignOptions options)",
               "summary": "Sign with an amount, under a grant, or with post-quantum proofs."
             },
@@ -5896,12 +6326,28 @@
               "summary": "How long a replica grant lasts when nothing is said: one day."
             },
             {
-              "signature": "public final Replica issueReplica(String action, String target, String resource, ReplicaOptions options)",
-              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. It signs with `Replica#grant()` as its parent credential. It cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\nstatus entry is not a JSON object or list, or the core refuses to sign"
+              "signature": "public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource, ReplicaOptions options)",
+              "summary": "Make a replica identity of this agent: a running copy with a DID of its own, and the grant it acts under. The replica may do this action, at this service, on this resource and what is under it, and no more. The replica works under its grant from then on: its own `sign`, `signCall` and, under a job card, `helper` need no parent credential. Without a job card it cannot hand the grant on: every verifier refuses a chain that goes on past a replica grant (`replica_chain_too_long`).\n\n<p>An identity made by `#helper` signs the replica grant under the chain it holds, so the replica works under the same job card.\n\nstatus entry is not a JSON object or list, or the core refuses to sign"
             },
             {
-              "signature": "public final Replica issueReplica(String action, String target, String resource)",
+              "signature": "public final Map.Entry<AgentIdentity, String> issueReplica(String action, String target, String resource)",
               "summary": "`#issueReplica(String, String, String, ReplicaOptions)` with a fresh did:key replica, for one day."
+            },
+            {
+              "signature": "public final AgentIdentity helper(List<String> actions)",
+              "summary": "`#helper(List, HelperOptions)` under the chain this agent holds."
+            },
+            {
+              "signature": "public final AgentIdentity helper(List<String> actions, HelperOptions options)",
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for `actions` under the job card this agent holds. Its calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named; a helper may make helpers of its own the same way.\n\nkeeps the card given, so later calls need no parent credential\n\nnot ones it may hand on"
+            },
+            {
+              "signature": "public final String signCall(String action, String argumentsJson)",
+              "summary": "`#signCall(String, String, SignCallOptions)` with the card's target."
+            },
+            {
+              "signature": "public final String signCall(String action, String argumentsJson, SignCallOptions options)",
+              "summary": "Sign one tool call under the job card this agent holds. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"`} as JSON text: send it to the tool's server, which checks it with `Guard#checkCall(String)` and runs the tool with exactly these arguments.\n\nnot on the card or not in this agent's grant, or the arguments are not an object a card can take"
             },
             {
               "signature": "public final synchronized VerifyOutcome verifyWithOptions(String credentialJson, AgentVerifyOptions options)",
@@ -6236,6 +6682,10 @@
               "summary": "The live pass that came with the call."
             },
             {
+              "signature": "public Call sessionProof(String sessionProofJson)",
+              "summary": "The session proof that came with a call under a job card counted at a vitals service. The session key its job pass names made it."
+            },
+            {
               "signature": "public Call peerSpiffeId(String id)",
               "summary": "The caller's workload, as your server read it from its mTLS certificate. A guard with no `SpiffeBindings` refuses a call that has one."
             },
@@ -6266,6 +6716,35 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CallNotSentException.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryChain",
+          "kind": "class",
+          "summary": "The agent's side of the canary chain: each heartbeat promises a fresh secret (its commitment) and shows the secret promised the heartbeat before. A vitals service checks each shown secret against the last promise, so a second copy of the agent's key breaks the chain at once.",
+          "members": [
+            {
+              "signature": "public static final class Step",
+              "summary": "One step of the chain."
+            },
+            {
+              "signature": "public synchronized Step peek()",
+              "summary": "The next step, without moving the chain."
+            },
+            {
+              "signature": "public synchronized void keep(String fresh)",
+              "summary": "Keep `fresh` as the secret the next heartbeat shows."
+            },
+            {
+              "signature": "public synchronized Step next()",
+              "summary": "Move the chain one heartbeat on."
+            },
+            {
+              "signature": "public synchronized boolean hasPendingReveal()",
+              "summary": "True when the next heartbeat shows a secret."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/CanaryChain.java",
           "newIn": "4.5.0"
         },
         {
@@ -6602,6 +7081,10 @@
               "summary": "The file this guard records each decision in (new in 4.5.0)."
             },
             {
+              "signature": "public long reportsSent()",
+              "summary": "How many reports of tries this guard sent and the vitals service signed that it read."
+            },
+            {
               "signature": "public Guard(Rules rules)",
               "summary": "A guard for rules written in code."
             },
@@ -6632,6 +7115,18 @@
             {
               "signature": "public Decision check(String credential, Call call)",
               "summary": "Decide one call. It never throws because of what the caller sent: a check that cannot be finished is a refusal."
+            },
+            {
+              "signature": "public Decision checkCall(String request)",
+              "summary": "Decide one call signed with `AgentIdentity#signCall`: the same decision as `#check`, with the action and the resource read from the signed call by the core. When it allows the call, run the tool with exactly the request's `arguments`. It never throws because of what the caller sent."
+            },
+            {
+              "signature": "public static final class CheckCallOptions",
+              "summary": "What else came with a call that `#checkCall(String, CheckCallOptions)` decides, such as the agent's live pass. The action, the resource and the arguments come from the signed call alone, so they are not here."
+            },
+            {
+              "signature": "public Decision checkCall(String request, CheckCallOptions options)",
+              "summary": "`#checkCall(String)`, with what else came with the call, such as the live pass: `guard.checkCall(request, new Guard.CheckCallOptions().livePass(pass))`."
             },
             {
               "signature": "public Decision checkWithAmount(String credential, Call call, Supplier<Double> amount)",
@@ -6852,6 +7347,96 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "HeartbeatRefused",
+          "kind": "class",
+          "summary": "A vitals service refused a heartbeat. The message says why in plain words; `#reasons` holds the codes, `#answer` the service's whole answer.",
+          "members": [
+            {
+              "signature": "public List<String> reasons()",
+              "summary": "The codes, such as `signature_invalid`."
+            },
+            {
+              "signature": "public String answer()",
+              "summary": "The service's whole answer, as JSON."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HeartbeatRefused.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatSession",
+          "kind": "class",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "members": [
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, String to)",
+              "summary": "A session for the vitals service whose DID is `to`."
+            },
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, List<String> to)",
+              "summary": "A session for the DIDs of several vitals services (a quorum)."
+            },
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, String to, String follow)",
+              "summary": "A session that follows the session `follow`."
+            },
+            {
+              "signature": "public HeartbeatSession(AgentIdentity identity, List<String> to, String follow)",
+              "summary": "A quorum session that follows the session `follow`."
+            },
+            {
+              "signature": "public synchronized String sessionId()",
+              "summary": "This session's id."
+            },
+            {
+              "signature": "public synchronized int intervalIndex()",
+              "summary": "The number of the next heartbeat in this session, from 0."
+            },
+            {
+              "signature": "public synchronized void recordAction(String action)",
+              "summary": "Record one action the agent took. The next heartbeat reports it."
+            },
+            {
+              "signature": "public void recordApiCall(String endpoint)",
+              "summary": "Record one call the agent made, for the activity summary."
+            },
+            {
+              "signature": "public synchronized void recordApiCall(String endpoint, long tokens, String resource)",
+              "summary": "The same with the tokens used, and the resource (may be null). The next heartbeat's lastCallAt is now."
+            },
+            {
+              "signature": "public synchronized String build()",
+              "summary": "The next heartbeat, signed, as JSON. Send it to the vitals service."
+            },
+            {
+              "signature": "public synchronized String retry()",
+              "summary": "The last heartbeat again, dated at least a second later."
+            },
+            {
+              "signature": "public String startNewSession()",
+              "summary": "Start a new session that follows this one, and give its id."
+            },
+            {
+              "signature": "public synchronized String startNewSession(String follow)",
+              "summary": "Start a new session that follows `follow` (null: this one)."
+            },
+            {
+              "signature": "public synchronized void confirm(String sessionId)",
+              "summary": "A vitals service accepted a heartbeat of `sessionId`."
+            },
+            {
+              "signature": "public void checkTo(String to)",
+              "summary": "Refuse another vitals service than this session's."
+            },
+            {
+              "signature": "public void checkTo(List<String> to)",
+              "summary": "Refuse other vitals services than this session's."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/HeartbeatSession.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "InputLevels",
           "kind": "class",
           "summary": "Says the level of every part of a request (new in the next release): the owner's word, vouched data, or anything else. The guard is built from `Governor#inputPolicy`.",
@@ -6915,12 +7500,40 @@
           "summary": "Job cards: one owner-signed grant for a whole job.\n\n<p>You give your agent one prompt. A job card says what the agent, and every helper it makes, is free to do, may do only so many times, and must ask you about first. You sign it once, with `AgentIdentity#jobCard(String, AgentIdentity.JobCardOptions)`. Every call goes through a guard (`Guard.Options#jobStore`), which checks it against the card and counts it in one place (`JobStore`), so the whole family shares one set of limits.\n\n<p>Every rule is the core's, so Java decides exactly as Python, TypeScript and the other SDKs do. This class only hands JSON text to the core.",
           "members": [
             {
+              "signature": "public static final String SESSION_PROOF_META_KEY = \"com.vouch-protocol/session-proof\"",
+              "summary": "The MCP `_meta` key that carries a call's session proof."
+            },
+            {
               "signature": "public static String rule(String fn, String requestJson)",
               "summary": "Run the core's job rule `fn` (such as `job.check`) on a request."
             },
             {
               "signature": "public static String callResource(String cardId, String argumentsJson)",
               "summary": "The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the hex being SHA-256 of the JCS of the call's arguments.\n\n`credential`, or a number JSON cannot carry exactly"
+            },
+            {
+              "signature": "public static String passContext(String credentialJson)",
+              "summary": "What a call under a card counted at a vitals service needs a job pass for.\n\nwhen the call needs no job pass"
+            },
+            {
+              "signature": "public static String sessionProof(String callJson, byte[] sessionSeed)",
+              "summary": "The session proof of a call, made now."
+            },
+            {
+              "signature": "public static String sessionProof(String callJson, byte[] sessionSeed, String created)",
+              "summary": "The session proof of a call by the session key its job pass names. It travels beside the call: as `_meta` member `#SESSION_PROOF_META_KEY` in MCP, or in `Call#sessionProof`."
+            },
+            {
+              "signature": "public static String sessionKeyOf(byte[] sessionSeed)",
+              "summary": "The session key (an Ed25519 Multikey) of a session seed. The vitals service names it in each job pass it signs for the agent."
+            },
+            {
+              "signature": "public static String sessionProofProblem(String proofJson, String callJson, String sessionKey)",
+              "summary": "Why a proof is not the session key's proof of a call now."
+            },
+            {
+              "signature": "public static String sessionProofProblem(String proofJson, String callJson, String sessionKey, String now)",
+              "summary": "Why a proof is not the session key's proof of a call at `now`."
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Job.java",
@@ -8737,23 +9350,6 @@
           "newIn": "4.5.0"
         },
         {
-          "name": "Replica",
-          "kind": "class",
-          "summary": "A replica identity and the grant it acts under.",
-          "members": [
-            {
-              "signature": "public AgentIdentity identity()",
-              "summary": "The replica's own identity, with its own DID."
-            },
-            {
-              "signature": "public String grant()",
-              "summary": "The replica grant, as JSON. The replica signs with it as its parent credential."
-            }
-          ],
-          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Replica.java",
-          "newIn": "4.5.0"
-        },
-        {
           "name": "ReplicaOptions",
           "kind": "class",
           "summary": "What `AgentIdentity#issueReplica(String, String, String, ReplicaOptions)` can also say.",
@@ -8772,6 +9368,14 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReplicaOptions.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "ReportTaker",
+          "kind": "interface",
+          "summary": "A job store that takes reports of tries, such as a `VitalsJobStore`. A `Guard` with an identity (`Guard.Options#identity`) sends its reports here.",
+          "members": [],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/ReportTaker.java",
           "newIn": "4.5.0"
         },
         {
@@ -9610,6 +10214,14 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "SignedCallCounter",
+          "kind": "interface",
+          "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A `Guard` given one hands it the signed call in place of `JobStore#take` and `JobStore#free`, and takes a last look there right before it allows a call it counted. Everything goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/SignedCallCounter.java",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "SigningRefusedException",
           "kind": "class",
           "summary": "A function that was not run, because its call could not be signed.",
@@ -9904,6 +10516,128 @@
             }
           ],
           "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VerifyOutcome.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Vitals",
+          "kind": "class",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "members": [
+            {
+              "signature": "public static final class Options",
+              "summary": "More about a vitals service."
+            },
+            {
+              "signature": "public Vitals(AgentIdentity identity)",
+              "summary": ""
+            },
+            {
+              "signature": "public Vitals(AgentIdentity identity, Options options)",
+              "summary": ""
+            },
+            {
+              "signature": "public String did()",
+              "summary": "The service's DID: what agents name in `agent.heartbeat(to)`."
+            },
+            {
+              "signature": "public String answer(String heartbeat)",
+              "summary": "The service's answer to one heartbeat, as JSON: `{\"ok\": true, \"livePass\": ...`} with the signed live pass, or `{\"ok\": false, \"reasons\": ..., \"words\": ...`}."
+            },
+            {
+              "signature": "public String check(String heartbeat)",
+              "summary": "Check one heartbeat and give back the signed live pass, as JSON."
+            },
+            {
+              "signature": "public String pushAuthorityState(String state)",
+              "summary": "Take a newer authority state about an agent. Gives `{\"kept\": ..., \"reason\": ...`}."
+            },
+            {
+              "signature": "public boolean resetSession(String agentDid, String sessionId)",
+              "summary": "The operator's reset of one session. True when it was latched."
+            },
+            {
+              "signature": "public boolean rotateAgentKey(String agentDid, String newKey)",
+              "summary": "The operator's reset after an agent rotated its key. True when it was frozen."
+            },
+            {
+              "signature": "public int resetAuthority(String agentDid)",
+              "summary": "The operator's reset of the authority records kept for an agent."
+            },
+            {
+              "signature": "public int resetAuthority(String agentDid, String issuer)",
+              "summary": "The same for the records of one issuer (null: all). Gives how many went."
+            },
+            {
+              "signature": "public String sessionState(String agentDid, String sessionId)",
+              "summary": "What the service keeps of one session, as JSON, or null."
+            },
+            {
+              "signature": "public List<String> knownSessions()",
+              "summary": "The sessions the service keeps."
+            },
+            {
+              "signature": "public String lineage(String agentDid)",
+              "summary": "An agent's lineage records as JSON: its chain head, frozen keys and proofs."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/Vitals.java",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VitalsJobStore",
+          "kind": "class",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\n<p>For each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\n<p>When no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\n<p>A slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\n<p>Plain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Swift's.",
+          "members": [
+            {
+              "signature": "public VitalsJobStore(String url, String vitals, String storeId)",
+              "summary": "The counter at the vitals service at `url`, with a 2 second timeout, no count token and this computer's network.\n\nvitals DID when the card names `countedAt.vitals`"
+            },
+            {
+              "signature": "public VitalsJobStore(String url, String vitals, String storeId, String token, long timeoutMillis, VouchFetch.VouchNetwork network)",
+              "summary": "The counter at the vitals service at `url`.\n\nAuthorization: Bearer, or null\n\nthat is no did:key"
+            },
+            {
+              "signature": "public String storeId()",
+              "summary": ""
+            },
+            {
+              "signature": "public String count(String credentialJson, String argumentsJson, String livePassJson, String sessionProofJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String lastLook(String credentialJson, String now)",
+              "summary": ""
+            },
+            {
+              "signature": "public String report(String reportJson, String cardJson)",
+              "summary": "Send a signed report of tries (`job.reportBuild`) to the vitals service. A guard with an identity (`Guard.Options#identity`) sends these itself.\n\nones, and the pause id when they paused the agent\n\nbe reached, or sent no signed answer to it"
+            },
+            {
+              "signature": "public boolean stillAllowed(String credentialJson)",
+              "summary": "Whether calls under the credential's card may still run."
+            },
+            {
+              "signature": "public String take(String checkJson, String argumentsJson, String now)",
+              "summary": "A vitals counter needs the signed call, which a `Guard` given this store hands it."
+            },
+            {
+              "signature": "public String free(String checkJson)",
+              "summary": "As `#take(String, String, String)`."
+            },
+            {
+              "signature": "public void stop(String stopJson, String cardJson, String now)",
+              "summary": "The owner stops the job at the vitals service, with the owner's key."
+            },
+            {
+              "signature": "public String read()",
+              "summary": "The counts are at the vitals service."
+            },
+            {
+              "signature": "public void approve(long n, String approvalJson, String cardJson, String now)",
+              "summary": "The owner approves a request at the vitals service."
+            }
+          ],
+          "file": "sdks/jvm/src/main/java/com/vouchprotocol/core/VitalsJobStore.java",
           "newIn": "4.5.0"
         },
         {
@@ -11407,8 +12141,8 @@
           "newIn": "4.5.0"
         }
       ],
-      "memberCount": 1181,
-      "undocumented": 122
+      "memberCount": 1256,
+      "undocumented": 127
     },
     {
       "id": "swift",
@@ -11629,6 +12363,10 @@
               "summary": ""
             },
             {
+              "signature": "public func signBytes(_ input: Data) throws -> Data",
+              "summary": "The 64-byte Ed25519 signature of `input`: the bytes a heartbeat rule or a limit record hands back to sign."
+            },
+            {
               "signature": "public static func create(domain: String? = nil, defaultExpirySeconds: Int64 = 300) throws -> AgentIdentity",
               "summary": "Mint a fresh identity. With a domain it is did:web, without one did:key."
             },
@@ -11682,7 +12420,7 @@
             },
             {
               "signature": "public func delegate(to: String, action: String, target: String, resource: String, options: DelegateOptions = DelegateOptions()) throws -> String",
-              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT the whole chain, ready to hand on."
+              "summary": "Give another agent (`to`, its DID) a permission: this action, at this service, on this and what is under it. Returns the grant, or under VOUCH_GRANT or the chain this identity was made with the whole chain, ready to hand on."
             },
             {
               "signature": "public func call(_ session: McpSession, _ tool: String, arguments: String = \"{}\", target: String? = nil, parentCredential: String? = nil) throws -> String",
@@ -11695,10 +12433,6 @@
             {
               "signature": "public static func checkStructureOnly(_ credentialJson: String, expectedResource: String? = nil, clockSkewSeconds: Int = 30) -> VerifyOutcome",
               "summary": "Check a credential's shape and dates WITHOUT checking any signature. It never says who made the credential: anyone can write one that passes. Use it to reject junk early, never to trust one."
-            },
-            {
-              "signature": "public func signBytes(_ input: Data) throws -> Data",
-              "summary": "The 64-byte Ed25519 signature of `input`."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/AgentIdentity.swift",
@@ -11723,7 +12457,7 @@
             },
             {
               "signature": "public var parentCredential: String?",
-              "summary": "The grant or grant chain you sign under, as JSON. Left out, it is the one VOUCH_GRANT names, if any."
+              "summary": "The grant or grant chain you sign under, as JSON. Left out, it is the chain this identity was made with (`AgentIdentity/helper(_:options:)` or a replica), else the one VOUCH_GRANT names, if any."
             },
             {
               "signature": "public var postQuantum: Bool",
@@ -11756,7 +12490,7 @@
             },
             {
               "signature": "public var parentCredential: String?",
-              "summary": "The grant you hold, to pass on part of it."
+              "summary": "The grant you hold, to pass on part of it. Left out, it is the chain this identity was made with, else the one VOUCH_GRANT names, if any."
             },
             {
               "signature": "public var postQuantum: Bool",
@@ -12193,6 +12927,10 @@
               "summary": "The live pass that came with the call, or a list of them, as JSON."
             },
             {
+              "signature": "public var sessionProof: String?",
+              "summary": "The session proof that came with a call under a job card counted at a vitals service, as JSON. The session key its job pass names made it."
+            },
+            {
               "signature": "public var consume: Bool",
               "summary": "Whether the credential works once. Leave it true for every call. False is for a published document that many may read."
             },
@@ -12213,7 +12951,7 @@
               "summary": "The call's arguments, as one JSON object. A call under a job card needs them: the card's lines are checked against them, and its credential signs their hash as the resource (`Job/callResource(cardId:arguments:)`). Give that resource as the call's resource."
             },
             {
-              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, arguments: String? = nil)",
+              "signature": "public init(_ action: String, _ resource: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, consume: Bool = true, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil, arguments: String? = nil, sessionProof: String? = nil)",
               "summary": ""
             }
           ],
@@ -12462,6 +13200,10 @@
               "summary": "Decide an MCP `tools/call`, from its `params` as JSON. The credential is read from `_meta`, or from the `credential` argument.\n\nRun your tool only when `Decision/allowed` is true, and with `Decision/arguments`: those are what was checked.\n\n- Parameters: - resource: what the call acts on, such as `\"customers/{id}\"`, filled in from the arguments. Without it a credential is for exactly these arguments. - amount: the name of the argument that holds what the call spends. - inputSchema: the tool's input schema, as JSON. Give it, so that the guard knows which arguments the tool reads, and what it fills in for one that the caller left out. - schemaDefaults: for a tool without a schema, the values it fills in, as one JSON object. Give one of the two. - peerCertificate: the client certificate of the caller's connection, in DER, leaf first, for a guard that reads certificates."
             },
             {
+              "signature": "public func checkCall(_ request: String, target: String? = nil, tier: String? = nil, amount: Double? = nil, livePass: String? = nil, sessionProof: String? = nil, peerSpiffeId: String? = nil, spiffeBinding: String? = nil, peerCertificate: [Data]? = nil) -> Decision",
+              "summary": "Decide one call signed with `AgentIdentity/signCall(_:arguments:options:)`: `{\"action\", \"arguments\", \"credential\"}` as JSON text. The same decision as `check(_:_:)`. Run the tool only when `Decision/allowed` is true, and with exactly the request's `arguments`: they are the ones the credential signed, and the guard checks them against the job card. It never throws.\n\nWhat else came with the call goes beside the request, as in `Call`: the guard's target, the freshness tier, what the call really spends, the live pass, the caller's mTLS workload and its SPIFFE binding. Under a card counted at a vitals service, the live pass is the job pass, and the session proof comes with it. The action, the resource and the arguments come only from the request."
+            },
+            {
               "signature": "public func run<T>(_ credential: String?, _ call: Call, _ body: () throws -> T) throws -> T",
               "summary": "Run `body` only when the call may run, and give back what it gives. Otherwise throw `RefusedError`, and `body` never runs."
             },
@@ -12480,6 +13222,10 @@
             {
               "signature": "public static func callResource(_ argumentsJson: String, template: String? = nil) throws -> String",
               "summary": "What a call with these arguments must name as its resource, so the sending side signs the same text a guard checks. `argumentsJson` is the call's arguments as a JSON object; an argument named \"credential\" is left out. Without `template` it is the canonical text of all of them; with one, such as `\"reports/{path}\"`, the template filled from them. - Throws: `CallResourceError` when the arguments cannot make one."
+            },
+            {
+              "signature": "public func reportsSent() -> Int",
+              "summary": "How many reports of tries this guard has sent and the vitals service signed that it read. Zero without an identity."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Guard.swift",
@@ -12612,10 +13358,224 @@
           "newIn": "4.5.0"
         },
         {
+          "name": "HeartbeatRefused",
+          "kind": "struct",
+          "summary": "A vitals service refused a heartbeat. `message` says why in plain words, `reasons` holds the codes and `answer` the service's whole answer.",
+          "members": [
+            {
+              "signature": "public let message: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let reasons: [String]",
+              "summary": ""
+            },
+            {
+              "signature": "public let answer: String",
+              "summary": "The answer as JSON text."
+            },
+            {
+              "signature": "public var errorDescription: String?",
+              "summary": ""
+            },
+            {
+              "signature": "public var description: String",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryStep",
+          "kind": "struct",
+          "summary": "One step of the canary chain: the commitment to send, and the secret shown.",
+          "members": [
+            {
+              "signature": "public let commitment: String",
+              "summary": ""
+            },
+            {
+              "signature": "public let reveal: String?",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "CanaryChain",
+          "kind": "class",
+          "summary": "The agent's side of the canary chain: each heartbeat promises a fresh secret (its commitment) and shows the secret promised the heartbeat before. A vitals service checks each shown secret against the last promise, so a second copy of the agent's key breaks the chain at once.",
+          "members": [
+            {
+              "signature": "public init()",
+              "summary": ""
+            },
+            {
+              "signature": "public func peek() throws -> (commitment: String, reveal: String?, fresh: String)",
+              "summary": "The next step, without moving the chain. Keep `fresh` once it was sent."
+            },
+            {
+              "signature": "public func keep(_ fresh: String)",
+              "summary": "Keep `fresh` as the secret the next heartbeat shows."
+            },
+            {
+              "signature": "public func next() throws -> CanaryStep",
+              "summary": "Move the chain one heartbeat on."
+            },
+            {
+              "signature": "public var hasPendingReveal: Bool",
+              "summary": "True when the next heartbeat shows a secret."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HeartbeatSession",
+          "kind": "class",
+          "summary": "One agent's heartbeat session: it makes each heartbeat, signs it with the agent's key and keeps the canary chain going. A signer that fails moves nothing: the next build makes the same heartbeat.",
+          "members": [
+            {
+              "signature": "public var sessionId: String",
+              "summary": "This session's id."
+            },
+            {
+              "signature": "public var intervalIndex: Int",
+              "summary": "The number of the next heartbeat in this session, from 0."
+            },
+            {
+              "signature": "public func recordAction(_ action: String) throws",
+              "summary": "Record one action the agent took. The next heartbeat reports it."
+            },
+            {
+              "signature": "public func recordApiCall(_ endpoint: String, tokens: Int = 0, resource: String? = nil) throws",
+              "summary": "Record one call the agent made, for the activity summary. The next heartbeat's lastCallAt is now."
+            },
+            {
+              "signature": "public func build() throws -> String",
+              "summary": "The next heartbeat, signed. Send it to the vitals service."
+            },
+            {
+              "signature": "public func retry() throws -> String",
+              "summary": "The last heartbeat again, dated at least a second later."
+            },
+            {
+              "signature": "public func startNewSession(follow: String? = nil) throws -> String",
+              "summary": "Start a new session that follows this one (or `follow`). Returns its id."
+            },
+            {
+              "signature": "public func confirm(_ sessionId: String) throws",
+              "summary": "A vitals service accepted a heartbeat of `sessionId`."
+            },
+            {
+              "signature": "public func checkTo(_ to: String) throws",
+              "summary": "Refuse other vitals services than this session's."
+            },
+            {
+              "signature": "public func checkTo(_ to: [String]) throws",
+              "summary": "The same for several vitals services."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "Vitals",
+          "kind": "class",
+          "summary": "A vitals service: it checks heartbeats and signs live passes with its own identity. It never gives a live pass to a heartbeat from its own DID or its own key, so an agent cannot vouch for itself.",
+          "members": [
+            {
+              "signature": "public init(_ identity: AgentIdentity, every: Double? = nil, settings: String? = nil) throws",
+              "summary": "`every` is the heartbeat interval in seconds (60 by default). `settings` is a JSON object with other settings by their JSON names: maxMissed, livePassValidity, sessionLineage, agents and the rest. Throws when a setting cannot be used."
+            },
+            {
+              "signature": "public var did: String",
+              "summary": "The service's DID: what agents name in `agent.heartbeat(to:)`."
+            },
+            {
+              "signature": "public func answer(_ heartbeat: String) throws -> String",
+              "summary": "The service's answer to one heartbeat, as JSON: `{\"ok\": true, \"livePass\": ...}` with the signed live pass, or `{\"ok\": false, \"reasons\": [...], \"words\": \"...\"}`."
+            },
+            {
+              "signature": "public func check(_ heartbeat: String) throws -> String",
+              "summary": "Check one heartbeat and give back the signed live pass. Throws `HeartbeatRefused` when the service refused it."
+            },
+            {
+              "signature": "public func pushAuthorityState(_ state: String) throws -> (kept: Bool, reason: String)",
+              "summary": "Take a newer authority state about an agent. Says whether it was kept, and why."
+            },
+            {
+              "signature": "public func resetSession(_ agentDid: String, _ sessionId: String) throws -> Bool",
+              "summary": "The operator's reset of one session. True when it was latched."
+            },
+            {
+              "signature": "public func rotateAgentKey(_ agentDid: String, _ newKey: String) throws -> Bool",
+              "summary": "The operator's reset after an agent rotated its key. True when it was frozen."
+            },
+            {
+              "signature": "public func resetAuthority(_ agentDid: String, issuer: String? = nil) throws -> Int",
+              "summary": "The operator's reset of the authority records kept for an agent. Says how many were dropped."
+            },
+            {
+              "signature": "public func sessionState(_ agentDid: String, _ sessionId: String) throws -> String?",
+              "summary": "What the service keeps of one session, or nil."
+            },
+            {
+              "signature": "public func knownSessions() throws -> [String]",
+              "summary": "The sessions the service keeps."
+            },
+            {
+              "signature": "public func lineage(_ agentDid: String) throws -> String",
+              "summary": "An agent's lineage records: its chain head, frozen keys and proofs."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func heartbeat(to: String, retry: Bool = false) throws -> String",
+              "summary": "One signed heartbeat for the vitals service `to` (its DID). Send it to the service: `vitals.check(heartbeat)` gives the live pass. With `retry: true`, the last heartbeat again with a fresh time (after a failed send or a lost answer). Throws when `to` names this agent, or another vitals service than the first call named (call `stopHeartbeats()` first to move)."
+            },
+            {
+              "signature": "public func heartbeat(to: [String], retry: Bool = false) throws -> String",
+              "summary": "The same for the DIDs of several vitals services (a quorum)."
+            },
+            {
+              "signature": "public func startHeartbeats(_ vitals: Vitals, every: Double = 60, onProblem: ((String) -> Void)? = nil) throws",
+              "summary": "Send a heartbeat to the vitals service `vitals`, now and then every `every` seconds, until `stopHeartbeats()`. `livePass` is the latest live pass. `onProblem` hears each refusal or failed send in plain words. The first heartbeat is sent before this returns."
+            },
+            {
+              "signature": "public func startHeartbeats(to: String, every: Double = 60, onProblem: ((String) -> Void)? = nil, send: @escaping (String) throws -> String) throws",
+              "summary": "The same with your own sender: `send` takes the heartbeat to the service `to` and returns the service's answer as JSON."
+            },
+            {
+              "signature": "public func stopHeartbeats()",
+              "summary": "Stop the heartbeats. The next session follows the one that ended."
+            },
+            {
+              "signature": "public var livePass: String?",
+              "summary": "The latest live pass the heartbeat timer got, while it is valid, or nil."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/Heartbeat.swift",
+          "newIn": "4.5.0"
+        },
+        {
           "name": "Job",
           "kind": "enum",
           "summary": "The job card rules of the Rust core, and the resource a call under a card signs.",
           "members": [
+            {
+              "signature": "public static let sessionProofMetaKey = \"com.vouch-protocol/session-proof\"",
+              "summary": "The MCP `_meta` key that carries a call's session proof."
+            },
             {
               "signature": "public static func rule(_ fn: String, _ requestJson: String = \"{}\") throws -> String",
               "summary": "Run the core's job rule `fn` (such as `\"job.check\"`) on `requestJson`, a JSON object of the rule's members. Gives the core's answer as JSON.\n\n- Throws: `VouchError` when the core refused the request; the message says why."
@@ -12623,6 +13583,22 @@
             {
               "signature": "public static func callResource(cardId: String, arguments: String) throws -> String",
               "summary": "The resource a call under a card signs: `job:<card id>/sha256:<hex>`, the hex being SHA-256 of the JCS of the call's arguments (a JSON object).\n\n- Throws: `VouchError` when the arguments hold the reserved name `credential`, or a number JSON cannot carry exactly."
+            },
+            {
+              "signature": "public static func passContext(_ credential: String) throws -> String?",
+              "summary": "What a call under a card counted at a vitals service needs a job pass for: `{\"vitals\",\"cardDigest\",\"cardUntil\"}` as JSON, or nil when the call needs no job pass. `credential` is the signed call credential, as JSON.\n\n- Throws: `VouchError` when the core refused the request."
+            },
+            {
+              "signature": "public static func sessionProof(_ call: String, sessionSeed: Data, created: String? = nil) throws -> String",
+              "summary": "The session proof of `call`, the signed call credential, by the session key with this 32-byte Ed25519 seed. It travels beside the call: as `_meta` member `sessionProofMetaKey` in MCP, or in `Call`'s `sessionProof`. `created` is `YYYY-MM-DDTHH:MM:SSZ` (nil: now).\n\n- Throws: `VouchError` when the seed is not 32 bytes, or the core refused the request."
+            },
+            {
+              "signature": "public static func sessionKeyOf(_ sessionSeed: Data) throws -> String",
+              "summary": "The session key (an Ed25519 Multikey) of a 32-byte session seed. The vitals service names it in each job pass it signs for the agent.\n\n- Throws: `VouchError` when the seed is not 32 bytes."
+            },
+            {
+              "signature": "public static func sessionProofProblem(_ proof: String, call: String, sessionKey: String, now: String? = nil) throws -> String?",
+              "summary": "Why `proof` is not the session key's proof of `call` at `now` (nil: now), or nil when it holds.\n\n- Throws: `VouchError` when the core refused the request."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Job.swift",
@@ -12757,11 +13733,15 @@
               "summary": "The folder file tools stay inside."
             },
             {
+              "signature": "public var policy: String?",
+              "summary": "Your guard's policy, as JSON text. A draft never goes past it: a tool it does not allow is left off, a critical tier asks first, and a sensitive tier is at most limited."
+            },
+            {
               "signature": "public var keyLocked: Bool",
               "summary": "True only when the owner's key is locked with a passphrase. Otherwise the screen says the key is not locked."
             },
             {
-              "signature": "public init(store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil, suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil, workspace: String? = nil, keyLocked: Bool = false)",
+              "signature": "public init(store: JobStore? = nil, approve: ((_ screen: String, _ body: String) throws -> Bool)? = nil, suggest: ((_ requestJson: String) throws -> String)? = nil, contacts: String? = nil, endsIn: Int? = nil, workspace: String? = nil, policy: String? = nil, keyLocked: Bool = false)",
               "summary": ""
             }
           ],
@@ -12787,6 +13767,122 @@
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Job.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "HelperOptions",
+          "kind": "struct",
+          "summary": "What `AgentIdentity/helper(_:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "The job card (or the chain down to this agent's grant) to make the helper under, as JSON. Left out, it is the chain this identity was made with, else the grant VOUCH_GRANT names."
+            },
+            {
+              "signature": "public init(parentCredential: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobCalls.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignCallOptions",
+          "kind": "struct",
+          "summary": "What `AgentIdentity/signCall(_:arguments:options:)` can also say.",
+          "members": [
+            {
+              "signature": "public var target: String?",
+              "summary": "The guard's target. Left out, it is the card's."
+            },
+            {
+              "signature": "public var parentCredential: String?",
+              "summary": "As for `HelperOptions/parentCredential`."
+            },
+            {
+              "signature": "public init(target: String? = nil, parentCredential: String? = nil)",
+              "summary": ""
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobCalls.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "AgentIdentity",
+          "kind": "extension",
+          "summary": "",
+          "members": [
+            {
+              "signature": "public func helper(_ actions: [String], options: HelperOptions = HelperOptions()) throws -> AgentIdentity",
+              "summary": "Make a helper: a new identity, kept in memory, with a grant from this agent for `actions`, under the job card this agent holds.\n\nThe helper's calls count against the card's limits with the whole family's. It may do only what this agent may, and only the actions named; a helper may make helpers of its own the same way. It remembers its chain, so its own `sign`, `signCall` and `helper` need no `parentCredential`. An agent that held no chain keeps the card it is given here (after the helper is made), so its next `helper` and `signCall` need no card either; a chain it already holds is kept.\n\nThrows when this agent holds no grant, or the actions are not ones it may hand on."
+            },
+            {
+              "signature": "public func signCall(_ action: String, arguments: String = \"{}\", options: SignCallOptions = SignCallOptions()) throws -> String",
+              "summary": "Sign one tool call under the job card this agent holds. `arguments` is the tool's arguments, one JSON object. What comes back is the signed call, `{\"action\", \"arguments\", \"credential\"}` as JSON text: send it to the tool's server, which checks it with `Guard/checkCall(_:target:tier:amount:livePass:sessionProof:peerSpiffeId:spiffeBinding:peerCertificate:)` and runs the tool with exactly these arguments.\n\nAn agent that held no chain keeps the card given here as `parentCredential`, once the call is signed.\n\nThrows when this agent holds no job card, the action is not on the card or not in this agent's grant, or the arguments are not an object a card can take."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobCalls.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "SignedCallCounter",
+          "kind": "protocol",
+          "summary": "A job store that counts signed calls somewhere else, such as a vitals service (`VitalsJobStore`). A `Guard` given one hands it the signed call in place of `JobStore/take(_:arguments:now:)` and `JobStore/free(_:)`, and takes a last look there right before it allows a call it counted. Every value goes in and out as JSON text.",
+          "members": [],
+          "file": "sdks/swift/Sources/VouchCore/JobVitals.swift",
+          "newIn": "4.5.0"
+        },
+        {
+          "name": "VitalsJobStore",
+          "kind": "class",
+          "summary": "Count a job card at a vitals service, for guards on many servers. A card's limits hold for the whole family of agents, so every guard counts in one place: the vitals service the card counts at (`vouch vitals --counter`).\n\nFor each call under the card, the guard sends the signed call to the vitals service (`POST /count`). The vitals service checks the call again itself, counts it in its own store, and signs its answer. The guard takes the answer only when it is that vitals service's answer to this very call and this very request (the core's `job.countVerify`). Once the count says yes, the guard takes a last look (`POST /still-allowed`) as its last step: a stop that landed after the count, or a counter that cannot answer then, refuses the call.\n\nWhen no answer comes within the timeout (2 seconds by default), the guard sends the very same request once more: the vitals service keeps each answer for 30 seconds and gives a request sent again the same answer, counted once. When that try gets no answer either, or an answer does not check out, the call is refused as `job_store_unavailable`, free calls too.\n\nA slot can be used by a call that never runs, and this is the only way the count and the calls that ran can differ: the counter counted the call, and then the guard refused it, because neither answer came back in time, or because the last look found the job stopped or got no answer. A call never runs without its slot, so a limit is never passed.\n\nPlain http goes only to this machine; use https for any other. The rules are the core's, so this is the same store as Python's, TypeScript's, Go's, C++'s, .NET's and Java's.",
+          "members": [
+            {
+              "signature": "public let storeId: String",
+              "summary": ""
+            },
+            {
+              "signature": "public init(url: String, vitals: String, storeId: String, token: String? = nil, timeoutSeconds: Double = 2, network: VouchNetwork = VouchNetwork()) throws",
+              "summary": "The counter at the vitals service at `url` (http to this machine, or https), whose did:key is `vitals`: only its signed answers are believed. `storeId` is the store it counts in: the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. `token` is the count token (`VOUCH_VITALS_COUNT_TOKEN`), sent as Authorization: Bearer. `timeoutSeconds` is how long one try may take, at most 30. Throws for an address a count may not go to, or a vitals DID that is no did:key."
+            },
+            {
+              "signature": "public func count(credential: String, arguments: String, livePass: String?, sessionProof: String?, now: String?) -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func lastLook(credential: String, now: String?) -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func stillAllowed(credential: String, now: String? = nil) -> Bool",
+              "summary": "True only when the counter says, signed for this call, that calls under its card may still run."
+            },
+            {
+              "signature": "public func take(_ check: String, arguments: String, now: String?) throws -> String",
+              "summary": "A vitals counter needs the signed call, which a `Guard` given this store hands it."
+            },
+            {
+              "signature": "public func free(_ check: String) throws -> String",
+              "summary": ""
+            },
+            {
+              "signature": "public func stop(_ stop: String?, card: String?, now: String?) throws",
+              "summary": "The owner stops the job at the vitals service, with the owner's key."
+            },
+            {
+              "signature": "public func read() throws -> String",
+              "summary": "The counts are at the vitals service."
+            },
+            {
+              "signature": "public func report(_ report: String, card: String) throws -> String",
+              "summary": "Send a signed report of tries (`job.reportBuild`) to the vitals service: `{counted, pause?}`, how many of its tries were new real ones, and the pause id when they paused the agent. A guard given an `identity` sends these itself. - Throws: when the vitals service refused it, could not be reached, or sent no signed answer to it."
+            },
+            {
+              "signature": "public func approve(_ n: Int, approval: String, card: String, now: String?) throws",
+              "summary": "The owner approves a request at the vitals service."
+            }
+          ],
+          "file": "sdks/swift/Sources/VouchCore/JobVitals.swift",
           "newIn": "4.5.0"
         },
         {
@@ -13994,7 +15090,7 @@
           "members": [
             {
               "signature": "public func issueReplica(action: String, target: String, resource: String, options: ReplicaOptions = ReplicaOptions()) throws -> (replica: AgentIdentity, grant: String)",
-              "summary": "Make a replica identity of this agent, and the grant it acts under.\n\nTwo running copies of one agent cannot both hold a live session under one DID. So each copy gets a DID of its own, and this agent signs it a replica grant: a grant that names the copy as its delegatee and carries `replicaOf`, this agent's DID. The copy may do this action, at this service, on this resource and what is under it, and no more than this agent may. It signs with the grant as its `parentCredential`. It cannot hand the grant on: every verifier refuses that (`replica_chain_too_long`).\n\nThe grant is signed by this identity alone, never under the grant VOUCH_GRANT names.\n\nThrows when the replica has this agent's own DID, the status entry is not a JSON object or list, or the core refuses to sign."
+              "summary": "Make a replica identity of this agent, and the grant it acts under.\n\nTwo running copies of one agent cannot both hold a live session under one DID. So each copy gets a DID of its own, and this agent signs it a replica grant: a grant that names the copy as its delegatee and carries `replicaOf`, this agent's DID. The copy may do this action, at this service, on this resource and what is under it, and no more than this agent may. The replica works under its grant from then on: its `sign`, `signCall` and, under a job card, `helper` need no `parentCredential`. Without a job card it cannot hand the grant on, and under one it may make helpers but never another copy: every verifier refuses that (`replica_chain_too_long`).\n\nAn identity made by `helper(_:options:)` (or a replica) signs the replica grant under the chain it holds, so the replica works under the same job card, and the grant that comes back is that whole chain, root first. Any other identity signs the grant alone, never under the grant VOUCH_GRANT names.\n\nThrows when the replica has this agent's own DID, the status entry is not a JSON object or list, or the core refuses to sign."
             }
           ],
           "file": "sdks/swift/Sources/VouchCore/Replica.swift",
@@ -16746,8 +17842,8 @@
           "file": "sdks/swift/Sources/VouchCore/VouchRobotics.swift"
         }
       ],
-      "memberCount": 1006,
-      "undocumented": 282
+      "memberCount": 1072,
+      "undocumented": 295
     }
   ],
   "released": {

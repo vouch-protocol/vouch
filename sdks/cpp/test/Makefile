@@ -32,7 +32,8 @@ test_guard_threads: $(GUARD_DEPS)
 guard: test_guard test_guard_memory test_guard_threads test_media
 	LD_LIBRARY_PATH=../lib ./test_guard
 	LD_LIBRARY_PATH=../lib ./test_guard_memory
-	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads test_media
+	LD_LIBRARY_PATH=../lib $(FIXED) ./test_guard_threads
+	LD_LIBRARY_PATH=../lib ./test_media
 
 test_limits: test_limits.cpp ../include/vouch_limits.hpp ../include/vouch_pacing.hpp ../include/vouch_reputation.hpp ../include/vouch_governor.hpp ../include/vouch_audit.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_limits.cpp -o test_limits $(LDFLAGS)
@@ -64,6 +65,10 @@ test_revoke: test_revoke.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../
 # The guard's audit trail, against the real core.
 test_guard_audit: test_guard_audit.cpp ../include/vouch_guard.hpp ../include/vouch_audit.hpp ../include/vouch.hpp ../include/vouch_core.h
 	$(CXX) $(CXXFLAGS) -Werror -pthread test_guard_audit.cpp -o test_guard_audit $(LDFLAGS)
+
+# Heartbeats: the shared vectors, the answers and the attacks.
+test_heartbeat: test_heartbeat.cpp ../include/vouch_heartbeat.hpp ../include/vouch_trust.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_heartbeat.cpp -o test_heartbeat $(LDFLAGS)
 
 test_robotics_names: test_robotics_names.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_robotics_names.cpp -o test_robotics_names $(LDFLAGS)
@@ -108,6 +113,14 @@ test_job_memory: $(JOB_DEPS)
 job_memory: test_job_memory
 	LD_LIBRARY_PATH=../lib ./test_job_memory
 
+# Job passes and session proofs: the shared vectors and the guard.
+# Guards on two servers count one card at a Python vitals service.
+test_job_vitals: test_job_vitals.cpp ../include/vouch_job_vitals.hpp ../include/vouch_job.hpp ../include/vouch_guard.hpp ../include/vouch_fetch.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_job_vitals.cpp -o $@ $(LDFLAGS)
+
+test_job_pass: test_job_pass.cpp ../include/vouch_job.hpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
+	$(CXX) $(CXXFLAGS) -Werror -pthread test_job_pass.cpp -o $@ $(LDFLAGS)
+
 # call_resource, the reasons, and the workload read from a certificate, with
 # every warning an error.
 test_guard_calls: test_guard_calls.cpp ../include/vouch_guard.hpp ../include/vouch.hpp ../include/vouch_core.h
@@ -122,8 +135,10 @@ test_robot_tools: test_robot_tools.cpp ../include/vouch_robot_tools.hpp ../inclu
 test_grant_star: test_grant_star.cpp ../include/vouch.hpp
 	$(CXX) $(CXXFLAGS) test_grant_star.cpp -o test_grant_star $(LDFLAGS)
 
-run: test_job test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_guard_calls test_pacing_rules test_robot_tools
+run: test_job test_job_pass test_job_vitals test_grant_star test_fetch test_calls test_audit test_replica_cosign_webvh test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_trust test_media test_revoke test_guard_audit test_limits test_heartbeat test_pacing_rules test_robot_tools test_guard_calls
 	LD_LIBRARY_PATH=../lib ./test_job
+	LD_LIBRARY_PATH=../lib ./test_job_pass
+	LD_LIBRARY_PATH=../lib ./test_job_vitals
 	LD_LIBRARY_PATH=../lib ./test_grant_star
 	LD_LIBRARY_PATH=../lib ./test_calls
 	LD_LIBRARY_PATH=../lib ./test_fetch
@@ -142,12 +157,13 @@ run: test_job test_grant_star test_fetch test_calls test_audit test_replica_cosi
 	LD_LIBRARY_PATH=../lib ./test_replica_cosign_webvh
 	LD_LIBRARY_PATH=../lib ./test_guard_audit
 	LD_LIBRARY_PATH=../lib ./test_limits
+	LD_LIBRARY_PATH=../lib ./test_heartbeat
 	LD_LIBRARY_PATH=../lib ./test_guard_calls
 	LD_LIBRARY_PATH=../lib ./test_pacing_rules
 	LD_LIBRARY_PATH=../lib ./test_robot_tools
 
 clean:
-	rm -f test_job test_job_memory test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_guard_calls test_pacing_rules test_robot_tools
+	rm -f test_job test_job_pass test_job_vitals test_job_memory test_grant_star test_fetch test_calls test_audit test_trust test_agent test_identity test_agent_verify test_robotics test_help test_names test_robotics_names test_guard test_guard_memory test_guard_threads test_media test_revoke test_replica_cosign_webvh test_replica_cosign_webvh_memory test_guard_audit test_limits test_limits_memory test_heartbeat test_pacing_rules test_robot_tools test_guard_calls
 
 .PHONY: run guard clean replica_cosign_webvh_memory limits_memory job_memory
 

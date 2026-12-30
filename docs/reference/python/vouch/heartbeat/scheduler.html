@@ -126,7 +126,12 @@ quorum of vitals services, on a timer (Specification section 11).</p>
     <a class="headerlink" href="#HeartbeatScheduler"></a>
     
             <div class="docstring"><p>Asyncio-based scheduler that fires <code><a href="#HeartbeatScheduler.submit_callback">submit_callback</a></code> every
-<code><a href="#HeartbeatScheduler.interval_seconds">interval_seconds</a></code> with the next HeartbeatRequest.</p>
+<code><a href="#HeartbeatScheduler.interval_seconds">interval_seconds</a></code> with the next HeartbeatRequest. While the vitals
+service answers <code>job_paused</code> with its signed note, it beats again after
+5, 10 and 20 seconds (<code>RETRY_SECONDS</code>), then at the interval, so the
+owner's resume takes effect soon; the vitals service still gives no pass
+until then. An answer without the note is a plain refusal. After a lapse
+it opens the new session within 5 seconds.</p>
 
 <p>The scheduler does NOT itself transport the request; it invokes the
 callback so the caller can perform the HTTP submission. The callback

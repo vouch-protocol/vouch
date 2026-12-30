@@ -289,6 +289,56 @@ describe('AgentIdentity.jobCard', () => {
     expect(jobOf(card)?.countedAt).toEqual({ store: store.storeId });
     expect((await owner.verify(card)).valid).toBe(true);
   });
+
+  it("never drafts past the owner's policy", async () => {
+    const owner = await AgentIdentity.create(undefined, { persist: false });
+    const agent = await AgentIdentity.create(undefined, { persist: false });
+    const ceiling = {
+      version: 1,
+      target: 'acme',
+      trust: { issuers: ['did:web:acme.com'] },
+      rules: [
+        {
+          did: '*',
+          allow: [
+            { action: 'read_sales', resource: '**' },
+            { action: 'read_salaries', resource: '**', tier: 'critical' },
+          ],
+        },
+      ],
+    };
+    const tools = [{ name: 'run_sql' }, { name: 'read_sales' }, { name: 'read_salaries' }, { name: 'deploy' }];
+    const groups = (body: { lines: Record<string, unknown>[] }): Record<string, string> =>
+      Object.fromEntries(
+        body.lines.map((l) => [l.action as string, l.ask ? 'ask' : 'max' in l || 'total' in l ? 'limited' : 'free']),
+      );
+    for (const policy of [ceiling, JSON.stringify(ceiling)]) {
+      let drafted: { lines: Record<string, unknown>[] } | undefined;
+      await owner.jobCard('Compare sales and salaries this year', {
+        to: agent.did,
+        tools,
+        target: 'acme',
+        store: new MemoryJobStore(),
+        policy,
+        approve: (_screen, body) => {
+          drafted = body as unknown as { lines: Record<string, unknown>[] };
+          return true;
+        },
+      });
+      expect(groups(drafted!)).toEqual({ read_sales: 'free', read_salaries: 'ask' });
+    }
+    // Adversarial: a policy that does not load is refused, not ignored.
+    await expect(
+      owner.jobCard('Compare sales', {
+        to: agent.did,
+        tools,
+        target: 'acme',
+        store: new MemoryJobStore(),
+        policy: { version: 9 },
+        approve: () => true,
+      }),
+    ).rejects.toThrow(/policy/);
+  });
 });
 
 const EDGE = load('edge.json');
@@ -360,6 +410,24 @@ describe('devices that count on their own (shared vector)', () => {
     });
     expect(ids[0]).not.toEqual(ids[1]);
   });
+});
+
+describe('answer.json: signed vitals answers', () => {
+  const ANSWER = load('answer.json');
+  for (const c of ANSWER.cases as Array<Record<string, unknown> & { name: string; kind: string; notKinds: string[] }>) {
+    it(`${c.name}: the same bytes, and good only as an answer of its kind`, () => {
+      const made = jobRule<{ answer: unknown }>('job.countAnswer', {
+        vitals: ANSWER.vitals, seed: ANSWER.seed, kind: c.kind, request: c.request, store: ANSWER.store, said: c.said, now: ANSWER.now,
+      }).answer;
+      expect(jcs(made)).toBe(jcs(c.answer));
+      const asked = { answer: c.answer, vitals: ANSWER.vitals, request: c.request, now: ANSWER.now };
+      expect(jobRule<{ said: unknown }>('job.countVerify', { ...asked, kind: c.kind, store: ANSWER.store }).said).toEqual(c.said);
+      for (const other of c.notKinds) {
+        expect(() => jobRule('job.countVerify', { ...asked, kind: other, store: ANSWER.store })).toThrow();
+      }
+      expect(() => jobRule('job.countVerify', { ...asked, kind: c.kind, store: 'st_other' })).toThrow(/another store/);
+    });
+  }
 });
 
 describe('cards signed with two keys (shared vector)', () => {

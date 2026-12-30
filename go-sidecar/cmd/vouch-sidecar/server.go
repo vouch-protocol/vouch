@@ -196,6 +196,10 @@ type serverConfig struct {
 	// consent, when set and not off, asks the person at the machine before
 	// each signature (signing.consent).
 	consent *consentPolicy
+
+	// heartbeats, when set, sends the sidecar's own heartbeats
+	// (heartbeat.client, heartbeat.go); each signature is counted there.
+	heartbeats *sidecarBeats
 }
 
 // decodeSignBody reads a signing request by the Python sidecar's rules and in
@@ -953,7 +957,7 @@ func (h *handler) signCredential(w http.ResponseWriter, r *http.Request, top map
 	info.validUntil, _ = cred["validUntil"].(string)
 	// The proofs the credential carries, named as the SDKs name them.
 	info.proof = strings.Join(signer.ProofSuites(cred), "+")
-	h.lastSigned.Store(time.Now().UnixNano())
+	h.signedNow()
 	writeJSON(w, answer)
 }
 
@@ -999,6 +1003,7 @@ func (h *handler) health(w http.ResponseWriter, r *http.Request) {
 		"defaultValiditySeconds": h.cfg.defaultValidSeconds,
 		"maxValiditySeconds":     h.cfg.maxValidSeconds,
 		"lastSignedAt":           lastSignedAt,
+		"heartbeat":              h.cfg.heartbeats.health(),
 	})
 }
 

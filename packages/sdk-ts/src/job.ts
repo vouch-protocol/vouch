@@ -27,6 +27,10 @@ import type { VouchCredential } from './vc';
 /** What every job resource starts with. */
 export const JOB_RESOURCE_PREFIX = 'job:';
 
+/** A signed call (`guard.checkCall`) that is not `{action, arguments, credential}` (the core's words). */
+export const DETAIL_SIGNED_CALL =
+  'a signed call holds a tool name, its arguments and a credential, and nothing else';
+
 /** A card body: `{title, endsIn, lines}`, as the suggester gives it and the owner edits it. */
 export interface JobCardBody {
   title: string;
@@ -54,6 +58,8 @@ export interface JobCardLine {
 export interface JobTool {
   name: string;
   label?: string;
+  /** Read for its words only, to tell what data the tool reaches (pay, health, personal, secrets). Never shown. */
+  description?: string;
   group?: 'free' | 'limited' | 'ask';
   arguments?: string[];
   hints?: { readOnly?: boolean; destructive?: boolean };
@@ -65,12 +71,20 @@ export interface JobContact {
   values: Record<string, unknown>;
 }
 
-/** What the suggester reads: the owner's prompt, the agent's tools and the owner's own contacts. */
+/**
+ * What the suggester reads: the owner's prompt, the agent's tools and the owner's own contacts.
+ * The owner's rules are the ceiling, and the prompt only narrows them: each tool's `group`, and
+ * `policy` (the guard's policy, JSON text or an object) when given, read for `agentDid`'s block
+ * and the `*` block at `target`.
+ */
 export interface JobSuggestRequest {
   prompt: string;
   tools: JobTool[];
   contacts?: JobContact[];
   workspace?: string;
+  policy?: string | Record<string, unknown>;
+  agentDid?: string;
+  target?: string;
 }
 
 /** The core's job step for one call (see `job.check`). */
@@ -108,11 +122,16 @@ export function newJobIds(): { cardId: string; storeId: string } {
 }
 
 /**
- * The suggested card for a prompt and a tool list, with one plain line of
- * why for each placement. No model and no randomness: the same input gives
- * the same bytes, in any tool order.
+ * A draft card for the owner to check, from a prompt and a tool list, with one
+ * plain line of why for each placement. The main way is for the owner to write
+ * the limits (`jobCardFromText`). The draft comes from word rules, with no model,
+ * and it does not understand the prompt: a tool the prompt does not clearly name
+ * asks first, private and secret data is never free unless the owner's rules say
+ * so, broad tools such as `run_sql` ask first, and a prompt too vague to go on puts
+ * every tool in ask-first and gives one short `question`. The same input gives the
+ * same bytes, in any tool order.
  */
-export function suggestJobCard(request: JobSuggestRequest): { body: JobCardBody; why: string[] } {
+export function suggestJobCard(request: JobSuggestRequest): { body: JobCardBody; why: string[]; question?: string } {
   return jobRule('job.suggest', { ...request });
 }
 
@@ -315,6 +334,40 @@ export async function signJobStop(
   return signed;
 }
 
+/**
+ * Sign the owner's word pausing agent `did` under `card`, with every helper
+ * it made, or, with `resume: true`, letting pause `pause` go on. Send it to
+ * the vitals service the card counts at (`POST /pause` or `POST /resume`).
+ * A new pause gets a new random id (`pz_...`) unless `pause` names one. The
+ * word lasts `seconds` (default 300, at most 900), names one agent, one card
+ * and one pause id, and is checked before it comes back.
+ *
+ * @example
+ * const word = await signJobPause(owner, card, helperDid);
+ * const goOn = await signJobPause(owner, card, helperDid, { pause: 'pz_...', resume: true });
+ *
+ * @throws Error `owner` is not the card's owner, `resume` names no pause, or a value is not one the core takes.
+ */
+export async function signJobPause(
+  owner: AgentIdentity | Signer,
+  card: VouchCredential | Record<string, unknown>,
+  did: string,
+  opts: { pause?: string; resume?: boolean; seconds?: number } = {},
+): Promise<Record<string, unknown>> {
+  if (opts.resume && opts.pause === undefined) {
+    throw new Error('name the pause to let go on: signJobPause(owner, card, did, { pause, resume: true })');
+  }
+  const pause = opts.pause ?? jobRule<{ pause: string }>('job.pauseNew').pause;
+  const now = jobTime();
+  const asked: Record<string, unknown> = { card, did, pause, decision: opts.resume ? 'resume' : 'pause', now };
+  if (opts.seconds !== undefined) asked.seconds = opts.seconds;
+  const { word } = jobRule<{ word: Record<string, unknown> }>('job.pauseBuild', asked);
+  const signed = await ownerSigned(owner, card, word);
+  const counted = (jobOf(card)?.countedAt ?? {}) as { store?: string; vitals?: string };
+  jobRule('job.pauseVerify', { word: signed, card, storeId: counted.store ?? counted.vitals, now: String(word.validFrom) });
+  return signed;
+}
+
 /** `policy.job` of a grant, when it is a card, else null. */
 export function jobOf(grant: unknown): Record<string, unknown> | null {
   const subject = (grant as { credentialSubject?: { intent?: { policy?: { job?: unknown } } } } | null)
@@ -332,6 +385,95 @@ export function jobOf(grant: unknown): Record<string, unknown> | null {
  */
 export function jobCallResource(cardId: string, args: Record<string, unknown>): string {
   return jobRule<{ resource: string }>('job.callResource', { cardId, arguments: args }).resource;
+}
+
+/**
+ * What the guard's session step needs of a call under a card counted at a
+ * vitals service: `{vitals, cardDigest, cardUntil}`, or null for any other call.
+ *
+ * @example
+ * ```ts
+ * import { jobPassContext } from '@vouch-protocol-official/sdk';
+ *
+ * console.log(jobPassContext({ type: ['VerifiableCredential'] })); // null
+ * ```
+ */
+export function jobPassContext(credential: Record<string, unknown>): Record<string, unknown> | null {
+  return jobRule<{ job: Record<string, unknown> | null }>('job.passContext', { credential }).job;
+}
+
+function seedHex(seed: Uint8Array): string {
+  if (!(seed instanceof Uint8Array) || seed.length !== 32) throw new TypeError('the session seed must be 32 bytes');
+  return Buffer.from(seed).toString('hex');
+}
+
+/**
+ * The session proof of `call`, the signed call credential, by the session key
+ * with this 32-byte Ed25519 seed, made at `created` (a protocol time). It
+ * travels beside the call: as `_meta["com.vouch-protocol/session-proof"]` in
+ * MCP and as the `Vouch-Session-Proof` header in HTTP.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { AgentIdentity, sessionProof, SESSION_PROOF_META_KEY } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
+ * const seed = new Uint8Array(randomBytes(32));
+ * const meta = { [SESSION_PROOF_META_KEY]: sessionProof(signedCall, seed) };
+ * ```
+ */
+export function sessionProof(call: Record<string, unknown>, seed: Uint8Array, created: string = jobTime()): Record<string, unknown> {
+  return jobRule<{ sessionProof: Record<string, unknown> }>('job.sessionProofBuild', {
+    call,
+    sessionSeed: seedHex(seed),
+    created,
+  }).sessionProof;
+}
+
+/**
+ * The session key (an Ed25519 Multikey) of a 32-byte session seed. The
+ * vitals service names it in each job pass it signs for the agent.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { sessionKeyOf } from '@vouch-protocol-official/sdk';
+ *
+ * const sessionKey = sessionKeyOf(new Uint8Array(randomBytes(32))); // "z6Mk..."
+ * ```
+ */
+export function sessionKeyOf(seed: Uint8Array): string {
+  return jobRule<{ sessionKey: string }>('job.sessionProofBuild', {
+    call: {},
+    sessionSeed: seedHex(seed),
+    created: '1970-01-01T00:00:00Z',
+  }).sessionKey;
+}
+
+/**
+ * Why `proof` is not the session key's proof of `call` at `now`, or null when it holds.
+ *
+ * @example
+ * ```ts
+ * import { randomBytes } from 'node:crypto';
+ * import { AgentIdentity, sessionKeyOf, sessionProof, sessionProofProblem } from '@vouch-protocol-official/sdk';
+ *
+ * const agent = await AgentIdentity.create(undefined, { persist: false });
+ * const signedCall = await agent.sign({ action: 'read_file', target: 'acme-dev', resource: 'notes.txt' });
+ * const seed = new Uint8Array(randomBytes(32));
+ * const proof = sessionProof(signedCall, seed);
+ * console.log(sessionProofProblem(proof, signedCall, sessionKeyOf(seed))); // null
+ * ```
+ */
+export function sessionProofProblem(
+  proof: unknown,
+  call: Record<string, unknown>,
+  sessionKey: string,
+  now: string = jobTime(),
+): string | null {
+  return jobRule<{ problem: string | null }>('job.sessionProofVerify', { sessionProof: proof, call, sessionKey, now }).problem;
 }
 
 /** What an owner's approval approves: SHA-256 of the JCS of `{action, target, resource}`. */

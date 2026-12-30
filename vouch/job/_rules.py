@@ -266,3 +266,56 @@ __all__: List[str] = [
     "now_text",
     "rule",
 ]
+
+
+def pass_context(credential: Mapping[str, Any]) -> Optional[Dict[str, Any]]:
+    """What the guard's session step needs of a call under a card counted at
+    a vitals service: ``{vitals, cardDigest, cardUntil}``. None for any other
+    call (see the core's ``job.passContext``)."""
+    return rule("job.passContext", credential=dict(credential))["job"]
+
+
+def session_proof(call: Mapping[str, Any], session_seed: bytes, created: str) -> Dict[str, Any]:
+    """The session proof of ``call``, the signed call credential, by the
+    session key with this 32-byte Ed25519 seed, made at ``created`` (a
+    protocol time). It travels beside the call: as
+    ``_meta["com.vouch-protocol/session-proof"]`` in MCP and as the
+    ``Vouch-Session-Proof`` header in HTTP.
+
+    Raises:
+      ValueError: the seed is not 32 bytes, or the call is not an object.
+    """
+    if not isinstance(session_seed, (bytes, bytearray)) or len(session_seed) != 32:
+        raise ValueError("the session seed must be 32 bytes")
+    return rule(
+        "job.sessionProofBuild",
+        call=dict(call),
+        sessionSeed=bytes(session_seed).hex(),
+        created=created,
+    )["sessionProof"]
+
+
+def session_key(session_seed: bytes) -> str:
+    """The session key (an Ed25519 Multikey) of a 32-byte session seed."""
+    if not isinstance(session_seed, (bytes, bytearray)) or len(session_seed) != 32:
+        raise ValueError("the session seed must be 32 bytes")
+    return rule(
+        "job.sessionProofBuild",
+        call={},
+        sessionSeed=bytes(session_seed).hex(),
+        created="1970-01-01T00:00:00Z",
+    )["sessionKey"]
+
+
+def session_proof_problem(
+    proof: Any, call: Mapping[str, Any], session_key_text: str, now: str
+) -> Optional[str]:
+    """Why ``proof`` is not the session key's proof of ``call`` at ``now``,
+    or None when it holds."""
+    return rule(
+        "job.sessionProofVerify",
+        sessionProof=proof,
+        call=dict(call),
+        sessionKey=session_key_text,
+        now=now,
+    )["problem"]

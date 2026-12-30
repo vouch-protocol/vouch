@@ -2348,6 +2348,60 @@ The [delegation chain demo](/demos/delegation/) shows this step by step in your 
 `,
       },
       {
+        id: 'job-card-limits',
+        title: 'Write a job card',
+        summary:
+          'Write the limits for a whole job yourself, or check a draft made from your prompt.',
+        body: `
+
+This guide helps you give an agent one job card for a whole job. Use it when one prompt starts a lot of work, and you want to say up front what the agent and its helpers may do.
+
+## Vouch Protocol checks actions, not thoughts
+
+A job card lists what the agent may do: free, only so many times, or only after asking you. Every guarded action is checked against it before it runs, and an action past it is refused. Vouch Protocol cannot see why the agent does something. A mistake your limits allow still gets through, such as reading April's sales when you meant March. So write the card as narrow as the job.
+
+## Write the limits yourself (the main way)
+
+Put them in a small YAML file:
+
+\`\`\`yaml
+job: Find out why sales dropped in March
+free:
+  - read_sales
+limited:
+  - send_email: { max: 1, to: asha@acme.com }
+ask_first:
+  - deploy
+\`\`\`
+
+Then run the agent under it:
+
+\`\`\`bash
+vouch job --limits card.yaml -- python agent.py
+\`\`\`
+
+The card lasts one hour unless you add a line such as \`ends_in: 2h\`. You see the card in plain words, and it is signed with your key only when you say Yes. In code, pass the same text: \`owner.job_card("Find out why sales dropped in March", to=agent.did, target="acme", limits=text)\`.
+
+## Or check a draft made from your prompt (optional)
+
+Give a prompt and your agent's tools, and you get a draft card to check:
+
+\`\`\`bash
+vouch job "Find out why sales dropped in March" --tools tools.json -- python agent.py
+\`\`\`
+
+The draft comes from word rules, with no model, and it does not understand your prompt. It starts from your own rules and only narrows them:
+
+- **A tool the prompt does not clearly name asks you first.** It is never free. For the prompt above, only \`read_sales\` is free.
+- **Pay, health, personal and secret data is never free** unless your rules say so. A tool counts as one by its name and its description, so \`read_salaries\` is pay data.
+- **Broad tools always ask first.** For \`run_sql\` or a shell, the draft names a narrower tool, or says to give it a read-only login.
+- **Your rules are the ceiling.** Each tool's \`group\` is the loosest the draft may go. Pass your guard's policy too (\`policy=\`), and a tool it doesn't allow is left off, a critical tier asks first, and a sensitive tier is at most limited.
+- **A vague prompt gets a question.** For "Make our app better", every tool asks first, and you see one short question: what exactly should the agent do?
+
+Press **Change** to edit the draft before you sign. Read every line first. A draft is a draft.
+`,
+      },
+      {
         id: 'replica-identities',
         title: 'Copies of an agent',
         summary:
@@ -2363,7 +2417,8 @@ Say you run three copies of one agent. If they all use one DID, you cannot tell 
 So each copy gets a DID of its own. Your agent signs each copy a **replica grant**: a permission slip that says "this copy may do this, for me".
 
 - The copy can never do more than the grant says.
-- The copy cannot hand its permission on to anyone else.
+- Outside a job card, the copy cannot hand its permission on to anyone else.
+- Under a job card, the copy may make helpers with no more than it holds, and they count against the same card. It can never make another copy.
 - You can cut off one copy, and the others keep working.
 
 A replica grant lasts one day unless you choose another length.
@@ -2489,13 +2544,329 @@ You can also give the grant a status list entry when you issue it (\`credential_
 
 ## Why a copy cannot pass it on
 
-A signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+Outside a job card, a signer refuses to sign a new grant under a replica grant. Every verifier refuses such a chain too, with the reason \`replica_chain_too_long\`. To give permission to another agent, issue the grant from your original agent.
+
+Under a job card, a copy may make helpers, as the lead does, because the card already caps the whole family: every helper counts against the same limits and stops with the same stop. So \`copy.helper(actions=["look_up_customer"])\` works. A copy of a copy is still refused, so the number of copies stays the number the original agent made. A guard that refuses such a chain says "a copy of an agent cannot hand this on: ask the agent it was copied from".
+
+\`issue_replica_identity\` gives back the copy as an \`AgentIdentity\` that remembers its grant, so \`copy.sign(...)\` and \`copy.sign_call(...)\` need no \`parent_credential\`.
 
 ## Try it yourself {#try-replicas}
 
 The [one agent, many copies demo](/demos/replicas/) shows this step by step in your browser. To do the same on your own machine, install with \`pip install vouch-protocol\`, save this as a file, and run it with Python. It's [examples/demos/replicas.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/replicas.py), which runs on every change to the repo.
 
 {{demo-snippet:replicas}}
+`,
+      },
+      {
+        id: 'watch-a-swarm',
+        title: 'Watch a swarm grow',
+        summary:
+          'See your agent, its helpers and its copies live, and what each one has used.',
+        body: `
+A job card is one signed permission you give an agent for a job. The agent can make helpers and copies of itself, and they all share the card's limits. This guide shows the whole family live. New in the next release.
+
+## Try the demo {#watch-demo}
+
+From a copy of the repo, this one command starts a vitals service on your computer (the service that counts every call in one place), prints a link to the live page, and grows a swarm while you watch. Press Enter at the end to stop the whole job.
+
+\`\`\`bash
+pip install "vouch-protocol[vitals]" && python examples/swarm_family_live.py
+\`\`\`
+
+## Watch your own job {#watch-own-job}
+
+1. Find your DID (your identity's name) with \`vouch whoami\`.
+
+2. Save this as \`vitals-policy.json\`. It is the smallest set of settings the vitals service starts with.
+
+\`\`\`json
+{"version": 1, "heartbeat": {"vitalsService": {}}}
+\`\`\`
+
+3. Start the vitals service, and leave it running. Put your DID in place of \`YOUR_DID\`.
+
+\`\`\`bash
+vouch vitals --counter --trusted-authority YOUR_DID --policy vitals-policy.json
+\`\`\`
+
+It prints one line. \`vitals\` is the service's DID, and \`counter\` is the id of its count.
+
+4. Make \`card.json\`, a job card counted at that service. Put the two values from step 3 in place of \`VITALS_DID\` and \`COUNTER_ID\`, and your agent's DID in place of \`AGENT_DID\`. It shows you the card and asks before it signs.
+
+\`\`\`python
+import json
+from vouch import AgentIdentity
+from vouch.job import job_card
+from vouch.job.vitals import VitalsJobStore
+
+store = VitalsJobStore("http://127.0.0.1:8088", vitals="VITALS_DID", store_id="COUNTER_ID")
+card = job_card(AgentIdentity.load(), "Read the files and run the tests", to="AGENT_DID",
+                tools=["read_file", "run_tests"], target="acme-dev", store=store)
+with open("card.json", "w") as f:
+    json.dump(card, f)
+\`\`\`
+
+5. Watch it, in a second terminal. Put the vitals DID from step 3 in place of \`VITALS_DID\`.
+
+\`\`\`bash
+vouch job watch card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
+\`\`\`
+
+6. Open the link it prints, in a browser on the same computer. The link works once, within 2 minutes, and only for the first browser that opens it. Run the command again for a new one.
+
+## Can I trust what it shows? {#watch-trust}
+
+Every answer and every change comes signed by the vitals service, for your read only. The command checks each one against the vitals DID you gave it. If another program answers at that address, or anything was changed on the way, it prints **NOT confirmed** in red and shows nothing from it. The page checks each change too, and shows NOT confirmed instead of the family.
+
+The terminal also tells you when the page link is used. If anyone tries it again, it is refused and the terminal says so. If the terminal says the page was opened but your browser shows nothing, someone else on that computer opened it first. Run the command again for a new link.
+
+## What you see {#watch-what-you-see}
+
+- A tree of who made whom, starting from your agent. Each one appears at its first call under the card.
+- What each one may do, and what it has used on each line that has a limit.
+- Its refusals.
+- Whether it is running, quiet (no call for 60 seconds), paused or stopped.
+- A note when the family grows fast, such as 40 helpers in 10 seconds. It is there to tell you.
+
+The terminal redraws the tree as things change. If you send the output to a file, it prints one line for each change. Add \`--once\` to print the family one time and stop.
+
+## Stop the job {#watch-stop}
+
+The page and the command only read. To stop the job for every agent in the family:
+
+\`\`\`bash
+vouch revoke card.json --vitals http://127.0.0.1:8088 --vitals-did VITALS_DID
+\`\`\`
+
+To pause one agent, and every helper it made, while the rest of the family works on, put its DID in place of \`AGENT_DID\`:
+
+\`\`\`bash
+vouch job pause AGENT_DID --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID
+\`\`\`
+
+The view shows it, and every helper below it, as paused. An agent the vitals service pauses by its own rule shows as paused, with any helper it made after the pause. The helpers it made before keep working. The command prints a pause id. \`vouch job resume AGENT_DID PAUSE_ID\` with the same options lets it go on.
+
+To say yes to a request that is waiting for you, where \`1\` is its number:
+
+\`\`\`bash
+vouch job approve 1 --vitals http://127.0.0.1:8088 --card card.json --vitals-did VITALS_DID
+\`\`\`
+
+## What it does not cover {#watch-not-covered}
+
+Vouch Protocol checks each call that reaches a guard against the limits you set. It does not check these:
+
+- **Bad work inside the limits.** If the card allows an email to Asha, a badly written email to Asha is allowed too.
+- **Any route without a guard.** A tool, a file or a network path with no guard in front of it is not checked at all.
+- **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
+- **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
+- **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
+`,
+      },
+      {
+        id: 'job-cards',
+        title: 'Job cards for swarms of agents',
+        summary:
+          'Approve the job once. Your agent and every helper it makes share one set of limits.',
+        body: `
+This guide helps you give an agent one job and keep it, and every helper it makes, inside that job. Use it when an agent works on its own for a while and may start helpers.
+
+Approve the job once. Every helper stays inside it. You write one job card, or check a draft made from your prompt, and read it in ten seconds: what the agent is free to do, what it may do only so many times, and what it must ask you about first. Job cards are new in release 5.0.0.
+
+The [job card demo](/demos/job-card/) runs the whole story in your browser. For the ideas, see [Swarms of agents](/concepts/swarms/).
+
+**Long sessions.** Heartbeats keep trust live while the agent works. The job card keeps it inside the job. An agent that works all night stays trusted all night, and you can stop it in the middle. See [Long sessions](/concepts/long-sessions/).
+
+## The three groups
+
+- **Free to do:** allowed, and not counted. For example, run the tests.
+- **Limited:** allowed up to a number, for the whole family of agents. For example, 20 different customers, or 1 email, only to asha@acme.com.
+- **Ask me first:** each call waits for your yes. For example, deploy, delete or pay.
+
+Anything that is not on the card is refused.
+
+A call that leaves out an argument a line rules on is refused too. The tool would run with its own default for it, which nobody checked. A call with two arguments whose names differ only in letter case is refused as well.
+
+## Start a job from your terminal
+
+Write down the tools your agent has, and the people the job may name:
+
+\`\`\`bash
+echo '[{"name":"crm_lookup","arguments":["customer_id"]},{"name":"send_email","arguments":["to","body"]},{"name":"deploy","arguments":["env"]}]' > tools.json
+echo '[{"name":"Asha","values":{"email":"asha@acme.com"}}]' > contacts.json
+\`\`\`
+
+Then start the job. Everything after \`--\` is the command that runs your agent:
+
+\`\`\`bash
+vouch job "Look up 20 customers and email Asha when done" --tools tools.json --contacts contacts.json --target acme-dev -- python agent.py
+\`\`\`
+
+\`vouch job\` drafts a card from your prompt and the tools, for you to check. No AI model is used, so the same prompt gives the same draft every time. To write the limits yourself instead, see [Write a job card](/help/#job-card-limits). It shows you the card, and waits:
+
+\`\`\`text
+JOB CARD    ends in 1 hour
+"Look up 20 customers and email Asha when done"
+
+For:        this agent (did:key:z6Mk...ktH)
+Shared by:  this agent and every helper it creates
+
+LIMITED
+  crm lookup           crm_lookup       20 different customers
+  send email           send_email       1, only to asha@acme.com
+
+ASK ME FIRST
+  deploy               deploy
+
+Everything else is refused.
+Counted at: this computer
+Fence: on (Linux)
+Note: test code the agent writes runs as you. Vouch Protocol checks tool calls, not that code.
+\`\`\`
+
+Say Yes, Change or No. Change opens the card's text in your editor. Only a yes signs the card, with your key. Then \`vouch job\` makes a fresh identity for the agent and starts your command with it and the card, in \`VOUCH_KEY\`, \`VOUCH_DID\` and \`VOUCH_GRANT\`.
+
+The agent's code stays as it is. \`sign_tools\` signs each call under the card by itself.
+
+## Your key is never the agent's key
+
+You and the agent are two programs, so the agent can never sign as you.
+
+- **On Linux** (with Landlock), the agent runs inside a fence that can't reach your key or the counts.
+- **On other systems**, your key needs a passphrase, and you type it each time \`vouch job\` signs. A key saved without one is refused. So is a key whose lock is kept in your computer's own vault, which is what \`vouch init\` does by default: the agent runs as you, so it could open the vault too.
+
+To make a key locked with a passphrase, run this in a terminal and choose a passphrase when asked:
+
+\`\`\`bash
+VOUCH_VAULT=none VOUCH_DIR=$HOME/.vouch-owner vouch init
+\`\`\`
+
+Then put the same \`VOUCH_DIR=$HOME/.vouch-owner\` in front of \`vouch job\`. Or pass \`--unlocked-owner-key\`, and the card then says so in plain words.
+
+## The tool side
+
+Each tool sits behind a guard that trusts you and takes calls under a job card:
+
+\`\`\`python
+from vouch import Guard
+from vouch.guard import require
+from vouch.policy import Rules
+
+rules = Rules(target="acme-dev", roots=[owner.did])  # owner.did is your DID
+for action in ("crm_lookup", "send_email", "deploy"):
+    rules = rules.allow(action, resource="job:*/*")
+guard = Guard(rules)
+
+
+@require(guard, action="crm_lookup")
+def crm_lookup(customer_id: str) -> str:
+    ...
+\`\`\`
+
+The guard's own rules still come first. The card can only narrow what they allow. The guard then counts each call at the job's counter on this computer, one folder under \`~/.vouch/jobs/\` that every guard on the computer shares. A call refused for any other reason uses no slot.
+
+To count in one process instead, pass \`job_store=MemoryJobStore()\`. A store in memory forgets everything when its process ends: the counts, the stops and the yeses. A yes you signed before a restart is no yes after it, so the agent asks again. Apply your stop files again when the process starts. The folder store keeps all of this across restarts.
+
+## Helpers
+
+A helper is two lines the agent already has: a fresh identity, and a grant with fewer actions.
+
+\`\`\`python
+helper = AgentIdentity(persist=False)
+grant = agent.delegate(to=helper.did, action=["crm_lookup"], parent_credential=[card])
+\`\`\`
+
+The helper signs with its own key, so you can see which one did what. Its grant comes from the card, so it shares the card's limits. Twenty helpers get 20 customer look-ups between them, never 20 each. There is no cap on how many helpers an agent makes.
+
+## When a limit is reached
+
+That one line stops, and the agent is told what to do next:
+
+\`\`\`text
+Stopped: 20 of 20 customers used. Ask the owner for more. Request 1 is waiting for the owner.
+\`\`\`
+
+Everything else carries on. Looking up a customer the family already looked up takes no new slot.
+
+## Say yes to one thing
+
+See the job, its counts and the requests waiting for you:
+
+\`\`\`bash
+vouch job
+\`\`\`
+
+Say yes to one request:
+
+\`\`\`bash
+vouch job approve 3
+\`\`\`
+
+It shows you the exact call first, and always asks. Your yes covers that one call, by the agent that asked, and lasts at most 15 minutes. The counter checks it again when it is used, so a yes that ran out is no yes.
+
+## Stop the job
+
+\`\`\`bash
+vouch revoke ~/.vouch/jobs/<job>/card.json
+\`\`\`
+
+Every call under the card is refused from then on, free ones too. Where a server policy is present, the card's grant also goes on that server's revoked list. Work done before the stop stays done.
+
+## Devices that count on their own
+
+A card can give a robot, a board or a laptop with no network its own share of a limit. For example, 20 customer look-ups split 7, 7 and 6: each device counts its part, and the total never goes past 20. Choose Change, and write the devices and their shares in the card's text, by name. The card's screen then says it plainly: "Drone A may use 4 of the 10 customers, Drone B 6".
+
+When a device needs your yes, the request and your signed yes travel as files. On the device:
+
+\`\`\`bash
+vouch job --export 7
+\`\`\`
+
+On your computer, with no connection needed:
+
+\`\`\`bash
+vouch job approve --file <request file>
+\`\`\`
+
+Back on the device:
+
+\`\`\`bash
+vouch job --import <yes file>
+\`\`\`
+
+The yes works only on that device, and lasts until the card ends.
+
+\`vouch revoke <card file>\` also writes a signed stop file for these devices. Run \`vouch revoke <stop file>\` on a device, and it stops the one card the file names, and no other card. The device checks your signature on the stop first, so a stop file from anyone else stops nothing.
+
+## If you run a service
+
+When the person taps Yes on your own page, sign the card in your code. In Python:
+
+\`\`\`python
+card = owner.job_card(
+    "Look up 20 customers and email Asha",
+    to=agent.did, tools=[crm_lookup, send_email], target="acme-dev",
+    approve=lambda screen, body: show_and_ask(screen),
+)
+\`\`\`
+
+In TypeScript, \`AgentIdentity.jobCard\` does the same, with a \`MemoryJobStore\`. Only \`approve\` returning true signs the card. With no terminal and no \`approve\`, nothing is signed, and the message says to run \`vouch job\`.
+
+## Which languages
+
+Job cards work in all eight languages. Owners sign cards with the \`vouch job\` command, or in code with \`job_card\` in Python and C++, \`jobCard\` in TypeScript, Java and Swift, \`JobCard\` in Go and .NET, and \`job::issue\` in Rust. Every guard, in every language, checks and counts calls under a card. The rules themselves live in the Rust core, so every language reads a card the same way.
+
+## What this does not cover
+
+- Bad or unwise work inside the limits. Tests and people must catch it.
+- Anything that skips a guard, such as a password the agent found.
+- Files on the agent's own computer, unless its folder is fenced off.
+- Harm built from small allowed steps. Limits make it smaller. They do not stop it.
+- Whatever happened before the stop.
+- A checker or guard you trusted by mistake.
+- Code the agent writes and runs, such as tests. It runs as you.
+- One signed call shown at two devices that count on their own runs at both. Each device counts it in its own share, so the card's limit still holds.
+- An agent running unfenced as you can, in the end, do what you can. That includes changing the counts on your computer. Use the fence, or keep your key on another device.
 `,
       },
       {
@@ -2913,6 +3284,37 @@ For the same call, \`vouch verify --json\` gives the reason \`scope_exceeds_pare
 | \`job_store_unavailable\` | The job's counter could not be read or written. |
 | \`job_stopped\` | The owner stopped the job. |
 | \`job_already_used\` | This signed call was counted once already. |
+| \`job_pass_missing\` | The call came with no job pass from the card's vitals service, or with a pass that is not for this card. |
+| \`job_pass_wrong_vitals\` | The job pass is not signed by the vitals service the job card names. |
+| \`job_pass_stale\` | The job pass is more than 30 seconds old, is ahead of the guard's clock, lasts longer than a job pass may, or runs past the end of the card. |
+| \`job_session_proof_missing\` | The call came without a proof by the session key its job pass names. |
+| \`job_session_proof_invalid\` | The session proof is not by the pass's session key, is for another call, or is too old. |
+| \`job_paused\` | The owner paused this agent and any helper it made, or a rule paused this agent and any helper it made after that, or the whole job after agents kept trying. The rest of the job keeps working. |
+| \`job_frozen\` | A second copy of this agent's key opened a session of its own, so the vitals service gives it no job pass and counts none of its calls. Only the owner can lift it. |
+
+**Job passes: a copied key alone cannot work.** A job card can name a vitals service as its counter: \`countedAt: {"vitals": "<DID>"}\`. Each call under it then needs a job pass from that vitals service, good for 30 seconds, and a second signature over this very call by a session key the running agent made in memory and never saved. Someone who copies the agent's key file has neither, so every guard refuses their calls. The vitals service gives a job pass only for a card it counts itself, signed by an owner it trusts.
+
+**After the owner stops the job, every refusal says so.** A call that comes after the stop with no job pass, or with one that has run out, is refused as \`job_stopped\`, the same as a call the counter refused. The guard asks the counter for its signed answer first, so a missing pass never hides the stop.
+
+**When the vitals service stops giving an agent job passes.** It does this when it sees two copies of one agent's key at work, such as two sessions running at once. The counter then refuses every job pass that agent holds, old ones too, and every guard refuses its calls as \`job_frozen\`. An agent that crashed and came back while its old session still looked live is stopped the same way. The vitals service prints the command for it, and only the job's owner can run it: \`vouch job unfreeze <agent DID> --vitals <URL> --card <card file>\`. An agent that stops with \`stop_heartbeats()\` and starts again keeps getting job passes.
+
+**When one helper drifts, pause it, and the rest keep working.** Run \`vouch job pause <helper DID> --vitals <URL> --card <card file>\`. Its calls, and the calls of every helper it made, are refused as \`job_paused\` at every guard, and it gets no job pass. A restart or a new session does not lift it. A paused agent heartbeats again after 5, 10 and 20 seconds, then at its normal pace, so when you let it go on, it works again soon. It speeds up only when your vitals service signed the paused answer. The command prints the line that lets it go on, and only your key can sign it: \`vouch job resume <helper DID> <pause id> --vitals <URL> --card <card file>\`.
+
+The vitals service also pauses a helper on its own after three tries the card does not allow. A try is a call outside the card that a guard you named in the card's \`watchedBy\` reported, or one more call on a line that is full, with any arguments, signed a few seconds after the helper was told so. A call counts by when it was signed, so calls sent before the helper heard never count, however slowly they arrive, while they are still valid (an hour at most). The vitals service checks each reported call again itself, so a guard cannot report a good agent into a pause. The call's arguments go only to your vitals service, are used in memory for that check, and are never stored or logged. This pause holds that helper, and any helper it makes after the pause, so a new helper is no way round it. The helpers it made before did nothing wrong, so they keep working. A try also counts against the branch it comes from (the helper right below the lead that it works under), so making new helpers gives no new free tries. Calls outside the card from the whole job also count against the lead, at five times the limit (fifteen with the usual three), so a lead that makes a fresh helper for each try is paused too. Calls on a full line count only against the helper that made them, so a busy family never pauses its lead that way. The whole job is paused when a second agent in another branch is paused this way, or when a paused agent keeps trying. Tries an agent reports about itself never pause the rest of the job. A session proof must be made while its job pass holds. The tries are kept with the pauses, so a restart does not forget them.
+
+To see who is paused, why, and the exact command to let each one go on, run \`vouch job inbox --vitals <URL> --card <card file>\`. It also lists the requests that wait for you, and tells you when many agents of the job keep trying though none reached three, again at 10 and 25 tries in all and more. Each card line gets one entry, naming every agent that asked there and how many times, and all the paused agents share one note, each with its own command.
+
+**When a device is cut off from the vitals service.** Its guards refuse every call under the card, free lines too, as \`job_store_unavailable\`. Nothing runs on the guard's own word. The card's \`offline\` steps are read, but they do not let anything run yet. When the link is back, the first call is checked at the vitals service again, so a pause or a stop you made in the meantime holds at once. The tries a guard saw while cut off are kept in its memory, at most 8 for each agent, and sent with the next try.
+
+While cut off, a device cannot see: a pause, a stop or a yes you made at the vitals service; the tries other guards reported; or how many uses of a line are left. Calls that are not under a job card are checked as before, and a pause does not reach them. Tries kept in a guard's memory are lost if that guard restarts before the link is back.
+
+**What a job card does not cover.** Vouch Protocol checks each call that reaches a guard against the limits you set. It does not check these:
+
+- **Bad work inside the limits.** If the card allows an email to Asha, a badly written email to Asha is allowed too.
+- **Any route without a guard.** A tool, a file or a network path with no guard in front of it is not checked at all.
+- **Harm built from small allowed steps.** Each call is checked on its own, so steps that are each allowed can still add up to something you did not want.
+- **Whatever happened before the stop.** A stop refuses every call from then on. It does not undo calls that already ran.
+- **An agent on the same computer when the fence is off.** Without the fence, an agent running as you can reach the counter's files and your key, and so do what you can. Turn the fence on, or keep the counter and your key on another computer.
 
 Where you find the code:
 
@@ -4982,6 +5384,16 @@ A key file uses the one Multikey format (see "Pointing a service at a key" in [M
 
 \`GET /health\` returns 200 OK, with a JSON body saying whether it's ready and when it last signed.
 
+## Heartbeats from the sidecar
+
+Put \`"heartbeat": {"vitals": ["did:key:z6Mk..."], "client": {"vitals": "https://vitals.example.com", "interval": "60s"}}\` in the policy, and the sidecar sends a heartbeat signed with its own key to that vitals service every interval, and gets back a live pass.
+
+A heartbeat holds facts only: how many requests the sidecar signed, and when it signed the last. It shows the sidecar is running and holds its key. It does not show that the agent behind it behaves.
+
+Signing never waits for a heartbeat. While the vitals service is down, the sidecar keeps signing and tries again after a short wait that grows with each failure (about 1 second, then 2, 4 and so on) up to one interval. When its last live pass ends, guards that ask for one refuse its calls until a heartbeat gets through. \`GET /health\` shows how the heartbeats go, under \`heartbeat\`. The vitals service's DID must be pinned in \`heartbeat.vitals\`, as its only entry: the sidecar never asks the service who it is, and does not start without it. A did:web service also needs its key in \`trust.keys\`. A live pass that does not check out against that key is not used. The current live pass is there too, as \`livePass\`, for the agent to send with its calls. Set the interval to the vitals service's own: a longer one lets the session lapse between heartbeats. Give each sidecar its own key: two sidecars that share one key and both send heartbeats look to the vitals service like a copied key.
+
+Each session names a session key of its own in its signed first heartbeat, with a commitment to a restart secret that no heartbeat shows. The sidecar keeps its last session and that secret in \`~/.vouch/keys/lineage\`, readable only by you. After a restart, its new session names the last one and shows the secret, so the vitals service gives it job passes at once. A copy of the key running elsewhere has neither, and when the vitals service sees two sessions of one key at once it stops job passes for that key until the owner lifts the stop.
+
 ## Observability
 
 The sidecar writes JSON logs to stdout. For metrics, run it next to the Python verifier's Prometheus exporter. For tracing requests across services, the Go sidecar has an OpenTelemetry exporter (\`--otel-endpoint\`).
@@ -6271,7 +6683,7 @@ A **heartbeat** is a short signed report the agent sends every minute or so. It 
 Think of a visitor badge that must be stamped again at the front desk every minute. The desk is the vitals service, and the stamp is the live pass. Stop coming back to the desk, and the badge stops working at every door that asks to see it.
 
 
-This runs in Python, TypeScript, Go and Rust. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other three follow under "In TypeScript, Go and Rust".
+This runs in Python, TypeScript, Go, Rust, C++, .NET, Java and Swift. This guide is for release 4.5.0 or later: several names in it are not in 4.4.1. The Python steps come first, and the other seven follow under "In the other languages".
 
 ## Install
 
@@ -6302,14 +6714,15 @@ call = Call(action="pay", resource="accounts/7", live_pass=live_pass)
 For an agent that keeps running, one call keeps the heartbeats going on a timer, and one stops them:
 
 \`\`\`python
-agent.start_heartbeats(to="https://vitals.example.com", every=60)
+# vitals_did: the did:key \`vouch vitals\` prints when it starts. The service is never asked who it is.
+agent.start_heartbeats(to="https://vitals.example.com", vitals_did="did:key:z6Mk...", every=60)
 call = Call(action="pay", resource="accounts/7", live_pass=agent.live_pass)
 agent.stop_heartbeats()
 \`\`\`
 
 The timer also resends a heartbeat whose answer was lost, opens a new session after a lapse, and sends a lost opening again after a restart. Over HTTP the live pass goes in the \`Vouch-Live-Pass\` header, and over MCP in \`_meta["com.vouch-protocol/live-pass"]\`.
 
-## In TypeScript, Go and Rust
+## In the other languages
 
 The same calls, in each language's style. Each one checks with the same shared rules, and a refusal says why in the same words as Python.
 
@@ -6350,6 +6763,54 @@ let live_pass = vitals.check(&agent.heartbeat(vitals.did())?)?;
 agent.start_heartbeats(&vitals, Duration::from_secs(60))?;
 let pass = agent.live_pass();
 agent.stop_heartbeats();
+\`\`\`
+
+C++ (include \`vouch_heartbeat.hpp\`):
+
+\`\`\`cpp
+vouch::Vitals vitals(vitals_identity);
+std::string live_pass = vitals.check(agent.heartbeat(vitals.did()));
+
+agent.stop_heartbeats();
+agent.start_heartbeats(vitals, 60);
+std::string pass = agent.live_pass();
+agent.stop_heartbeats();
+\`\`\`
+
+.NET:
+
+\`\`\`csharp
+var vitals = new Vitals(vitalsIdentity);
+JsonObject livePass = vitals.Check(agent.Heartbeat(vitals.Did));   // a refusal throws HeartbeatRefused
+
+agent.StopHeartbeats();
+agent.StartHeartbeats(vitals, every: 60);
+JsonObject? pass = agent.LivePass;
+agent.StopHeartbeats();
+\`\`\`
+
+Java:
+
+\`\`\`java
+Vitals vitals = new Vitals(vitalsIdentity);
+String livePass = vitals.check(agent.heartbeat(vitals.did()));   // a refusal throws HeartbeatRefused
+
+agent.stopHeartbeats();
+agent.startHeartbeats(vitals, 60, System.err::println);
+String pass = agent.livePass();
+agent.stopHeartbeats();
+\`\`\`
+
+Swift:
+
+\`\`\`swift
+let vitals = try Vitals(vitalsIdentity)
+let livePass = try vitals.check(agent.heartbeat(to: vitals.did))   // a refusal throws HeartbeatRefused
+
+agent.stopHeartbeats()
+try agent.startHeartbeats(vitals, every: 60)
+let pass = agent.livePass
+agent.stopHeartbeats()
 \`\`\`
 
 \`HeartbeatSession\` (\`signer.NewHeartbeatSession\` in Go) is the step-by-step form, and \`CanaryChain\` holds the chain of secrets that links one heartbeat to the next.
@@ -6422,7 +6883,7 @@ A lapse is caught only while the vitals service still keeps the session. A sessi
 
 **Gating calls on a live pass.** A guard reads the live pass from the call (\`Call(live_pass=...)\`). It checks it against the vitals services your policy trusts: \`heartbeat.vitals\`, with \`heartbeat.quorum\` for how many must agree.
 
-- A freshness tier with \`requireSession\` set refuses a call with no live pass: \`no live session\`.
+- A freshness tier with \`requireSession\` set refuses a call with no live pass: \`no live session\`. Naming a vitals service in \`heartbeat.vitals\` turns this on for every tier, unless a tier says \`"requireSession": false\`.
 - A live pass whose trust has faded below the tier's \`trustThreshold\` is refused: \`trust below threshold\`.
 
 The next sections show it in code.
@@ -6997,9 +7458,9 @@ Each secret is a fresh random value, and the commitment is its hash. A vitals se
 
 ## Going further
 
-- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. TypeScript, Go and Rust have their own, under "In TypeScript, Go and Rust" in the Heartbeat quickstart.
+- The heartbeat data formats are the same in every language. The scheduler and vitals service shown here are the Python ones. The other seven languages have their own, under "In the other languages" in the Heartbeat quickstart.
 - Sessions are kept in \`MemoryHeartbeatStore\` by default. To keep them elsewhere, write a store on \`HeartbeatStoreInterface\` (\`get\`, \`put\`, \`delete\`, \`known_sessions\`).
-- Behaviour drift is scored with \`mean_drift_scorer\`, \`max_drift_scorer\` or \`ewma_drift_scorer\`. Subclass \`BehavioralCollector\` to add your own.
+- The digest holds facts only: calls, tokens, resources and \`lastCallAt\`, the time of the last call. The vitals service shows them and never decides with them.
 - Heartbeats, LivePasses and AuthorityState credentials carry an Ed25519 proof.
 - The \`heartbeat\` section of the policy file also sets how a client sends heartbeats (\`heartbeat.client.vitals\`, \`interval\`).
 
@@ -7152,7 +7613,7 @@ A few more details:
 - The threshold follows the tier unless the policy changes it: 0.5 for \`routine\`, 0.75 for \`sensitive\`, 0.9 for \`critical\`.
 - Without an attached state, the live pass's counter counts only when the live pass records a checked state (all four authority fields). An \`authorityEpoch\` alone is the agent's own claim, and counts as no counter.
 
-To require a live session on a tier, set it in the policy: \`"freshness": {"tiers": {"sensitive": {"requireSession": true}}}\`. A call that carries no live pass is then refused with \`no live session\`.
+Once your policy names a vitals service in \`heartbeat.vitals\`, every tier requires a live session, and a call that carries no live pass is refused with \`no live session\`. A tier that should take calls without one says \`"requireSession": false\`, and the guard names those tiers at start-up.
 
 To use the gate on its own, without the identity and trust checks, call it directly:
 
@@ -9304,7 +9765,7 @@ When authority is handed down, \`attenuates(parent, child)\` makes sure it only 
 
 ## Trust that fades when a robot goes quiet {#robotics-liveness}
 
-An identity or limits credential stays valid until someone revokes it. A robot that drifts, gets tampered with or goes dark should lose trust on its own. The robot heartbeat does that, where the verifier asks for it.
+An identity or limits credential stays valid until someone revokes it. A robot that moves outside its signed limits, or goes dark, should lose trust on its own. The robot heartbeat does that, where the verifier asks for it. It checks each commanded move against the limits. It does not detect drift, wear or tampering on its own.
 
 Every interval, the robot signs a \`RobotHeartbeatCredential\` with a short summary of what it physically did. A \`MotionCollector\` records each commanded move and checks it against the signed limits. Its summary holds:
 

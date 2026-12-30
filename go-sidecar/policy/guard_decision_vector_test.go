@@ -746,8 +746,12 @@ func effectivePolicy(p *Policy) map[string]any {
 		if tier.IntentSealMaxAge != nil {
 			seal = HumanDuration(*tier.IntentSealMaxAge)
 		}
+		requireSession := len(p.TrustedVitals) > 0
+		if tier.RequireSession != nil {
+			requireSession = *tier.RequireSession
+		}
 		tiers[name] = map[string]any{
-			"statusMaxAge": HumanDuration(tier.StatusMaxAge), "requireSession": tier.RequireSession,
+			"statusMaxAge": HumanDuration(tier.StatusMaxAge), "requireSession": requireSession,
 			"trustThreshold": tier.TrustThreshold, "intentSealMaxAge": seal,
 			"authority": map[string]any{"enforceEpoch": epoch, "requireLiveCosign": cosign},
 		}
