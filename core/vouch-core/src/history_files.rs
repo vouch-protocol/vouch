@@ -59,7 +59,7 @@ type TryLock = fn(&File) -> core::result::Result<(), TryLockError>;
 /// with `TimedOut`. A signal that cuts a try short is tried again. Any other
 /// refusal means the file system has no locks, such as some network shares:
 /// then the file is read without one, and false comes back. True when the
-/// lock is held; closing the file gives it back.
+/// lock is held.
 fn lock_for_reading(file: &File, lock: TryLock, wait: Duration) -> io::Result<bool> {
     let start = Instant::now();
     loop {
@@ -86,11 +86,14 @@ fn read_source(path: &str, trail: bool) -> io::Result<String> {
     if !meta.is_file() || meta.len() > MAX_SOURCE_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }
-    if trail {
-        lock_for_reading(&file, File::try_lock_shared, LOCK_WAIT)?;
-    }
+    let locked = trail && lock_for_reading(&file, File::try_lock_shared, LOCK_WAIT)?;
     let mut bytes = Vec::new();
-    (&file).take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes)?;
+    let read = (&file).take(MAX_SOURCE_BYTES + 1).read_to_end(&mut bytes);
+    if locked {
+        // Closing the file is not enough: a child forked meanwhile has it too.
+        let _ = file.unlock();
+    }
+    read?;
     if bytes.len() as u64 > MAX_SOURCE_BYTES {
         return Err(io::ErrorKind::InvalidData.into());
     }

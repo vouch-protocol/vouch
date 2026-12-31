@@ -345,12 +345,20 @@ inline Json run(LimitStore& store, const std::string& name, const Json& request)
 
 // The records in one file, so they survive a restart. Several programs on one
 // computer can share it. Give its full path. It keeps every record.
-// A program keeps to the file it used: one that went away, or a folder put in
-// its folder's place, is refused. On Windows the owner and
+// A program keeps to the file it used: one that went away, another file or
+// folder put in its place, or one in which a count is missing or went back,
+// is refused. On Windows the owner and
 // access list are checked, and a new file is for your user alone.
+// A change waits up to wait_seconds (ten when not given, from 0 to 86400) for
+// another program that is changing the file, and then fails, writing nothing,
+// which a limit answers with a refusal. The wait is new in 5.1.0.
 class FileLimitStore : public LimitStore {
  public:
-  explicit FileLimitStore(std::string path) : path_(std::move(path)) {}
+  explicit FileLimitStore(std::string path, double wait_seconds = 10) : path_(std::move(path)), wait_(wait_seconds) {
+    if (!(wait_seconds >= 0 && wait_seconds <= 86400)) {
+      throw std::invalid_argument("\"waitSeconds\" must be a number of seconds, from 0 to 86400");
+    }
+  }
 
   std::optional<std::string> read(const std::string& key) override {
     using limits_detail::Json;
@@ -369,6 +377,7 @@ class FileLimitStore : public LimitStore {
     Json request = base(key);
     request.set("old", old ? limits_detail::text(*old) : Json());
     request.set("new", limits_detail::text(value));
+    request.set("waitSeconds", Json::number(wait_));
     const Json answer = limits_detail::rule("limits.fileSwap", std::move(request));
     return limits_detail::checked([&] { return limits_detail::at(answer, "swapped").as_boolean(); });
   }
@@ -382,6 +391,7 @@ class FileLimitStore : public LimitStore {
   }
 
   std::string path_;
+  double wait_;
 };
 
 // -- signing -----------------------------------------------------------------------

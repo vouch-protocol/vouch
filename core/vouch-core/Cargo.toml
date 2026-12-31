@@ -67,7 +67,9 @@ identity-store = ["std", "dep:windows-sys", "dep:security-framework"]
 # browser build leaves it off.
 trail-file = ["std"]
 # Changing a server's revoked list on disk, as `vouch revoke` does
-# (src/revoked_file.rs). For native builds. The browser build leaves it off.
+# (src/revoked_file.rs), and the limit file every SDK shares
+# (src/limit_file.rs), with its Windows access checks (src/windows_acl.rs,
+# through windows-sys). For native builds. The browser build leaves it off.
 revoked-file = ["std", "trail-file", "dep:windows-sys"]
 
 [dependencies]
