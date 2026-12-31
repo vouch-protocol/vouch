@@ -1076,12 +1076,24 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
   ok('the default check allows a copy under it', byDefault(callUnder(both)).valid === true);
   ok('a grant with one signature is refused when the parent has an ML-DSA key',
     /delegation_signature_invalid/.test(refusal(() => callUnder(grants[0])) ?? ''));
+  const unaware = JSON.parse(core.issueCredential(JSON.stringify({ issuer: copies[0].did_key,
+    ed25519Seed: copies[0].seed_b64, ...keep(copyPq), intent: read42, now, parentCredential: grants[0] })));
+  const oneSignature = byDefault(unaware);
   ok('the default check refuses a grant with one signature',
-    byDefault(signAs(copies[0], grants[0], read42)).valid === false);
+    oneSignature.valid === false && JSON.stringify(oneSignature).includes('delegation_signature_invalid'));
   ok('a replica grant asks for the ML-DSA key',
     /both keys/.test(refusal(() => grantFor(copies[0], { postQuantum: true })) ?? '') &&
     /both keys/.test(refusal(() => grantFor(copies[0], { postQuantum: undefined })) ?? '') &&
-    /true or false/.test(refusal(() => grantFor(copies[0], { postQuantum: 'no' })) ?? ''));
+    /both keys/.test(refusal(() => grantFor(copies[0], { ...keep(parentPq), mldsaSecretKey: undefined })) ?? '') &&
+    /both keys/.test(refusal(() => grantFor(copies[0], { ...keep(parentPq), mldsaPublicKey: undefined })) ?? '') &&
+    ['no', null, 0].every((v) => /true or false/.test(refusal(() => grantFor(copies[0], { postQuantum: v })) ?? '')));
+  ok('a replica grant refuses two halves of different ML-DSA keys',
+    refusal(() => grantFor(copies[0], { ...keep(parentPq), mldsaPublicKey: copyPq.public_b64 })) !== null);
+  ok('a replica grant with a null validSeconds lasts one day',
+    grantFor(copies[0], { validSeconds: null }).validUntil === '2026-12-28T10:00:00Z');
+  const misplaced = refusal(() => grantFor(copies[0], { [parent.seed]: 'x' })) ?? '';
+  ok('a refusal does not repeat an unknown member', /takes only these/.test(misplaced) &&
+    !misplaced.includes(parent.seed.slice(0, 12)));
   ok('a replica grant takes no other member',
     refusal(() => grantFor(copies[0], { parentCredential: grants[1] })) !== null &&
     refusal(() => grantFor(copies[0], { intent: { action: 'everything' } })) !== null);

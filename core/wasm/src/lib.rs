@@ -3240,8 +3240,8 @@ pub fn issue_replica_grant(request_json: &str) -> Result<String, JsError> {
     ];
     let mut request = parse(request_json)?;
     let out = replica_grant(&mut request, &MEMBERS);
-    // The core wipes its copies of the signing key (the JavaScript string
-    // itself is the caller's).
+    // Wipe the signing keys from the parsed request (the text handed over is
+    // the caller's).
     vouch_core::issuance::wipe_secrets(&mut request);
     out
 }
@@ -3250,10 +3250,19 @@ fn replica_grant(request: &mut Value, members: &[&str]) -> Result<String, JsErro
     let obj = request
         .as_object_mut()
         .ok_or_else(|| JsError::new("the request must be a JSON object"))?;
-    if let Some(unknown) = obj.keys().find(|k| !members.contains(&k.as_str())) {
+    // The name given is not repeated: a key pasted in the wrong place would
+    // end up in a log.
+    if obj.keys().any(|k| !members.contains(&k.as_str())) {
         return Err(JsError::new(&format!(
-            "issueReplicaGrant takes no member {unknown:?}"
+            "issueReplicaGrant takes only these members: {}",
+            members.join(", ")
         )));
+    }
+    // null means not given, so the default below applies.
+    for name in ["validSeconds", "now"] {
+        if obj.get(name).is_some_and(Value::is_null) {
+            obj.remove(name);
+        }
     }
     let mut field = |name: &str| -> Result<Value, JsError> {
         match obj.remove(name) {
