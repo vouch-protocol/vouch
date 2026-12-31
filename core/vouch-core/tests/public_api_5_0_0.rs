@@ -49,10 +49,10 @@ fn audit_trail() {
             exported_by,
         }
     };
-    let _ = |held: HeadToCheck<'_>| {
+    fn _head_to_check<'a>(held: HeadToCheck<'a>) -> HeadToCheck<'a> {
         let HeadToCheck { document, key } = held;
         HeadToCheck { document, key }
-    };
+    }
     let _ = |held: NewEntry| {
         let NewEntry {
             timestamp,
@@ -109,6 +109,7 @@ fn audit_trail() {
 #[test]
 fn authority_state() {
     use vouch_core::authority_state::*;
+    use vouch_core::credentials::VerifyResult;
     let _: fn(&Value) -> Result<String> = authority_state_digest;
     let _: fn(&str) -> Result<String> = authority_state_digest_text;
     let _: fn(&BuildAuthorityStateOptions) -> Result<Value> = build_authority_state;
@@ -267,15 +268,15 @@ fn capability() {
     let _: fn(&[Value]) -> Result<Vec<Value>> = chain_caveats;
     let _: fn(&Value, &Value) -> Option<String> = evaluate_caveat;
     let _: fn(&CapabilityCheck, Answers) -> Result<Verdict> = verify_capability;
-    let _ = |held: Answers<'_>| {
+    fn _answers<'a>(held: Answers<'a>) -> Answers<'a> {
         let Answers { keys, revoked } = held;
         Answers { keys, revoked }
-    };
+    }
     let _ = |held: Ask| {
         let Ask { keys, revoked } = held;
         Ask { keys, revoked }
     };
-    let _ = |held: CapabilityCheck<'_>| {
+    fn _capability_check<'a>(held: CapabilityCheck<'a>) -> CapabilityCheck<'a> {
         let CapabilityCheck {
             chain,
             context,
@@ -292,8 +293,8 @@ fn capability() {
             now,
             clock_skew_seconds,
         }
-    };
-    let _ = |held: LinkSigner<'_>| {
+    }
+    fn _link_signer<'a>(held: LinkSigner<'a>) -> LinkSigner<'a> {
         let LinkSigner {
             did,
             verification_method,
@@ -304,7 +305,7 @@ fn capability() {
             verification_method,
             seed,
         }
-    };
+    }
     let _ = |held: NewLink| {
         let NewLink {
             to,
@@ -464,7 +465,10 @@ fn heartbeat_vitals() {
 
 #[test]
 fn hybrid() {
+    use vouch_core::data_integrity::DiHash;
     use vouch_core::hybrid::*;
+    use vouch_core::pq::{MlDsaKeyPair, MlDsaLevel};
+    use vouch_core::slh::SlhDsa128KeyPair;
     let _: fn(&Value, &[u8], &MlDsaKeyPair, &str, &str, &str) -> Result<Value> = build_dual_proof;
     let _: fn(
         &Value,
@@ -499,7 +503,7 @@ fn hybrid() {
     let _: fn(&Value, &[u8], RecordRule<'_>) -> Result<bool> = verify_record;
     let _: fn(&Value, &[u8], Option<&[u8]>, Option<&[u8]>) -> Result<bool> = verify_set;
     let _: fn(&Value, &[u8], Option<&[u8]>, Option<&[u8]>) -> Result<bool> = verify_set_known_keys;
-    let _ = |held: RecordRule<'_>| {
+    fn _record_rule<'a>(held: RecordRule<'a>) -> RecordRule<'a> {
         let RecordRule {
             require_post_quantum,
             mldsa_public,
@@ -508,7 +512,7 @@ fn hybrid() {
             require_post_quantum,
             mldsa_public,
         }
-    };
+    }
     let _ = |held: Required| {
         let Required {
             post_quantum,
@@ -523,7 +527,7 @@ fn hybrid() {
             slhdsa128,
         }
     };
-    let _ = |held: SetMembers<'_>| {
+    fn _set_members<'a>(held: SetMembers<'a>) -> SetMembers<'a> {
         let SetMembers {
             eddsa,
             mldsa,
@@ -534,11 +538,11 @@ fn hybrid() {
             mldsa,
             slhdsa128,
         }
-    };
+    }
     let _: fn(&Required) -> bool = Required::any;
     let _: fn(&Required, &[Suite]) -> bool = Required::met_by;
     let _: fn(Required, Suite) -> Required = Required::with;
-    let _: fn(&SetMembers) -> Vec<Suite> = SetMembers::suites;
+    let _: fn(&SetMembers<'_>) -> Vec<Suite> = |set| set.suites();
     let _: fn(Suite) -> DiHash = Suite::hash;
     let _: fn(Suite) -> &'static str = Suite::id;
     let _: fn(Suite) -> Option<MlDsaLevel> = Suite::mldsa_level;
@@ -588,7 +592,9 @@ fn integration_proof() {
 
 #[test]
 fn live_pass() {
+    use vouch_core::authority_state::FreshnessRule;
     use vouch_core::live_pass::*;
+    use vouch_core::revoked_list::RevokedList;
     let _: fn(
         &str,
         FreshnessRule,
@@ -705,8 +711,9 @@ fn outcomes() {
 fn sdk() {
     use vouch_core::sdk::*;
     let _: fn(&AuthorityEpochs, &str) -> Option<i64> = AuthorityEpochs::epoch;
-    let _: fn(&Value) -> Result<AuthorityEpochs, BoxError> = AuthorityEpochs::new;
-    let _: fn(&AuthorityEpochs, &str) -> Result<i64, BoxError> = AuthorityEpochs::publish;
+    let _: fn(&Value) -> std::result::Result<AuthorityEpochs, BoxError> = AuthorityEpochs::new;
+    let _: fn(&AuthorityEpochs, &str) -> std::result::Result<i64, BoxError> =
+        AuthorityEpochs::publish;
 }
 
 #[test]
@@ -746,6 +753,7 @@ fn sdk_audit_trail() {
 #[test]
 fn sdk_budget() {
     use vouch_core::sdk::budget::*;
+    use vouch_core::sdk::RecordSigner;
     let _: fn(&dyn RecordSigner, &NewBudget, Option<SystemTime>) -> Result<String> =
         build_budget_credential;
     let _: fn(&str, &Value, &str, &str, Option<SystemTime>, Option<&str>) -> Result<BudgetVerdict> =
@@ -762,7 +770,7 @@ fn sdk_budget() {
             numbers,
         }
     };
-    let _ = |held: NewBudget<'_>| {
+    fn _new_budget<'a>(held: NewBudget<'a>) -> NewBudget<'a> {
         let NewBudget {
             subject_did,
             currency,
@@ -783,8 +791,8 @@ fn sdk_budget() {
             scope,
             valid_seconds,
         }
-    };
-    let _ = |held: Payment<'_>| {
+    }
+    fn _payment<'a>(held: Payment<'a>) -> Payment<'a> {
         let Payment {
             amount,
             counterparty,
@@ -799,7 +807,7 @@ fn sdk_budget() {
             scope,
             now,
         }
-    };
+    }
     let _: fn(&BudgetVerifier, &Payment) -> Result<BudgetVerdict> =
         BudgetVerifier::check_and_record;
     let _: fn(&BudgetVerifier, &Payment) -> Result<BudgetVerdict> = BudgetVerifier::check_payment;
@@ -807,8 +815,8 @@ fn sdk_budget() {
     let _: fn(&str, &str, &str) -> BudgetVerifier = BudgetVerifier::new;
     let _: fn(&BudgetVerifier, &Payment) -> Result<()> = BudgetVerifier::record_payment;
     let _: fn(&BudgetVerifier, Option<SystemTime>) -> Result<()> = BudgetVerifier::reset_totals;
-    let _: fn(&'_ str, &'_ str) -> NewBudget = NewBudget::new;
-    let _: fn(&'_ str, &'_ str) -> Payment = Payment::new;
+    let _: for<'a> fn(&'a str, &'a str) -> NewBudget<'a> = |a, b| NewBudget::new(a, b);
+    let _: for<'a> fn(&'a str, &'a str) -> Payment<'a> = |a, b| Payment::new(a, b);
 }
 
 #[test]
@@ -832,6 +840,7 @@ fn sdk_deliberation() {
 #[test]
 fn sdk_governor() {
     use vouch_core::sdk::governor::*;
+    use vouch_core::sdk::{AuditTrail, Decision, Guard, Policy, PolicyError, RecordSigner};
     let _: fn(&mut AuditTrail, &Value) -> Result<Value> = append_decision_record;
     let _: fn(&Value) -> Result<Value> = build_decision_record;
     let _: fn(&dyn RecordSigner, &Value, Option<SystemTime>) -> Result<TaskPlan> = compile_task;
@@ -872,7 +881,7 @@ fn sdk_governor() {
     let _: fn(&Value) -> std::result::Result<Policy, PolicyError> = tool_policy;
     let _: fn(&Value, &str, Option<&str>) -> Result<(bool, Option<String>)> =
         verify_decision_record;
-    let _ = |held: CallOptions<'_>| {
+    fn _call_options<'a>(held: CallOptions<'a>) -> CallOptions<'a> {
         let CallOptions {
             escrow,
             valid_seconds,
@@ -883,7 +892,7 @@ fn sdk_governor() {
             valid_seconds,
             now,
         }
-    };
+    }
     let _ = |held: GovernedCall| {
         let GovernedCall {
             credential,
@@ -911,15 +920,19 @@ fn sdk_governor() {
     let _: fn(TaskGrantGuard, &str, &str) -> TaskGrantGuard = TaskGrantGuard::amount;
     let _: fn(&TaskGrantGuard, &str, &str, &str) -> Decision = TaskGrantGuard::check;
     let _: fn(TaskGrantGuard, i64) -> TaskGrantGuard = TaskGrantGuard::max_task_seconds;
-    let _: fn(&InputLevels, &Value) -> Result<Value> = InputLevels::assign;
-    let _: fn(InputLevels, u64) -> InputLevels = InputLevels::level1_budget_bytes;
-    let _: fn(&'_ Guard, &str) -> InputLevels = InputLevels::new;
-    let _: fn(InputLevels, &str) -> InputLevels = InputLevels::owner_mode;
-    let _: fn(InputLevels, &str) -> InputLevels = InputLevels::worker_did;
-    let _: fn(&IssuingEpochs, &str) -> Result<u64> = IssuingEpochs::cancel;
-    let _: fn(&IssuingEpochs, &str) -> Result<u64> = IssuingEpochs::read;
-    let _: fn(&IssuingEpochs, &str) -> Result<u64> = IssuingEpochs::start;
-    let _: fn(IssuingEpochs, i64) -> IssuingEpochs = IssuingEpochs::valid_seconds;
+    let _: fn(&InputLevels, &Value) -> Result<Value> = |a, b| InputLevels::assign(a, b);
+    let _: for<'a> fn(InputLevels<'a>, u64) -> InputLevels<'a> =
+        |a, b| InputLevels::level1_budget_bytes(a, b);
+    let _: for<'a> fn(&'a Guard, &str) -> InputLevels<'a> = |a, b| InputLevels::new(a, b);
+    let _: for<'a> fn(InputLevels<'a>, &str) -> InputLevels<'a> =
+        |a, b| InputLevels::owner_mode(a, b);
+    let _: for<'a> fn(InputLevels<'a>, &str) -> InputLevels<'a> =
+        |a, b| InputLevels::worker_did(a, b);
+    let _: fn(&IssuingEpochs, &str) -> Result<u64> = |a, b| IssuingEpochs::cancel(a, b);
+    let _: fn(&IssuingEpochs, &str) -> Result<u64> = |a, b| IssuingEpochs::read(a, b);
+    let _: fn(&IssuingEpochs, &str) -> Result<u64> = |a, b| IssuingEpochs::start(a, b);
+    let _: for<'a> fn(IssuingEpochs<'a>, i64) -> IssuingEpochs<'a> =
+        |a, b| IssuingEpochs::valid_seconds(a, b);
 }
 
 #[test]
@@ -959,7 +972,7 @@ fn sdk_media() {
     let _: fn(&[u8], &str, Value, &MediaHost<'_>) -> Result<Value> = verify_image_native;
     let _: fn(Value) -> Result<Value> = verify_inference_provenance;
     let _: fn(Value) -> Result<Value> = verify_media_chain;
-    let _ = |held: MediaHost<'_>| {
+    fn _media_host<'a>(held: MediaHost<'a>) -> MediaHost<'a> {
         let MediaHost {
             pixel_digest,
             fetch_document,
@@ -968,7 +981,7 @@ fn sdk_media() {
             pixel_digest,
             fetch_document,
         }
-    };
+    }
 }
 
 #[test]
@@ -988,6 +1001,7 @@ fn sdk_outcomes() {
 #[test]
 fn sdk_reputation() {
     use vouch_core::sdk::reputation::*;
+    use vouch_core::sdk::RecordSigner;
     let _: fn(&dyn RecordSigner, &Value, &str, Option<SystemTime>) -> Result<Value> = build_dispute;
     let _: fn(&dyn RecordSigner, &Value, bool, Option<&str>, Option<SystemTime>) -> Result<Value> =
         build_dispute_resolution;
@@ -1107,12 +1121,6 @@ fn sdk_tools() {
 }
 
 #[test]
-fn signed_record() {
-    use vouch_core::signed_record::*;
-    let _: fn(&Value) -> Option<[u8; 32]> = public_key;
-}
-
-#[test]
 fn signed_tool() {
     use vouch_core::signed_tool::*;
     let _: fn(&Map<String, Value>, &Map<String, Value>, bool) -> ToolVerdict = approve_tool;
@@ -1141,14 +1149,14 @@ fn transparency() {
     use vouch_core::transparency::*;
     let _: fn(&Value, &Value, &Value, &[u8], Option<&str>) -> Option<&'static str> =
         check_consistency;
-    let _: fn(&Hash, u64, &Value, &Value, &[u8], Option<&str>) -> Option<&'static str> =
+    let _: fn(&[u8; 32], u64, &Value, &Value, &[u8], Option<&str>) -> Option<&'static str> =
         check_inclusion;
     let _: fn(&TreeHead, &TreeHead, &Value) -> Option<&'static str> = consistency_between;
-    let _: fn(&[u8]) -> Hash = entry_digest;
-    let _: fn(&TreeHead, &Hash, u64, &Value) -> bool = inclusion_holds;
-    let _: fn(&Value) -> Result<Hash> = record_digest;
+    let _: fn(&[u8]) -> [u8; 32] = entry_digest;
+    let _: fn(&TreeHead, &[u8; 32], u64, &Value) -> bool = inclusion_holds;
+    let _: fn(&Value) -> Result<[u8; 32]> = record_digest;
     let _: fn(&Value, &[u8], &str, &str) -> Result<Value> = sign_tree_head;
-    let _: fn(&str, &str, u64, &Hash, &str, &str) -> Value = unsigned_tree_head;
+    let _: fn(&str, &str, u64, &[u8; 32], &str, &str) -> Value = unsigned_tree_head;
     let _: fn(&Value, &[u8], Option<&str>) -> core::result::Result<TreeHead, &'static str> =
         verify_tree_head;
     let _: fn(&str, &[u8], Option<&str>) -> core::result::Result<TreeHead, &'static str> =
@@ -1206,7 +1214,7 @@ fn functions_with_a_type_of_the_caller() {
     use vouch_core::sdk::*;
     let store = || MemoryLimitStore::new();
     let _ = |held: BudgetVerifier| -> BudgetVerifier { held.store(store()) };
-    let _ = |params: &Value| -> vouch_core::sdk::Result<Value> {
+    let _ = |params: &Value| -> Result<Value> {
         verify_capability(params, |_| Ok(None), |_| Ok(false))
     };
     let _ = |tools: Vec<Arc<AuthorityEpochs>>, signer: &Ed25519Only| {

@@ -379,6 +379,7 @@ from datetime import datetime as _dt, timedelta as _td, timezone as _tz
 import pytest as _pytest
 
 from vouch.accountability import outcomes as _A
+from vouch.crypto.record_proofs import sign_record
 from vouch.accountability.outcomes import (
     attest_outcome as _attest,
     claims_precedence as _claims_precedence,
@@ -398,7 +399,7 @@ def _w2_ident(domain):
 
 def _resign(cred, signer):
     del cred["proof"]
-    _A._attach_proof(cred, signer)
+    cred.update(sign_record(signer, cred))
 
 
 def test_m1_public_claim_with_salted_digest_refused():
