@@ -104,9 +104,11 @@ def _stop(holder: subprocess.Popen) -> None:
     holder.stderr.close()
 
 
-def _run(folder, home, did="did:web:second.localhost", flags=None) -> subprocess.CompletedProcess:
+def _run(
+    folder, home, did="did:web:second.localhost", flags=None, policy=None
+) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-B", "-c", _RUN, str(folder), _policy()] + (flags or _dev(did)),
+        [sys.executable, "-B", "-c", _RUN, str(folder), policy or _policy()] + (flags or _dev(did)),
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -247,7 +249,7 @@ def test_deleting_the_lock_file_does_not_let_a_second_service_in(tmp_path):
         os.unlink(str(folder / vitals_server.DATA_DIR_LOCK_NAME))
         result = _run(folder, tmp_path / "home-b")
         assert result.returncode != 0
-        assert f"already uses {folder}" in result.stderr
+        assert f"another program keeps the data directory {folder} locked" in result.stderr
         assert holder.poll() is None
     finally:
         _stop(holder)
@@ -288,3 +290,69 @@ def test_pid_1_is_left_out_of_the_message():
     assert "(pid 4182 on its computer or in its container)" in vitals_server._in_use_message(
         "/srv/vitals", 4182
     )
+
+
+# The policy editor (`vouch policy`, `vouch revoke`) locks the folder of the
+# file it changes, the same way the vitals service holds its data directory.
+
+
+def _policy_in(folder) -> str:
+    folder.mkdir(mode=0o700, exist_ok=True)
+    path = folder / "vouch-policy.json"
+    path.write_text('{"version": 1, "heartbeat": {"vitalsService": {}}}')
+    os.chmod(str(path), 0o600)
+    return str(path)
+
+
+@POSIX
+def test_a_policy_kept_in_the_data_dir_is_refused_before_anything_is_written(tmp_path):
+    folder = tmp_path / "vitals"
+    policy = _policy_in(folder)
+    home = tmp_path / "home"
+    home.mkdir()
+    result = _run(folder, home, policy=policy)
+    assert result.returncode != 0
+    assert f"{policy} is in the data directory {folder}" in result.stderr
+    assert "`vouch policy` and `vouch revoke` could not change them" in result.stderr
+    assert sorted(os.listdir(str(folder))) == ["vouch-policy.json"]
+    assert list(home.iterdir()) == []
+
+
+@POSIX
+def test_a_policy_edit_in_the_folder_is_not_reported_as_a_vitals_service(tmp_path):
+    from vouch.policy._edit import one_at_a_time
+
+    folder = tmp_path / "vitals"
+    edited = _policy_in(folder)
+    with one_at_a_time(edited):  # a policy command is changing a file there
+        result = _run(folder, tmp_path / "home")
+    assert result.returncode != 0
+    assert f"another program keeps the data directory {folder} locked" in result.stderr
+    assert "another vitals service" not in result.stderr
+
+
+@POSIX
+def test_a_policy_edit_next_to_a_running_vitals_service_does_not_wait(tmp_path):
+    import time
+
+    from vouch.policy._edit import one_at_a_time
+
+    policy = _policy_in(tmp_path / "policy")
+    holder = subprocess.Popen(
+        [sys.executable, "-B", "-c", _HOLDER, str(tmp_path / "vitals"), policy]
+        + _dev("did:web:holder.localhost"),
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=_env(str(tmp_path / "home")),
+        cwd=PACKAGE_ROOT,
+    )
+    try:
+        assert holder.stdout.readline().strip() == "started", holder.stderr.read()
+        began = time.monotonic()
+        with one_at_a_time(policy):
+            pass
+        assert time.monotonic() - began < 2
+    finally:
+        _stop(holder)

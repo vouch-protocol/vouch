@@ -1773,6 +1773,53 @@ def _in_use_message(data_dir: str, pid: Optional[int]) -> str:
     )
 
 
+def _lock_file_is_held(path: str) -> bool:
+    """True when some process holds the lock on the vitals lock file. Looks
+    without writing: a missing file is not held, and a lock taken here to
+    look is let go at once."""
+    from vouch.keys import _try_lock, _unlock
+
+    try:
+        fd = os.open(path, os.O_RDONLY)
+    except OSError:
+        return False
+    try:
+        _try_lock(fd)
+    except OSError as e:
+        return _lock_is_held_elsewhere(e)
+    else:
+        _unlock(fd)
+        return False
+    finally:
+        os.close(fd)
+
+
+def _held_by_other_message(data_dir: str) -> str:
+    """The refusal when the folder is held but not by a vitals service's own
+    lock file: a command changing a file in it, such as ``vouch policy``, or
+    a vitals service whose lock file was deleted."""
+    return (
+        f"another program keeps the data directory {data_dir} locked: a command changing "
+        "a file in it, or a vitals service whose lock file was deleted. Try again when it is "
+        "done, or choose another --data-dir"
+    )
+
+
+def _check_policy_outside(data_dir: str, files: List[Optional[str]]) -> None:
+    """Refuse a policy file (or its revoked list) kept in the data directory
+    itself. ``vouch policy`` and ``vouch revoke`` lock the folder of the file
+    they change, and the vitals service holds its data directory the same
+    way for as long as it runs, so every such change would wait and fail."""
+    real = os.path.realpath(data_dir)
+    for file in files:
+        if file and os.path.dirname(os.path.realpath(file)) == real:
+            raise VitalsSetupError(
+                f"{file} is in the data directory {data_dir}. Keep the policy and its revoked "
+                "list in another folder: the vitals service holds its data directory while it "
+                "runs, so `vouch policy` and `vouch revoke` could not change them"
+            )
+
+
 def _hold_data_dir(data_dir: str) -> None:
     """Take the data directory for this process, or refuse when another
     process (another vitals service) holds it. Taking it again in this process is
@@ -1794,7 +1841,7 @@ def _hold_data_dir(data_dir: str) -> None:
     real = os.path.realpath(data_dir)
     path = os.path.join(real, DATA_DIR_LOCK_NAME)
 
-    def take(fd: int) -> None:
+    def take(fd: int, folder: bool = False) -> None:
         try:
             _try_lock(fd)
         except OSError as e:
@@ -1805,6 +1852,8 @@ def _hold_data_dir(data_dir: str) -> None:
                     f"cannot lock the data directory {data_dir} ({_short(e)}): the file "
                     "system may not support file locks. Keep the data directory on a local disk"
                 ) from None
+            if folder and not _lock_file_is_held(path):
+                raise VitalsSetupError(_held_by_other_message(data_dir)) from None
             raise VitalsSetupError(_in_use_message(data_dir, _lock_holder_pid(path))) from None
 
     with _HELD_DATA_DIRS_LOCK:
@@ -1818,7 +1867,7 @@ def _hold_data_dir(data_dir: str) -> None:
                 raise VitalsSetupError(
                     f"cannot use the data directory {data_dir}: {_short(e)}"
                 ) from None
-            take(fds[-1])
+            take(fds[-1], folder=True)
         try:
             fds.append(os.open(path, os.O_RDWR | os.O_CREAT, 0o600))
         except OSError as e:
@@ -2550,6 +2599,9 @@ def build_vitals(args: Any) -> Tuple[FastAPI, str]:
     # Hold the data directory before anything is written: a second vitals
     # service on the same folder is refused here, before it makes an identity.
     data_dir = getattr(args, "data_dir", None) or _default_data_dir()
+    _check_policy_outside(
+        data_dir, [policy.file, None if revoked_list is None else revoked_list.path]
+    )
     revocation, revocation_file = _revocation_registry(data_dir)
     did, private_jwk, created = _vitals_identity(args)
     signer = Signer(private_key=private_jwk, did=did)
