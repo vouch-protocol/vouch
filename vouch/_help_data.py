@@ -757,6 +757,7 @@ DETAILS = {
             "the request's Host header must leave out the default port, 80 for http and 443 for https": "The request's Host header names the default port, 80 for http or 443 for https. Leave the port out.",
             "the request target is not a plain path and query": "The request's path or query is not plain: it has an empty part, or a part that is one or two dots. Ask for the plain path.",
             "a request with this method must be sent without a body": "This route signs no body for this method, and the request sent one. Send the request without a body.",
+            "the request's body did not reach the guard": "The request says it has a body, or the route needs one, and the guard got none or only a part of it. Send the whole body, and on the server let nothing read it before the guard.",
         },
         (
         ),

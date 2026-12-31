@@ -649,3 +649,121 @@ def test_a_loop_that_closes_lets_the_guards_thread_go():
         with pytest.raises(FutureTimeout):
             read.result(10)
         assert time.monotonic() - started < 5
+
+
+def test_a_name_in_other_letter_case_counts_as_said_too():
+    """Many readers take ``Total`` for ``total``, so nobody can tell which one
+    is spent. It is the same for a route parameter and for a route by hand."""
+    pytest.importorskip("fastapi")
+    pydantic = pytest.importorskip("pydantic", minversion="2")
+    from fastapi import Body, Depends, FastAPI, Request
+    from fastapi.testclient import TestClient
+    from starlette.applications import Starlette
+    from starlette.responses import PlainTextResponse
+    from starlette.routing import Route
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, agent = identity()
+    route_guard = RouteGuard(
+        Guard(
+            policy({"issuers": [did]}, [allow_all()], target=TARGET, checks={"revocation": False}),
+            replay_store=MemoryReplayStore(),
+        )
+    )
+    api = FastAPI()
+    amount = Depends(route_guard(action="pay", resource="pay/bob", amount="total"))
+
+    class Order(pydantic.BaseModel):
+        total: float
+
+    @api.post("/model", dependencies=[amount])
+    def model(order: Order):
+        return order
+
+    @api.post("/two", dependencies=[amount])
+    def two(order: Order, note: str = Body("")):
+        return order
+
+    @api.post("/one", dependencies=[amount])
+    def one(total: Annotated[float, Body(embed=True)]):
+        return total
+
+    @api.post("/path/{total}", dependencies=[amount])
+    def path(total: float):
+        return total
+
+    async def by_hand(request: Request):
+        d = await route_guard.check_request(
+            request, action="pay", resource="pay/bob", amount="total"
+        )
+        return PlainTextResponse("", 200 if d.allowed else 403)
+
+    hand = Starlette(routes=[Route("/hand", by_hand, methods=["GET", "POST"])])
+
+    def send(url, body, app=api, kind="application/json", method="POST"):
+        intent = {"action": "pay", "target": TARGET, "resource": "pay/bob", "amount": 5}
+        headers = {"Vouch-Credential": json.dumps(agent.sign(intent)), "Content-Type": kind}
+        client = TestClient(app, raise_server_exceptions=False)
+        return client.request(method, url, content=body, headers=headers).status_code
+
+    small, other = '"total": 5', '"Total": 1000000'
+    long_s = '"\u017fum": 1'
+    assert send("/model", f"{{{small}}}") == 200
+    assert send("/model", f"{{{small}, {long_s}}}") == 200
+    assert send("/one", f"{{{small}}}") == 200
+    assert send("/two", f'{{"order": {{{small}}}}}') == 200
+    assert send("/hand", f"{{{small}}}", hand) == 200
+    assert send("/path/5", "") == 200
+    for url, body, app in (
+        ("/model", f"{{{small}, {other}}}", api),
+        ("/model", f"{{{other}, {small}}}", api),
+        ("/model?TOTAL=9", f"{{{small}}}", api),
+        ("/one", f"{{{small}, {other}}}", api),
+        ("/two", f'{{"order": {{{small}, {other}}}}}', api),
+        ("/two", f'{{"order": {{{small}}}, "Order": {{{small}}}}}', api),
+        ("/hand", f"{{{small}, {other}}}", hand),
+        ("/path/5", f"{{{other}}}", api),
+        ("/path/5?Total=9", "", api),
+    ):
+        assert send(url, body, app) == 403, (url, body)
+    form = "application/x-www-form-urlencoded"
+    assert send("/path/5", "note=x", kind=form) == 200
+    assert send("/path/5", "Total=9", kind=form) == 403
+    # A plain name is never read from the query of a route by hand.
+    assert send("/hand?total=5", None, hand, method="GET") == 403
+
+
+def test_a_route_parameter_in_other_letter_case_fills_no_resource():
+    pytest.importorskip("fastapi")
+    from starlette.requests import Request
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, agent = identity()
+    route_guard = RouteGuard(
+        Guard(
+            policy({"issuers": [did]}, [allow_all()], target=TARGET, checks={"revocation": False}),
+            replay_store=MemoryReplayStore(),
+        )
+    )
+
+    def ask(params):
+        signed = agent.sign({"action": "read", "target": TARGET, "resource": "files/a"})
+        scope = {
+            "type": "http",
+            "method": "GET",
+            "scheme": "https",
+            "path": "/files/a",
+            "raw_path": b"/files/a",
+            "query_string": b"",
+            "headers": [(b"host", b"h"), (b"vouch-credential", json.dumps(signed).encode())],
+            "path_params": params,
+        }
+        asked = route_guard.check_request(
+            Request(scope), action="read", resource="files/{id}", bind_body=False
+        )
+        return asyncio.run(asked)
+
+    assert ask({"id": "a"}).allowed
+    assert not ask({"id": "a", "ID": "b"}).allowed

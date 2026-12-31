@@ -33,16 +33,21 @@ namespace vouch {
 struct HttpCall {
   std::string method;  // "GET", "POST" and so on
   std::string scheme;  // "http" or "https"
-  std::string target;  // the path and query as the client sent them, "/items?page=2"
-  // The path your router matched, decoded. Leave it out to read it from target.
+  // The path and query as the client sent them, "/items?page=2". Behind a
+  // router that takes a prefix off, still the whole path.
+  std::string target;
+  // The path your router matched, decoded, when it may differ from target. It
+  // must be the end of the target's path, or the request is refused.
   std::optional<std::string> route_path;
   std::vector<std::pair<std::string, std::string>> headers;  // every line, in order
   // Your server's own host and port, for a request with no Host header.
   std::optional<std::pair<std::string, int>> server;
   // Reads the body: give at most `max` bytes, plus one more when there is more,
-  // and an empty list when the request has no body. Give nothing when something
-  // read the body before the guard. With no function, the guard takes the body
-  // as gone, so a method that binds its body is refused.
+  // and an empty list when the request has no body. Give nothing, or throw, when
+  // the body cannot be read, or something read it before the guard: the request
+  // is then refused. With no function, a request that needs its body or says it
+  // has one is refused. Give a function for every method: over HTTP/2 a GET can
+  // have a body that its headers do not mention, and the guard cannot see it.
   std::function<std::optional<std::vector<uint8_t>>(size_t max)> read_body;
   // The client certificate your TLS layer verified, in DER, leaf first. A guard
   // with GuardOptions::peer_certificate reads the caller's workload from it, and
@@ -50,16 +55,38 @@ struct HttpCall {
   std::optional<std::vector<std::string>> peer_certificate;
 };
 
+// What a route acts on, such as "reports" or "reports/{name}". Text that could
+// not work, such as "files/{path...}", throws a VouchError here, when the route
+// is made.
+class HttpResource {
+ public:
+  HttpResource() = default;
+  HttpResource(const char* text) : HttpResource(std::string(text)) {}  // NOLINT: `route.resource = "reports"`
+  HttpResource(std::string text) : text_(std::move(text)) {            // NOLINT
+    using Json = guard_detail::Json;
+    if (text_.empty()) return;
+    Json request = Json::object();
+    request.set("resource", Json::text(text_));
+    const Json answer = guard_detail::ask_core(vouch_guard_rules, "httpRoute", std::move(request));
+    if (!answer.at("problem").is_null()) throw VouchError(answer.at("problem").as_text());
+  }
+  const std::string& text() const { return text_; }
+
+ private:
+  std::string text_;
+};
+
 // What one route asks for.
 struct HttpRoute {
   std::string action;  // what a credential must name
-  // What the route acts on, such as "reports" or "reports/{name}". Empty binds
-  // the method, the URL and, for a method that carries one, the body.
-  std::string resource;
+  // What the route acts on. Empty binds the method, the URL and, for a method
+  // that carries one, the body.
+  HttpResource resource;
   std::map<std::string, std::string> params;  // the route's path parameters
   bool bind_body = true;                      // whether the default resource binds the body
-  // What the request spends: a path parameter, a member of the JSON body, a
-  // query parameter, or "query:name".
+  // What the request spends: a path parameter, or else a member of the JSON
+  // body, by its name. Write "query:name" for one in the query, and read it
+  // there and nowhere else in the handler.
   std::string amount;
   std::string header = "Vouch-Credential";
   std::string live_pass_header = "Vouch-Live-Pass";
@@ -102,7 +129,7 @@ class HttpGuard {
           std::optional<std::vector<uint8_t>> got =
               call.read_body ? call.read_body(limit) : std::optional<std::vector<uint8_t>>();
           if (!got) {
-            without = "gone";
+            without = call.read_body ? "failed" : "gone";
           } else if (got->size() > limit) {
             without = "tooLarge";
           } else {
@@ -191,7 +218,7 @@ class HttpGuard {
     request.set("server", std::move(server));
     request.set("body", body ? *body : Json::text(without));
     Json asked = Json::object();
-    asked.set("resource", Json::text_or_null(route.resource));
+    asked.set("resource", Json::text_or_null(route.resource.text()));
     Json params = Json::object();
     for (const auto& one : route.params) params.set(one.first, Json::text(one.second));
     asked.set("params", std::move(params));

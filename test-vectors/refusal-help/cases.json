@@ -698,6 +698,13 @@
       "why": "detail"
     },
     {
+      "reason": "invalid resource",
+      "detail": "the request's body did not reach the guard",
+      "help": "The request says it has a body, or the route needs one, and the guard got none or only a part of it. Send the whole body, and on the server let nothing read it before the guard.",
+      "code": null,
+      "why": "detail"
+    },
+    {
       "reason": "malformed rules",
       "help": "This server's rules could not be loaded, so it refuses every call. Ask the owner of this server to fix the policy file, which vouch policy check reports on.",
       "code": null

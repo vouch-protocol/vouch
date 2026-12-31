@@ -5200,7 +5200,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 More options:
 
 - \`resource=\` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- \`amount="total"\` names what a request spends: a path parameter, a query parameter the route declares, or a member at the top of the JSON body. A spending cap in the caller's grant then holds for it. Write \`amount="query:total"\` when the route reads it from the query without declaring it. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
+- \`amount="total"\` names what a request spends: a path parameter, a query parameter the route declares, or a member at the top of the JSON body. A spending cap in the caller's grant then holds for it. Write \`amount="query:total"\` when the route reads it from the query without declaring it. A request that also says it somewhere else, or under a name such as \`Total\`, is refused. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
 - \`bind_body=False\` leaves the body out. A route that takes a form or an upload needs this or \`resource=\`, because FastAPI has read the body before the guard runs.
 - \`credential.maxBytes\` (default 256 KiB) caps what the guard reads. A header or body over it gets a 413.
 - The scheme and host come from the request, so put the app behind a proxy that sets them.

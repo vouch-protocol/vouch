@@ -21,7 +21,7 @@ import json
 import sys
 from pathlib import Path
 
-from starlette.requests import Request
+from starlette.requests import ClientDisconnect, Request
 
 from vouch import Signer
 from vouch.guard import Guard, http_resource
@@ -77,8 +77,28 @@ def case(name, method="GET", target="/items", host="api.example", scheme="https"
             "bindBody": more.pop("bindBody", True),
         },
     }
+    # Members that only some cases have. README.md says what they mean.
+    for name in ("routePath", "bodyFails"):
+        if name in more:
+            out["request"][name] = more.pop(name)
+    if "spends" in more:
+        out["route"]["amount"] = more.pop("spends")
+    for name in ("amount", "sent"):
+        if name in more:
+            out[name] = more.pop(name)
     assert not more, more
     return out
+
+
+def spending(name, spends="total", body=None, method="POST", **more):
+    """A case whose credential states that it spends 5."""
+    kind = more.pop("kind", None)
+    headers = [["Host", "api.example"], *(["Content-Type", k] for k in kind or [])]
+    return case(name, method=method, body=body, headers=headers, spends=spends, amount=5, **more)
+
+
+JSON = ["application/json"]
+FORM = ["application/x-www-form-urlencoded"]
 
 
 ONLY_API = ["GET https://api.example/**", "POST https://api.example/**"]
@@ -194,7 +214,187 @@ CASES = [
         peer={"chain": client_certificate("two SPIFFE IDs")},
     ),
     case("an expired client certificate", peer={"chain": client_certificate("expired")}),
+    # What a request spends. The credential states 5, and the guard counts what
+    # the request says where the route reads it.
+    spending("an amount in the body", body='{"total":5}', kind=JSON),
+    spending("another amount in the body", body='{"total":6}', kind=JSON),
+    spending("an amount in a body that does not say what it is", body='{"total":5}'),
+    spending("no amount in the body", body='{"note":"x"}', kind=JSON),
+    spending("an amount in the body that is text", body='{"total":"5"}', kind=JSON),
+    spending("an amount named twice", body='{"total":5,"total":1000000}', kind=JSON),
+    spending("a second amount with a capital", body='{"total":5,"Total":1000000}', kind=JSON),
+    spending("a second amount in capitals first", body='{"TOTAL":1000000,"total":5}', kind=JSON),
+    spending(
+        "a second amount written with an escape", body='{"total":5,"\\u0054otal":1}', kind=JSON
+    ),
+    spending("the amount with a capital only", body='{"Total":5}', kind=JSON),
+    spending(
+        "a second amount with a long s", "cost", body='{"cost":5,"co\u017ft":1000000}', kind=JSON
+    ),
+    spending(
+        "a second amount with a Kelvin sign",
+        "kilos",
+        body='{"kilos":5,"\u212ailos":1000000}',
+        kind=JSON,
+    ),
+    spending("a name inside another member", body='{"total":5,"note":{"Total":6}}', kind=JSON),
+    spending("a name that only starts the same", body='{"total":5,"totals":6}', kind=JSON),
+    spending("an amount in the body and the query", target="/c?total=5", body='{"total":5}'),
+    spending(
+        "an amount in the body and with a capital in the query",
+        target="/c?Total=1000000",
+        body='{"total":5}',
+    ),
+    spending("an amount in a form, where JSON is read", body="total=5", kind=FORM),
+    spending("a body of two types at once", body='{"total":5}', kind=[*JSON, *FORM]),
+    spending("an amount in the query", "query:total", method="GET", target="/c?total=5"),
+    spending("another amount in the query", "query:total", method="GET", target="/c?total=6"),
+    spending("no amount in the query", "query:total", method="GET", target="/c"),
+    spending(
+        "an amount twice in the query", "query:total", method="GET", target="/c?total=5&total=6"
+    ),
+    spending(
+        "a second amount in the query with a capital",
+        "query:total",
+        method="GET",
+        target="/c?total=5&TOTAL=1000000",
+    ),
+    spending(
+        "a second amount in the query as a list",
+        "query:total",
+        method="GET",
+        target="/c?total=5&Total[]=1000000",
+    ),
+    spending(
+        "an amount in the query of a POST", "query:total", target="/c?total=5", body='{"note":1}'
+    ),
+    spending(
+        "an amount in the query and in the body with a capital",
+        "query:total",
+        target="/c?total=5",
+        body='{"Total":1000000}',
+    ),
+    spending(
+        "an amount in the query and a form beside it",
+        "query:total",
+        target="/c?total=5",
+        body="note=x",
+        kind=FORM,
+    ),
+    spending(
+        "an amount in the query and in a form",
+        "query:total",
+        target="/c?total=5",
+        body="note=x&total=1000000",
+        kind=FORM,
+    ),
+    spending(
+        "an amount in the query and in a form with a capital",
+        "query:total",
+        target="/c?total=5",
+        body="T%6ftal=1000000",
+        kind=FORM,
+    ),
+    spending("a plain name is not read from the query", method="GET", target="/c?total=5"),
+    spending("a path amount that no parameter holds", method="GET", target="/pay/1000000?total=5"),
+    spending("an amount in the path", method="GET", target="/pay/5", params={"total": "5"}),
+    spending("another amount in the path", method="GET", target="/pay/6", params={"total": "6"}),
+    spending(
+        "an amount in the path and the query",
+        method="GET",
+        target="/pay/5?total=5",
+        params={"total": "5"},
+    ),
+    spending(
+        "an amount in the path and in the body",
+        target="/pay/5",
+        params={"total": "5"},
+        body='{"TOTAL":6}',
+    ),
+    spending(
+        "a path parameter with a capital", method="GET", target="/pay/5", params={"Total": "5"}
+    ),
+    # The same credential again.
+    case("a credential used twice", sent=2),
+    case("a credential used twice for a POST", method="POST", body='{"a":1}', sent=2),
+    # A body that is not all there. Each language says no in its own words.
+    case(
+        "a POST that announces a body and brings none",
+        method="POST",
+        headers=[["Host", "api.example"], ["Content-Length", "7"]],
+    ),
+    case("a GET whose body breaks off", body='{"total":5}', bodyFails=True),
+    case("a POST whose body breaks off", method="POST", body='{"total":5}', bodyFails=True),
+    spending("an amount in a body that breaks off", body='{"total":5}', bodyFails=True),
+    case("a credential longer than the policy takes", credential="long"),
+    # The path a router matched. A router behind a prefix sees the end of it.
+    case("a router that sees the whole path", target="/admin/x", routePath="/admin/x"),
+    case("a router that sees the path decoded", target="/a%20b/x", routePath="/a b/x"),
+    case("a router behind a prefix", target="/admin/x", routePath="/x"),
+    case(
+        "a router behind a prefix, and a credential for the shorter path",
+        target="/admin/x",
+        routePath="/x",
+        sign="GET https://api.example/x",
+    ),
+    case(
+        "a router behind a prefix, and a credential for another prefix",
+        target="/admin/x",
+        routePath="/x",
+        sign="GET https://api.example/public/x",
+    ),
+    case("a router that sees another path", target="/public/x", routePath="/admin/x"),
+    # A live pass and a session proof beside the credential.
+    *(
+        case(name, headers=[["Host", "api.example"], *lines])
+        for name, lines in (
+            ("a live pass that is not JSON", [["Vouch-Live-Pass", "{"]]),
+            ("an empty live pass", [["Vouch-Live-Pass", ""]]),
+            ("a live pass that is none", [["Vouch-Live-Pass", '{"a":1}']]),
+            ("two live passes", [["Vouch-Live-Pass", '{"a":1}'], ["Vouch-Live-Pass", '{"a":1}']]),
+            ("a session proof no job card asks for", [["Vouch-Session-Proof", '{"a":1}']]),
+        )
+    ),
 ]
+
+#: Resource templates, and whether a route can be made with one.
+TEMPLATES = [
+    "reports",
+    "reports/{name}",
+    "{_a1}/b/{c}",
+    "files/{path...}",
+    "files/{path:path}",
+    "files/{file-name}",
+    "files/{0}",
+    "files/{}",
+    "files/{a}{b}",
+    "files/{path",
+    "files/path}",
+    "files/{{path}}",
+]
+
+
+def makes_a_route(template):
+    gate = RouteGuard(
+        Guard(
+            Policy.from_dict(
+                {
+                    "version": 1,
+                    "target": TARGET,
+                    "trust": {"issuers": ["did:web:example.org"]},
+                    "rules": [{"did": "*", "allow": [{"action": "*", "resource": "**"}]}],
+                },
+                env={},
+            ),
+            replay_store=MemoryReplayStore(),
+            audit=False,
+        )
+    )
+    try:
+        gate(ACTION, template)
+    except ValueError:
+        return False
+    return True
 
 
 def scope_of(request):
@@ -207,7 +407,7 @@ def scope_of(request):
         "http_version": "1.1",
         "method": request["method"].upper(),
         "scheme": request["scheme"],
-        "path": unquote_to_bytes(path).decode("utf-8", "replace"),
+        "path": request.get("routePath") or unquote_to_bytes(path).decode("utf-8", "replace"),
         "raw_path": path.encode("latin-1"),
         "query_string": query.encode("latin-1"),
         "headers": [
@@ -265,27 +465,44 @@ async def decide(c):
         gate = RouteGuard(guard, peer_certificate=reader)
     sign = c["sign"] if c["sign"] is not None else default_resource(c)
     c["sign"] = sign
-    text = json.dumps(signer.sign({"action": ACTION, "target": TARGET, "resource": sign}))
+    intent = {"action": ACTION, "target": TARGET, "resource": sign}
+    if "amount" in c:
+        intent["amount"] = c["amount"]
+    text = json.dumps(signer.sign(intent))
     scope = scope_of(c["request"])
     if c["peer"] is not None and c["peer"]["chain"] is not None:
         # What the TLS layer gives when it verified a client certificate.
         scope["extensions"] = {"tls": {"tls_used": True, "client_cert_chain": c["peer"]["chain"]}}
-    if c["credential"] in ("header", "twice"):
+    if c["credential"] == "long":
+        text = "x" * (MAX_BYTES + 1)
+    if c["credential"] in ("header", "long", "twice"):
         line = (b"vouch-credential", text.encode())
-        scope["headers"] += [line] if c["credential"] == "header" else [line, line]
+        scope["headers"] += [line] if c["credential"] != "twice" else [line, line]
     body = (c["request"]["body"] or "").encode()
     scope["path_params"] = dict(c["route"]["params"])
 
-    async def receive():
-        return {"type": "http.request", "body": body, "more_body": False}
+    decision = None
+    for _ in range(c.get("sent", 1)):
+        assert decision is None or decision.allowed, c["name"]
+        waiting = [{"type": "http.request", "body": body, "more_body": False}]
+        if c["request"].get("bodyFails"):
+            waiting = [{**waiting[0], "more_body": True}, {"type": "http.disconnect"}]
 
-    request = Request(scope, receive)
-    return await gate.check_request(
-        request,
-        action=ACTION,
-        resource=c["route"]["resource"],
-        bind_body=c["route"]["bindBody"],
-    )
+        async def receive(waiting=waiting):
+            # A server says a client is gone every time it is asked.
+            return waiting.pop(0) if len(waiting) > 1 else waiting[0]
+
+        try:
+            decision = await gate.check_request(
+                Request(dict(scope), receive),
+                action=ACTION,
+                resource=c["route"]["resource"],
+                bind_body=c["route"]["bindBody"],
+                amount=c["route"].get("amount"),
+            )
+        except ClientDisconnect:
+            return None
+    return decision
 
 
 def generate():
@@ -293,8 +510,10 @@ def generate():
     for c in CASES:
         c = json.loads(json.dumps(c))
         d = asyncio.run(decide(c))
-        expect = {"allowed": d.allowed}
-        if not d.allowed:
+        expect = {"allowed": d is not None and d.allowed}
+        if c["request"].get("bodyFails"):
+            assert not expect["allowed"], c["name"]
+        elif not d.allowed:
             expect.update(reason=d.reason, detail=d.detail, status=status_for(d))
         c["expect"] = expect
         out.append(c)
@@ -310,6 +529,7 @@ def generate():
             "bundles": CERTIFICATES["bundles"],
         },
         "cases": out,
+        "templates": [{"resource": t, "works": makes_a_route(t)} for t in TEMPLATES],
     }
 
 

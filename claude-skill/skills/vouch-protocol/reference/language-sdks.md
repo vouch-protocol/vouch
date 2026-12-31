@@ -280,6 +280,8 @@ Check an HTTP request before its handler runs (new in 5.1.0): the guard reads th
 | Java | `HttpGuard.check` |
 | Swift | `HttpGuard.check(_:_:)` |
 
+Give the guard the whole path the client asked for, also behind a router that takes a prefix off: a credential for `/x` does not open `/admin/x`. The route's `amount` (say `total`) is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from the query and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, is refused. So is a request whose body cannot be read. A route with a resource that could not work, such as `files/{path...}`, fails when it is made. In Go, put `Protect` on each route inside the mux.
+
 To know which workload sends a request, give the guard a `PeerCertificate` (see "Which workload calls" below) and hand the request the client certificate chain your TLS layer checked: `HttpCall::peer_certificate` in Rust and C++, `HttpCall.PeerCertificate` in .NET, `call.peerCertificate(chain)` on an `HttpCall` in Java, and `HttpCall(..., peerCertificate: chain)` in Swift. In Go, set `PeerCertificate` on the `HTTPGuard` to a `*spiffe.PeerReader`, and build the guard with `signer.WithGuardPeerCheck`. The guard reads the caller's SPIFFE ID from that certificate and from nothing else in the request.
 
 ## Mobile and native builds

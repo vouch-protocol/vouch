@@ -7,6 +7,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 
 use super::{Decision, Guard};
+use crate::sdk::BoxError;
 
 /// One HTTP request, as your server received it.
 #[derive(Debug, Clone, Default)]
@@ -15,15 +16,22 @@ pub struct HttpCall<'a> {
     pub method: &'a str,
     /// `"http"` or `"https"`.
     pub scheme: &'a str,
-    /// The path and query as the client sent them, such as `/items?page=2`.
+    /// The path and query as the client sent them, such as `/items?page=2`. A
+    /// router that takes a prefix off for a nested one, as axum's `nest` does,
+    /// still knows the whole path: pass that one (axum's `OriginalUri`).
     pub target: &'a str,
-    /// The path your router matched, decoded. `None` reads it from `target`.
+    /// The path your router matched, decoded, when it may differ from
+    /// `target`. It must be the end of the target's path, or the request is
+    /// refused.
     pub route_path: Option<&'a str>,
     /// Every header line, in order.
     pub headers: Vec<(String, String)>,
     /// Your server's own host and port, for a request with no `Host` header.
     pub server: Option<(&'a str, u16)>,
-    /// The body's bytes. `None` when something read it before the guard.
+    /// The body's bytes, and `Some(b"")` for a request with none. `None` says
+    /// that you do not have it: something read it before the guard, or reading
+    /// it failed. Then a request whose body matters is refused, and so is a
+    /// `GET`, which must come without one.
     pub body: Option<&'a [u8]>,
     /// The client certificate your TLS layer verified, in DER, leaf first.
     /// A guard with [`GuardOptions::peer_certificate`](super::GuardOptions::peer_certificate)
@@ -36,16 +44,14 @@ pub struct HttpCall<'a> {
 pub struct HttpRoute<'a> {
     /// The action a credential must name.
     pub action: &'a str,
-    /// What the route acts on, such as `"reports"` or `"reports/{name}"`.
-    /// `None` binds the method, the URL and, for a method that carries one,
-    /// the body.
-    pub resource: Option<&'a str>,
+    resource: Option<&'a str>,
     /// The route's path parameters, for `resource` and `amount`.
     pub params: BTreeMap<String, String>,
     /// Whether the default resource binds the body.
     pub bind_body: bool,
-    /// What the request spends: a path parameter, a member of the JSON body,
-    /// a query parameter, or `"query:name"`.
+    /// What the request spends: a path parameter, or else a member of the JSON
+    /// body, by its name. Write `"query:name"` for one in the query, and read
+    /// it there and nowhere else in the handler.
     pub amount: Option<&'a str>,
     /// The header that carries the credential.
     pub header: &'a str,
@@ -64,6 +70,19 @@ impl<'a> HttpRoute<'a> {
             header: "Vouch-Credential",
             live_pass_header: "Vouch-Live-Pass",
         }
+    }
+
+    /// What the route acts on, such as `"reports"` or `"reports/{name}"`,
+    /// filled from `params`. Without it, a credential is for the method, the
+    /// URL and, for a method that carries one, the body.
+    ///
+    /// Fails for a template that could not work, such as `"files/{path...}"`.
+    pub fn resource(mut self, template: &'a str) -> Result<Self, BoxError> {
+        if let Some(problem) = crate::http_call::route_problem(Some(template), None) {
+            return Err(problem.into());
+        }
+        self.resource = Some(template);
+        Ok(self)
     }
 }
 
@@ -207,7 +226,7 @@ impl<'g> HttpGuard<'g> {
                 return Ok(asked);
             }
             body = match call.body {
-                None => json!("gone"),
+                None => json!("failed"),
                 Some(b) if b.len() > limit => json!("tooLarge"),
                 Some(b) => json!({ "b64": STANDARD.encode(b) }),
             };

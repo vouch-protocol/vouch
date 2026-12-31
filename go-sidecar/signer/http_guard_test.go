@@ -139,12 +139,17 @@ func TestHTTPCallVector(t *testing.T) {
 					Host string
 					Port int
 				}
+				RoutePath string
+				BodyFails bool
 			}
 			Route struct {
 				Resource *string
 				Params   map[string]string
 				BindBody bool
+				Amount   string
 			}
+			Amount *float64
+			Sent   int
 			Expect struct {
 				Allowed        bool
 				Reason, Detail string
@@ -222,6 +227,9 @@ func TestHTTPCallVector(t *testing.T) {
 				func(o *signer.SignOptions) {
 					o.Intent["target"] = vector.Target
 					o.PostQuantum = signer.Bool(postQuantum)
+					if c.Amount != nil {
+						o.Intent["amount"] = *c.Amount
+					}
 				}))
 			if err != nil {
 				t.Fatal(err)
@@ -230,7 +238,11 @@ func TestHTTPCallVector(t *testing.T) {
 			if c.Request.Body != nil {
 				body = *c.Request.Body
 			}
-			r := httptest.NewRequest(c.Request.Method, "http://api.example/", strings.NewReader(body))
+			var sent io.Reader = strings.NewReader(body)
+			if c.Request.BodyFails {
+				sent = io.MultiReader(sent, brokenReader{})
+			}
+			r := httptest.NewRequest(c.Request.Method, "http://api.example/", sent)
 			r.Method = c.Request.Method
 			r.RequestURI = c.Request.Target
 			path, _, _ := strings.Cut(c.Request.Target, "?")
@@ -239,6 +251,9 @@ func TestHTTPCallVector(t *testing.T) {
 				u = path
 			}
 			r.URL.Path = u
+			if c.Request.RoutePath != "" {
+				r.URL.Path = c.Request.RoutePath
+			}
 			r.Header = http.Header{}
 			for _, h := range c.Request.Headers {
 				if h[0] == "Host" {
@@ -250,8 +265,14 @@ func TestHTTPCallVector(t *testing.T) {
 			for range map[string]int{"header": 1, "twice": 2}[c.Credential] {
 				r.Header.Add("Vouch-Credential", string(signed))
 			}
+			if c.Credential == "long" {
+				r.Header.Add("Vouch-Credential", strings.Repeat("x", int(vector.MaxBytes)+1))
+			}
 			r.ContentLength = int64(len(body))
-			route := signer.HTTPRoute{Action: vector.Action, UnboundBody: !c.Route.BindBody}
+			if c.Request.BodyFails {
+				r.ContentLength = -1
+			}
+			route := signer.HTTPRoute{Action: vector.Action, UnboundBody: !c.Route.BindBody, Amount: c.Route.Amount}
 			if c.Route.Resource != nil {
 				route.Resource = *c.Route.Resource
 			}
@@ -266,15 +287,138 @@ func TestHTTPCallVector(t *testing.T) {
 					r.TLS = clientCertificate(t, c.Peer.Chain)
 				}
 			}
+			for range c.Sent - 1 {
+				if first := guard.Check(r, route); !first.Allowed {
+					t.Fatalf("the first time: %+v", first.GuardDecision)
+				}
+			}
 			got := guard.Check(r, route)
 			if got.Allowed != c.Expect.Allowed {
 				t.Fatalf("allowed %v: %+v", got.Allowed, got.GuardDecision)
 			}
-			if !got.Allowed && (got.Reason != c.Expect.Reason || got.Detail != c.Expect.Detail || got.Status != c.Expect.Status) {
+			if !got.Allowed && c.Expect.Reason != "" && (got.Reason != c.Expect.Reason || got.Detail != c.Expect.Detail || got.Status != c.Expect.Status) {
 				t.Fatalf("got %d %q %q, want %d %q %q", got.Status, got.Reason, got.Detail,
 					c.Expect.Status, c.Expect.Reason, c.Expect.Detail)
 			}
 		})
+	}
+}
+
+// A body that stops before its end.
+type brokenReader struct{}
+
+func (brokenReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
+
+func TestHTTPRouteTemplates(t *testing.T) {
+	raw, err := os.ReadFile("../../test-vectors/http-call/vector.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vector struct {
+		Templates []struct {
+			Resource string
+			Works    bool
+		}
+	}
+	if err := json.Unmarshal(raw, &vector); err != nil || len(vector.Templates) == 0 {
+		t.Fatal("no templates", err)
+	}
+	agent := newParty(t)
+	guard := signer.NewHTTPGuard(newGuard(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}}, now()))
+	next := http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("the handler ran") })
+	for _, c := range vector.Templates {
+		route := signer.HTTPRoute{Action: "read", Resource: c.Resource}
+		made := func() (ok bool) {
+			defer func() { ok = recover() == nil }()
+			guard.Protect(next, route)
+			return true
+		}()
+		if made != c.Works {
+			t.Errorf("%s: made %v", c.Resource, made)
+		}
+		if c.Works {
+			continue
+		}
+		// Check makes no route, so it refuses each request.
+		r := httptest.NewRequest("GET", "http://api.example/files/a", nil)
+		text, _ := json.Marshal(credential(t, agent, "read", c.Resource))
+		r.Header.Set("Vouch-Credential", string(text))
+		if d := guard.Check(r, route); d.Allowed {
+			t.Errorf("%s: allowed", c.Resource)
+		}
+	}
+}
+
+func TestHTTPGuardReadsTheWholeBodyOrRefuses(t *testing.T) {
+	agent := newParty(t)
+	gate := newGuard(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}}, now())
+	r := httptest.NewRequest("GET", "http://api.example/items", io.MultiReader(strings.NewReader(`{"total":1}`), brokenReader{}))
+	r.ContentLength = -1
+	text, _ := json.Marshal(credential(t, agent, "read", "GET http://api.example/items"))
+	r.Header.Set("Vouch-Credential", string(text))
+	if d := signer.NewHTTPGuard(gate).Check(r, signer.HTTPRoute{Action: "read"}); d.Allowed {
+		t.Fatalf("a body that stops: %+v", d.GuardDecision)
+	}
+}
+
+func TestHTTPGuardReadsThePathTheClientAskedFor(t *testing.T) {
+	agent := newParty(t)
+	gate := newGuard(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}}, now())
+	handler := http.StripPrefix("/admin", signer.NewHTTPGuard(gate).Protect(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}), signer.HTTPRoute{Action: "read"}))
+	for resource, want := range map[string]int{
+		"GET http://api.example/admin/x":  200,
+		"GET http://api.example/x":        403,
+		"GET http://api.example/public/x": 403,
+	} {
+		r := httptest.NewRequest("GET", "http://api.example/admin/x", nil)
+		r.RequestURI = "/admin/x"
+		text, _ := json.Marshal(credential(t, agent, "read", resource))
+		r.Header.Set("Vouch-Credential", string(text))
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Errorf("%s: %d %s", resource, w.Code, w.Body)
+		}
+	}
+}
+
+func TestHTTPGuardReadsAPathAmountInThePathOnly(t *testing.T) {
+	agent := newParty(t)
+	gate := newGuard(t, map[string]any{"trust": map[string]any{"issuers": []any{agent.did}}}, now())
+	guard := signer.NewHTTPGuard(gate)
+	route := signer.HTTPRoute{Action: "pay", Amount: "total"}
+	pay := http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})
+	inside := http.NewServeMux()
+	inside.Handle("/pay/{total}", guard.Protect(pay, route))
+	bare := http.NewServeMux()
+	bare.Handle("/pay/{total}", pay)
+	outside := guard.Protect(bare, route)
+	for _, c := range []struct {
+		name, method, target, body string
+		handler                    http.Handler
+		want                       int
+	}{
+		{"inside the mux", "GET", "/pay/5", "", inside, 200},
+		{"another amount", "GET", "/pay/6", "", inside, 403},
+		{"the query beside it", "GET", "/pay/5?total=5", "", inside, 403},
+		{"around the mux", "GET", "/pay/1000000?total=5", "", outside, 403},
+		{"around the mux, with a body", "POST", "/pay/1000000", `{"total":5}`, outside, 403},
+	} {
+		resource := c.method + " http://api.example" + c.target
+		if c.body != "" {
+			resource += "#sha256:" + sha256Hex(c.body)
+		}
+		r := httptest.NewRequest(c.method, "http://api.example"+c.target, strings.NewReader(c.body))
+		r.RequestURI = c.target
+		text, _ := json.Marshal(credential(t, agent, "pay", resource,
+			func(o *signer.SignOptions) { o.Intent["amount"] = 5 }))
+		r.Header.Set("Vouch-Credential", string(text))
+		w := httptest.NewRecorder()
+		c.handler.ServeHTTP(w, r)
+		if w.Code != c.want {
+			t.Errorf("%s: %d %s", c.name, w.Code, w.Body)
+		}
 	}
 }
 
@@ -310,10 +454,14 @@ func TestProtectHandsTheHandlerTheCheckedBody(t *testing.T) {
 }
 
 // A reader that says the server read the caller's workload.
-type peerSaid struct{ asked int }
+type peerSaid struct {
+	asked int
+	call  signer.GuardCall
+}
 
 func (p *peerSaid) CallFromRequest(_ *http.Request, call signer.GuardCall) signer.GuardCall {
 	p.asked++
+	p.call = call
 	call.PeerSpiffeID = "spiffe://example.org/agent"
 	call.PeerRead = true
 	return call
@@ -338,6 +486,16 @@ func TestHTTPGuardReadsThePeerCertificate(t *testing.T) {
 	read.PeerCertificate = peer
 	if d := read.Check(request(), signer.HTTPRoute{Action: "read"}); d.Allowed || peer.asked != 1 {
 		t.Fatalf("with a reader: asked %d, %+v", peer.asked, d.GuardDecision)
+	}
+	// The live pass and the session proof come beside the credential.
+	r := request()
+	r.Header.Set("Vouch-Live-Pass", `{"a":"pass"}`)
+	r.Header.Set("Vouch-Session-Proof", `{"a":"proof"}`)
+	read.Check(r, signer.HTTPRoute{Action: "read"})
+	for want, got := range map[string]any{"pass": peer.call.LivePass, "proof": peer.call.SessionProof} {
+		if held, ok := got.(map[string]any); !ok || held["a"] != want {
+			t.Fatalf("the %s: %v", want, got)
+		}
 	}
 }
 

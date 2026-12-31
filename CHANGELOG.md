@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Check HTTP requests in every language (new in 5.1.0).** A server in Go, Rust, C++, .NET, Java or Swift can now check a request before the handler runs, as Python and TypeScript servers already do. The request must bring a credential for this action and this exact request. For example, in Go: `signer.NewHTTPGuard(gate).Protect(handler, signer.HTTPRoute{Action: "charge"})`. It can also read which workload is calling from the client certificate your TLS layer checked.
 
+### Changed
+
+- **Tighter checks on HTTP requests, in every language.** Write and sign a request like this, or the guard refuses it:
+  - `amount="total"` means a path parameter or a member of the JSON body. The guard reads the query only when you write `amount="query:total"`, or when a FastAPI route declares that query parameter.
+  - A request says its amount once. If it also says `Total`, or says it in a form beside the URL, it is refused.
+  - Behind a router that takes a prefix off, such as `/admin`, sign for the whole path the client asks for: `/admin/x`, and not `/x`.
+  - A request that says it has a body is refused when the body does not reach the guard.
+
 ## [5.0.0] - 2026-12-31
 
 Post-quantum signatures are now the default. Every new identity has two keys. One is Ed25519, the signature you know today. The other is ML-DSA, which is built to hold up against quantum computers. So every credential and every grant now carries two signatures, and the checks ask for both.

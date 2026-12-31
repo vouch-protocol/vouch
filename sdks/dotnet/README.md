@@ -131,11 +131,18 @@ This runs on your server, before the handler. The request must bring a credentia
 ```csharp
 var call = new HttpCall { Method = "POST", Scheme = "https", Target = target,
     Headers = headers, ReadBody = max => ReadAtMost(max + 1) };
-HttpDecision d = new HttpGuard(gate).Check(call, "charge", amount: "total");
+HttpDecision d = new HttpGuard(gate).Check(call, new HttpRoute("charge") { Amount = "total" });
 if (!d.Allowed) Respond(d.Status, d.ContentType, d.Body);
 ```
 
-`Target` is the path and query as the client sent them. Give the handler `d.RequestBody`, the bytes that were checked.
+Give the handler `d.RequestBody`, the bytes that were checked.
+
+A few things to know:
+
+- `Target` is the path and query as the client sent them, with the whole path: `PathBase` and `Path` together in ASP.NET Core. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `Amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and take it with `[FromQuery]`, so that a form cannot say another one. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- Give `ReadBody` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. Setting `Resource` to it throws an `ArgumentException`.
 
 To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and set `PeerCertificate` on the `HttpCall` to the chain your TLS layer verified.
 

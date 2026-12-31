@@ -6,7 +6,7 @@
 // Exits 1 when any step does not give the answer a user expects. Taken from
 // the demo guide's payments service (no agent framework, no model).
 import {
-  AgentIdentity, Guard, chainLinks, generateDidKeyIdentity, policyFromObject, requireGuard,
+  AgentIdentity, Guard, Rules, chainLinks, requireGuard,
 } from '@vouch-protocol-official/sdk';
 
 const failures = [];
@@ -27,19 +27,19 @@ async function expect(label, allowed, run) {
   }
 }
 
-async function newAgent() {
-  const id = await generateDidKeyIdentity();
-  return AgentIdentity.load(id.privateKeyJwk, id.did);
-}
+const newAgent = () => AgentIdentity.create(undefined, { persist: false });
 
 const lead = await newAgent();
 const helper = await newAgent();
-const guard = new Guard(policyFromObject({
-  version: 1,
-  target: 'payments',
-  trust: { issuers: [lead.did], roots: [lead.did] },
-  rules: [{ did: '*', allow: [{ action: '*', resource: 'vendors/**' }] }],
-}));
+// A did:key names only its Ed25519 key, so the service pins each ML-DSA key too.
+let rules = new Rules({ target: 'payments', trustedRoot: lead.did })
+  .allow('*', { resource: 'vendors/**' });
+for (const agent of [lead, helper]) {
+  rules = rules.trustKey(
+    agent.did, await agent.signer.getPublicKeyMultikey(), agent.signer.publicKeyMLDSAMultikey(),
+  );
+}
+const guard = new Guard(rules);
 const byVendor = { resource: (a) => `vendors/${a.vendor}` };
 const servicePay = requireGuard(guard, async function pay_invoice(a) {
   return `paid ${a.amount} to ${a.vendor}`;

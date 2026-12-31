@@ -109,7 +109,7 @@ describe('checkRequest', () => {
     for (const type of ['application/x-www-form-urlencoded', 'multipart/form-data; boundary=x', 'text/yaml']) {
       expect(await send('total', '', both, type), type).toBe(false);
     }
-    // The query, when the owner says so, and for a GET.
+    // The query, only when the owner says so.
     const asked: [string, boolean][] = [
       ['?total=5', true],
       ['?total=5&note=x', true],
@@ -128,8 +128,19 @@ describe('checkRequest', () => {
       expect(await send('query:total', query), query).toBe(allowed);
       expect(await send('query:total', query, '{"note":5}', 'application/json'), query).toBe(allowed);
       expect(await send('query:total', query, 'pay {"total":1}', 'text/plain'), query).toBe(allowed);
-      expect(await send('total', query, undefined, undefined, 'GET'), query).toBe(allowed);
+      expect(await send('query:total', query, undefined, undefined, 'GET'), query).toBe(allowed);
+      expect(await send('total', query, undefined, undefined, 'GET'), query).toBe(false);
     }
+    // Many readers take a name in other letter case for the same one.
+    for (const other of ['Total', 'TOTAL', '\\u0054otal']) {
+      expect(await send('total', '', `{"total":5,"${other}":1000}`, 'application/json'), other).toBe(false);
+      expect(await send('query:total', '?total=5', `{"${other}":1000}`, 'application/json'), other).toBe(false);
+    }
+    expect(await send('total', '', undefined, undefined, 'POST', { total: '5', Total: '6' })).toBe(false);
+    // A form beside an amount in the URL.
+    const form = 'application/x-www-form-urlencoded';
+    expect(await send('query:total', '?total=5', 'note=x', form)).toBe(true);
+    expect(await send('query:total', '?total=5', 'note=x&Total=1000', form)).toBe(false);
     // Said in a second place too: nobody can tell which one the handler spends.
     for (const body of ['{"total":5}', '{"total":5000}', ' {"total":null}', '{"a":1,"a":2}', '{"total":5000', '\0{']) {
       for (const type of ['application/json', 'text/plain', undefined]) {

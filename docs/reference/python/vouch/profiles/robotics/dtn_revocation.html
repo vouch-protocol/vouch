@@ -158,7 +158,7 @@ already seen (no rollback). Both verifiers return (ok, root_epoch).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_revocation_renewal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target_credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">renewal_epoch</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_revocation_renewal</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target_credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">renewal_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -166,6 +166,12 @@ already seen (no rollback). Both verifiers return (ok, root_epoch).</p>
     
             <div class="docstring"><p>The authority signs a renewal of <code>target_credential_id</code> at <code>renewal_epoch</code>,
 cancelling a dead-man revocation whose deadline is at or before that epoch.</p>
+
+<p><code>post_quantum</code> (True by default) signs the renewal with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone. Raises ValueError
+when the signer holds no ML-DSA key (add one, or pass
+<code>post_quantum=False</code>).</p>
 </div>
 
 
@@ -198,7 +204,7 @@ cancelling a dead-man revocation whose deadline is at or before that epoch.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_conditional_revocation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target_credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">deadline_epoch</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_conditional_revocation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">target_credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">subject_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">deadline_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -207,6 +213,12 @@ cancelling a dead-man revocation whose deadline is at or before that epoch.</p>
             <div class="docstring"><p>Pre-sign a revocation of <code>target_credential_id</code> that becomes active if no
 renewal at or beyond <code>deadline_epoch</code> is observed. Distribute with the node
 and its peers.</p>
+
+<p><code>post_quantum</code> (True by default) signs the revocation with two proofs,
+the Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone. Raises ValueError
+when the signer holds no ML-DSA key (add one, or pass
+<code>post_quantum=False</code>).</p>
 </div>
 
 
@@ -215,7 +227,7 @@ and its peers.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_conditional_revocation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">authority_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
+        <span class="name">verify_conditional_revocation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">authority_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span>:</span></span>
 
         
     </div>
@@ -226,6 +238,11 @@ and its peers.</p>
 <p><code>authority_public_key</code> is a <code>{did: key}</code> map, a resolver, or the bare
 key of a did:key authority; None is refused. <code>now</code> is the verifier's
 clock for any validity window (default: the wall clock).</p>
+
+<p>The revocation must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the authority's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone, unless
+the authority's ML-DSA key is in <code>mldsa_keys</code>.</p>
 </div>
 
 
@@ -234,7 +251,7 @@ clock for any validity window (default: the wall clock).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">conditional_revocation_active</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">current_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">authority_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">renewals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_issuers</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">conditional_revocation_active</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">subject</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">current_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">authority_did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">renewals</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">public_keys</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">trusted_issuers</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Collection</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
@@ -250,6 +267,11 @@ Each credential is verified here: <code>public_keys</code> is a <code>{did: key}
 or a resolver for the signers, <code>trusted_issuers</code> a set of member DIDs
 (with no keys, its did:key members verify under the keys inside their
 DIDs). With neither, nothing counts. <code>now</code> is the verifier's clock.</p>
+
+<p>Each renewal must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives its signer's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone, unless
+its signer's ML-DSA key is in <code>mldsa_keys</code>.</p>
 </div>
 
 
@@ -258,7 +280,7 @@ DIDs). With neither, nothing counts. <code>now</code> is the verifier's clock.</
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_validity_root</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_ids</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_validity_root</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_ids</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>,</span><span class="param">	<span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -266,6 +288,12 @@ DIDs). With neither, nothing counts. <code>now</code> is the verifier's clock.</
     
             <div class="docstring"><p>Commit the authority's set of valid credential ids to a signed Merkle root at
 <code>epoch</code>. Published/distributed compactly (the root, not the whole set).</p>
+
+<p><code>post_quantum</code> (True by default) signs the root with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone. Raises ValueError
+when the signer holds no ML-DSA key (add one, or pass
+<code>post_quantum=False</code>).</p>
 </div>
 
 
@@ -290,7 +318,7 @@ The node carries this and presents it; size is O(log n).</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_validity_witness</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">witness</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signed_root_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">authority_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">verifier_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'critical'</span>,</span><span class="param">	<span class="n">max_epoch_gap</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_validity_witness</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">witness</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signed_root_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">authority_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">verifier_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'critical'</span>,</span><span class="param">	<span class="n">max_epoch_gap</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -308,6 +336,11 @@ key of a did:key authority; None is refused, since a root signed by any
 freshly minted did:key would otherwise vouch for any credential. <code>now</code>
 is the verifier's clock for any validity window on the root.</p>
 
+<p>The signed root must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the authority's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone, unless
+the authority's ML-DSA key is in <code>mldsa_keys</code>.</p>
+
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
@@ -321,13 +354,19 @@ is the verifier's clock for any validity window on the root.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">build_revocation_accumulator_root</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tree</span><span class="p">:</span> <span class="n"><a href="../robotics.html#SparseMerkleTree">vouch.profiles.robotics.SparseMerkleTree</a></span>,</span><span class="param">	<span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">build_revocation_accumulator_root</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">authority_signer</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">tree</span><span class="p">:</span> <span class="n"><a href="../robotics.html#SparseMerkleTree">vouch.profiles.robotics.SparseMerkleTree</a></span>,</span><span class="param">	<span class="n">epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#build_revocation_accumulator_root"></a>
     
             <div class="docstring"><p>Sign the current sparse-Merkle revocation root at <code>epoch</code> for distribution.</p>
+
+<p><code>post_quantum</code> (True by default) signs the root with two proofs, the
+Ed25519 one and an ML-DSA one, so the signer must hold an ML-DSA key.
+<code>post_quantum=False</code> signs with the Ed25519 key alone. Raises ValueError
+when the signer holds no ML-DSA key (add one, or pass
+<code>post_quantum=False</code>).</p>
 </div>
 
 
@@ -351,7 +390,7 @@ is the verifier's clock for any validity window on the root.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">verify_non_revocation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signed_root_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">authority_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">verifier_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'critical'</span>,</span><span class="param">	<span class="n">max_epoch_gap</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span>:</span></span>
+        <span class="name">verify_non_revocation</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">proof</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">signed_root_credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">authority_public_key</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="n">verifier_epoch</span><span class="p">:</span> <span class="nb">int</span>,</span><span class="param">	<span class="n">tier</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'critical'</span>,</span><span class="param">	<span class="n">max_epoch_gap</span><span class="p">:</span> <span class="n">Any</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">seen_epoch</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span>:</span></span>
 
         
     </div>
@@ -360,6 +399,11 @@ is the verifier's clock for any validity window on the root.</p>
             <div class="docstring"><p>Verify, offline and holding no status list, that <code>credential_id</code> is not revoked
 as of the authority's signed accumulator root, with the same root binding and
 epoch rules as <code><a href="#verify_validity_witness">verify_validity_witness()</a></code>.</p>
+
+<p>The signed root must carry two proofs, Ed25519 and ML-DSA, by default:
+<code>mldsa_keys</code> (<code>{DID: ML-DSA public key}</code>) gives the authority's ML-DSA
+key. <code>require_post_quantum=False</code> accepts the Ed25519 proof alone, unless
+the authority's ML-DSA key is in <code>mldsa_keys</code>.</p>
 
 <h6 id="returns">Returns:</h6>
 

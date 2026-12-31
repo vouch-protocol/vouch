@@ -202,6 +202,13 @@ if (!d.allowed()) respond(d.status(), d.contentType(), d.body());
 
 Add every header line the request has. Give the handler `d.requestBody()`, the bytes that were checked.
 
+A few things to know:
+
+- `target` is the whole path the client asked for. In a servlet, take it from `getRequestURI()`. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from `getQueryString()`. `getParameter` looks into a form too. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- Give `body` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. `resource` throws an `IllegalArgumentException`.
+
 To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and call `call.peerCertificate(chain)` with the chain your TLS layer verified.
 
 ## Stop an agent from code (new in 5.0.0)

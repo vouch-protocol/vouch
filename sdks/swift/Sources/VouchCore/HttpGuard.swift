@@ -6,19 +6,23 @@ public struct HttpCall {
     public var method: String
     /// `"http"` or `"https"`.
     public var scheme: String
-    /// The path and query as the client sent them, such as `"/items?page=2"`.
+    /// The path and query as the client sent them, such as `"/items?page=2"`. Behind
+    /// a router that takes a prefix off, still the whole path.
     public var target: String
-    /// The path your router matched, decoded. Nil reads it from `target`.
+    /// The path your router matched, decoded, when it may differ from `target`. It
+    /// must be the end of the target's path, or the request is refused.
     public var routePath: String?
     /// Every header line, in order.
     public var headers: [(name: String, value: String)]
     /// Your server's own host and port, for a request with no `Host` header.
     public var server: (host: String, port: Int)?
-    /// Reads the body: give at most `max` bytes, plus one more when there is more,
-    /// empty data when the request has no body, or nil when something read the body
-    /// before the guard. Without it the guard takes the body as gone, so a method
-    /// that binds its body is refused.
-    public var readBody: ((Int) -> Data?)?
+    /// Reads the body: give at most `max` bytes, plus one more when there is more, and
+    /// empty data when the request has no body. Give nil, or throw, when the body
+    /// cannot be read, or something read it before the guard: the request is then
+    /// refused. Without it, a request that needs its body or says it has one is
+    /// refused. Give it for every method: over HTTP/2 a GET can have a body that its
+    /// headers do not mention, and the guard cannot see it.
+    public var readBody: ((Int) throws -> Data?)?
     /// The client certificate your TLS layer verified, in DER, leaf first. A guard
     /// with a `peerCertificate` reader reads the caller's workload from it, and from
     /// nothing else.
@@ -27,7 +31,7 @@ public struct HttpCall {
     public init(
         method: String, scheme: String, target: String, routePath: String? = nil,
         headers: [(name: String, value: String)] = [], server: (host: String, port: Int)? = nil,
-        readBody: ((Int) -> Data?)? = nil, peerCertificate: [Data]? = nil
+        readBody: ((Int) throws -> Data?)? = nil, peerCertificate: [Data]? = nil
     ) {
         self.method = method
         self.scheme = scheme
@@ -46,23 +50,33 @@ public struct HttpRoute {
     public var action: String
     /// What the route acts on, such as `"reports"` or `"reports/{name}"`. Nil binds
     /// the method, the URL and, for a method that carries one, the body.
-    public var resource: String?
+    public let resource: String?
     /// The route's path parameters.
     public var params: [String: String]
     /// Whether the default resource binds the body.
     public var bindBody: Bool
-    /// What the request spends: a path parameter, a member of the JSON body, a
-    /// query parameter, or `"query:name"`.
-    public var amount: String?
+    /// What the request spends: a path parameter, or else a member of the JSON body,
+    /// by its name. Write `"query:name"` for one in the query, and read it there and
+    /// nowhere else in the handler.
+    public let amount: String?
     /// The header that carries the credential.
     public var header: String
     /// The header that carries a LivePass.
     public var livePassHeader: String
 
+    /// Throws when the route could not work, such as with the resource
+    /// `"files/{path...}"`.
     public init(
         action: String, resource: String? = nil, params: [String: String] = [:], bindBody: Bool = true,
         amount: String? = nil, header: String = "Vouch-Credential", livePassHeader: String = "Vouch-Live-Pass"
-    ) {
+    ) throws {
+        if resource != nil || amount != nil {
+            let answer = try GuardCore().askGuard([
+                Json.Member("fn", .string("httpRoute")), Json.Member("resource", .text(resource)),
+                Json.Member("amount", .text(amount)),
+            ])
+            if let problem = answer["problem"]?.string { throw VouchError.Core(message: problem) }
+        }
         self.action = action
         self.resource = resource
         self.params = params
@@ -107,7 +121,7 @@ private let advised = Advised()
 /// Checks an HTTP request before its handler runs (new in 5.1.0).
 ///
 ///     let http = HttpGuard(gate)
-///     let d = http.check(call, HttpRoute(action: "charge", amount: "total"))
+///     let d = http.check(call, try HttpRoute(action: "charge", amount: "total"))
 ///     guard d.allowed else { return respond(d.status, d.contentType, d.body) }
 ///
 /// The request is read by the core, the same way in every language: the host, the
@@ -137,12 +151,12 @@ public struct HttpGuard: Sendable {
                     guard case .number(let text)? = asked["limit"], let limit = Int(text) else {
                         throw GuardFailure.badAnswer
                     }
-                    let got: Data? = call.readBody?(limit)
+                    let got: Data? = try call.readBody?(limit)
                     if let got = got, got.count <= limit {
                         read = got
                         body = .object([Json.Member("b64", .string(got.base64EncodedString()))])
                     } else {
-                        body = .string(got == nil ? "gone" : "tooLarge")
+                        body = .string(got != nil ? "tooLarge" : call.readBody == nil ? "gone" : "failed")
                     }
                     continue
                 }

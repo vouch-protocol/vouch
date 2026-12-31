@@ -196,6 +196,7 @@ def _detail_reasons() -> Dict[str, str]:
         _resource.DETAIL_TARGET,
         _resource.DETAIL_SCHEME,
         _resource.DETAIL_UNSIGNED_BODY,
+        _resource.DETAIL_BODY_MISSING,
     ):
         pairs[detail] = e.REASON_INVALID_RESOURCE
     return pairs

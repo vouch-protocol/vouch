@@ -4,8 +4,10 @@ import static com.vouchprotocol.core.GuardTest.list;
 import static com.vouchprotocol.core.GuardTest.vectors;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -112,7 +114,9 @@ class HttpGuardTest {
             if (!workload) {
                 // Both keys, both pinned, both proofs.
                 agent = AgentIdentity.create(null);
-                credential = agent.sign(action, target, (String) c.get("sign"));
+                AgentIdentity.SignOptions stated = new AgentIdentity.SignOptions();
+                if (c.get("amount") != null) stated.amount(((Number) c.get("amount")).doubleValue());
+                credential = agent.sign(action, target, (String) c.get("sign"), stated);
             } else {
                 // The workload binding is signed with the Ed25519 seed alone.
                 Map<String, Object> keys = JsonReader.objectStrict(Vouch.generateEd25519());
@@ -135,14 +139,24 @@ class HttpGuardTest {
             for (int i = 0; i < copies; i++) {
                 call.header("Vouch-Credential", credential);
             }
+            if ("long".equals(c.get("credential"))) {
+                char[] text = new char[((Number) vector.get("maxBytes")).intValue() + 1];
+                Arrays.fill(text, 'x');
+                call.header("Vouch-Credential", new String(text));
+            }
+            if (request.get("routePath") != null) call.routePath((String) request.get("routePath"));
             Map<String, Object> server = object(request.get("server"));
             call.server((String) server.get("host"), ((Number) server.get("port")).intValue());
             String text = (String) request.get("body");
             byte[] body = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
-            call.body(max -> Arrays.copyOf(body, Math.min(body.length, max + 1)));
+            boolean fails = Boolean.TRUE.equals(request.get("bodyFails"));
+            call.body(max -> {
+                if (fails) throw new IOException("the client went away");
+                return Arrays.copyOf(body, Math.min(body.length, max + 1));
+            });
 
             HttpRoute route = new HttpRoute(action).resource((String) routeOf.get("resource"))
-                    .bindBody((Boolean) routeOf.get("bindBody"));
+                    .bindBody((Boolean) routeOf.get("bindBody")).amount((String) routeOf.get("amount"));
             object(routeOf.get("params")).forEach((k, v) -> route.param(k, (String) v));
 
             Guard.Options options = new Guard.Options().replayStore(new MemoryReplayStore()).log((line, decision) -> { });
@@ -152,11 +166,15 @@ class HttpGuardTest {
                 Object chain = object(c.get("peer")).get("chain");
                 if (chain != null) call.peerCertificate(der(chain));
             }
-            HttpDecision got = gate(agent, (List<?>) c.get("allow"), target, vector.get("maxBytes"), options, workload)
-                    .check(call, route);
+            HttpGuard http = gate(agent, (List<?>) c.get("allow"), target, vector.get("maxBytes"), options, workload);
+            int times = c.get("sent") == null ? 1 : ((Number) c.get("sent")).intValue();
+            for (int i = 1; i < times; i++) {
+                assertTrue(http.check(call, route).allowed(), name);
+            }
+            HttpDecision got = http.check(call, route);
             String told = name + ": " + got.decision().reason() + " " + got.decision().detail();
             assertEquals(want.get("allowed"), got.allowed(), told);
-            if (!got.allowed()) {
+            if (!got.allowed() && want.get("reason") != null) {
                 assertEquals(want.get("reason"), got.decision().reason(), name);
                 assertEquals(want.get("detail"), got.decision().detail(), name);
                 assertEquals(((Number) want.get("status")).intValue(), got.status(), name);
@@ -185,5 +203,34 @@ class HttpGuardTest {
                 .check(call, new HttpRoute("call"));
         assertEquals(false, d.allowed());
         assertEquals("the request's body did not reach the guard", d.decision().detail());
+    }
+
+    @Test
+    void aBodyThatCannotBeReadIsRefused() {
+        AgentIdentity agent = AgentIdentity.create(null);
+        List<HttpCall.Body> readers = Arrays.asList(max -> null, max -> {
+            throw new IOException("the client went away");
+        });
+        for (HttpCall.Body reader : readers) {
+            HttpCall call = new HttpCall("GET", "https", "/items").header("Host", "api.example")
+                    .header("Vouch-Credential", agent.sign("call", "api", "GET https://api.example/items")).body(reader);
+            assertEquals(false, gate(agent, Collections.singletonList("**"), "api", 4096)
+                    .check(call, new HttpRoute("call")).allowed());
+        }
+    }
+
+    @Test
+    void aRouteTakesAResourceThatCanWork() throws Exception {
+        List<Map<String, Object>> templates = list(vectors("http-call/vector.json").get("templates"));
+        assertTrue(templates.size() > 0);
+        for (Map<String, Object> c : templates) {
+            String resource = (String) c.get("resource");
+            if (Boolean.TRUE.equals(c.get("works"))) {
+                new HttpRoute("call").resource(resource);
+            } else {
+                assertThrows(IllegalArgumentException.class, () -> new HttpRoute("call").resource(resource), resource);
+            }
+        }
+        assertThrows(IllegalArgumentException.class, () -> new HttpRoute("call").amount("query:"));
     }
 }

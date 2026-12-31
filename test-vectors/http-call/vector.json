@@ -2496,6 +2496,2145 @@
         "detail": "no SPIFFE ID from the mTLS peer",
         "status": 401
       }
+    },
+    {
+      "name": "an amount in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "another amount in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":6}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:5eb7b2ecd86497f33ff318d8998d1c1935b64596f62d9d8b3f7b386acf9ca225",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.amount does not match the amount this call spends",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in a body that does not say what it is",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "no amount in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"note\":\"x\"}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:be7d6db86e0c5b0b496c4f424a10de3e76ea9752b7ce20b3e0700e2f24d8089e",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the body that is text",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":\"5\"}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:b591e097b0de6da7c74e01c427aa6d853a028e35a3956e15238abf258fe05b93",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount named twice",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5,\"total\":1000000}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:8f0c94a25a19b7d2151f1865373716855e163330c2659ef485289d485be89625",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount with a capital",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5,\"Total\":1000000}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:7fbc1d9b6188b1c5007bc7f883c6e61d45ba4ef75e7ee3534e993cb61fdae4b0",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount in capitals first",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"TOTAL\":1000000,\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:b4ba4da1893cd3e87d7c8d7cc9b5b47847b1f45865d78d0b6ab2d7ef9e765906",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount written with an escape",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5,\"\\u0054otal\":1}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:4075e4d1b76a5cf29f7f1043330a30a09f0acd09258c35ae9df15154aa76721a",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "the amount with a capital only",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"Total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:7d30559e3e6fe6c18fdceed423d22653beb4c8bab37c128f893b98970260e69e",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount with a long s",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"cost\":5,\"co\u017ft\":1000000}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:1b6f4775ef48438e2a396ec912c0e2bc21d54c2361e52af4abb4a4b9206a99e1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "cost"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount with a Kelvin sign",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"kilos\":5,\"\u212ailos\":1000000}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:3e307569b3a0b9ddcac4f0a71159a156d1174e062ce17e507363c94659fb03f6",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "kilos"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a name inside another member",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5,\"note\":{\"Total\":6}}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:794ff1e20216f7dc59b36eea018c35756fcee5588adf4c7517df4b7e70338c2f",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a name that only starts the same",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ]
+        ],
+        "body": "{\"total\":5,\"totals\":6}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:35b7f9867235a813232b58b7001d40ccce197c6006ee11c4bd319d95956979f3",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an amount in the body and the query",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?total=5#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the body and with a capital in the query",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?Total=1000000",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?Total=1000000#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in a form, where JSON is read",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/x-www-form-urlencoded"
+          ]
+        ],
+        "body": "total=5",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:31d01346b78caa6129ebc9f6b924b9588e31729879f93e22d45e5fc61773a228",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a body of two types at once",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/json"
+          ],
+          [
+            "Content-Type",
+            "application/x-www-form-urlencoded"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c?total=5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "another amount in the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c?total=6",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c?total=6",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.amount does not match the amount this call spends",
+        "status": 403
+      }
+    },
+    {
+      "name": "no amount in the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount twice in the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c?total=5&total=6",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c?total=5&total=6",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount in the query with a capital",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c?total=5&TOTAL=1000000",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c?total=5&TOTAL=1000000",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a second amount in the query as a list",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c?total=5&Total[]=1000000",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c?total=5&Total%5B%5D=1000000",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the query of a POST",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"note\":1}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?total=5#sha256:b11c1b258396ebec25aa4ab2595478a8212760eeef58ddc94932e0cb1d7bf305",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an amount in the query and in the body with a capital",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"Total\":1000000}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?total=5#sha256:9015c649fff70ff7ead630a9658990d934e580b0ea784fad4faa54a857ca6250",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the query and a form beside it",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/x-www-form-urlencoded"
+          ]
+        ],
+        "body": "note=x",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?total=5#sha256:d507a196095949702aaa769fc71d4e9d889aee4967fd15018ab81b9a2d98516b",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an amount in the query and in a form",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/x-www-form-urlencoded"
+          ]
+        ],
+        "body": "note=x&total=1000000",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?total=5#sha256:12bf41c648000675e0139185cb972f569879b436596fde810321b0dc5881ed6d",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the query and in a form with a capital",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "application/x-www-form-urlencoded"
+          ]
+        ],
+        "body": "T%6ftal=1000000",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/c?total=5#sha256:0d3bdac9356db494ea3ce3bfd6b1059386b58c69a703686c59f0d80541d657e7",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "query:total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a plain name is not read from the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/c?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/c?total=5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a path amount that no parameter holds",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/pay/1000000?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/pay/1000000?total=5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/pay/5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/pay/5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {
+          "total": "5"
+        },
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "another amount in the path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/pay/6",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/pay/6",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {
+          "total": "6"
+        },
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.amount does not match the amount this call spends",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the path and the query",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/pay/5?total=5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/pay/5?total=5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {
+          "total": "5"
+        },
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "an amount in the path and in the body",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/pay/5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"TOTAL\":6}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/pay/5#sha256:2f053b0ec4f000219721fcfad2297c427c26063d1abae6c64a88b32ffadb4158",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {
+          "total": "5"
+        },
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a path parameter with a capital",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/pay/5",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/pay/5",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {
+          "Total": "5"
+        },
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "the call's amount is not a finite number the guard can compare",
+        "status": 403
+      }
+    },
+    {
+      "name": "a credential used twice",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "sent": 2,
+      "expect": {
+        "allowed": false,
+        "reason": "credential already used",
+        "detail": null,
+        "status": 401
+      }
+    },
+    {
+      "name": "a credential used twice for a POST",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"a\":1}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "sent": 2,
+      "expect": {
+        "allowed": false,
+        "reason": "credential already used",
+        "detail": null,
+        "status": 401
+      }
+    },
+    {
+      "name": "a POST that announces a body and brings none",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Length",
+            "7"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request's body did not reach the guard",
+        "status": 403
+      }
+    },
+    {
+      "name": "a GET whose body breaks off",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyFails": true
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "a POST whose body breaks off",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyFails": true
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "an amount in a body that breaks off",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": "{\"total\":5}",
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyFails": true
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "POST https://api.example/items#sha256:02411c8580becc96ce51076945bc40c2619c7b41b89dd4589e52122dbee45b96",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true,
+        "amount": "total"
+      },
+      "amount": 5,
+      "expect": {
+        "allowed": false
+      }
+    },
+    {
+      "name": "a credential longer than the policy takes",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "long",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential not readable",
+        "detail": "credential too large",
+        "status": 413
+      }
+    },
+    {
+      "name": "a router that sees the whole path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/admin/x",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "routePath": "/admin/x"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/admin/x",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a router that sees the path decoded",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/a%20b/x",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "routePath": "/a b/x"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/a%20b/x",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a router behind a prefix",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/admin/x",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "routePath": "/x"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/admin/x",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a router behind a prefix, and a credential for the shorter path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/admin/x",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "routePath": "/x"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/x",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.resource does not match these arguments",
+        "status": 403
+      }
+    },
+    {
+      "name": "a router behind a prefix, and a credential for another prefix",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/admin/x",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "routePath": "/x"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/public/x",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "credential does not match request",
+        "detail": "intent.resource does not match these arguments",
+        "status": 403
+      }
+    },
+    {
+      "name": "a router that sees another path",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/public/x",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "routePath": "/admin/x"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "the request target is not a plain path and query",
+        "status": 403
+      }
+    },
+    {
+      "name": "a live pass that is not JSON",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Vouch-Live-Pass",
+            "{"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "an empty live pass",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Vouch-Live-Pass",
+            ""
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a live pass that is none",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Vouch-Live-Pass",
+            "{\"a\":1}"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": false,
+        "reason": "no live session",
+        "detail": "the live pass did not verify",
+        "status": 403
+      }
+    },
+    {
+      "name": "two live passes",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Vouch-Live-Pass",
+            "{\"a\":1}"
+          ],
+          [
+            "Vouch-Live-Pass",
+            "{\"a\":1}"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a session proof no job card asks for",
+      "request": {
+        "method": "GET",
+        "scheme": "https",
+        "target": "/items",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Vouch-Session-Proof",
+            "{\"a\":1}"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        }
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "GET https://api.example/items",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": null,
+        "params": {},
+        "bindBody": true
+      },
+      "expect": {
+        "allowed": true
+      }
+    }
+  ],
+  "templates": [
+    {
+      "resource": "reports",
+      "works": true
+    },
+    {
+      "resource": "reports/{name}",
+      "works": true
+    },
+    {
+      "resource": "{_a1}/b/{c}",
+      "works": true
+    },
+    {
+      "resource": "files/{path...}",
+      "works": false
+    },
+    {
+      "resource": "files/{path:path}",
+      "works": false
+    },
+    {
+      "resource": "files/{file-name}",
+      "works": false
+    },
+    {
+      "resource": "files/{0}",
+      "works": false
+    },
+    {
+      "resource": "files/{}",
+      "works": false
+    },
+    {
+      "resource": "files/{a}{b}",
+      "works": false
+    },
+    {
+      "resource": "files/{path",
+      "works": false
+    },
+    {
+      "resource": "files/path}",
+      "works": false
+    },
+    {
+      "resource": "files/{{path}}",
+      "works": false
     }
   ]
 }

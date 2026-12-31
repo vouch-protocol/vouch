@@ -58,7 +58,7 @@ public final class HttpGuard {
                 int limit = ((Number) asked.get("limit")).intValue();
                 byte[] got = call.body == null ? null : call.body.read(limit);
                 if (got == null) {
-                    body = "gone";
+                    body = call.body == null ? "gone" : "failed";
                 } else if (got.length > limit) {
                     body = "tooLarge";
                 } else {

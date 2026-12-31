@@ -13,7 +13,7 @@
 <div class="tsd-signature"><span class="tsd-kind-type-alias">StatusKeyResolver</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-symbol">(</span><br/>    <span class="tsd-kind-parameter">issuer</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/>    <span class="tsd-kind-parameter">verificationMethod</span><span class="tsd-signature-symbol">:</span> <span class="tsd-signature-type">string</span><span class="tsd-signature-symbol">,</span><br/><span class="tsd-signature-symbol">)</span> <span class="tsd-signature-symbol">=&gt;</span> <span class="tsd-signature-type">unknown</span> <span class="tsd-signature-symbol">|</span> <span class="tsd-signature-type">Promise</span><span class="tsd-signature-symbol">&lt;</span><span class="tsd-signature-type">unknown</span><span class="tsd-signature-symbol">&gt;</span></div>
 <div class="tsd-comment tsd-typography"><p><code>(issuer DID, verificationMethod id) -&gt; key</code> for a status list proof: a
 KeyObject, a Multikey string or an Ed25519 JWK for the Ed25519 proof, raw
-1312 bytes or a Multikey for an ML-DSA-44 proof. Return null (or throw) when
+bytes or a &quot;u&quot; Multikey for an ML-DSA proof (any level). Return null (or throw) when
 the method is not one of the issuer's assertionMethod keys.</p>
 </div>
 <div class="tsd-type-declaration">

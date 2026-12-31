@@ -45,12 +45,16 @@ interface VectorCase {
     headers: [string, string][];
     body: string | null;
     server: { host: string; port: number };
+    routePath?: string;
+    bodyFails?: boolean;
   };
   credential: string;
   peer: { chain: string[] | null } | null;
   sign: string;
   allow: string[];
-  route: { resource: string | null; params: Record<string, string>; bindBody: boolean };
+  route: { resource: string | null; params: Record<string, string>; bindBody: boolean; amount?: string };
+  amount?: number;
+  sent?: number;
   expect: { allowed: boolean; reason?: string; detail?: string | null; status?: number };
 }
 
@@ -77,18 +81,31 @@ function asRequest(c: VectorCase, credential: string): Request | undefined {
   headers.set('host', host);
   const copies = c.credential === 'header' ? 1 : c.credential === 'twice' ? 2 : 0;
   for (let i = 0; i < copies; i++) headers.append('Vouch-Credential', credential);
+  if (c.credential === 'long') headers.append('Vouch-Credential', 'x'.repeat(vector.maxBytes + 1));
   const method = request.method.toUpperCase();
-  const body = request.body === null ? undefined : new TextEncoder().encode(request.body);
+  const bytes = request.body === null ? undefined : new TextEncoder().encode(request.body);
+  const body = request.bodyFails ? breaksOff(bytes) : bytes;
   try {
     if (body !== undefined && BODY_LESS.includes(method)) return undefined; // a `Request` cannot hold it
-    return new Request(`${request.scheme}://${host}${request.target}`, {
-      method: request.method,
-      headers,
-      body: BODY_LESS.includes(method) ? undefined : body,
-    });
+    const init: RequestInit & { duplex?: 'half' } = { method: request.method, headers };
+    if (body !== undefined) init.body = body;
+    if (body instanceof ReadableStream) init.duplex = 'half';
+    return new Request(`${request.scheme}://${host}${request.target}`, init);
   } catch {
     return undefined;
   }
+}
+
+/** A body that gives `bytes` and then fails, as when the client goes away. */
+function breaksOff(bytes: Uint8Array | undefined): ReadableStream<Uint8Array> {
+  let given = false;
+  return new ReadableStream({
+    pull(controller) {
+      if (!given && bytes !== undefined) controller.enqueue(bytes);
+      else controller.error(new Error('the client went away'));
+      given = true;
+    },
+  });
 }
 
 /** What Node gives for `socket.getPeerCertificate(true)` once its TLS layer verified the chain. */
@@ -157,30 +174,67 @@ describe('http-call vector', () => {
       }
       const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), spiffe, log: false, audit: false });
       const credential = JSON.stringify(
-        await agent.sign({ action: vector.action, target: vector.target, resource: c.sign, postQuantum: !workload }),
+        await agent.sign({ action: vector.action, target: vector.target, resource: c.sign, postQuantum: !workload, amount: c.amount }),
       );
-      const request = asRequest(c, credential);
-      if (request === undefined) {
+      // The guard reads the URL the client asked for, and the glue above gives
+      // it whole. A router that was handed another path is the glue's to refuse.
+      const path = c.request.target.split('?')[0];
+      if (c.request.routePath !== undefined && !decodeURIComponent(path).endsWith(c.request.routePath)) {
         expect(c.expect.allowed).toBe(false);
         return;
       }
-      const decision = await checkRequest(guard, request, {
-        action: vector.action,
-        resource: c.route.resource ?? undefined,
-        params: c.route.params,
-        bindBody: c.route.bindBody,
-        peerCertificate:
-          c.peer === null
-            ? undefined
-            : { socket: verifiedSocket(c.peer.chain), peer: new PeerSpiffe({ bundles: vector.peer.bundles }) },
-      });
+      const answer = async () => {
+        const request = asRequest(c, credential);
+        return request === undefined
+          ? undefined
+          : checkRequest(guard, request, {
+              action: vector.action,
+              resource: c.route.resource ?? undefined,
+              params: c.route.params,
+              bindBody: c.route.bindBody,
+              amount: c.route.amount,
+              peerCertificate:
+                c.peer === null
+                  ? undefined
+                  : { socket: verifiedSocket(c.peer.chain), peer: new PeerSpiffe({ bundles: vector.peer.bundles }) },
+            });
+      };
+      for (let i = 1; i < (c.sent ?? 1); i++) expect((await answer())?.allowed).toBe(true);
+      const decision = await answer();
+      if (decision === undefined) {
+        expect(c.expect.allowed).toBe(false);
+        return;
+      }
       expect(decision.allowed, `${decision.reason} ${decision.detail}`).toBe(c.expect.allowed);
-      if (decision.allowed) return;
+      if (decision.allowed || c.expect.reason === undefined) return;
       expect([decision.reason, decision.detail ?? null, statusFor(decision)]).toEqual([
         c.expect.reason,
         c.expect.detail ?? null,
         c.expect.status,
       ]);
+    });
+  }
+
+  for (const { resource, works } of vector.templates as { resource: string; works: boolean }[]) {
+    it(`${works ? 'takes' : 'refuses'} a route with the resource ${resource}`, async () => {
+      const policy = policyFromObject(
+        {
+          version: 1,
+          target: vector.target,
+          trust: { issuers: ['did:web:example.org'] },
+          rules: [{ did: '*', allow: [{ action: '*', resource: '**' }] }],
+        },
+        { env: {} },
+      );
+      const guard = new Guard(policy, { replayStore: new MemoryReplayStore(), log: false, audit: false });
+      const names = [...resource.matchAll(/\w+/g)].map(([name]) => [name, 'x']);
+      const asked = checkRequest(guard, new Request('https://api.example/items'), {
+        action: vector.action,
+        resource,
+        params: Object.fromEntries(names),
+      });
+      if (works) expect((await asked).reason).toBe('no credential');
+      else await expect(asked).rejects.toThrow(/resource template/);
     });
   }
 });

@@ -21,8 +21,8 @@ public final class HttpCall {
         /**
          * @param max the most bytes wanted
          * @return at most {@code max} bytes, plus one more when there is more, an empty array when the request has
-         *         no body, or null when something read the body before the guard
-         * @throws IOException when the body cannot be read
+         *         no body, or null when something read the body before the guard: the request is then refused
+         * @throws IOException when the body cannot be read: the request is then refused
          */
         byte[] read(int max) throws IOException;
     }
@@ -40,7 +40,9 @@ public final class HttpCall {
     /**
      * @param method {@code GET}, {@code POST} and so on
      * @param scheme {@code http} or {@code https}
-     * @param target the path and query as the client sent them, such as {@code /items?page=2}
+     * @param target the path and query as the client sent them, such as {@code /items?page=2}. In a servlet, take the
+     *               path from {@code getRequestURI()}, which holds the context path, and never from
+     *               {@code getPathInfo()}
      */
     public HttpCall(String method, String scheme, String target) {
         this.method = Objects.requireNonNull(method, "method");
@@ -57,7 +59,10 @@ public final class HttpCall {
         return this;
     }
 
-    /** The path your router matched, decoded. Leave it out to read it from the target. */
+    /**
+     * The path your router matched, decoded, when it may differ from the target. It must be the end of the target's
+     * path, or the request is refused.
+     */
     public HttpCall routePath(String path) {
         routePath = path;
         return this;
@@ -71,8 +76,9 @@ public final class HttpCall {
     }
 
     /**
-     * How to read the body. Give an empty array when the request has none. Without a reader the guard takes the
-     * body as gone, so a method that binds its body is refused.
+     * How to read the body. Give an empty array when the request has none. Without a reader, a request that needs
+     * its body or says it has one is refused. Give a reader for every method: over HTTP/2 a GET can have a body that
+     * its headers do not mention, and the guard cannot see it.
      */
     public HttpCall body(Body reader) {
         body = reader;

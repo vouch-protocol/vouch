@@ -9,11 +9,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"math"
 	"net/http"
-	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -27,13 +27,16 @@ type HTTPRoute struct {
 	// Action a credential must name.
 	Action string
 	// Resource is what the route acts on, such as "reports" or
-	// "reports/{name}" (filled from r.PathValue). Empty binds the method, the
-	// URL and, for a method that carries one, the body.
+	// "reports/{name}" (filled from r.PathValue). A field is a name alone:
+	// "{path}" for the mux pattern "{path...}". Empty binds the method, the URL
+	// and, for a method that carries one, the body.
 	Resource string
 	// UnboundBody leaves the body out of the default resource.
 	UnboundBody bool
-	// Amount is what the request spends: a path value, a member of the JSON
-	// body, a query parameter, or "query:name".
+	// Amount is what the request spends: a path value, or else a member of the
+	// JSON body, by its name. "query:total" reads it from the query. The handler
+	// then reads r.URL.Query().Get("total"), and not r.FormValue, which takes a
+	// form's total before the query's.
 	Amount string
 	// Header carries the credential. Empty is "Vouch-Credential".
 	Header string
@@ -81,9 +84,24 @@ func HTTPPassport(ctx context.Context) *CredentialPassport {
 
 // Protect runs next only for a request the guard allows. The handler reads the
 // same body bytes that were checked, and finds the passport with HTTPPassport.
+//
+// Put it on the route's own handler, inside the mux:
+// mux.Handle("POST /pay/{total}", h.Protect(pay, route)). Around a whole mux,
+// no path value is there yet when the guard looks.
+//
+// It panics when the route could not work, such as with the Resource
+// "files/{path...}", as ServeMux does for a bad pattern.
 func (h *HTTPGuard) Protect(next http.Handler, route HTTPRoute) http.Handler {
+	if err := route.problem(); err != nil {
+		panic("signer: Protect: " + err.Error())
+	}
+	mux, _ := next.(*http.ServeMux)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		d := h.Check(r, route)
+		pattern := r.Pattern
+		if mux != nil {
+			_, pattern = mux.Handler(r)
+		}
+		d := h.check(r, route, pattern)
 		if !d.Allowed {
 			w.Header().Set("Content-Type", d.ContentType)
 			w.WriteHeader(d.Status)
@@ -94,13 +112,24 @@ func (h *HTTPGuard) Protect(next http.Handler, route HTTPRoute) http.Handler {
 	})
 }
 
-var httpTemplateField = regexp.MustCompile(`\{([^{}]*)\}`)
+// problem says why a route could not work for any request.
+func (route HTTPRoute) problem() error {
+	if route.Amount == "query:" {
+		return errors.New("Amount takes a name, or query: and a name")
+	}
+	return checkTemplate(route.Resource)
+}
 
 // Check decides whether the handler may run for r. It may read r.Body, and
-// puts it back.
+// puts it back. A route that could not work is refused.
 func (h *HTTPGuard) Check(r *http.Request, route HTTPRoute) HTTPDecision {
+	return h.check(r, route, r.Pattern)
+}
+
+// check is Check for a request that pattern, a ServeMux pattern, matches.
+func (h *HTTPGuard) check(r *http.Request, route HTTPRoute, pattern string) HTTPDecision {
 	g := h.guard
-	asked, body, err := h.ask(r, route)
+	asked, body, err := h.ask(r, route, pattern)
 	path := r.URL.Path
 	if err != nil {
 		refused := guardDeny(GuardReasonDidNotVerify, GuardDetailFailed)
@@ -121,6 +150,7 @@ func (h *HTTPGuard) Check(r *http.Request, route HTTPRoute) HTTPDecision {
 		Transport:     "http",
 		logResource:   asked.Call.LogResource,
 		resourceError: asked.Call.ResourceError,
+		SessionProof:  asked.Call.SessionProof,
 	}
 	if h.PeerCertificate != nil {
 		call = h.PeerCertificate.CallFromRequest(r, call)
@@ -162,13 +192,16 @@ type httpAsked struct {
 		Resource      string
 		ResourceError string
 		LivePass      any
+		SessionProof  any
 		LogResource   string
 		Amount        any
 	}
 }
 
-// ask has the core read the request, reading the body when it says to.
-func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute) (httpAsked, []byte, error) {
+// ask has the core read the request, reading the body when it says to. The core
+// judges the whole path the client asked for (RequestURI), also behind
+// http.StripPrefix, and refuses a path that r.URL.Path is not the end of.
+func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute, pattern string) (httpAsked, []byte, error) {
 	var asked httpAsked
 	scheme := h.Scheme
 	if scheme == "" {
@@ -201,14 +234,15 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute) (httpAsked, []byte, er
 		headers = append(headers, [2]string{"Content-Length", strconv.FormatInt(r.ContentLength, 10)})
 	}
 	params := map[string]string{}
-	names := []string{strings.TrimPrefix(route.Amount, "query:")}
-	for _, m := range httpTemplateField.FindAllStringSubmatch(route.Resource, -1) {
-		names = append(names, m[1])
-	}
-	for _, name := range names {
-		if v := r.PathValue(name); name != "" && v != "" {
+	for _, name := range append(fieldNames(route.Resource), route.Amount) {
+		if v := r.PathValue(name); v != "" {
 			params[name] = v
 		}
+	}
+	// An amount that the pattern names is in the path, also when this request
+	// does not have it yet, so the guard looks for it nowhere else.
+	if strings.Contains(pattern, "{"+route.Amount+"}") || strings.Contains(pattern, "{"+route.Amount+"...}") {
+		params[route.Amount] = r.PathValue(route.Amount)
 	}
 	limit := h.guard.policy.MaxBytes
 	var sent any = "unread"
@@ -257,7 +291,7 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute) (httpAsked, []byte, er
 			}{io.MultiReader(bytes.NewReader(read), original), original}
 			switch {
 			case err != nil:
-				sent = "gone"
+				sent = "failed"
 			case int64(len(read)) > limit:
 				sent = "tooLarge"
 			default:

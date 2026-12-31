@@ -139,7 +139,7 @@ separate concerns and out of scope here.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">enroll_device</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">root</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">device_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">enroll_device</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">root</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">device_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">86400</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -155,12 +155,15 @@ sees or holds the device's key.</p>
 <h6 id="arguments">Arguments:</h6>
 
 <ul>
-<li><strong>root:</strong>  the root Signer or Agent (the durable user identity).</li>
+<li><strong>root:</strong>  the root Signer or AgentIdentity (the durable user identity).</li>
 <li><strong>device_did:</strong>  the DID of the device's own key (for example a did:key the
 device minted locally).</li>
 <li><strong>action / target / resource:</strong>  the scope the device is allowed to act within.</li>
 <li><strong>valid_seconds:</strong>  how long the device grant is valid (default 1 day).</li>
 <li><strong>reputation_score:</strong>  optional self-reported score in [0, 100].</li>
+<li><strong>post_quantum:</strong>  sign with two proofs, Ed25519 and ML-DSA (the default).
+False signs with the Ed25519 key alone, for a root key held
+elsewhere; the verifier then needs <code>require_post_quantum=False</code>.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -174,9 +177,10 @@ device minted locally).</li>
                 </section>
                 <section id="verify_delegated_chain">
                     <div class="attr function">
-            
+                    <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
+
         <span class="def">def</span>
-        <span class="name">verify_delegated_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credentials</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">revoked</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">bool</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">grants_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#FleetResult">FleetResult</a></span>:</span></span>
+        <span class="name">verify_delegated_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credentials</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">NoneType</span><span class="p">,</span> <span class="nb">str</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">allow_did_resolution</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">revoked</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="nb">bool</span><span class="p">],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">require_resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">check_status</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">replay_store</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Any</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">grants_only</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">require_post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">mldsa_key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#FleetResult">FleetResult</a></span>:</span></span>
 
         
     </div>
@@ -217,10 +221,11 @@ form.</li>
 
 <p>A credential with neither binding is read as before.</p>
 
-<p>Which signatures: each credential needs its Ed25519 signature. The keys
-given here are Ed25519 keys. A credential that also carries an ML-DSA-44
-or SLH-DSA signature is checked with the key its issuer's DID document
-publishes.</p>
+<p>Which signatures: each credential needs its Ed25519 signature and, by
+default, its ML-DSA signature too. The keys in <code>trusted_root</code> are
+Ed25519 keys. A did:key names only its Ed25519 key, so pin each issuer's
+ML-DSA key with <code>mldsa_key_resolver</code>. A did:web or did:webvh issuer can
+publish it in its DID document instead.</p>
 
 <p>Each credential's issuer is read as the <code>issuer</code> string, the first
 entry of an issuer list, or an issuer object's string <code>id</code>; anything
@@ -239,11 +244,7 @@ not a DID at all, is refused with <code>TRUSTED_ROOT_NEEDS_KEY</code>: give
 its key in the map. The root credential's
 issuer MUST appear here. Other links resolve their key from a map
 given here, then <code>did:key</code>/<code>did:web</code>. Left out, or empty, nobody
-is trusted and nothing passes. This is the name every Vouch Protocol
-SDK uses.</li>
-<li><strong>trusted_roots:</strong>  the earlier name of <code>trusted_root</code>, for a
-<code>{did: public_key}</code> map. It means the same and keeps working. Give
-one of the two.</li>
+is trusted and nothing passes.</li>
 <li><strong>allow_did_resolution:</strong>  allow network <code>did:web</code> resolution for non-root
 links (<code>did:key</code> always resolves offline).</li>
 <li><strong>revoked:</strong>  revocation oracle. Either a collection of revoked identifiers
@@ -263,6 +264,14 @@ out. Nothing is remembered for it.</li>
 after every other check passes (by default the process-wide in-memory
 store; False turns it off). The grants are standing authority and are
 not remembered.</li>
+<li><strong>require_post_quantum:</strong>  every credential must carry its post-quantum
+proof (the default). False takes credentials signed with the Ed25519
+proof alone. A known ML-DSA key still asks for its proof.</li>
+<li><strong>mldsa_key_resolver:</strong>  <code>did -&gt; ML-DSA public key</code> (raw bytes or a "u"
+Multikey), asked for the issuer of every credential in the chain and
+of every grant a credential embeds. <code>{did: key}.get</code> pins a map.
+A credential with an ML-DSA proof and no ML-DSA key for its issuer
+is refused (<code>"credential N needs an ML-DSA key"</code>).</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -274,8 +283,7 @@ not remembered.</li>
 <h6 id="raises">Raises:</h6>
 
 <ul>
-<li><strong>TypeError:</strong>  <code>trusted_root</code> and <code>trusted_roots</code> are both given, or
-<code>trusted_root</code> is not text, a list of text or a map (a set is a
+<li><strong>TypeError:</strong>  <code>trusted_root</code> is not text, a list of text or a map (a set is a
 list), or a map under it has a key that is not text.</li>
 </ul>
 </div>

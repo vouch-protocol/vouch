@@ -29,7 +29,9 @@
  * a space or control character around it, or cut at a `;`). Each is refused
  * as `invalid resource`. A path that escapes a letter, digit, `-`, `.`, `_` or
  * `~` (such as `%61` for `a`) is signed in its one form, with the character
- * itself, as the rules read it.
+ * itself, as the rules read it. Hono's `app.mount('/admin', handler)` takes the
+ * prefix off the URL, so a guard inside it cannot see it: check the request
+ * outside, or mount with `{ replaceRequest: false }`. `app.route` keeps it.
  *
  * On a route that signs the body for POST, PUT, PATCH and DELETE (the
  * default), a request with another method, such as GET, HEAD or OPTIONS, is
@@ -86,7 +88,16 @@ import {
 import { REASON_INVALID_RESOURCE, hasADotPart, tailHasADotPart } from '../policy/rules';
 import { parseStrictJson } from '../policy/strict-json';
 import { PeerSpiffe, type TlsSocketLike } from '../spiffe';
-import { TemplateError, checkResource, fillTemplate, namesNoArgument, resourceProblem } from '../template';
+import {
+  TemplateError,
+  checkResource,
+  fieldNames,
+  fillTemplate,
+  foldedName,
+  namesNoArgument,
+  otherSpelling,
+  resourceProblem,
+} from '../template';
 import { callSpend, checkAmount } from './amount';
 
 /** The HTTP header that carries the session proof of a call under a card counted at a vitals service, as JSON. */
@@ -123,11 +134,12 @@ export interface CheckRequestOptions {
   /**
    * What the request spends, so that a spending cap (`maxSpend`) in the
    * caller's grant holds for it: the name of a route parameter in `params`, or
-   * else of the JSON body's member (of the query parameter, for a GET). Write
-   * `query:total` when the handler of a POST reads it from the query. A request
-   * that does not say it there once, as a number, or that says it in another of
-   * these places too, is refused. So call this before anything else reads the
-   * body: the guard cannot look into a body that is gone, and says so in its log.
+   * else of the JSON body's member. Write `query:total` when the handler reads
+   * it from the query. A request that does not say it there once, as a number,
+   * or that says it in another of these places too, is refused. A name that
+   * differs only in letter case counts as said too. So call this before anything
+   * else reads the body: the guard cannot look into a body that is gone, and
+   * says so in its log. It does not look into a multipart form.
    */
   amount?: string;
   header?: string;
@@ -498,41 +510,72 @@ async function requestSpend(
   const name = asks ? options.amount.slice(QUERY.length) : options.amount;
   const counted = (said: unknown): number => callSpend({ [name]: plainNumber(said) }, name) ?? Number.NaN;
   // total[]=5 counts too: some programs read it as total.
-  const asked = [...new URL(request.url).searchParams].filter(([key]) => key.split('[')[0] === name);
+  const folded = foldedName(name);
+  const said = (pairs: URLSearchParams) => [...pairs].filter(([key]) => foldedName(key.split('[')[0]) === folded);
+  const asked = said(new URL(request.url).searchParams);
   const inPath = !asks && Object.prototype.hasOwnProperty.call(options.params ?? {}, name);
   const inBody = !asks && !inPath && BODY_BOUND_METHODS.includes(request.method.toUpperCase());
+  if (!asks && !inPath && !inBody) {
+    // No parameter of that name, and no body: the query is never read in its place.
+    if (asked.length > 0) sayInQuery(options.action, name);
+    return Number.NaN;
+  }
   if (inBody) unread(request, options.action);
-  let sent: Record<string, unknown> | undefined = {};
+  const kind = kindOf(request);
+  let sent: Record<string, unknown> | undefined = kind === 'two' ? undefined : {};
+  const mayHold = kind === 'json' || (kind === 'form' && !inBody);
   // An amount in the route or the query is found there, also after a validator read the body.
-  if (mayBeJson(request) && request.bodyUsed) {
+  if (mayHold && request.bodyUsed) {
     sayElsewhere(options.action, `had its body read before the guard, which cannot see whether it says ${name} as well`, 'Call checkRequest first');
-  } else if (mayBeJson(request)) {
+  } else if (mayHold) {
     if (Number(request.headers.get('content-length') ?? '0') > limit) return undefined;
-    const body = await bodyUpTo(request, limit);
+    let body: Uint8Array | undefined;
+    try {
+      body = await bodyUpTo(request, limit);
+    } catch {
+      return Number.NaN; // it broke off, so nobody can tell what it says
+    }
     if (body === undefined) return undefined;
-    sent = members(body);
+    if (kind === 'json') sent = members(body);
+    else if (said(new URLSearchParams(new TextDecoder().decode(body))).length > 0) return Number.NaN;
   }
   const there = sent !== undefined && Object.prototype.hasOwnProperty.call(sent, name);
   if (inBody) {
     if (asked.length > 0) {
-      sayElsewhere(options.action, `says ${name} in its query, and the guard reads it from the JSON body`, `If the handler reads the query, write amount: 'query:${name}'`);
+      sayInQuery(options.action, name);
     } else if (/^(multipart\/form-data|application\/x-www-form-urlencoded)/i.test(request.headers.get('content-type') ?? '')) {
       sayElsewhere(options.action, `is a form, and the guard reads ${name} from a JSON body`, 'Put the amount in the URL');
     }
-    return there && asked.length === 0 ? callSpend(sent ?? {}, name) : Number.NaN;
   }
-  if (sent === undefined || there) return Number.NaN;
+  // Many readers take two names that differ only in letter case for one.
+  if (sent === undefined || otherSpelling(name, sent) !== undefined) return Number.NaN;
+  if (!asks && otherSpelling(name, options.params ?? {}) !== undefined) return Number.NaN;
+  if (inBody) return there && asked.length === 0 ? callSpend(sent, name) : Number.NaN;
+  if (there) return Number.NaN;
   if (inPath) return asked.length > 0 ? Number.NaN : counted((options.params ?? {})[name]);
   return asked.length === 1 && asked[0][0] === name ? counted(asked[0][1]) : Number.NaN;
 }
 
+function sayInQuery(action: string, name: string): void {
+  sayElsewhere(
+    action,
+    `says ${name} in its query, and the guard does not read it there`,
+    `If the handler reads the query, write amount: 'query:${name}'`,
+  );
+}
+
 /**
- * JSON, or a body whose sender did not say what it is. Nothing else names an
- * amount, so an upload is left alone, whatever its size.
+ * What the sender says a body is: `json` for JSON, or when the sender did not
+ * say, `form` for `total=5&note=x`, `two` for two types at once, of which the
+ * next reader may pick the other. Nothing else names an amount, so an upload is
+ * left alone, whatever its size.
  */
-function mayBeJson(request: Request): boolean {
-  const kind = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
-  return /^$|^text\/plain$|^application\/json$|\+json$/.test(kind);
+function kindOf(request: Request): 'json' | 'form' | 'two' | 'other' {
+  const header = request.headers.get('content-type') ?? '';
+  if (header.includes(',')) return 'two';
+  const kind = header.split(';')[0].trim().toLowerCase();
+  if (kind === 'application/x-www-form-urlencoded') return 'form';
+  return /^$|^text\/plain$|^application\/json$|\+json$/.test(kind) ? 'json' : 'other';
 }
 
 /**
@@ -587,6 +630,12 @@ function sayFixed(action: string, resource: string, params: string[]): void {
 
 /** The text of `resource`, with its `{name}` fields filled from the route's `params`. */
 function routeResource(resource: string, params: Record<string, unknown> | undefined): string {
+  for (const field of fieldNames(resource)) {
+    const other = otherSpelling(field, params ?? {});
+    if (other !== undefined) {
+      throw new TemplateError(`the argument '${other}' differs from {${field}} only in letter case`);
+    }
+  }
   return resource.includes('{') ? fillTemplate(resource, params ?? {}) : resource;
 }
 

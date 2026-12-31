@@ -123,7 +123,9 @@ int main(int argc, char** argv) {
     if (peer.is_null()) {
       // Both keys, both pinned, both proofs.
       const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
-      credential = agent.sign(action, target, c.at("sign").as_text());
+      vouch::SignOptions stated;
+      if (const Json* amount = c.find("amount")) stated.amount = amount->as_number();
+      credential = agent.sign(action, target, c.at("sign").as_text(), stated);
       made = std::make_unique<vouch::Guard>(guard_for(agent.did(), c.at("allow"), target, max_bytes, &agent));
     } else {
       // The workload binding is signed with the Ed25519 seed alone.
@@ -152,10 +154,16 @@ int main(int argc, char** argv) {
     for (int i = 0; i < (copies == "header" ? 1 : copies == "twice" ? 2 : 0); i++) {
       call.headers.emplace_back("Vouch-Credential", credential);
     }
+    if (copies == "long") {
+      call.headers.emplace_back("Vouch-Credential", std::string(static_cast<size_t>(max_bytes) + 1, 'x'));
+    }
+    if (const Json* seen = request.find("routePath")) call.route_path = seen->as_text();
+    const bool fails = request.find("bodyFails") != nullptr;
     const Json& server = request.at("server");
     call.server = {server.at("host").as_text(), static_cast<int>(server.at("port").as_number())};
     const std::string body = text_of(request, "body");
-    call.read_body = [body](size_t max) {
+    call.read_body = [body, fails](size_t max) {
+      if (fails) throw std::runtime_error("the client went away");
       return std::optional<std::vector<uint8_t>>(
           std::vector<uint8_t>(body.begin(), body.begin() + static_cast<long>(std::min(body.size(), max + 1))));
     };
@@ -177,12 +185,18 @@ int main(int argc, char** argv) {
       route.params[key] = route_of.at("params").at(key).as_text();
     }
 
-    const vouch::HttpDecision got = vouch::HttpGuard(gate).check(call, route);
+    route.amount = text_of(route_of, "amount");
+    const vouch::HttpGuard once(gate);
+    const Json* sent = c.find("sent");
+    for (int i = 1; i < (sent == nullptr ? 1 : static_cast<int>(sent->as_number())); i++) {
+      check(once.check(call, route).allowed(), name + ": the first time");
+    }
+    const vouch::HttpDecision got = once.check(call, route);
     const Json& want = c.at("expect");
     cases++;
     check(got.allowed() == want.at("allowed").as_boolean(),
           name + ": " + got.decision.reason() + " " + got.decision.detail() + " " + got.decision.note());
-    if (got.allowed()) continue;
+    if (got.allowed() || want.find("reason") == nullptr) continue;
     check(got.decision.reason() == want.at("reason").as_text(), name + ": " + got.decision.reason());
     check(got.decision.detail() == text_of(want, "detail"), name + ": " + got.decision.detail());
     check(got.status == static_cast<int>(want.at("status").as_number()), name + ": status");
@@ -190,6 +204,17 @@ int main(int argc, char** argv) {
   }
   check(cases >= 60, "the cases are there");
   check(workload_cases >= 6, "the cases with a client certificate");
+
+  for (const Json& c : vector.at("templates").as_list()) {
+    bool made = true;
+    try {
+      vouch::HttpRoute route;
+      route.resource = c.at("resource").as_text();
+    } catch (const vouch::VouchError&) {
+      made = false;
+    }
+    check(made == c.at("works").as_boolean(), "a route with " + c.at("resource").as_text());
+  }
 
   // Beyond the shared cases: what only a C++ host can hand over, and many threads.
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
@@ -217,6 +242,17 @@ int main(int argc, char** argv) {
     const vouch::HttpDecision got = http.check(call, route);
     check(!got.allowed() && got.decision.detail() == "the request's body did not reach the guard",
           "a POST with no body reader: " + got.decision.detail());
+  }
+  for (const bool throws : {false, true}) {
+    // A body that cannot be read is refused, also for a GET.
+    vouch::HttpCall call{"GET", "https", "/items", std::nullopt, {{"Host", "api.example"}}, std::nullopt,
+                         [throws](size_t) -> std::optional<std::vector<uint8_t>> {
+                           if (throws) throw std::runtime_error("the client went away");
+                           return std::nullopt;
+                         },
+                         std::nullopt};
+    call.headers.emplace_back("Vouch-Credential", agent.sign(action, target, "GET https://api.example/items"));
+    check(!http.check(call, route).allowed(), "a GET whose body cannot be read");
   }
   {
     // One HttpGuard from many threads: each fresh credential once, each replay refused.

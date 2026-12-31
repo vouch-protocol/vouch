@@ -231,6 +231,7 @@ DETAIL_DEFAULT_PORT = (
 DETAIL_TARGET = "the request target is not a plain path and query"
 DETAIL_SCHEME = "the request's scheme is not http or https"
 DETAIL_UNSIGNED_BODY = "a request with this method must be sent without a body"
+DETAIL_BODY_MISSING = "the request's body did not reach the guard"
 
 #: A host name: labels of lower-case letters, digits, "-" and "_", split by
 #: single dots, with an optional dot at the end. An IPv4 address is one too.
@@ -441,11 +442,13 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     The path is ``scope["raw_path"]``, the path as the client sent it, and
     the query is ``scope["query_string"]``, both in the one form both HTTP
     guards sign (:func:`url_text`), the form a signer computes with
-    :func:`http_resource`. The path must decode to ``scope["path"]``, the
-    path the router matches, so a credential covers the route that runs.
-    When it does not, because something before the guard wrote the path
-    again, or when the server gives no ``raw_path``, the guard signs
-    ``scope["path"]`` in that form, with a ``%`` in it written ``%25``.
+    :func:`http_resource`. ``scope["path"]``, the path the router matches,
+    must be what that path decodes to, or the end of it when something before
+    the guard took a prefix off. The whole path the client asked for is signed
+    either way, so a credential for ``/public/x`` is none for ``/admin/x``. A
+    path that something wrote again in any other way names no URL. When the
+    server gives no ``raw_path``, the guard signs ``scope["path"]`` in that
+    form, with a ``%`` in it written ``%25``.
 
     The host is the one ``Host`` header, as it was sent. It must be a plain
     host and port (:func:`plain_host`), already in the one form a URL parser
@@ -487,14 +490,19 @@ def request_url(scope: Mapping[str, Any]) -> Tuple[Optional[str], Optional[str]]
     if not plain_path(path):
         return None, DETAIL_TARGET
     raw_path = scope.get("raw_path")
-    sent = url_text(raw_path) if isinstance(raw_path, (bytes, bytearray)) else None
-    if sent is not None:
-        seen = _decoded_once(sent)
-        if seen is None:
+    sent = None
+    if isinstance(raw_path, (bytes, bytearray)):
+        asked = _decoded_once(bytes(raw_path))
+        if asked is None:
             return None, DETAIL_TARGET
-        if seen != path:
-            sent = None
-    if sent is None:
+        if path != str(scope.get("root_path") or "") + asked:
+            # Else the server put its own prefix in front, and the path has it.
+            if not asked.endswith(path) or not plain_path(asked):
+                return None, DETAIL_TARGET
+            path = asked
+        if asked == path:
+            sent = url_text(raw_path)
+    if sent is None or _decoded_once(sent) != path:
         sent = url_text(path.replace("%", "%25"))
     raw_query = bytes(scope.get("query_string") or b"")
     query = _decoded_once(raw_query)

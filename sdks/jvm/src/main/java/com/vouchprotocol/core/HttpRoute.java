@@ -22,8 +22,11 @@ public final class HttpRoute {
     /**
      * What the route acts on, such as {@code reports} or {@code reports/{name}}. Leave it out to bind the method, the
      * URL and, for a method that carries one, the body.
+     *
+     * @throws IllegalArgumentException when the template could not work, such as {@code files/{path...}}
      */
     public HttpRoute resource(String template) {
+        check("resource", template);
         resource = template;
         return this;
     }
@@ -40,10 +43,27 @@ public final class HttpRoute {
         return this;
     }
 
-    /** What the request spends: a path parameter, a member of the JSON body, a query parameter, or {@code query:name}. */
+    /**
+     * What the request spends: a path parameter, or else a member of the JSON body, by its name. Write
+     * {@code query:name} for one in the query. The handler then reads the query itself, and not
+     * {@code getParameter}, which looks into a form too.
+     *
+     * @throws IllegalArgumentException when this is no name
+     */
     public HttpRoute amount(String name) {
+        check("amount", name);
         amount = name;
         return this;
+    }
+
+    private static void check(String member, String value) {
+        Map<String, Object> request = new LinkedHashMap<>();
+        request.put("fn", "httpRoute");
+        request.put(member, value);
+        Object problem = GuardNative.ask(GuardNative.CORE::guardRules, request).get("problem");
+        if (problem != null) {
+            throw new IllegalArgumentException((String) problem);
+        }
     }
 
     /** The header that carries the credential. */

@@ -3,6 +3,9 @@ import XCTest
 
 @testable import VouchCore
 
+/// A body that stops before its end.
+private struct BrokenBody: Error {}
+
 /// The shared cases in test-vectors/http-call, played through HttpGuard.
 final class HttpGuardTests: XCTestCase {
     private func vector() throws -> Json {
@@ -90,7 +93,10 @@ final class HttpGuardTests: XCTestCase {
             if peer == nil {
                 // Both keys, both pinned, both proofs.
                 agent = try AgentIdentity.create()
-                credential = try agent.sign(action: action, target: target, resource: item["sign"]!.string!)
+                var stated = SignOptions()
+                if case .number(let amount)? = item["amount"] { stated.amount = Double(amount) }
+                credential = try agent.sign(
+                    action: action, target: target, resource: item["sign"]!.string!, options: stated)
             } else {
                 // The workload binding is signed with the Ed25519 seed alone.
                 let keys = try Vouch.generateEd25519()
@@ -109,25 +115,37 @@ final class HttpGuardTests: XCTestCase {
             }
             let copies = ["header": 1, "twice": 2][item["credential"]!.string!] ?? 0
             for _ in 0..<copies { headers.append(("Vouch-Credential", credential)) }
+            if item["credential"]!.string! == "long", case .number(let max)? = vector["maxBytes"] {
+                headers.append(("Vouch-Credential", String(repeating: "x", count: Int(max)! + 1)))
+            }
             let server = request["server"]!
             guard case .number(let port)? = server["port"] else { return XCTFail(name) }
             let body = Data((request["body"]?.string ?? "").utf8)
             let chain = peer.flatMap { $0["chain"] }.flatMap { $0.isNull ? nil : der($0) }
+            let fails = request["bodyFails"] != nil
             let call = HttpCall(
                 method: request["method"]!.string!, scheme: request["scheme"]!.string!,
-                target: request["target"]!.string!, headers: headers, server: (server["host"]!.string!, Int(port)!),
-                readBody: { max in body.prefix(max + 1) }, peerCertificate: chain)
+                target: request["target"]!.string!, routePath: request["routePath"]?.string, headers: headers,
+                server: (server["host"]!.string!, Int(port)!),
+                readBody: { max in
+                    if fails { throw BrokenBody() }
+                    return body.prefix(max + 1)
+                }, peerCertificate: chain)
             var params: [String: String] = [:]
             for member in routeOf["params"]!.members! { params[member.name] = member.value.string! }
             var bindBody = true
             if case .bool(let bind)? = routeOf["bindBody"] { bindBody = bind }
-            let route = HttpRoute(
-                action: action, resource: routeOf["resource"]?.string, params: params, bindBody: bindBody)
-            let got = try gate(agent, item["allow"]!.strings!, target, vector["maxBytes"]!, checking)
-                .check(call, route)
+            let route = try HttpRoute(
+                action: action, resource: routeOf["resource"]?.string, params: params, bindBody: bindBody,
+                amount: routeOf["amount"]?.string)
+            let http = try gate(agent, item["allow"]!.strings!, target, vector["maxBytes"]!, checking)
+            if case .number(let sent)? = item["sent"] {
+                for _ in 1..<Int(sent)! { XCTAssertTrue(http.check(call, route).allowed, name) }
+            }
+            let got = http.check(call, route)
             guard case .bool(let allowed)? = want["allowed"] else { return XCTFail(name) }
             XCTAssertEqual(got.allowed, allowed, "\(name): \(got.decision.reason ?? "") \(got.decision.detail ?? "")")
-            if got.allowed { continue }
+            if got.allowed || want["reason"] == nil { continue }
             XCTAssertEqual(got.decision.reason, want["reason"]?.string, name)
             XCTAssertEqual(got.decision.detail, want["detail"]?.string, name)
             guard case .number(let status)? = want["status"] else { return XCTFail(name) }
@@ -140,8 +158,32 @@ final class HttpGuardTests: XCTestCase {
     func testAPostWithNoBodyReaderIsRefused() throws {
         let agent = try AgentIdentity.create()
         let call = HttpCall(method: "POST", scheme: "https", target: "/items", headers: [("Host", "api.example")])
-        let got = try gate(agent, ["**"], "api", .number("4096")).check(call, HttpRoute(action: "call"))
+        let got = try gate(agent, ["**"], "api", .number("4096")).check(call, try HttpRoute(action: "call"))
         XCTAssertFalse(got.allowed)
         XCTAssertEqual(got.decision.detail, "the request's body did not reach the guard")
+    }
+
+    func testABodyThatCannotBeReadIsRefused() throws {
+        let agent = try AgentIdentity.create()
+        let readers: [(Int) throws -> Data?] = [{ _ in nil }, { _ in throw BrokenBody() }]
+        for reader in readers {
+            let credential = try agent.sign(action: "call", target: "api", resource: "GET https://api.example/items")
+            let call = HttpCall(
+                method: "GET", scheme: "https", target: "/items",
+                headers: [("Host", "api.example"), ("Vouch-Credential", credential)], readBody: reader)
+            let got = try gate(agent, ["**"], "api", .number("4096")).check(call, try HttpRoute(action: "call"))
+            XCTAssertFalse(got.allowed)
+        }
+    }
+
+    func testARouteTakesAResourceThatCanWork() throws {
+        guard case .array(let templates)? = try vector()["templates"] else { return XCTFail("no templates") }
+        XCTAssertFalse(templates.isEmpty)
+        for item in templates {
+            let resource = item["resource"]!.string!
+            guard case .bool(let works)? = item["works"] else { return XCTFail(resource) }
+            XCTAssertEqual((try? HttpRoute(action: "call", resource: resource)) != nil, works, resource)
+        }
+        XCTAssertThrowsError(try HttpRoute(action: "call", amount: "query:"))
     }
 }

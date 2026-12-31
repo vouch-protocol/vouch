@@ -240,6 +240,13 @@ mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "ch
 
 Inside the handler, `signer.HTTPPassport(r.Context())` says who called. To answer yourself, call `h.Check(r, route)`. When TLS ends before your server, set `h.Scheme = "https"`.
 
+A few things to know:
+
+- What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `Amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- Put `Protect` on each route, inside the mux, as above. Around the whole mux, the path parameters are not there yet, so a route with an amount in its path is refused.
+- A resource such as `files/{path...}` could not work. `Protect` panics on it when your program starts, as the mux does for a bad pattern.
+
 To read the caller's workload from its mTLS client certificate, set `h.PeerCertificate` to a `spiffe.PeerReader` and build the guard with `signer.WithGuardPeerCheck`.
 
 ## Audit trail, history and actions that wait

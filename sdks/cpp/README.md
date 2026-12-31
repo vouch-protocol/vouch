@@ -166,6 +166,13 @@ if (!d.allowed()) respond(d.status, d.content_type, d.body);
 
 Include `vouch_http_guard.hpp`. Give the handler `d.request_body`, the bytes that were checked.
 
+A few things to know:
+
+- `target` is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `route.amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- Give `read_body` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. Setting `route.resource` to it throws a `vouch::VouchError`.
+
 To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and set `call.peer_certificate` to the chain your TLS layer verified.
 
 ## Stop an agent from code (new in 5.0.0)

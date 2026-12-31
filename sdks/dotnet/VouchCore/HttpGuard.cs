@@ -15,10 +15,16 @@ public sealed class HttpCall
     /// <summary>"http" or "https".</summary>
     public required string Scheme { get; init; }
 
-    /// <summary>The path and query as the client sent them, such as "/items?page=2".</summary>
+    /// <summary>
+    /// The path and query as the client sent them, such as "/items?page=2". In ASP.NET Core, take RawTarget of
+    /// IHttpRequestFeature, or PathBase and Path and the query together. Path alone leaves the base path out.
+    /// </summary>
     public required string Target { get; init; }
 
-    /// <summary>The path your router matched, decoded. Leave it out to read it from <see cref="Target"/>.</summary>
+    /// <summary>
+    /// The path your router matched, decoded, when it may differ from <see cref="Target"/>. It must be the end of the
+    /// target's path, or the request is refused.
+    /// </summary>
     public string? RoutePath { get; init; }
 
     /// <summary>Every header line, in order.</summary>
@@ -29,8 +35,10 @@ public sealed class HttpCall
 
     /// <summary>
     /// Reads the request body: give it at most the number of bytes asked for, plus one more when there is more,
-    /// and an empty array when the request has no body. Return null when something read the body before the guard.
-    /// Without it the guard takes the body as gone, so a method that binds its body is refused.
+    /// and an empty array when the request has no body. Return null, or throw, when the body cannot be read, or
+    /// something read it before the guard: the request is then refused. Without it, a request that needs its body or
+    /// says it has one is refused. Give it for every method: over HTTP/2 a GET can have a body that its headers do
+    /// not mention, and the guard cannot see it.
     /// </summary>
     public Func<int, byte[]?>? ReadBody { get; init; }
 
@@ -39,6 +47,60 @@ public sealed class HttpCall
     /// <see cref="GuardOptions.PeerCertificate"/> reads the caller's workload from it, and from nothing else.
     /// </summary>
     public IReadOnlyList<byte[]>? PeerCertificate { get; init; }
+}
+
+/// <summary>What one route asks of a request (new in 5.1.0).</summary>
+public sealed class HttpRoute
+{
+    private readonly string? _resource;
+    private readonly string? _amount;
+
+    /// <summary>A route whose requests need a credential for <paramref name="action"/>.</summary>
+    public HttpRoute(string action) => Action = action ?? throw new ArgumentNullException(nameof(action));
+
+    /// <summary>What a credential must name.</summary>
+    public string Action { get; }
+
+    /// <summary>
+    /// What the route acts on, such as "reports" or "reports/{name}". Leave it out to bind the method, the URL and,
+    /// for a method that carries one, the body.
+    /// </summary>
+    /// <exception cref="ArgumentException">The template could not work, such as "files/{path...}".</exception>
+    public string? Resource
+    {
+        get => _resource;
+        init => _resource = Checked("resource", value);
+    }
+
+    /// <summary>The route's path parameters.</summary>
+    public IReadOnlyDictionary<string, string> Parameters { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>Whether the default resource binds the body.</summary>
+    public bool BindBody { get; init; } = true;
+
+    /// <summary>
+    /// What the request spends: a path parameter, or else a member of the JSON body, by its name. Write "query:name"
+    /// for one in the query, and take it with [FromQuery], so that a form cannot say another one.
+    /// </summary>
+    /// <exception cref="ArgumentException">This is no name.</exception>
+    public string? Amount
+    {
+        get => _amount;
+        init => _amount = Checked("amount", value);
+    }
+
+    /// <summary>The header that carries the credential.</summary>
+    public string Header { get; init; } = "Vouch-Credential";
+
+    /// <summary>The header that carries a LivePass.</summary>
+    public string LivePassHeader { get; init; } = "Vouch-Live-Pass";
+
+    private static string? Checked(string member, string? value)
+    {
+        string? problem = GuardNative.Parse(GuardNative.GuardRules(
+            GuardNative.Request("httpRoute", w => w.WriteText(member, value)))).Text("problem");
+        return problem is null ? value : throw new ArgumentException(problem);
+    }
 }
 
 /// <summary>The answer on one request (new in 5.1.0).</summary>
@@ -77,7 +139,7 @@ public sealed class HttpDecision
 /// <code>
 /// var http = new HttpGuard(gate);
 /// HttpDecision d = http.Check(new HttpCall { Method = ..., Scheme = ..., Target = rawTarget, Headers = lines, ReadBody = max => ... },
-///                             action: "charge", amount: "total");
+///                             new HttpRoute("charge") { Amount = "total" });
 /// if (!d.Allowed) return Results.Text(d.Body, d.ContentType, statusCode: d.Status);
 /// </code>
 /// </summary>
@@ -88,35 +150,20 @@ public sealed class HttpGuard
     /// <summary>A checker over <paramref name="guard"/>.</summary>
     public HttpGuard(Guard guard) => _guard = guard ?? throw new ArgumentNullException(nameof(guard));
 
-    /// <summary>Whether <paramref name="call"/> may run. It never throws: what goes wrong is a refusal.</summary>
+    /// <summary>Whether <paramref name="call"/> may run. It never throws for what a request holds: that is a refusal.</summary>
     /// <param name="call">The request as received.</param>
-    /// <param name="action">The action a credential must name.</param>
-    /// <param name="resource">What the route acts on, such as "reports" or "reports/{name}". Leave it out to bind the method, the URL and, for a method that carries one, the body.</param>
-    /// <param name="parameters">The route's path parameters.</param>
-    /// <param name="bindBody">Whether the default resource binds the body.</param>
-    /// <param name="amount">What the request spends: a path parameter, a member of the JSON body, a query parameter, or "query:name".</param>
-    /// <param name="header">The header that carries the credential.</param>
-    /// <param name="livePassHeader">The header that carries a LivePass.</param>
-    public HttpDecision Check(
-        HttpCall call,
-        string action,
-        string? resource = null,
-        IReadOnlyDictionary<string, string>? parameters = null,
-        bool bindBody = true,
-        string? amount = null,
-        string header = "Vouch-Credential",
-        string livePassHeader = "Vouch-Live-Pass")
-        => _guard.CheckHttp(call, action, resource, parameters, bindBody, amount, header, livePassHeader);
+    /// <param name="route">What the route asks for.</param>
+    public HttpDecision Check(HttpCall call, HttpRoute route) => _guard.CheckHttp(call, route);
 }
 
 public sealed partial class Guard
 {
     private static readonly ConcurrentDictionary<string, bool> Advised = new();
 
-    internal HttpDecision CheckHttp(
-        HttpCall call, string action, string? resource, IReadOnlyDictionary<string, string>? parameters,
-        bool bindBody, string? amount, string header, string livePassHeader)
+    internal HttpDecision CheckHttp(HttpCall call, HttpRoute route)
     {
+        ArgumentNullException.ThrowIfNull(route);
+        string action = route.Action;
         byte[]? read = null;
         var seen = new JsonObject
         {
@@ -171,14 +218,14 @@ public sealed partial class Guard
                     }
                     w.WriteEndObject();
                     w.WriteStartObject("route");
-                    w.WriteText("resource", resource);
+                    w.WriteText("resource", route.Resource);
                     w.WriteStartObject("params");
-                    foreach ((string name, string value) in parameters ?? new Dictionary<string, string>()) w.WriteString(name, value);
+                    foreach ((string name, string value) in route.Parameters) w.WriteString(name, value);
                     w.WriteEndObject();
-                    w.WriteBoolean("bindBody", bindBody);
-                    w.WriteText("amount", amount);
-                    w.WriteText("header", header);
-                    w.WriteText("livePassHeader", livePassHeader);
+                    w.WriteBoolean("bindBody", route.BindBody);
+                    w.WriteText("amount", route.Amount);
+                    w.WriteText("header", route.Header);
+                    w.WriteText("livePassHeader", route.LivePassHeader);
                     w.WriteEndObject();
                 })));
                 string? next = asked.Text("next");
@@ -186,7 +233,7 @@ public sealed partial class Guard
                 {
                     int limit = asked.GetProperty("limit").GetInt32();
                     byte[]? got = call.ReadBody?.Invoke(limit);
-                    if (got is null) sent = "gone";
+                    if (got is null) sent = call.ReadBody is null ? "gone" : "failed";
                     else if (got.Length > limit) sent = "tooLarge";
                     else body = read = got;
                     continue;

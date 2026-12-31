@@ -14,12 +14,19 @@ Each case:
 | `request.headers` | Every header line as a `[name, value]` pair, in order |
 | `request.body` | The body as text, or null for none |
 | `request.server` | The server's own host and port |
+| `request.routePath` | Only in some cases: the path the router matched, decoded. Without it, the router saw the whole path |
+| `request.bodyFails` | Only in some cases: true when the body gives its bytes and then breaks off, before its end |
 | `sign` | The resource the test signs a fresh credential for |
-| `credential` | `header` sends it in `Vouch-Credential`, `twice` sends two copies, anything else sends none |
+| `credential` | `header` sends it in `Vouch-Credential`, `twice` sends two copies, `long` sends `maxBytes` + 1 letters in its place, anything else sends none |
 | `allow` | The resources the policy lets the signer act on |
 | `route.resource` | The route's template, or null for the method, URL and body |
 | `route.params` | The route's path parameters |
 | `route.bindBody` | Whether the default resource binds the body |
+| `route.amount` | Only in some cases: where the route reads what the request spends |
+| `amount` | Only in some cases: the amount the credential states |
+| `sent` | Only in some cases: how often the same request is sent. `expect` is the last answer, and every answer before it lets the request through |
 | `peer` | null for a guard that does not check the caller's workload. Otherwise the signer also signs a binding to `peer.spiffeId` at the top, the guard checks it, and it reads the client certificate with `peer.bundles` |
 | `peer.chain` | The client certificate the TLS layer verified, as PEM, leaf first, or null when the client showed none |
-| `expect` | `allowed`, and for a refusal `reason`, `detail` and the HTTP `status` |
+| `expect` | `allowed`, and for a refusal `reason`, `detail` and the HTTP `status`. A case with `request.bodyFails` says only that the request is refused, as each language has its own words for a body that breaks off |
+
+`templates` says for each `resource` whether a route can be made with it. Where it cannot, making the route fails, or, where nothing makes a route first, every request to it is refused.

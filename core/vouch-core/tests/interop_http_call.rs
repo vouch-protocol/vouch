@@ -133,6 +133,7 @@ fn http_call_vectors() {
                 text(case, "sign"),
                 SignOptions {
                     post_quantum: !workload,
+                    amount: case["amount"].as_f64(),
                     ..Default::default()
                 },
             )
@@ -152,22 +153,29 @@ fn http_call_vectors() {
         for _ in 0..copies {
             headers.push(("Vouch-Credential".into(), credential.clone()));
         }
+        if text(case, "credential") == "long" {
+            let long = "x".repeat(vector["maxBytes"].as_u64().unwrap() as usize + 1);
+            headers.push(("Vouch-Credential".into(), long));
+        }
         let body = text(request, "body");
+        let fails = request["bodyFails"].as_bool().unwrap_or(false);
         let call = HttpCall {
             method: text(request, "method"),
             scheme: text(request, "scheme"),
             target: text(request, "target"),
-            route_path: None,
+            route_path: request["routePath"].as_str(),
             headers,
             server: Some((
                 text(&request["server"], "host"),
                 request["server"]["port"].as_u64().unwrap() as u16,
             )),
-            body: Some(body.as_bytes()),
+            body: (!fails).then_some(body.as_bytes()),
             peer_certificate: chain.as_deref(),
         };
         let mut route = HttpRoute::new(text(&vector, "action"));
-        route.resource = case["route"]["resource"].as_str();
+        if let Some(template) = case["route"]["resource"].as_str() {
+            route = route.resource(template).unwrap();
+        }
         route.bind_body = case["route"]["bindBody"].as_bool().unwrap();
         route.params = case["route"]["params"]
             .as_object()
@@ -175,15 +183,23 @@ fn http_call_vectors() {
             .iter()
             .map(|(k, v)| (k.clone(), v.as_str().unwrap().into()))
             .collect();
+        route.amount = case["route"]["amount"].as_str();
         workload_cases += usize::from(workload);
-        let got = HttpGuard::new(&gate).check(&call, &route);
+        let http = HttpGuard::new(&gate);
+        for _ in 1..case["sent"].as_u64().unwrap_or(1) {
+            assert!(
+                http.check(&call, &route).allowed(),
+                "{name}: the first time"
+            );
+        }
+        let got = http.check(&call, &route);
         let want = &case["expect"];
         assert_eq!(
             got.allowed(),
             want["allowed"].as_bool().unwrap(),
             "{name}: {got:?}"
         );
-        if !got.allowed() {
+        if !got.allowed() && want["reason"].is_string() {
             assert_eq!(
                 got.decision.reason.as_deref(),
                 want["reason"].as_str(),
@@ -202,4 +218,46 @@ fn http_call_vectors() {
         }
     }
     assert!(workload_cases >= 6, "the cases with a client certificate");
+}
+
+#[test]
+fn a_route_takes_a_resource_that_can_work() {
+    let vector: Value =
+        serde_json::from_str(include_str!("../../../test-vectors/http-call/vector.json")).unwrap();
+    for case in vector["templates"].as_array().unwrap() {
+        let made = HttpRoute::new("call").resource(text(case, "resource"));
+        assert_eq!(made.is_ok(), case["works"].as_bool().unwrap(), "{case}");
+    }
+}
+
+#[test]
+fn a_body_the_guard_was_not_given_is_refused() {
+    let agent = AgentIdentity::create().unwrap();
+    let policy = json!({
+        "version": 1,
+        "target": "api",
+        "trust": {"issuers": [agent.did()], "keys": pins(&agent)},
+        "rules": [{"did": agent.did(), "allow": [{"action": "*", "resource": "**"}]}],
+        "checks": {"revocation": false},
+    });
+    let gate = Guard::new(Policy::from_json(&policy.to_string()).unwrap()).unwrap();
+    for method in ["GET", "POST"] {
+        let call = HttpCall {
+            method,
+            scheme: "https",
+            target: "/items",
+            route_path: None,
+            headers: vec![("Host".into(), "api.example".into())],
+            server: None,
+            body: None,
+            peer_certificate: None,
+        };
+        let got = HttpGuard::new(&gate).check(&call, &HttpRoute::new("call"));
+        assert!(!got.allowed(), "{method}");
+        assert_eq!(
+            got.decision.detail.as_deref(),
+            Some("the request's body did not reach the guard"),
+            "{method}"
+        );
+    }
 }

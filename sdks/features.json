@@ -520,7 +520,8 @@
         "argsDigest", "http_resource", "refusalResponse", "RouteGuard.check_request",
         "status_for", "HttpCall*", "HttpRoute*", "HttpDecision*", "HttpGuard", "HttpGuard.new",
         "HttpGuard.Protect", "HTTPPassport", "NewHTTPGuard", "HttpDecision",
-        "HttpDecision.allowed", "HttpRoute", "HttpRoute.new"
+        "HttpDecision.allowed", "HttpRoute", "HttpRoute.new", "HttpRoute.resource",
+        "HttpResource", "HttpResource*"
       ]
     },
     {

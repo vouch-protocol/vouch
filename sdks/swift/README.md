@@ -146,11 +146,18 @@ This runs on your server, before the handler. The request must bring a credentia
 ```swift
 let call = HttpCall(method: "POST", scheme: "https", target: target, headers: headers,
     readBody: { max in body.prefix(max + 1) })
-let d = HttpGuard(gate).check(call, HttpRoute(action: "charge", amount: "total"))
+let d = HttpGuard(gate).check(call, try HttpRoute(action: "charge", amount: "total"))
 guard d.allowed else { return respond(d.status, d.contentType, d.body) }
 ```
 
-`target` is the path and query as the client sent them. Give the handler `d.requestBody`, the bytes that were checked.
+Give the handler `d.requestBody`, the bytes that were checked.
+
+A few things to know:
+
+- `target` is the path and query as the client sent them, with the whole path. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
+- `amount` is a path parameter, or else a member of the JSON body. For an amount in the query, write `query:total`, and read it from the query and nowhere else. A request that also says the amount somewhere else, or under a name such as `Total`, is refused.
+- Give `readBody` for every request, also for a `GET`. A body that cannot be read is refused.
+- A resource such as `files/{path...}` could not work. `HttpRoute` throws.
 
 To read the caller's workload from its mTLS client certificate, build the guard with a `PeerCertificate` (below) and pass `peerCertificate:` to `HttpCall`, the chain your TLS layer verified.
 

@@ -20,6 +20,7 @@ import json
 import math
 import re
 import types
+import urllib.parse
 from typing import (
     Annotated,
     Any,
@@ -42,6 +43,7 @@ from fastapi.params import Form
 from fastapi.security.base import SecurityBase
 from starlette.requests import Request
 
+from vouch._template import folded_name
 from vouch.guard._engine import _finite
 from vouch.guard._resource import BODY_BOUND_METHODS, call_spend
 
@@ -184,8 +186,9 @@ def find_place(request: Request, amount: str, tool: str) -> Place:
                 # By name alone, so the owner hears about it when it is a guess.
                 guessed = endpoint is not None and (asks or not endpoint.request_param_name)
                 return Place(_BODY, {amount}, [], guessed=guessed)
-            if not asks:
-                return Place("query", {amount}, [])
+            if endpoint is None:
+                # The guard refuses it: a plain name is never read from the query.
+                return Place(_BODY, {amount}, [])
     has = dict.fromkeys(name for kind in kinds for name in _members(kind))
     raise ValueError(
         f"{start} names something this route does not read"
@@ -309,6 +312,7 @@ class Reading:
 
     def __init__(self, request: Request, amount: str, place: Place, sent: Any) -> None:
         self._request = request
+        self._in_query = amount.startswith(QUERY)
         self._amount = amount[len(QUERY) :] if amount.startswith(QUERY) else amount
         self._place = place
         self._sent = sent
@@ -333,18 +337,42 @@ class Reading:
     def _asked(self) -> List[Tuple[str, str]]:
         # total[]=5 counts too: some programs read it as total.
         asked = self._request.query_params.multi_items()
-        return [(key, text) for key, text in asked if key.split("[")[0] in self._place.names]
+        return [(key, text) for key, text in asked if self._reads_as(key.split("[")[0])]
+
+    def _reads_as(self, key: str) -> bool:
+        """Whether a reader may take ``key`` for the amount: many do not look
+        at letter case."""
+        return folded_name(key) in {folded_name(name) for name in self._place.names}
+
+    def _respelled(self, held: Any, *also: str) -> bool:
+        """Whether ``held`` says the amount, or an argument in ``also``, under
+        a name that differs only in letter case."""
+        if not isinstance(held, dict):
+            return False
+        names = {*self._place.names, *also}
+        folded = {folded_name(name) for name in names}
+        return any(key not in names and folded_name(key) in folded for key in held)
 
     def __call__(self) -> Union[int, float]:
         place, asked = self._place, self._asked()
         sent = self._sent if isinstance(self._sent, dict) else {}
         if self._sent is _UNCLEAR or len(asked) > (1 if place.where == "query" else 0):
             return math.nan
-        if place.where != _BODY and place.names.intersection(sent):
+        if place.where != _BODY and any(self._reads_as(key) for key in sent):
+            return math.nan
+        keys = [] if place.whole or place.where != _BODY else [_key(f) for _, f in place.readers]
+        if (
+            self._respelled(sent, *keys)
+            or any(self._respelled(sent.get(key)) for key in keys)
+            or self._respelled({key.split("[")[0]: None for key, _ in asked})
+            or (not self._in_query and self._respelled(self._request.path_params))
+        ):
             return math.nan
         if not place.readers:
             (name,) = place.names
             if place.where == _BODY:
+                if self._request.method.upper() not in BODY_BOUND_METHODS:
+                    return math.nan
                 return _counted(sent.get(name))
             params = dict(asked) if place.where == "query" else self._request.path_params
             return _counted(_number(params.get(name)))
@@ -481,9 +509,21 @@ def _number(sent: Any) -> Any:
 async def read_json(request: Request, place: Place, load: Callable[[], Awaitable[bytes]]) -> Any:
     """The JSON the request's body holds, as the route's own request reads it:
     None when it holds none, and ``_UNCLEAR`` when two readers may differ about
-    it. A body that says it is something else, an upload say, is left alone."""
+    it. The names in a form count as members when the amount is in the URL, for
+    the route could take it from there. A body that says it is something else, an
+    upload say, is left alone."""
     declared = place.where == _BODY and bool(place.readers)
-    kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    kinds = ", ".join(request.headers.getlist("content-type"))
+    if "," in kinds:
+        return _UNCLEAR  # two types, and the next reader may pick the other
+    kind = kinds.split(";")[0].strip().lower()
+    if place.where != _BODY:
+        form = getattr(request, "_form", None)  # FastAPI read it already
+        if form is None and kind == "application/x-www-form-urlencoded":
+            text = (await load()).decode("utf-8", "replace")
+            form = dict(urllib.parse.parse_qsl(text, keep_blank_values=True))
+        if form is not None:
+            return {key.split("[")[0]: None for key in form}
     if kind not in ("", "text/plain", "application/json") and not kind.endswith("+json"):
         return _UNCLEAR if place.where == _BODY else None
     body = await load()

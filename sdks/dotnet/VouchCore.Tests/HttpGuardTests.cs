@@ -101,7 +101,8 @@ public class HttpGuardTests
             {
                 // Both keys, both pinned, both proofs.
                 agent = AgentIdentity.Create();
-                credential = agent.Sign(action, target, c["sign"]!.GetValue<string>());
+                credential = agent.Sign(action, target, c["sign"]!.GetValue<string>(),
+                    new SignOptions { Amount = c["amount"]?.GetValue<double>() });
             }
             else
             {
@@ -119,24 +120,32 @@ public class HttpGuardTests
                 .Select(h => new KeyValuePair<string, string>(h![0]!.GetValue<string>(), h[1]!.GetValue<string>())).ToList();
             int copies = c["credential"]!.GetValue<string>() switch { "header" => 1, "twice" => 2, _ => 0 };
             for (int i = 0; i < copies; i++) headers.Add(new("Vouch-Credential", credential));
+            if (c["credential"]!.GetValue<string>() == "long") headers.Add(new("Vouch-Credential", new string('x', maxBytes + 1)));
+            bool fails = request["bodyFails"]?.GetValue<bool>() ?? false;
             byte[] body = Encoding.UTF8.GetBytes(request["body"]?.GetValue<string>() ?? "");
-            HttpDecision d = Gate(agent, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options).Check(
-                new HttpCall
-                {
-                    Method = request["method"]!.GetValue<string>(),
-                    Scheme = request["scheme"]!.GetValue<string>(),
-                    Target = request["target"]!.GetValue<string>(),
-                    Headers = headers,
-                    Server = (request["server"]!["host"]!.GetValue<string>(), request["server"]!["port"]!.GetValue<int>()),
-                    ReadBody = max => body.Take(max + 1).ToArray(),
-                    PeerCertificate = chain,
-                },
-                action,
-                resource: route["resource"]?.GetValue<string>(),
-                parameters: route["params"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()),
-                bindBody: route["bindBody"]!.GetValue<bool>());
+            HttpGuard http = Gate(agent, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options);
+            var call = new HttpCall
+            {
+                Method = request["method"]!.GetValue<string>(),
+                Scheme = request["scheme"]!.GetValue<string>(),
+                Target = request["target"]!.GetValue<string>(),
+                RoutePath = request["routePath"]?.GetValue<string>(),
+                Headers = headers,
+                Server = (request["server"]!["host"]!.GetValue<string>(), request["server"]!["port"]!.GetValue<int>()),
+                ReadBody = max => fails ? throw new IOException("the client went away") : body.Take(max + 1).ToArray(),
+                PeerCertificate = chain,
+            };
+            var asks = new HttpRoute(action)
+            {
+                Resource = route["resource"]?.GetValue<string>(),
+                Parameters = route["params"]!.AsObject().ToDictionary(p => p.Key, p => p.Value!.GetValue<string>()),
+                BindBody = route["bindBody"]!.GetValue<bool>(),
+                Amount = route["amount"]?.GetValue<string>(),
+            };
+            for (int i = 1; i < (c["sent"]?.GetValue<int>() ?? 1); i++) Assert.True(http.Check(call, asks).Allowed, name);
+            HttpDecision d = http.Check(call, asks);
             Assert.True(d.Allowed == want["allowed"]!.GetValue<bool>(), $"{name}: {d.Decision.Reason} {d.Decision.Detail} {d.Decision.Note}");
-            if (d.Allowed) continue;
+            if (d.Allowed || want["reason"] is null) continue;
             Assert.True(want["reason"]!.GetValue<string>() == d.Decision.Reason, $"{name}: {d.Decision.Reason}");
             Assert.True(want["detail"]?.GetValue<string>() == d.Decision.Detail, $"{name}: {d.Decision.Detail}");
             Assert.True(want["status"]!.GetValue<int>() == d.Status, $"{name}: {d.Status}");
@@ -159,7 +168,7 @@ public class HttpGuardTests
             Headers = new List<KeyValuePair<string, string>> { new("Host", "api.example") },
             ReadBody = _ => body,
         };
-        HttpDecision d = http.Check(call, "charge", amount: "total");
+        HttpDecision d = http.Check(call, new HttpRoute("charge") { Amount = "total" });
         Assert.Equal(GuardReason.NoCredential, d.Decision.Reason);
         Assert.Equal(401, d.Status);
         Assert.Equal(body, d.RequestBody);
@@ -177,8 +186,44 @@ public class HttpGuardTests
             Target = "/items",
             Headers = new List<KeyValuePair<string, string>> { new("Host", "api.example") },
         };
-        HttpDecision d = http.Check(call, "call");
+        HttpDecision d = http.Check(call, new HttpRoute("call"));
         Assert.False(d.Allowed);
         Assert.Equal("the request's body did not reach the guard", d.Decision.Detail);
+    }
+
+    [Fact]
+    public void ABodyThatCannotBeReadIsRefused()
+    {
+        AgentIdentity agent = AgentIdentity.Create();
+        HttpGuard http = Gate(agent, new[] { "**" }, "api", 4096);
+        foreach (Func<int, byte[]?> read in new Func<int, byte[]?>[] { _ => null, _ => throw new IOException("the client went away") })
+        {
+            var call = new HttpCall
+            {
+                Method = "GET",
+                Scheme = "https",
+                Target = "/items",
+                Headers = new List<KeyValuePair<string, string>>
+                {
+                    new("Host", "api.example"),
+                    new("Vouch-Credential", agent.Sign("call", "api", "GET https://api.example/items")),
+                },
+                ReadBody = read,
+            };
+            Assert.False(http.Check(call, new HttpRoute("call")).Allowed);
+        }
+    }
+
+    [Fact]
+    public void ARouteTakesAResourceThatCanWork()
+    {
+        foreach (JsonNode? c in Vector()["templates"]!.AsArray())
+        {
+            string resource = c!["resource"]!.GetValue<string>();
+            HttpRoute Make() => new("call") { Resource = resource };
+            if (c["works"]!.GetValue<bool>()) Assert.Equal(resource, Make().Resource);
+            else Assert.Throws<ArgumentException>(Make);
+        }
+        Assert.Throws<ArgumentException>(() => new HttpRoute("call") { Amount = "query:" });
     }
 }

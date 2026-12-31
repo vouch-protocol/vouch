@@ -604,7 +604,7 @@ exact content.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">input_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'10m'</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
+        <span class="name">input_policy</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">governor_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">owner_did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">max_lifetime</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">'10m'</span>,</span><span class="param">	<span class="n">keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">**</span><span class="n">sections</span><span class="p">:</span> <span class="n">Any</span></span><span class="return-annotation">) -> <span class="n"><a href="../../../vouch.html#Policy">vouch.Policy</a></span>:</span></span>
 
         
     </div>
@@ -612,8 +612,12 @@ exact content.</p>
     
             <div class="docstring"><p>The guard policy for a governor's inputs: target the governor, trust
 the owner as root, <code>request</code> for the owner alone, the peer scopes for
-the owner's delegates, and credentials of at most <code>max_lifetime</code>. Other
-policy sections (<code>checks</code>, <code>network</code>, ...) pass through.</p>
+the owner's delegates, and credentials of at most <code>max_lifetime</code>. A
+credential needs both proofs, Ed25519 and ML-DSA, under the default
+rule. <code>keys</code> pins the owner's and the peers' keys (as <code>trust.keys</code>):
+a did:key names only its Ed25519 key, so the guard finds a did:key's
+ML-DSA key here. Other policy sections (<code>checks</code>, <code>network</code>, ...)
+pass through.</p>
 </div>
 
 

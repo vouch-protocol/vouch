@@ -503,6 +503,19 @@ fn main() -> Result<(), vouch_core::sdk::BoxError> {
 }
 ```
 
+A few things to know:
+
+- `target` is the whole path the client asked for. In a nested axum router, take
+  it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
+- `route.amount` is a path parameter, or else a member of the JSON body. For an
+  amount in the query, write `query:total`, and read it from the query and
+  nowhere else. A request that also says the amount somewhere else, or under a
+  name such as `Total`, is refused.
+- `body` is `Some(b"")` for a request with no body. `None` says that you could
+  not read it, and the request is refused.
+- `HttpRoute::new("read").resource("reports/{name}")?` names what the route acts
+  on. A resource such as `files/{path...}` could not work, and gives an error.
+
 To read the caller's workload from its mTLS client certificate, build the
 guard with `GuardOptions::peer_certificate` and set `peer_certificate` on the
 `HttpCall` to the chain your TLS layer verified, in DER, leaf first. The guard

@@ -307,8 +307,9 @@ path parameters (`c.req.param()` in Hono, `req.params` in Express).
 
 Add `amount: 'total'` when the request spends something. The guard then holds a
 spending cap in the caller's grant to it. It reads `total` from `params`, else
-from the JSON body (from the query, for a GET). If the handler of a POST reads
-it from the query, write `amount: 'query:total'`. Call `checkRequest` before
+from the JSON body. If the handler reads it from the query, write
+`amount: 'query:total'`. A request that also says it somewhere else, or under a
+name such as `Total`, is refused. Call `checkRequest` before
 anything else reads the body, such as a validator.
 
 The SDK also has `requireAll`, `checkRequest` for a web-standard `Request`,

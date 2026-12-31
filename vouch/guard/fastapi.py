@@ -91,6 +91,7 @@ from vouch._template import (
     field_names,
     fill_template,
     names_no_argument,
+    other_spelling,
 )
 from vouch.guard._engine import (
     REASON_AUDIT_NOT_WRITTEN,
@@ -118,6 +119,7 @@ from vouch.guard._headers import joined_value
 from vouch.guard._peer import check_peer_reader
 from vouch.guard._resource import (
     BODY_BOUND_METHODS,
+    DETAIL_BODY_MISSING,
     DETAIL_TARGET,
     DETAIL_UNSIGNED_BODY,
     SESSION_PROOF_HEADER,
@@ -274,8 +276,10 @@ class RouteGuard:
         of the JSON body that holds what a request spends, so that a spending
         cap (``maxSpend``) in the caller's grant holds for it. The guard reads
         it where the route does, and refuses a request that does not say it
-        there once, as a number, or that says it somewhere else too. For a
-        route that reads the query by hand, say so: ``amount="query:total"``.
+        there once, as a number, or that says it somewhere else too. A name
+        that differs only in letter case counts as said too. For a route that
+        reads the query by hand, say so: ``amount="query:total"``. A multipart
+        form that the route reads by hand is not looked into.
         To count what the route gets, it fills the argument that holds the
         amount with the route's own models, once more than FastAPI does, and
         only after the caller's signature and permission are checked. The
@@ -374,6 +378,10 @@ class RouteGuard:
             return early(Decision(False, REASON_BODY_TOO_LARGE))
         except Exception as exc:  # noqa: BLE001 - refused as not canonical
             value, error = "", resource_problem(exc)
+        if resource is None and bind_body and in_body and error is None:
+            if not await _body(request, limit) and _carries_body(request):
+                # Something in front of the guard read it and passed none on.
+                return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_MISSING))
         spends = None
         if amount is not None:
             place = find_place(request, amount, name)
@@ -491,6 +499,12 @@ class RouteGuard:
         if isinstance(resource, str):
             if not field_names(resource):
                 return resource
+            for field in field_names(resource):
+                other = other_spelling(field, request.path_params)
+                if other is not None:
+                    raise TemplateError(
+                        f"the argument '{other}' differs from {{{field}}} only in letter case"
+                    )
             return fill_template(resource, dict(request.path_params))
         if resource is not None:
             value = resource(request)

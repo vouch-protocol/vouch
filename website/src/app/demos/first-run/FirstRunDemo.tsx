@@ -2,6 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 
+import {
+  bothKeys,
+  mldsaKeysOf,
+  newIdentity,
+  signBoth,
+  type Core as SharedCore,
+  type Identity,
+  type KeyCore,
+} from '../_shared/wasm';
 import styles from './FirstRunDemo.module.css';
 
 /**
@@ -12,12 +21,13 @@ import styles from './FirstRunDemo.module.css';
  * signer, and a credential whose time is up.
  *
  * Everything is real. The Vouch Protocol core, compiled to WebAssembly, makes
- * the keys, issues the credential the way `vouch sign` does
- * (issueCredential), and decides every verdict (verifyDecision). A did:key
- * carries its own public key, so the core accepts a good signature from any
- * did:key; the SDKs and the command line then refuse a did:key the verifier
- * never named. That pin rule runs here too, right after the core's decision,
- * with the same words every SDK uses.
+ * the keys, issues the credential the way `vouch sign` does, with Ed25519 and
+ * ML-DSA (issueCredential), and decides every verdict (verifyDecision). A
+ * did:key names its Ed25519 key alone, so the core refuses the credential until
+ * the verifier is given the agent's ML-DSA key too, as `vouch trust` takes it.
+ * The SDKs and the command line also refuse a did:key the verifier never
+ * named. That pin rule runs here too, right after the core's decision, with
+ * the same words every SDK uses.
  */
 
 const ALLOW = '#3f7d55';
@@ -27,14 +37,7 @@ const DENY = 'rgb(var(--color-burgundy))';
 /* WASM core loader, same approach as the other live-crypto demos.       */
 /* ------------------------------------------------------------------ */
 
-type Core = {
-  generateEd25519: () => string;
-  issueCredential: (requestJson: string) => string;
-  attachProof: (credentialJson: string, seedB64: string, verificationMethod: string, created: string) => string;
-  verifyDecision: (requestJson: string) => string;
-};
-
-type Identity = { seed_b64: string; public_b64: string; multikey: string; did_key: string };
+type Core = KeyCore & Pick<SharedCore, 'issueCredential' | 'signDual' | 'verifyDecision'>;
 
 let corePromise: Promise<Core> | null = null;
 
@@ -61,6 +64,9 @@ const SKEW_SECONDS = 30;
 const REASON_UNPINNED_DID_KEY =
   'the issuer is a did:key that was not pinned or listed: pass its key, or list its DID in the trusted roots';
 
+// The core's refusal when a credential's ML-DSA proof cannot be checked.
+const REASON_NO_MLDSA_KEY = 'no ML-DSA key to check the post-quantum proof with';
+
 const INTENT = {
   action: 'pay',
   target: 'billing-api',
@@ -77,7 +83,8 @@ type Credential = Record<string, unknown> & {
   validFrom: string;
   validUntil: string;
   credentialSubject: Record<string, unknown> & { intent: Record<string, unknown> };
-  proof: Record<string, unknown> & { proofValue: string; verificationMethod: string };
+  /** The Ed25519 proof, then the ML-DSA one. */
+  proof: { cryptosuite: string; proofValue: string }[];
 };
 
 type Verdict = { valid: boolean; reason: string; at: string; intent?: Record<string, unknown> };
@@ -97,11 +104,12 @@ function uuid(): string {
 }
 
 /**
- * The verifier on the other machine. The core decides the signature, the
- * time window and the trust list; then a did:key nobody named is refused, as
+ * The verifier on the other machine, which trusts the agents in `trusted`, by
+ * their DID and their ML-DSA key. The core decides the signatures, the time
+ * window and the trust list; then a did:key nobody named is refused, as
  * `vouch verify` refuses it.
  */
-function check(core: Core, credential: unknown, trusted: string[], at: Date): Verdict {
+function check(core: Core, credential: unknown, trusted: Identity[], at: Date): Verdict {
   const now = iso(at);
   const request: Record<string, unknown> = {
     credential,
@@ -109,7 +117,11 @@ function check(core: Core, credential: unknown, trusted: string[], at: Date): Ve
     clockSkewSeconds: SKEW_SECONDS,
     checkStatus: false,
   };
-  if (trusted.length > 0) request.trustedRoot = trusted;
+  const names = trusted.map((t) => t.did_key);
+  if (trusted.length > 0) {
+    request.trustedRoot = names;
+    request.mldsaKeys = mldsaKeysOf(...trusted);
+  }
   try {
     const decision = JSON.parse(core.verifyDecision(JSON.stringify(request))) as {
       valid: boolean;
@@ -118,10 +130,10 @@ function check(core: Core, credential: unknown, trusted: string[], at: Date): Ve
     };
     if (!decision.valid) return { valid: false, reason: decision.reason ?? 'the credential did not verify', at: now };
     const issuer = (credential as { issuer?: unknown }).issuer;
-    if (typeof issuer === 'string' && issuer.startsWith('did:key:') && !trusted.includes(issuer)) {
+    if (typeof issuer === 'string' && issuer.startsWith('did:key:') && !names.includes(issuer)) {
       return { valid: false, reason: REASON_UNPINNED_DID_KEY, at: now };
     }
-    return { valid: true, reason: 'the signature matches, the time is inside the window, and the signer is trusted', at: now, intent: decision.passport?.intent };
+    return { valid: true, reason: 'both signatures match, the time is inside the window, and the signer is trusted', at: now, intent: decision.passport?.intent };
   } catch (e) {
     return { valid: false, reason: e instanceof Error ? e.message : String(e), at: now };
   }
@@ -242,7 +254,7 @@ function FirstRun() {
   const makeIdentity = run(() => {
     if (!core) return;
     reset();
-    setAgent(JSON.parse(core.generateEd25519()) as Identity);
+    setAgent(newIdentity(core));
   });
 
   // b. vouch sign: the core issues the credential the way the command does,
@@ -252,7 +264,7 @@ function FirstRun() {
     const now = new Date();
     now.setMilliseconds(0);
     const signed = core.issueCredential(
-      JSON.stringify({ issuer: agent.did_key, intent: INTENT, now: iso(now), ed25519Seed: agent.seed_b64 }),
+      JSON.stringify({ issuer: agent.did_key, intent: INTENT, now: iso(now), ...bothKeys(agent) }),
     );
     setCredential(JSON.parse(signed) as Credential);
   });
@@ -266,7 +278,7 @@ function FirstRun() {
   // d. vouch trust <did>, then vouch verify again.
   const trustAndVerify = run(() => {
     if (!core || !credential || !agent) return;
-    setTrusted(check(core, credential, [agent.did_key], new Date()));
+    setTrusted(check(core, credential, [agent], new Date()));
   });
 
   // e. Change the amount in the signed credential, without the key.
@@ -281,28 +293,29 @@ function FirstRun() {
         intent: { ...credential.credentialSubject.intent, amount: value },
       },
     };
-    setEdited({ amount: value, verdict: check(core, changed, [agent.did_key], new Date()) });
+    setEdited({ amount: value, verdict: check(core, changed, [agent], new Date()) });
   });
 
   // f. Another agent signs the same payment with its own key, and writes the
   // trusted agent's DID in as the signer.
   const forge = run(() => {
     if (!core || !credential || !agent) return;
-    const other = JSON.parse(core.generateEd25519()) as Identity;
-    const { proof, ...unsigned } = credential;
+    const other = newIdentity(core);
+    const { proof: _dropped, ...unsigned } = credential;
     const copy = { ...unsigned, id: `urn:uuid:${uuid()}` };
-    const signed = core.attachProof(JSON.stringify(copy), other.seed_b64, proof.verificationMethod, iso(new Date()));
-    setForged({ signer: other.did_key, verdict: check(core, JSON.parse(signed), [agent.did_key], new Date()) });
+    const signed = signBoth(core, copy, other, iso(new Date()), agent.did_key);
+    setForged({ signer: other.did_key, verdict: check(core, signed, [agent], new Date()) });
   });
 
   // g. The verifier checks one minute after the credential's end time.
   const runOut = run(() => {
     if (!core || !credential || !agent) return;
-    setExpired(check(core, credential, [agent.did_key], new Date(Date.parse(credential.validUntil) + 60000)));
+    setExpired(check(core, credential, [agent], new Date(Date.parse(credential.validUntil) + 60000)));
   });
 
   const ready = status === 'ready' && !!core;
   const did = agent?.did_key ?? '';
+  const shortKey = agent ? short(agent.mldsa.multikey) : '';
   const timeUp = (v: Verdict | null) => !!v && !v.valid && v.reason === 'the credential expired';
 
   return (
@@ -324,12 +337,17 @@ function FirstRun() {
           {agent && (
             <>
               <p className={styles.said}>
-                Your browser made a key pair. The public half is written into the agent&apos;s name, a{' '}
+                Your browser made two key pairs: an Ed25519 one, and an ML-DSA one built to hold up against quantum
+                computers. The public half of the first is written into the agent&apos;s name, a{' '}
                 <code className={styles.code}>did:key</code>.
               </p>
               <div className={styles.card}>
                 <div className={styles.cardLabel}>The agent</div>
-                <div className={styles.mono}>{did}</div>
+                <div className={styles.mono}>
+                  {did}
+                  <br />
+                  ML-DSA key: {shortKey}
+                </div>
               </div>
             </>
           )}
@@ -359,7 +377,12 @@ function FirstRun() {
                   <br />
                   valid {clockTime(credential.validFrom)} to {clockTime(credential.validUntil)}
                   <br />
-                  proof: {credential.proof.proofValue.slice(0, 28)}…
+                  {credential.proof.map((proof, i) => (
+                    <React.Fragment key={proof.cryptosuite}>
+                      {i > 0 && <br />}
+                      {proof.cryptosuite}: {proof.proofValue.slice(0, 28)}…
+                    </React.Fragment>
+                  ))}
                 </div>
               </div>
             </>
@@ -378,8 +401,8 @@ function FirstRun() {
           {untrusted && (
             <>
               <p className={styles.said}>
-                {untrusted.reason === REASON_UNPINNED_DID_KEY
-                  ? 'The signature is fine, but anyone can make a did:key, and this verifier has never been told to trust this one. So it says no.'
+                {untrusted.reason === REASON_NO_MLDSA_KEY
+                  ? 'Anyone can make a did:key, and this verifier has never been told to trust this one. The name also carries only the first of the agent’s two keys, so the second signature cannot be checked. So it says no.'
                   : 'The verifier said no.'}
               </p>
               <VerdictLine verdict={untrusted} />
@@ -392,7 +415,9 @@ function FirstRun() {
           title="The verifier trusts the agent by name"
           command={
             <>
-              <Prompt>vouch trust {did || '<the DID vouch init printed>'}</Prompt>
+              <Prompt note="KEY is what vouch whoami --mldsa-key prints on the agent's machine">
+                vouch trust {did || '<the DID vouch init printed>'} --mldsa-key {did ? short(did) : '<the DID>'}={shortKey || 'KEY'}
+              </Prompt>
               <Prompt>vouch verify credential.json</Prompt>
             </>
           }
@@ -405,7 +430,7 @@ function FirstRun() {
             <>
               <p className={styles.said}>
                 {trusted.valid
-                  ? 'The verifier added the agent to its trust list. The same credential, unchanged, now passes.'
+                  ? 'The verifier added the agent and its ML-DSA key to its trust list. The same credential, unchanged, now passes.'
                   : timeUp(trusted)
                     ? 'Five minutes have passed since it was signed, so it ran out on its own. Start over to sign a fresh one.'
                     : 'The verifier said no.'}
@@ -484,7 +509,7 @@ function FirstRun() {
             <>
               <p className={styles.said}>
                 {forged.verdict.reason === 'the signature does not verify'
-                  ? 'A second agent signed the same payment with its own key and wrote your agent in as the signer. The signature does not match your agent’s key.'
+                  ? 'A second agent signed the same payment with its own key and wrote your agent in as the signer. The signatures do not match your agent’s keys.'
                   : timeUp(forged.verdict)
                     ? 'Five minutes have passed since it was signed, so it ran out on its own. Start over to sign a fresh one.'
                     : 'The verifier gave its answer below.'}
