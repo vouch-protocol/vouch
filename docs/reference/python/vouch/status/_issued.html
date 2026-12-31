@@ -68,6 +68,9 @@
                                 <a class="function" href="#IssuedList.shows">shows</a>
                         </li>
                         <li>
+                                <a class="function" href="#IssuedList.one_at_a_time">one_at_a_time</a>
+                        </li>
+                        <li>
                                 <a class="function" href="#IssuedList.save">save</a>
                         </li>
                         <li>
@@ -326,6 +329,21 @@ signature is the servers' business: they take no list without it.</p>
 
 
                             </div>
+                            <div id="IssuedList.one_at_a_time" class="classattr">
+                                <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">one_at_a_time</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="n">ContextManager</span><span class="p">[</span><span class="n">NoneType</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#IssuedList.one_at_a_time"></a>
+    
+            <div class="docstring"><p>Hold the list and its record while they are read and written.</p>
+</div>
+
+
+                            </div>
                             <div id="IssuedList.save" class="classattr">
                                 <div class="attr function">
             
@@ -336,7 +354,7 @@ signature is the servers' business: they take no list without it.</p>
     </div>
     <a class="headerlink" href="#IssuedList.save"></a>
     
-            <div class="docstring"><p>Write the record. Call it inside <code>one_at_a_time(self.path)</code>.</p>
+            <div class="docstring"><p>Write the record. Call it inside <code><a href="#IssuedList.one_at_a_time">one_at_a_time()</a></code>.</p>
 </div>
 
 
