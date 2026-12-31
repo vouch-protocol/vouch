@@ -22,7 +22,7 @@ public final class Reputation {
                 "now", LimitRules.time(now));
         request.putAll(members);
         Map<String, Object> answer = LimitRules.askText(LimitRules.with(request, nameAndJson));
-        return Pacing.sign(issuer, answer.get("credential"), now);
+        return Pacing.sign(issuer, answer.get("credential"), now, false);
     }
 
     /**

@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // Oversight work measured against the compute it watches (new in
 // sidecar 1.0.0), as vouch.profiles.pacing.oversight does it in Python. The rules,
@@ -31,6 +35,9 @@ type OversightReceiptOptions struct {
 	ID              string   `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // OversightReceipt: a signed receipt for oversight work, bound to the
@@ -86,6 +93,14 @@ type AccumulateOversightOptions struct {
 	Ledger              map[string]any   `json:"ledger,omitempty"`
 	ClassWeights        map[string]any   `json:"classWeights,omitempty"`
 	IndependenceWeights map[string]any   `json:"independenceWeights,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // AccumulateOversight: the weighted oversight bound to a step's own
@@ -120,6 +135,9 @@ type AuthorizeOversightStepOptions struct {
 	ID              string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // AuthorizeOversightStep: the operator's signed authorization of a step, and
@@ -134,6 +152,16 @@ type VerifyOversightAuthorizationOptions struct {
 	Authorization any      `json:"authorization"`
 	PublicKey     any      `json:"publicKey" key:"true"`
 	ExpectedRatio *float64 `json:"expectedRatio,omitempty"`
+	// ExpectedStep refuses an authorization for any other step. New in 1.1.0.
+	ExpectedStep string `json:"expectedStep,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // VerifyOversightAuthorization: the reasons a published authorization does

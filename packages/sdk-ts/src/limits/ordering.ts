@@ -3,6 +3,10 @@
  * as `vouch.profiles.pacing.ordering` does it in Python. The rules, and
  * every reason, are the Rust core's. Records are JSON objects. An error is a
  * refusal.
+ *
+ * A log is `{ publicKey, logId, head }`. Give it `mldsaPublicKey`, the log's
+ * ML-DSA key as a "u" Multikey, and its heads need both signatures.
+ * `requirePostQuantum` is read as for a check. Both are new in 6.1.0.
  */
 
 import { ask, askAll, type Json } from './rules';

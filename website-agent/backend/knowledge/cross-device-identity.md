@@ -64,7 +64,10 @@ action = phone.sign(
     parent_credential=grant,
 )
 
-result = verify_delegated_chain([grant, action], trusted_root=trusted_root)
+# Two signatures on each step, so give the ML-DSA key of the root and the device.
+mldsa_keys = {who.did: who.signer.public_key_mldsa_multikey() for who in (root, phone)}
+result = verify_delegated_chain([grant, action], trusted_root=trusted_root,
+                                mldsa_key_resolver=mldsa_keys.get)
 assert result.ok
 ```
 
@@ -102,7 +105,8 @@ registry.enroll(phone.did, grant)
 registry.revoke(phone.did)
 
 result = verify_delegated_chain(
-    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked
+    [grant, action], trusted_root=trusted_root, revoked=registry.is_revoked,
+    mldsa_key_resolver=mldsa_keys.get,
 )
 assert not result.ok
 ```

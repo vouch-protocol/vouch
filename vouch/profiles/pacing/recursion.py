@@ -29,10 +29,10 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
     base_credential,
     strict_int,
     subject_of,
-    verify_credential,
 )
 
 AUTHORSHIP_TYPE = "VouchAuthorshipCredential"
@@ -67,6 +67,7 @@ def authorship_credential(
     authorized_by: Optional[str] = None,
     derived_from: Optional[Sequence[str]] = None,
     artifact_class: str = "source",
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Sign an artifact's authorship.
@@ -81,6 +82,10 @@ def authorship_credential(
             of the authority under which it acted.
         derived_from: Parent artifact digests this artifact was derived from.
         artifact_class: The artifact's class, used for class-specific bounds.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if author_class not in KNOWN_AUTHOR_CLASSES:
         raise PacingError(f"unknown author class: {author_class!r}")
@@ -99,7 +104,7 @@ def authorship_credential(
         subject["authorizedBy"] = authorized_by
     if derived_from:
         subject["derivedFrom"] = list(derived_from)
-    return base_credential(signer, AUTHORSHIP_TYPE, subject)
+    return base_credential(signer, AUTHORSHIP_TYPE, subject, post_quantum=post_quantum)
 
 
 def human_review(
@@ -108,12 +113,17 @@ def human_review(
     artifact_digest: str,
     custody_class: str = CUSTODY_HUMAN_PRESENCE,
     statement: str = "",
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Sign a human review edge over one artifact's exact digest.
 
     The edge binds the reviewing key to the reviewed bytes, so a review cannot be
     carried over to different content.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if custody_class not in HUMAN_CUSTODY_CLASSES:
         raise PacingError("a human review must be signed from a human presence authenticator")
@@ -126,7 +136,7 @@ def human_review(
     }
     if statement:
         subject["statement"] = statement
-    return base_credential(signer, REVIEW_TYPE, subject)
+    return base_credential(signer, REVIEW_TYPE, subject, post_quantum=post_quantum)
 
 
 @dataclass
@@ -137,16 +147,30 @@ class AuthorshipGraph:
     Both the operator and any verifier build one of these from the same
     published credentials, so the metric a step declares is recomputable rather
     than asserted.
+
+    ``mldsa_keys`` maps the DIDs of the authors and reviewers to their
+    ML-DSA public keys, and their records then need both proofs. With no keys
+    given, a record with the Ed25519 proof alone is checked by it, and the log
+    says so. ``require_post_quantum=True`` refuses such a record.
     """
 
     authorships: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     reviews: Dict[str, List[Dict[str, Any]]] = field(default_factory=dict)
     reasons: List[str] = field(default_factory=list)
+    mldsa_keys: Optional[Dict[str, Any]] = None
+    require_post_quantum: Optional[bool] = None
+
+    def _refused(self, credential: Dict[str, Any], public_key: Any, kind: str) -> bool:
+        """Note why a record's proofs do not hold. False when they do."""
+        proofs = Proofs(self.mldsa_keys, self.require_post_quantum)
+        refusal = proofs.refusal(credential, public_key, kind)
+        if refusal is not None:
+            self.reasons.append(refusal)
+        return refusal is not None
 
     def add_authorship(self, credential: Dict[str, Any], public_key: Any) -> bool:
         """Verify and admit an authorship credential."""
-        if not verify_credential(credential, public_key, AUTHORSHIP_TYPE):
-            self.reasons.append(REASON_INVALID_PROOF)
+        if self._refused(credential, public_key, AUTHORSHIP_TYPE):
             return False
         subject = subject_of(credential)
         artifact = subject.get("id")
@@ -161,8 +185,7 @@ class AuthorshipGraph:
 
     def add_review(self, credential: Dict[str, Any], public_key: Any) -> bool:
         """Verify and admit a human review edge."""
-        if not verify_credential(credential, public_key, REVIEW_TYPE):
-            self.reasons.append(REASON_INVALID_PROOF)
+        if self._refused(credential, public_key, REVIEW_TYPE):
             return False
         subject = subject_of(credential)
         artifact = subject.get("id")
@@ -249,12 +272,17 @@ def step_credential(
     bound: int,
     class_bounds: Optional[Dict[str, int]] = None,
     policy_reference: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Declare a pipeline step and the human distance measured across its inputs.
 
     The credential carries the computed maximum and the per-artifact witness, so
     a verifier recomputes the metric rather than accepting the declaration.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if not step_id or not isinstance(step_id, str):
         raise PacingError("step_id is required")
@@ -280,7 +308,7 @@ def step_credential(
         subject["classBounds"] = {str(k): strict_int(v) for k, v in class_bounds.items()}
     if policy_reference:
         subject["policyReference"] = policy_reference
-    return base_credential(signer, STEP_TYPE, subject)
+    return base_credential(signer, STEP_TYPE, subject, post_quantum=post_quantum)
 
 
 def check_step(
@@ -290,6 +318,8 @@ def check_step(
     *,
     bound: Optional[int] = None,
     class_bounds: Optional[Dict[str, int]] = None,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """
     Recompute the metric and decide whether the step may run.
@@ -297,10 +327,17 @@ def check_step(
     Returns the reasons the step is refused. An empty list means every input's
     human distance is finite and at or below the applicable bound, and the
     declared witness matches the recomputation.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     reasons: List[str] = []
-    if not verify_credential(step, operator_public_key, STEP_TYPE):
-        return [REASON_INVALID_PROOF]
+    refusal = proofs.refusal(step, operator_public_key, STEP_TYPE)
+    if refusal is not None:
+        return [refusal]
     subject = subject_of(step)
     inputs = subject.get("inputs")
     if not isinstance(inputs, list) or not inputs:

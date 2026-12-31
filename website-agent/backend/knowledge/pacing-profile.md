@@ -13,9 +13,33 @@ really did. The Pacing Profile is a set of verification tools for that.
 
 Install it with `pip install "vouch-protocol[pacing]"`.
 
-Every record is an ordinary Vouch Protocol credential with an `eddsa-jcs-2022`
-Data Integrity proof over JCS-canonicalized JSON. So a pacing record verifies the
-same way as any other credential. It needs no new proof type.
+Every record is an ordinary Vouch Protocol credential, signed over
+JCS-canonicalized JSON. So a pacing record verifies the same way as any other
+credential. It needs no new proof type.
+
+**Two signatures, new in 5.1.0.** A pacing record can carry an ML-DSA signature
+beside its Ed25519 one, as credentials do since 5.0.0. ML-DSA is made to hold up
+against quantum computers.
+
+- **Signing.** A record gets one Ed25519 signature unless you ask for two. Pass
+  `post_quantum=True` for both. The signer needs an ML-DSA key.
+- **Checking.** Give each signer's ML-DSA key with `mldsa_keys={did: key}`, next to
+  the Ed25519 key you already pass. Then both signatures must be good. A signer
+  prints the key with `vouch whoami --mldsa-key`.
+- **With no ML-DSA key.** A record with one signature is checked as in 5.0.0, and
+  the log says so once for each signer. A record with two signatures is refused
+  with `mldsa_key_missing`, because one of them can't be checked.
+- **Always both.** `require_post_quantum=True` refuses every record with one
+  signature, with `post_quantum_required`.
+- **Records made with 5.0.0** have one signature and still work.
+- **Other languages.** TypeScript and the core take `postQuantum`, `mldsaKeys` and
+  `requirePostQuantum`, and Go takes `PostQuantum`, `MLDSAKeys` and
+  `RequirePostQuantum`. C++, .NET, Java and Swift take the keys as JSON, such as
+  `{"mldsaKeys": {"did:web:lab.example": "u..."}}`. In Rust, use
+  `WithPostQuantum(&signer)` to sign and `PostQuantumCheck` to check.
+
+The signed head of a public log can have both signatures too. Give `TrustedLog` the
+log's `mldsa_public_key`, and it needs both.
 
 Import from the package: `from vouch.profiles.pacing import ...`. Shared names:
 `PacingError`, `PACING_CONTEXT_V1`.
@@ -352,7 +376,12 @@ The work class and the independence label are the performer's own labels.
 force. Each figure (`oversightMeasure`, `computeMeasure`, `requiredRatio`) and
 the expected ratio must be a plain number, finite and zero or more. Anything
 else is refused with `oversight_ratio_not_met`: text (even "5.0" or digits from
-another script), a boolean, null, NaN, an infinity or a negative number.
+another script), a boolean, null, NaN, an infinity or a negative number. Since
+5.1.0 a figure that is left out is refused the same way, and a record that does
+not reach its own `classFloors` is refused with `class_floor_not_met`.
+
+Pass `expected_step` (new in 5.1.0) to say which step you mean. A permission for
+another step is refused with `wrong_step`.
 
 ### load_auth
 
@@ -571,8 +600,11 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
   core (from 5.0.0). The script behind it is
   examples/demos/pacing.py.
 - The MCP signer checks the same three (new in 5.1.0): `pacing_check_advancement`,
-  `pacing_verify_threshold` and `pacing_verify_oversight`. Each trusts the key
-  the caller supplies.
+  `pacing_verify_threshold` and `pacing_verify_oversight`. Each trusts the keys
+  the caller supplies: the Ed25519 key, and the ML-DSA key if there is one. `pacing_verify_oversight` needs the
+  signed reviews and the reviewers' keys. It checks them and adds the hours again.
+  With `operator_figures_only=True` it checks only the operator's own figures, and
+  the answer says so.
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit

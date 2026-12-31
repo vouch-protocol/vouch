@@ -16,7 +16,8 @@ use serde_json::{json, Map, Value};
 
 use crate::error::Result;
 use crate::grant_chain::{py_repr, truthy};
-use crate::pace::{unsigned_credential, verify_credential};
+use crate::pace::{unsigned_credential, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::rule_request::{
     object, present, refuse, refused, required, text_member, too_deep, unknown_rule,
 };
@@ -27,6 +28,8 @@ const REASON_RECEIPT_CONSUMED: &str = "receipt_already_consumed";
 const REASON_RATIO_NOT_MET: &str = "oversight_ratio_not_met";
 const REASON_FLOOR_NOT_MET: &str = "class_floor_not_met";
 const REASON_WRONG_PERIOD: &str = "wrong_period";
+/// An authorization for another step than the one the verifier asked about.
+const REASON_WRONG_STEP: &str = "wrong_step";
 const REASON_UNKNOWN_CLASS: &str = "unknown_work_class";
 const REASON_UNKNOWN_INDEPENDENCE: &str = "unknown_independence_label";
 const REASON_DUPLICATE_RECEIPT: &str = "duplicate_receipt";
@@ -37,6 +40,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_FLOOR_NOT_MET,
     REASON_DUPLICATE_RECEIPT,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_MALFORMED_RECEIPT,
     REASON_NO_ARTIFACT_OVERLAP,
     REASON_RATIO_NOT_MET,
@@ -44,6 +49,7 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_UNKNOWN_INDEPENDENCE,
     REASON_UNKNOWN_CLASS,
     REASON_WRONG_PERIOD,
+    REASON_WRONG_STEP,
 ];
 
 /// The rules of `pacing.oversight`.
@@ -560,8 +566,8 @@ fn weight_table(defaults: &[(&str, f64)], given: Option<&Value>) -> Result<BTree
 }
 
 /// `{"receipts", "stepArtifacts", "period", "publicKeys", "ledger"?,
-/// "classWeights"?, "independenceWeights"?}` to `{"accumulation",
-/// "ledger"}`.
+/// "classWeights"?, "independenceWeights"?, "mldsaKeys"?,
+/// "requirePostQuantum"?}` to `{"accumulation", "ledger"}`.
 fn accumulate_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -574,6 +580,8 @@ fn accumulate_json(request: &Value) -> Result<Value> {
             "ledger",
             "classWeights",
             "independenceWeights",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let class_table = weight_table(&CLASS_WEIGHTS, members.get("classWeights"))?;
@@ -586,6 +594,7 @@ fn accumulate_json(request: &Value) -> Result<Value> {
         .collect::<Result<BTreeSet<_>>>()?;
     let period = text_member(members, "period")?;
     let keys = object_member(members, "publicKeys")?;
+    let proofs = Proofs::of(members)?;
 
     let mut found = Accumulation::default();
     let mut counted: BTreeSet<String> = BTreeSet::new();
@@ -600,9 +609,12 @@ fn accumulate_json(request: &Value) -> Result<Value> {
             found.reasons.push(REASON_INVALID_PROOF.into());
             continue;
         };
-        if !verify_credential(receipt, keys.get(performer), RECEIPT_TYPE)?
-            || receipt.get("issuer").and_then(Value::as_str) != Some(performer)
-        {
+        let by = By::Named(performer);
+        if let Some(why) = proofs.refusal(receipt, by, keys.get(performer), RECEIPT_TYPE)? {
+            found.reasons.push(why.into());
+            continue;
+        }
+        if receipt.get("issuer").and_then(Value::as_str) != Some(performer) {
             found.reasons.push(REASON_INVALID_PROOF.into());
             continue;
         }
@@ -766,16 +778,31 @@ fn authorize_step_json(request: &Value) -> Result<Value> {
     Ok(json!({ "credential": credential, "ledger": book.to_json() }))
 }
 
-/// `{"authorization", "publicKey", "expectedRatio"?}` to `{"reasons"}`.
+/// `{"authorization", "publicKey", "expectedRatio"?, "expectedStep"?,
+/// "mldsaKeys"?, "requirePostQuantum"?}` to `{"reasons"}`.
 fn verify_authorization_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
-        &["fn", "authorization", "publicKey", "expectedRatio"],
+        &[
+            "fn",
+            "authorization",
+            "publicKey",
+            "expectedRatio",
+            "expectedStep",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
     )?;
     let authorization = members.get("authorization").unwrap_or(&Value::Null);
     let answer = |reasons: &[&str]| Ok(json!({ "reasons": reasons }));
-    if !verify_credential(authorization, members.get("publicKey"), AUTHORIZATION_TYPE)? {
-        return answer(&[REASON_INVALID_PROOF]);
+    let expected_step = match present(members, "expectedStep") {
+        None => None,
+        Some(_) => Some(text_member(members, "expectedStep")?),
+    };
+    let key = members.get("publicKey");
+    let proofs = Proofs::of(members)?;
+    if let Some(why) = proofs.refusal(authorization, By::Issuer, key, AUTHORIZATION_TYPE)? {
+        return answer(&[why]);
     }
     let Some(subject) = authorization
         .get("credentialSubject")
@@ -783,10 +810,14 @@ fn verify_authorization_json(request: &Value) -> Result<Value> {
     else {
         return refuse("credential has no credentialSubject object");
     };
-    // Each figure must be a plain number, finite and zero or more; a missing
-    // one counts as zero. Text, a boolean, null or a negative number cannot
+    let step = subject.get("id").and_then(Value::as_str);
+    if expected_step.is_some_and(|expected| step != Some(expected)) {
+        return answer(&[REASON_WRONG_STEP]);
+    }
+    // Each figure must be there and be a plain number, finite and zero or
+    // more. A missing one, text, a boolean, null or a negative number cannot
     // show the ratio is met.
-    let figure = |name: &str| subject.get(name).map_or(Some(0.0), |v| amount(Some(v)));
+    let figure = |name: &str| amount(subject.get(name));
     let (Some(oversight), Some(compute_measure), Some(ratio)) = (
         figure("oversightMeasure"),
         figure("computeMeasure"),
@@ -803,7 +834,31 @@ fn verify_authorization_json(request: &Value) -> Result<Value> {
     if oversight + SLACK < ratio * compute_measure {
         return answer(&[REASON_RATIO_NOT_MET]);
     }
+    if !own_floors_met(subject) {
+        return answer(&[REASON_FLOOR_NOT_MET]);
+    }
     answer(&[])
+}
+
+/// Whether the record's `oversightByClass` reaches every floor its own
+/// `classFloors` sets. A floor that is not a plain number is
+/// not met.
+fn own_floors_met(subject: &Map<String, Value>) -> bool {
+    match subject.get("classFloors") {
+        None => true,
+        Some(Value::Object(floors)) => {
+            let by_class = subject.get("oversightByClass").and_then(Value::as_object);
+            floors.iter().all(|(class, floor)| {
+                let given = by_class.and_then(|table| table.get(class));
+                let given = given.map_or(Some(0.0), |value| amount(Some(value)));
+                match (given, number(floor, "a class floor").ok()) {
+                    (Some(given), Some(floor)) => given + SLACK >= floor,
+                    _ => false,
+                }
+            })
+        }
+        Some(_) => false,
+    }
 }
 
 /// `{"receipts"}` to `{"nonces"}`: the nonces the receipts carry, in order.

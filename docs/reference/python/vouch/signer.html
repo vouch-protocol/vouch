@@ -41,6 +41,9 @@
                     <a class="variable" href="#NOT_A_DID">NOT_A_DID</a>
             </li>
             <li>
+                    <a class="function" href="#no_post_quantum_key">no_post_quantum_key</a>
+            </li>
+            <li>
                     <a class="function" href="#did_key_mismatch">did_key_mismatch</a>
             </li>
             <li>
@@ -71,19 +74,16 @@
                                 <a class="function" href="#Signer.sign">sign</a>
                         </li>
                         <li>
-                                <a class="function" href="#Signer.sign_hybrid">sign_hybrid</a>
-                        </li>
-                        <li>
                                 <a class="function" href="#Signer.sign_post_quantum">sign_post_quantum</a>
                         </li>
                         <li>
-                                <a class="function" href="#Signer.public_key_mldsa44">public_key_mldsa44</a>
+                                <a class="function" href="#Signer.public_key_mldsa">public_key_mldsa</a>
                         </li>
                         <li>
-                                <a class="function" href="#Signer.public_key_mldsa44_multikey">public_key_mldsa44_multikey</a>
+                                <a class="function" href="#Signer.public_key_mldsa_multikey">public_key_mldsa_multikey</a>
                         </li>
                         <li>
-                                <a class="function" href="#Signer.mldsa44_verification_method_id">mldsa44_verification_method_id</a>
+                                <a class="function" href="#Signer.mldsa_verification_method_id">mldsa_verification_method_id</a>
                         </li>
                         <li>
                                 <a class="function" href="#Signer.has_slhdsa128_key">has_slhdsa128_key</a>
@@ -101,13 +101,10 @@
                                 <a class="function" href="#Signer.sign_status_list">sign_status_list</a>
                         </li>
                         <li>
-                                <a class="function" href="#Signer.attach_hybrid_proof">attach_hybrid_proof</a>
-                        </li>
-                        <li>
                                 <a class="function" href="#Signer.attach_proof_set">attach_proof_set</a>
                         </li>
                         <li>
-                                <a class="function" href="#Signer.has_saved_mldsa44_key">has_saved_mldsa44_key</a>
+                                <a class="function" href="#Signer.has_saved_mldsa_key">has_saved_mldsa_key</a>
                         </li>
                         <li>
                                 <a class="function" href="#Signer.sign_json">sign_json</a>
@@ -149,13 +146,14 @@
 
                         <div class="docstring"><p>Vouch Protocol Signer.</p>
 
-<p>Issues Verifiable Credentials with Data Integrity proofs (eddsa-jcs-2022),
-the v1.0 format, via <code><a href="#Signer.sign">Signer.sign()</a></code>: one signature (Ed25519). A
-JSON-serialized form is available through <code><a href="#Signer.sign_json">Signer.sign_json()</a></code>, and the
-post-quantum profile through <code><a href="#Signer.sign_post_quantum">Signer.sign_post_quantum()</a></code>: a proof set,
-which is an Ed25519 proof with an ML-DSA-44 proof, an SLH-DSA proof, or both.
-<code><a href="#Signer.sign_hybrid">Signer.sign_hybrid()</a></code> is the earlier name of <code>sign_post_quantum</code> and
-keeps working.</p>
+<p>Issues Verifiable Credentials with Data Integrity proofs via
+<code><a href="#Signer.sign">Signer.sign()</a></code>. By default a credential carries a proof set: an Ed25519
+proof (eddsa-jcs-2022) and an ML-DSA proof (mldsa44-jcs-2024, or
+mldsa65-jcs-2024 for an ML-DSA-65 key), two separate proofs over the same
+document. <code>post_quantum=False</code> signs with the Ed25519 proof alone. A
+JSON-serialized form is available through <code><a href="#Signer.sign_json">Signer.sign_json()</a></code>, and
+<code><a href="#Signer.sign_post_quantum">Signer.sign_post_quantum()</a></code> picks which post-quantum proofs to add (an
+SLH-DSA proof too, say).</p>
 </div>
 
                 
@@ -196,6 +194,22 @@ keeps working.</p>
     <a class="headerlink" href="#NOT_A_DID"></a>
     
     
+
+                </section>
+                <section id="no_post_quantum_key">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">no_post_quantum_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">did</span><span class="p">:</span> <span class="nb">str</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#no_post_quantum_key"></a>
+    
+            <div class="docstring"><p>Why a signer with no post-quantum key cannot sign with one, and what to
+do. The core's words, then this language's calls.</p>
+</div>
+
 
                 </section>
                 <section id="did_key_mismatch">
@@ -273,7 +287,7 @@ public key or its Multikey.</p>
 <pre><span></span><code><span class="kn">from</span><span class="w"> </span><span class="nn">vouch</span><span class="w"> </span><span class="kn">import</span> <span class="n">Signer</span><span class="p">,</span> <span class="n">generate_identity</span>
 
 <span class="n">keys</span> <span class="o">=</span> <span class="n">generate_identity</span><span class="p">(</span><span class="n">domain</span><span class="o">=</span><span class="s2">"agent.example.com"</span><span class="p">)</span>
-<span class="n">signer</span> <span class="o">=</span> <span class="n">Signer</span><span class="p">(</span><span class="n">private_key</span><span class="o">=</span><span class="n">keys</span><span class="o">.</span><span class="n">private_key_jwk</span><span class="p">,</span> <span class="n">did</span><span class="o">=</span><span class="n">keys</span><span class="o">.</span><span class="n">did</span><span class="p">)</span>
+<span class="n">signer</span> <span class="o">=</span> <span class="n"><a href="#Signer.from_keypair">Signer.from_keypair</a></span><span class="p">(</span><span class="n">keys</span><span class="p">)</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n">signer</span><span class="o">.</span><span class="n">sign</span><span class="p">(</span><span class="n">intent</span><span class="o">=</span><span class="p">{</span><span class="s2">"action"</span><span class="p">:</span> <span class="s2">"read"</span><span class="p">,</span> <span class="s2">"target"</span><span class="p">:</span> <span class="s2">"inbox"</span><span class="p">,</span> <span class="s2">"resource"</span><span class="p">:</span> <span class="s2">"mail/inbox"</span><span class="p">})</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">credential</span><span class="p">[</span><span class="s2">"issuer"</span><span class="p">])</span>  <span class="c1"># did:web:agent.example.com</span>
 </code></pre>
@@ -285,7 +299,7 @@ public key or its Multikey.</p>
                             <div id="Signer.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">Signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">mldsa44_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa44_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">Signer</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">private_key</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span>,</span><span class="param">	<span class="n">did</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">default_expiry_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">300</span>,</span><span class="param">	<span class="n">mldsa_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">mldsa_provider</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[],</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128_keypair</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -305,11 +319,14 @@ and refuses it when other users can read or change it
 <li><strong>did:</strong>  The Decentralized Identifier (DID) of the signing agent. It can
 be left out for a key file, which names its own.</li>
 <li><strong>default_expiry_seconds:</strong>  Token validity period (default: 5 minutes).</li>
-<li><strong>mldsa44_keypair:</strong>  The identity's saved ML-DSA-44 key as raw
-(public, secret) bytes, used for post-quantum proofs.</li>
-<li><strong>mldsa44_provider:</strong>  Called once, the first time a post-quantum proof
+<li><strong>mldsa_keypair:</strong>  The identity's saved ML-DSA key (ML-DSA-44 or
+ML-DSA-65) as raw (public, secret) bytes, used for post-quantum
+proofs.</li>
+<li><strong>mldsa_provider:</strong>  Called once, the first time a post-quantum proof
 is needed, to fetch (and if need be create and save) that key.
-With neither, a key is generated that lasts for this process only.</li>
+With neither, the signer holds no post-quantum key: it signs only
+with <code>post_quantum=False</code>, and refuses otherwise. A key is never
+made up on the spot, because no verifier could know it.</li>
 <li><strong>slhdsa128_keypair:</strong>  The identity's saved SLH-DSA-SHA2-128s key as raw
 (public, secret) bytes. A signer that holds one adds an
 slhdsa128-jcs-2024 proof to its post-quantum proof sets.</li>
@@ -321,7 +338,7 @@ slhdsa128-jcs-2024 proof to its post-quantum proof sets.</li>
 <li><strong>ValueError:</strong>  If private_key or did is missing or invalid, a key file
 names a different DID, is locked or damaged, or (given as a path)
 other users can read or change it, the DID is a
-did:key of a different key, or the ML-DSA-44 key is the wrong
+did:key of a different key, or the ML-DSA key is the wrong
 size.</li>
 <li><strong>OSError:</strong>  private_key is a path that cannot be read.</li>
 </ul>
@@ -438,13 +455,13 @@ signer = <a href="#Signer.from_keypair">Signer.from_keypair</a>(keys)
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">documents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">documents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#Signer.sign"></a>
     
-            <div class="docstring"><p>Issue a Verifiable Credential with a Data Integrity proof.</p>
+            <div class="docstring"><p>Issue a Verifiable Credential with Data Integrity proofs.</p>
 
 <p>This is the v1.0 issuance path per Specification §5 and §7.1. The
 returned credential is a dict that can be JSON-serialized and
@@ -496,13 +513,20 @@ not at hand is signed under, and a log line says so: signing
 fetches nothing.</li>
 <li><strong>documents:</strong>  Optional DID documents of grant issuers, by DID, for the
 same check.</li>
+<li><strong>post_quantum:</strong>  True (the default) signs a proof set: the Ed25519
+proof and one proof for each post-quantum key this signer holds
+(its ML-DSA key, and its SLH-DSA key when it holds one). False
+signs with the Ed25519 proof alone. A signer with no
+post-quantum key, or whose key is held elsewhere
+(<code><a href="#Signer.from_backend">from_backend()</a></code>), refuses unless <code>post_quantum=False</code>.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
 
 <blockquote>
-  <p>A signed Vouch Credential dict conforming to VC Data Model 2.0
-  with a <code>proof</code> object (eddsa-jcs-2022).</p>
+  <p>A signed Vouch Credential dict conforming to VC Data Model 2.0,
+  with a <code>proof</code> array (the proof set) or, with
+  <code>post_quantum=False</code>, one <code>proof</code> object (eddsa-jcs-2022).</p>
 </blockquote>
 
 <h6 id="raises">Raises:</h6>
@@ -510,67 +534,9 @@ same check.</li>
 <ul>
 <li><strong>ValueError:</strong>  If the merged intent is missing required fields, the
 parent is refused (see <code>_extend_delegation_chain_from_parent()</code>),
-or no signing key/backend is available.</li>
+no signing key/backend is available, or a post-quantum proof is
+asked for and this signer holds no post-quantum key.</li>
 </ul>
-</div>
-
-
-                            </div>
-                            <div id="Signer.sign_hybrid" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">sign_hybrid</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">documents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#Signer.sign_hybrid"></a>
-    
-            <div class="docstring"><p>Sign an intent with post-quantum signatures too (Specification
-§13.2). <code><a href="#Signer.sign_post_quantum">sign_post_quantum()</a></code> and <code><a href="#Signer.sign_hybrid">sign_hybrid()</a></code> are one
-function under two names: the first is the name every Vouch Protocol
-SDK uses, the second is the earlier name and keeps working.</p>
-
-<p>The credential carries a proof set: a <code>proof</code> ARRAY of independent
-Data Integrity proofs over the same unsecured document. There are
-three signatures it can hold:</p>
-
-<ul>
-<li>Ed25519 (an eddsa-jcs-2022 proof), always;</li>
-<li>ML-DSA-44 (an mldsa44-jcs-2024 proof);</li>
-<li>SLH-DSA (an slhdsa128-jcs-2024 proof), when this signer holds an
-SLH-DSA-SHA2-128s key (<code>slhdsa128_keypair</code>).</li>
-</ul>
-
-<p>So a signer without an SLH-DSA key makes Ed25519 and ML-DSA-44, and a
-signer with one makes all three. <code>post_quantum_suites</code> chooses the
-post-quantum proofs by name instead: <code>["mldsa44-jcs-2024"]</code>,
-<code>["slhdsa128-jcs-2024"]</code> or both. Verification REQUIRES every
-signature in the set to validate, providing safety against compromise
-of any one algorithm, and a verifier that understands only one of the
-cryptosuites can still check that proof on its own.</p>
-
-<p>Accepts the intent either as a dict or as the named <code>action</code>/<code>target</code>/
-<code>resource</code>/<code>amount</code> arguments, exactly like <code><a href="#Signer.sign">sign()</a></code>.</p>
-
-<p>Note: this profile produces credentials roughly 2.5 KB larger than
-the eddsa-jcs-2022 default. Implementations using this profile
-SHOULD transmit credentials in the HTTP request body (§5.6).</p>
-
-<p><code>credential_status</code> is a W3C <code>credentialStatus</code> entry, as for
-<code><a href="#Signer.sign">sign()</a></code>; every proof covers it. <code>parent_credential</code> is a grant or a
-grant chain, and <code>key_resolver</code> and <code>documents</code> check its signatures,
-exactly as for <code><a href="#Signer.sign">sign()</a></code>.</p>
-
-<p><code>suites</code> is the earlier name of <code>post_quantum_suites</code>. It means the
-same and keeps working. Give one of the two: both in one call is a
-<code>TypeError</code>. An empty list, or a name given twice, is refused.</p>
-
-<p>A signer built on its own with no ML-DSA-44 key makes one on the first
-call, which lasts for this process: hand it to whoever verifies
-(<code><a href="#Signer.public_key_mldsa44">public_key_mldsa44()</a></code>). The signer of a <code>~<a href="../vouch.html#Agent">vouch.agent.Agent</a></code>
-signs with the key its identity holds.
-Requires the <code>pqcrypto</code> package to be installed.</p>
 </div>
 
 
@@ -579,16 +545,14 @@ Requires the <code>pqcrypto</code> package to be installed.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">documents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_post_quantum</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">intent</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">action</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">target</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">resource</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">amount</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">reputation_score</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">delegation_chain</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">parent_credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">NoneType</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_status</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">key_resolver</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Callable</span><span class="p">[[</span><span class="nb">str</span><span class="p">],</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">documents</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Mapping</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum_suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#Signer.sign_post_quantum"></a>
     
             <div class="docstring"><p>Sign an intent with post-quantum signatures too (Specification
-§13.2). <code><a href="#Signer.sign_post_quantum">sign_post_quantum()</a></code> and <code><a href="#Signer.sign_hybrid">sign_hybrid()</a></code> are one
-function under two names: the first is the name every Vouch Protocol
-SDK uses, the second is the earlier name and keeps working.</p>
+§13.2).</p>
 
 <p>The credential carries a proof set: a <code>proof</code> ARRAY of independent
 Data Integrity proofs over the same unsecured document. There are
@@ -596,15 +560,17 @@ three signatures it can hold:</p>
 
 <ul>
 <li>Ed25519 (an eddsa-jcs-2022 proof), always;</li>
-<li>ML-DSA-44 (an mldsa44-jcs-2024 proof);</li>
+<li>ML-DSA (an mldsa44-jcs-2024 proof, or mldsa65-jcs-2024 for an
+ML-DSA-65 key);</li>
 <li>SLH-DSA (an slhdsa128-jcs-2024 proof), when this signer holds an
 SLH-DSA-SHA2-128s key (<code>slhdsa128_keypair</code>).</li>
 </ul>
 
-<p>So a signer without an SLH-DSA key makes Ed25519 and ML-DSA-44, and a
-signer with one makes all three. <code>post_quantum_suites</code> chooses the
-post-quantum proofs by name instead: <code>["mldsa44-jcs-2024"]</code>,
-<code>["slhdsa128-jcs-2024"]</code> or both. Verification REQUIRES every
+<p>So a signer without an SLH-DSA key makes Ed25519 and ML-DSA, and a
+signer with one makes all three. This is what <code><a href="#Signer.sign">sign()</a></code> makes by
+default. <code>post_quantum_suites</code> chooses the post-quantum proofs by
+name instead: the ML-DSA suite of the key held
+(<code>["mldsa44-jcs-2024"]</code>), <code>["slhdsa128-jcs-2024"]</code> or both. Verification REQUIRES every
 signature in the set to validate, providing safety against compromise
 of any one algorithm, and a verifier that understands only one of the
 cryptosuites can still check that proof on its own.</p>
@@ -612,8 +578,8 @@ cryptosuites can still check that proof on its own.</p>
 <p>Accepts the intent either as a dict or as the named <code>action</code>/<code>target</code>/
 <code>resource</code>/<code>amount</code> arguments, exactly like <code><a href="#Signer.sign">sign()</a></code>.</p>
 
-<p>Note: this profile produces credentials roughly 2.5 KB larger than
-the eddsa-jcs-2022 default. Implementations using this profile
+<p>Note: this profile produces credentials roughly 3.5 KB larger than
+one eddsa-jcs-2022 proof alone. Implementations using this profile
 SHOULD transmit credentials in the HTTP request body (§5.6).</p>
 
 <p><code>credential_status</code> is a W3C <code>credentialStatus</code> entry, as for
@@ -621,63 +587,69 @@ SHOULD transmit credentials in the HTTP request body (§5.6).</p>
 grant chain, and <code>key_resolver</code> and <code>documents</code> check its signatures,
 exactly as for <code><a href="#Signer.sign">sign()</a></code>.</p>
 
-<p><code>suites</code> is the earlier name of <code>post_quantum_suites</code>. It means the
-same and keeps working. Give one of the two: both in one call is a
-<code>TypeError</code>. An empty list, or a name given twice, is refused.</p>
+<p>An empty list of suites, or a name given twice, is refused.</p>
 
-<p>A signer built on its own with no ML-DSA-44 key makes one on the first
-call, which lasts for this process: hand it to whoever verifies
-(<code><a href="#Signer.public_key_mldsa44">public_key_mldsa44()</a></code>). The signer of a <code>~<a href="../vouch.html#Agent">vouch.agent.Agent</a></code>
-signs with the key its identity holds.
-Requires the <code>pqcrypto</code> package to be installed.</p>
+<p>It signs only with keys this signer holds (or its <code>mldsa_provider</code>
+fetches), never with one made up on the spot: no verifier could know
+it. A signer with no ML-DSA key refuses and says how to add one, or
+to sign with <code>post_quantum=False</code>. Hand the public key to whoever
+verifies (<code><a href="#Signer.public_key_mldsa">public_key_mldsa()</a></code>), or publish it in the DID
+document.</p>
 </div>
 
 
                             </div>
-                            <div id="Signer.public_key_mldsa44" class="classattr">
+                            <div id="Signer.public_key_mldsa" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">public_key_mldsa44</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
+        <span class="name">public_key_mldsa</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">bytes</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#Signer.public_key_mldsa44"></a>
+    <a class="headerlink" href="#Signer.public_key_mldsa"></a>
     
-            <div class="docstring"><p>Return the ML-DSA-44 public key bytes (1312 bytes).</p>
+            <div class="docstring"><p>Return the ML-DSA public key bytes (1312 for ML-DSA-44, 1952 for
+ML-DSA-65).</p>
 
 <p>Used by callers that want to publish a second Multikey verification
 method in the DID Document for hybrid verification.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  this signer holds no ML-DSA key.</li>
+</ul>
 </div>
 
 
                             </div>
-                            <div id="Signer.public_key_mldsa44_multikey" class="classattr">
+                            <div id="Signer.public_key_mldsa_multikey" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">public_key_mldsa44_multikey</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">public_key_mldsa_multikey</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#Signer.public_key_mldsa44_multikey"></a>
+    <a class="headerlink" href="#Signer.public_key_mldsa_multikey"></a>
     
-            <div class="docstring"><p>Return the ML-DSA-44 public key in Multikey format.</p>
+            <div class="docstring"><p>Return the ML-DSA public key in Multikey format ("u", base64url).</p>
 </div>
 
 
                             </div>
-                            <div id="Signer.mldsa44_verification_method_id" class="classattr">
+                            <div id="Signer.mldsa_verification_method_id" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">mldsa44_verification_method_id</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">mldsa_verification_method_id</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#Signer.mldsa44_verification_method_id"></a>
+    <a class="headerlink" href="#Signer.mldsa_verification_method_id"></a>
     
-            <div class="docstring"><p>Return the verification method ID of this signer's ML-DSA-44 key,
+            <div class="docstring"><p>Return the verification method ID of this signer's ML-DSA key,
 the #key-2 slot of the same DID as the Ed25519 key.</p>
 </div>
 
@@ -755,7 +727,7 @@ the #key-3 slot of the same DID as the Ed25519 key.</p>
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">sign_status_list</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">status_list</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>,</span><span class="param">	<span class="n">suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">sign_status_list</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">status_list</span><span class="p">:</span> <span class="n">Any</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">valid_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">2592000</span>,</span><span class="param">	<span class="n">valid_from</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">datetime</span><span class="o">.</span><span class="n">datetime</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">credential_id</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">post_quantum</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span>,</span><span class="param">	<span class="n">suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -780,17 +752,17 @@ published = signer.sign_status_list(lst)
 <li><strong>valid_seconds:</strong>  how long the list stays valid (default 30 days).</li>
 <li><strong>valid_from:</strong>  start of its validity (default: now, UTC).</li>
 <li><strong>credential_id:</strong>  the list credential's <code>id</code> (default: the list's URL).</li>
-<li><strong>post_quantum:</strong>  False (the default) signs with the Ed25519 proof
-alone. True signs a proof set: Ed25519 plus one proof for every
-post-quantum key this signer holds. Every proof on a list must
+<li><strong>post_quantum:</strong>  True (the default) signs a proof set: Ed25519 plus
+one proof for every post-quantum key this signer holds. False
+signs with the Ed25519 proof alone. Every proof on a list must
 verify, so the list carries exactly the post-quantum proofs whose
 keys its verifiers know for this issuer (published in its DID
 document, pinned, or looked up) or require. A verifier refuses a
 list with one missing, and a list with one whose key it does not
 know. Needs the raw keys in this process.</li>
 <li><strong>suites:</strong>  with <code>post_quantum=True</code>, the post-quantum proofs to make
-(<code>mldsa44-jcs-2024</code>, <code>slhdsa128-jcs-2024</code> or both) instead of
-one for every key held.</li>
+(the ML-DSA suite of the key held, <code>slhdsa128-jcs-2024</code> or both)
+instead of one for every key held.</li>
 </ul>
 
 <h6 id="returns">Returns:</h6>
@@ -809,34 +781,6 @@ key, or <code>suites</code> is given without <code>post_quantum=True</code>.</li
 
 
                             </div>
-                            <div id="Signer.attach_hybrid_proof" class="classattr">
-                                <div class="attr function">
-            
-        <span class="def">def</span>
-        <span class="name">attach_hybrid_proof</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="bp">self</span>,</span><span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="o">*</span>,</span><span class="param">	<span class="n">suites</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Iterable</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
-
-        
-    </div>
-    <a class="headerlink" href="#Signer.attach_hybrid_proof"></a>
-    
-            <div class="docstring"><p>Attach a post-quantum proof set to a pre-built credential, for
-custom credential types the caller assembles directly rather than
-from an intent. <code><a href="#Signer.attach_proof_set">attach_proof_set()</a></code> and
-<code><a href="#Signer.attach_hybrid_proof">attach_hybrid_proof()</a></code> are one function under two names: the
-first is the name every Vouch Protocol SDK uses, the second is the
-earlier name and keeps working.</p>
-
-<p>The set holds the same signatures <code><a href="#Signer.sign_post_quantum">sign_post_quantum()</a></code> makes: an
-Ed25519 proof (eddsa-jcs-2022) with an ML-DSA-44 proof
-(mldsa44-jcs-2024), and an SLH-DSA proof (slhdsa128-jcs-2024) too
-when this signer holds that key. Any existing proof is replaced.
-<code>suites</code> chooses the post-quantum proofs, as <code>post_quantum_suites</code>
-does for <code><a href="#Signer.sign_post_quantum">sign_post_quantum()</a></code>. The keys live in this process, so
-this is not available for a backend Signer.</p>
-</div>
-
-
-                            </div>
                             <div id="Signer.attach_proof_set" class="classattr">
                                 <div class="attr function">
             
@@ -849,14 +793,11 @@ this is not available for a backend Signer.</p>
     
             <div class="docstring"><p>Attach a post-quantum proof set to a pre-built credential, for
 custom credential types the caller assembles directly rather than
-from an intent. <code><a href="#Signer.attach_proof_set">attach_proof_set()</a></code> and
-<code><a href="#Signer.attach_hybrid_proof">attach_hybrid_proof()</a></code> are one function under two names: the
-first is the name every Vouch Protocol SDK uses, the second is the
-earlier name and keeps working.</p>
+from an intent.</p>
 
 <p>The set holds the same signatures <code><a href="#Signer.sign_post_quantum">sign_post_quantum()</a></code> makes: an
-Ed25519 proof (eddsa-jcs-2022) with an ML-DSA-44 proof
-(mldsa44-jcs-2024), and an SLH-DSA proof (slhdsa128-jcs-2024) too
+Ed25519 proof (eddsa-jcs-2022) with an ML-DSA proof
+(mldsa44-jcs-2024 or mldsa65-jcs-2024), and an SLH-DSA proof (slhdsa128-jcs-2024) too
 when this signer holds that key. Any existing proof is replaced.
 <code>suites</code> chooses the post-quantum proofs, as <code>post_quantum_suites</code>
 does for <code><a href="#Signer.sign_post_quantum">sign_post_quantum()</a></code>. The keys live in this process, so
@@ -865,17 +806,17 @@ this is not available for a backend Signer.</p>
 
 
                             </div>
-                            <div id="Signer.has_saved_mldsa44_key" class="classattr">
+                            <div id="Signer.has_saved_mldsa_key" class="classattr">
                                 <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">has_saved_mldsa44_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
+        <span class="name">has_saved_mldsa_key</span><span class="signature pdoc-code condensed">(<span class="param"><span class="bp">self</span></span><span class="return-annotation">) -> <span class="nb">bool</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#Signer.has_saved_mldsa44_key"></a>
+    <a class="headerlink" href="#Signer.has_saved_mldsa_key"></a>
     
-            <div class="docstring"><p>True when this signer's ML-DSA-44 key was supplied, or can be
+            <div class="docstring"><p>True when this signer's ML-DSA key was supplied, or can be
 fetched, from saved storage, so it is the same key on every run.</p>
 </div>
 
@@ -1014,7 +955,9 @@ one.</li>
 
 <span class="n">keys</span> <span class="o">=</span> <span class="n"><a href="../vouch.html#generate_identity">vouch.generate_identity</a></span><span class="p">()</span>
 <span class="n">credential</span> <span class="o">=</span> <span class="n"><a href="#sign">vouch.sign</a></span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">action</span><span class="o">=</span><span class="s2">"read"</span><span class="p">,</span> <span class="n">target</span><span class="o">=</span><span class="s2">"reports-api"</span><span class="p">,</span> <span class="n">resource</span><span class="o">=</span><span class="s2">"reports/q3"</span><span class="p">)</span>
-<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="../vouch.html#verify">vouch.verify</a></span><span class="p">(</span><span class="n">credential</span><span class="p">,</span> <span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">)</span>
+<span class="n">ok</span><span class="p">,</span> <span class="n">passport</span> <span class="o">=</span> <span class="n"><a href="../vouch.html#verify">vouch.verify</a></span><span class="p">(</span>
+    <span class="n">credential</span><span class="p">,</span> <span class="n">keys</span><span class="o">.</span><span class="n">public_key_jwk</span><span class="p">,</span> <span class="n">mldsa_public_key</span><span class="o">=</span><span class="n">keys</span><span class="o">.</span><span class="n">mldsa_keypair</span><span class="p">()[</span><span class="mi">0</span><span class="p">]</span>
+<span class="p">)</span>
 <span class="nb">print</span><span class="p">(</span><span class="n">ok</span><span class="p">)</span>  <span class="c1"># True</span>
 </code></pre>
   </div>

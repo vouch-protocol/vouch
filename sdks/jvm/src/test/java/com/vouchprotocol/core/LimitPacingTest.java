@@ -3,13 +3,18 @@ package com.vouchprotocol.core;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Handler;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,6 +82,64 @@ class LimitPacingTest {
     void aKeeperThatDoesNotSayWhereItStartsIsRefused() {
         PaceKeeper keeper = new PaceKeeper(policy, keys(), new MemoryLimitStore(), null, false);
         assertEquals(List.of("floor_needed"), keeper.accept(List.of(signed(epoch(1, 0.1), a, b)), now, null).reasons());
+    }
+
+    @Test
+    void aRecordCanCarryTwoProofs() {
+        String record = epoch(1, 0.1);
+        String proofs = LimitCensusTest.proofs(a, b);
+        List<String> two = List.of(Pacing.endorseEpoch(a, record, now, true), Pacing.endorseEpoch(b, record, now, true));
+        List<String> one = List.of(Pacing.endorseEpoch(a, record, now), Pacing.endorseEpoch(b, record, now, false));
+        assertEquals(2, ((List<?>) JsonReader.objectStrict(two.get(0)).get("proof")).size());
+
+        List<String> said = new ArrayList<>();
+        Handler handler = new Handler() {
+            @Override
+            public void publish(LogRecord line) {
+                said.add(line.getMessage());
+            }
+
+            @Override
+            public void flush() {}
+
+            @Override
+            public void close() {}
+        };
+        Logger logger = Logger.getLogger("vouch.pacing");
+        logger.addHandler(handler);
+        try {
+            assertTrue(Pacing.verifyEpoch(record, one, policy, keys(), "{\"requirePostQuantum\":false}").isEmpty());
+            assertTrue(said.isEmpty(), said.toString());
+            assertTrue(Pacing.verifyEpoch(record, one, policy, keys()).isEmpty());
+            assertEquals(2, said.size());
+            assertTrue(said.get(0).contains("only the Ed25519 signature of a record from " + a.did() + " was checked"));
+            assertTrue(Pacing.verifyEpoch(record, one, policy, keys()).isEmpty());
+            assertEquals(2, said.size()); // said once for each signer
+            assertTrue(Pacing.verifyEpoch(record, one, policy, keys(), proofs).contains("post_quantum_required"));
+            assertTrue(Pacing.verifyEpoch(record, one, policy, keys(), "{\"requirePostQuantum\":true}")
+                    .contains("post_quantum_required"));
+            said.clear();
+            assertTrue(Pacing.verifyEpoch(record, two, policy, keys(), proofs).isEmpty());
+            assertTrue(said.isEmpty(), said.toString());
+            assertTrue(Pacing.verifyEpoch(record, two, policy, keys()).contains("mldsa_key_missing"));
+            assertTrue(said.stream().anyMatch(line -> line.contains("a record from " + a.did() + " has two signatures")));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        String candidate = PaceKeeper.candidate(record, two);
+        assertTrue(new PaceKeeper(policy, keys(), new MemoryLimitStore(), null, true, proofs)
+                .accept(List.of(candidate), now, null).allowed());
+        assertFalse(new PaceKeeper(policy, keys(), new MemoryLimitStore(), null, true)
+                .accept(List.of(candidate), now, null).allowed());
+        assertThrows(IllegalArgumentException.class,
+                () -> Pacing.verifyEpoch(record, two, policy, keys(), "{\"other\":1}"));
+
+        // A signer with no ML-DSA key says so when both are asked for.
+        AgentIdentity bare = AgentIdentity.fromBackend("did:web:holder.example", key(a), a::signBytes);
+        Vouch.VouchException refused =
+                assertThrows(Vouch.VouchException.class, () -> Pacing.endorseEpoch(bare, record, now, true));
+        assertTrue(refused.getMessage().contains("holds no post-quantum key"), refused.getMessage());
     }
 
     @Test

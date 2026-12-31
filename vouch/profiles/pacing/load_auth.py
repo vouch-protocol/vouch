@@ -31,6 +31,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from vouch import timefmt
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
+    REASON_INVALID_PROOF,
     base_credential,
     content_digest_of,
     digest_of,
@@ -41,7 +43,6 @@ from vouch.profiles.pacing._common import (
     parse_iso,
     strict_float,
     subject_of,
-    verify_credential,
 )
 from vouch.profiles.pacing.pace import (
     CONSEQUENCE_ORDER,
@@ -167,8 +168,18 @@ def authorization_digest(record: Dict[str, Any]) -> str:
     return content_digest_of(record)
 
 
-def endorse_authorization(holder_signer: Any, record: Dict[str, Any]) -> Dict[str, Any]:
-    """One quorum holder's endorsement of a load authorization."""
+def endorse_authorization(
+    holder_signer: Any,
+    record: Dict[str, Any],
+    *,
+    post_quantum: bool = False,
+) -> Dict[str, Any]:
+    """One quorum holder's endorsement of a load authorization.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     return base_credential(
         holder_signer,
         AUTHORIZATION_ENDORSEMENT_TYPE,
@@ -177,13 +188,23 @@ def endorse_authorization(holder_signer: Any, record: Dict[str, Any]) -> Dict[st
             "holder": holder_signer.get_did(),
             "weightIdentifier": record.get("weightIdentifier"),
         },
+        post_quantum=post_quantum,
     )
 
 
 def runtime_attestation(
-    runtime_signer: Any, *, runtime_class: str, configuration: Dict[str, Any]
+    runtime_signer: Any,
+    *,
+    runtime_class: str,
+    configuration: Dict[str, Any],
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """A runtime attests its own class and configuration before performing a load."""
+    """A runtime attests its own class and configuration before performing a load.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     return base_credential(
         runtime_signer,
         RUNTIME_ATTESTATION_TYPE,
@@ -192,6 +213,7 @@ def runtime_attestation(
             "runtimeClass": runtime_class,
             "configurationDigest": digest_of(configuration),
         },
+        post_quantum=post_quantum,
     )
 
 
@@ -289,6 +311,8 @@ def check_load(
     pace_lambda: Optional[float] = None,
     thresholds: Optional[Dict[str, float]] = None,
     runtime_class: Optional[str] = None,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> LoadDecision:
     """
     Decide whether these exact parameters may be loaded, and under what envelope.
@@ -305,7 +329,13 @@ def check_load(
 
     Before the record's ``anchoredAt`` nothing is admitted, whatever the
     thresholds say: the reason is ``not_yet_anchored``.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     moment = timefmt.resolve_now(at_time, "at_time")
     reasons: List[str] = []
     recomputed = identifier_for(tensors)
@@ -319,10 +349,16 @@ def check_load(
         holder = subject.get("holder")
         if holder not in policy.holders:
             continue
-        if not verify_credential(
-            endorsement, holder_public_keys.get(holder), AUTHORIZATION_ENDORSEMENT_TYPE
-        ):
-            reasons.append(REASON_INVALID_ENDORSEMENT)
+        refusal = proofs.refusal(
+            endorsement,
+            holder_public_keys.get(holder),
+            AUTHORIZATION_ENDORSEMENT_TYPE,
+            signer=holder,
+        )
+        if refusal is not None:
+            reasons.append(
+                REASON_INVALID_ENDORSEMENT if refusal == REASON_INVALID_PROOF else refusal
+            )
             continue
         if endorsement.get("issuer") != holder or subject.get("id") != digest:
             reasons.append(REASON_INVALID_ENDORSEMENT)

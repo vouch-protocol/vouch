@@ -888,6 +888,14 @@ fn chain_json(r: &IdentityChainResult) -> Value {
 /// `requirePostQuantum` (true when absent) and `mldsaKeys` ({DID: ML-DSA
 /// Multikey, "u" base64url}) of a walk request.
 pub(crate) fn post_quantum_of(request: &Value) -> Result<TrustPostQuantum> {
+    match request.as_object() {
+        Some(members) => post_quantum_in(members),
+        None => Ok(TrustPostQuantum::default()),
+    }
+}
+
+/// [`post_quantum_of`] for a request already read as its members.
+pub(crate) fn post_quantum_in(request: &Map<String, Value>) -> Result<TrustPostQuantum> {
     let require = match request.get("requirePostQuantum") {
         None | Some(Value::Null) => true,
         Some(Value::Bool(b)) => *b,

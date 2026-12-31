@@ -1,6 +1,82 @@
 /* @ts-self-types="./vouch_core_wasm.d.ts" */
 
 /**
+ * The accountability rules as one entry (see
+ * `vouch_core::accountability_json::rules_json_text`): the audit trail, the
+ * public log, outcomes and history. An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function accountabilityRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.accountabilityRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Add one Ed25519 proof (eddsa-jcs-2022) to a finished credential and return
+ * the signed credential as a JSON string. A proof already there is replaced.
+ * @param {string} credential_json
+ * @param {string} seed_b64
+ * @param {string} verification_method
+ * @param {string} created
+ * @returns {string}
+ */
+export function attachProof(credential_json, seed_b64, verification_method, created) {
+    let deferred6_0;
+    let deferred6_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        const ptr2 = passStringToWasm0(verification_method, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len2 = WASM_VECTOR_LEN;
+        const ptr3 = passStringToWasm0(created, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len3 = WASM_VECTOR_LEN;
+        wasm.attachProof(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr5 = r0;
+        var len5 = r1;
+        if (r3) {
+            ptr5 = 0; len5 = 0;
+            throw takeObject(r2);
+        }
+        deferred6_0 = ptr5;
+        deferred6_1 = len5;
+        return getStringFromWasm0(ptr5, len5);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+    }
+}
+
+/**
  * The capability rules a binding's own walks use (see
  * vouch_core::attenuation::rules_json): {"fn", ...arguments} to {"ok"}.
  * @param {string} request_json
@@ -36,7 +112,7 @@ export function attenuationRules(request_json) {
 /**
  * The content digest of an AuthorityState ("u" + base64url_nopad(0x12 0x20 ||
  * SHA-256(JCS(credential without proof)))), what a heartbeat signs as
- * authorityStateDigest and a SessionVoucher records. Text with a key named
+ * authorityStateDigest and a LivePass records. Text with a key named
  * twice is refused with an error.
  * @param {string} credential_json
  * @returns {string}
@@ -242,6 +318,69 @@ export function buildProof(credential_json, seed_b64, verification_method, creat
 }
 
 /**
+ * The commitment to a canary secret, for the heartbeat before the one that
+ * shows it.
+ * @param {string} secret
+ * @returns {string}
+ */
+export function canaryCommitment(secret) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(secret, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.canaryCommitment(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * A new canary secret: 32 random bytes as a canary value. Keep it until
+ * the next heartbeat shows it.
+ * @returns {string}
+ */
+export function canarySecret() {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        wasm.canarySecret(retptr);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr1 = r0;
+        var len1 = r1;
+        if (r3) {
+            ptr1 = 0; len1 = 0;
+            throw takeObject(r2);
+        }
+        deferred2_0 = ptr1;
+        deferred2_1 = len1;
+        return getStringFromWasm0(ptr1, len1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
  * RFC 8785 canonicalization of a JSON string.
  * @param {string} json_str
  * @returns {string}
@@ -275,18 +414,18 @@ export function canonicalize(json_str) {
 
 /**
  * Check the AuthorityState attached to a call (text, or null) against the
- * trusted authorities and the call's voucher (or null): {ok, reason,
+ * trusted authorities and the call's live pass (or null): {ok, reason,
  * passport}. Reasons: authority_state_missing, authority_issuer_untrusted,
  * authority_state_digest_mismatch.
  * @param {string | null | undefined} state_json
  * @param {string} trusted_json
- * @param {string | null | undefined} voucher_json
+ * @param {string | null | undefined} live_pass_json
  * @param {string | null | undefined} caller
  * @param {string} now_iso
  * @param {any} clock_skew_seconds
  * @returns {string}
  */
-export function checkAttachedAuthorityState(state_json, trusted_json, voucher_json, caller, now_iso, clock_skew_seconds) {
+export function checkAttachedAuthorityState(state_json, trusted_json, live_pass_json, caller, now_iso, clock_skew_seconds) {
     let deferred7_0;
     let deferred7_1;
     try {
@@ -295,7 +434,7 @@ export function checkAttachedAuthorityState(state_json, trusted_json, voucher_js
         var len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(trusted_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(voucher_json) ? 0 : passStringToWasm0(voucher_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var ptr2 = isLikeNone(live_pass_json) ? 0 : passStringToWasm0(live_pass_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(caller) ? 0 : passStringToWasm0(caller, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
@@ -330,12 +469,12 @@ export function checkAttachedAuthorityState(state_json, trusted_json, voucher_js
  * @param {string} credential_json
  * @param {string} status_lists_json
  * @param {string | null | undefined} issuer_public_b64
- * @param {string | null | undefined} issuer_mldsa44_public_b64
+ * @param {string | null | undefined} issuer_mldsa_public_b64
  * @param {string} now_iso
  * @param {any} clock_skew_seconds
  * @returns {string}
  */
-export function checkCredentialStatus(credential_json, status_lists_json, issuer_public_b64, issuer_mldsa44_public_b64, now_iso, clock_skew_seconds) {
+export function checkCredentialStatus(credential_json, status_lists_json, issuer_public_b64, issuer_mldsa_public_b64, now_iso, clock_skew_seconds) {
     let deferred7_0;
     let deferred7_1;
     try {
@@ -346,7 +485,7 @@ export function checkCredentialStatus(credential_json, status_lists_json, issuer
         const len1 = WASM_VECTOR_LEN;
         var ptr2 = isLikeNone(issuer_public_b64) ? 0 : passStringToWasm0(issuer_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(issuer_mldsa44_public_b64) ? 0 : passStringToWasm0(issuer_mldsa44_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var ptr3 = isLikeNone(issuer_mldsa_public_b64) ? 0 : passStringToWasm0(issuer_mldsa_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
         const ptr4 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len4 = WASM_VECTOR_LEN;
@@ -396,7 +535,7 @@ export function checkJsonNoDuplicates(text) {
 /**
  * Check the proofs of a parent grant or grant chain with the keys at hand,
  * as signing under it does: {"parentCredential", "now", "documents"?,
- * "resolvedKeys"?, "mldsa44Keys"?, "slhdsa128Keys"?} to {"refusal",
+ * "resolvedKeys"?, "mldsaKeys"?, "slhdsa128Keys"?} to {"refusal",
  * "unchecked": [{"did", "what", "grantDigest"}]}. Nothing is fetched.
  * @param {string} request_json
  * @returns {string}
@@ -443,6 +582,71 @@ export function checkStructureOnly(request_json) {
         const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         wasm.checkStructureOnly(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The fixed code for a refusal reason (and its detail), such as
+ * "scope_exceeds_parent" or "nonce_replay": one word, spelled the same in
+ * every language. Returns undefined when the refusal has none.
+ * @param {string} reason
+ * @param {string | null} [detail]
+ * @returns {string | undefined}
+ */
+export function codeFor(reason, detail) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(reason, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(detail) ? 0 : passStringToWasm0(detail, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.codeFor(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        let v3;
+        if (r0 !== 0) {
+            v3 = getStringFromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v3;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * Create a new did:webvh DID for an Ed25519 key, with its log.
+ * request_json is {"seed" (base64, 32 bytes), "domain", "path" (null, a
+ * text or a list of texts), "now"}. Returns a JSON string {"did", "log",
+ * "url"}, or {"error": {"code", "text"}} when the domain or path breaks a
+ * did:webvh rule. Throws on a malformed request.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function createDidWebvhLog(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.createDidWebvhLog(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -684,6 +888,39 @@ export function encodeEd25519Multikey(public_b64) {
 }
 
 /**
+ * The Multikey text (`u...`) of a raw ML-DSA public key in standard
+ * base64, the form a check's `mldsaKeys` takes.
+ * @param {string} public_b64
+ * @returns {string}
+ */
+export function encodeMldsaMultikey(public_b64) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.encodeMldsaMultikey(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * The index of the first equivocation proof in `proofsJson` that holds for
  * `did` under `publicKey` (a did:key DID or the raw key in base64), or -1.
  * @param {string} proofs_json
@@ -718,13 +955,13 @@ export function equivocationProofAppliesTo(proofs_json, did, public_key) {
  * an unknown epoch, an unknown status, or an unevaluated live co-sign. Returns
  * {allow, tier, reason}, where reason is the shared cross-language reason code.
  * @param {string} tier
- * @param {number | null} [voucher_epoch]
+ * @param {number | null} [live_pass_epoch]
  * @param {number | null} [last_seen_epoch]
  * @param {string | null} [current_status]
  * @param {boolean | null} [live_cosign_ok]
  * @returns {string}
  */
-export function evaluateAuthorityFreshness(tier, voucher_epoch, last_seen_epoch, current_status, live_cosign_ok) {
+export function evaluateAuthorityFreshness(tier, live_pass_epoch, last_seen_epoch, current_status, live_cosign_ok) {
     let deferred4_0;
     let deferred4_1;
     try {
@@ -733,7 +970,7 @@ export function evaluateAuthorityFreshness(tier, voucher_epoch, last_seen_epoch,
         const len0 = WASM_VECTOR_LEN;
         var ptr1 = isLikeNone(current_status) ? 0 : passStringToWasm0(current_status, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len1 = WASM_VECTOR_LEN;
-        wasm.evaluateAuthorityFreshness(retptr, ptr0, len0, !isLikeNone(voucher_epoch), isLikeNone(voucher_epoch) ? 0 : voucher_epoch, !isLikeNone(last_seen_epoch), isLikeNone(last_seen_epoch) ? 0 : last_seen_epoch, ptr1, len1, isLikeNone(live_cosign_ok) ? 0xFFFFFF : live_cosign_ok ? 1 : 0);
+        wasm.evaluateAuthorityFreshness(retptr, ptr0, len0, !isLikeNone(live_pass_epoch), isLikeNone(live_pass_epoch) ? 0 : live_pass_epoch, !isLikeNone(last_seen_epoch), isLikeNone(last_seen_epoch) ? 0 : last_seen_epoch, ptr1, len1, isLikeNone(live_cosign_ok) ? 0xFFFFFF : live_cosign_ok ? 1 : 0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -755,7 +992,7 @@ export function evaluateAuthorityFreshness(tier, voucher_epoch, last_seen_epoch,
 
 /**
  * Authority Freshness with the caller's own consequence -> rule map:
- * {"tier", "voucherEpoch", "lastSeenEpoch", "currentStatus",
+ * {"tier", "livePassEpoch", "lastSeenEpoch", "currentStatus",
  * "liveCosignOk", "policy": {tier: {enforceEpoch, requireLiveCosign}}} to
  * {allow, tier, reason}.
  * @param {string} request_json
@@ -789,7 +1026,7 @@ export function evaluateAuthorityFreshnessPolicy(request_json) {
 }
 
 /**
- * A SessionVoucher's decayed trust at a moment, against a threshold.
+ * A LivePass's decayed trust at a moment, against a threshold.
  * @param {string} request_json
  * @returns {string}
  */
@@ -882,15 +1119,50 @@ export function generateEd25519() {
 }
 
 /**
- * Generate an ML-DSA-44 key pair. Returns {secret_b64, public_b64}.
+ * Generate an ML-DSA key pair of a level: "ML-DSA-44" (also when none is
+ * given), "ML-DSA-65" or "ML-DSA-87". Returns {secret_b64, public_b64}.
+ * @param {string | null} [level]
  * @returns {string}
  */
-export function generateMldsa44() {
+export function generateMldsa(level) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        var ptr0 = isLikeNone(level) ? 0 : passStringToWasm0(level, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.generateMldsa(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Generate an SLH-DSA-SHA2-128s key pair. Returns a JSON string
+ * {publicKey, secretKey} (standard base64: 32 and 64 bytes) and
+ * publicKeyMultibase (the Multikey: "u" plus base64url).
+ * @returns {string}
+ */
+export function generateSlhdsa128() {
     let deferred2_0;
     let deferred2_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.generateMldsa44(retptr);
+        wasm.generateSlhdsa128(retptr);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -979,6 +1251,40 @@ export function grantDigest(grant_json) {
 }
 
 /**
+ * Where a guard records its decisions, and the entry for one (see
+ * `vouch_core::guard_audit::rules_json`): `{fn: "place" | "entry", ...}`.
+ * The browser build writes no file: Node writes the trail itself.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function guardAudit(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.guardAudit(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * The guard's authority check, after the host asked its authority source.
  * @param {string} request_json
  * @returns {string}
@@ -1011,7 +1317,40 @@ export function guardAuthorityRefusal(request_json) {
 }
 
 /**
- * The guard's session check (see vouch_core::session_voucher).
+ * The guard rules as one entry (see `vouch_core::guard::rules_json`): `{fn:
+ * "start" | "reasons" | "toolCall" | "step", ...}`. An error means refuse.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function guardRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.guardRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The guard's session check (see vouch_core::live_pass).
  * @param {string} request_json
  * @returns {string}
  */
@@ -1072,6 +1411,160 @@ export function heartbeatRequestProblem(value_json) {
 }
 
 /**
+ * The heartbeat rules as one entry (see
+ * `vouch_core::heartbeat::rules_json`). An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function heartbeatRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.heartbeatRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Help for a refusal reason (and its detail): one or two plain sentences on
+ * what to do next. Returns undefined when the table has none. Fixed text.
+ * @param {string} reason
+ * @param {string | null} [detail]
+ * @returns {string | undefined}
+ */
+export function helpFor(reason, detail) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(reason, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(detail) ? 0 : passStringToWasm0(detail, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.helpFor(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        let v3;
+        if (r0 !== 0) {
+            v3 = getStringFromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v3;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * Help for an error a command or server prints, by its text and, when known,
+ * its exit code. Always returns help.
+ * @param {string} text
+ * @param {number | null} [exit_code]
+ * @returns {string}
+ */
+export function helpForMessage(text, exit_code) {
+    let deferred2_0;
+    let deferred2_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(text, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.helpForMessage(retptr, ptr0, len0, isLikeNone(exit_code) ? Number.MAX_SAFE_INTEGER : (exit_code) >> 0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        deferred2_0 = r0;
+        deferred2_1 = r1;
+        return getStringFromWasm0(r0, r1);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred2_0, deferred2_1, 1);
+    }
+}
+
+/**
+ * The identity rules as one entry (see `vouch_core::identity::rules_json`).
+ * An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function identityRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.identityRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The intent as a signer signs it under a parent grant or grant chain:
+ * {"parentCredential", "intent"} to the intent, with the currency the grants'
+ * policy names added to an amount or a sub-grant's policy that has none.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function intentInGrantCurrency(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.intentInGrantCurrency(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * Issue a Vouch Credential as the reference Signer does (see
  * vouch_core::issuance::issue_json). Returns the signed credential as a
  * JSON string; throws with the reference's refusal.
@@ -1086,6 +1579,120 @@ export function issueCredential(request_json) {
         const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         wasm.issueCredential(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Issue a replica grant, as sdk::AgentIdentity::issue_replica does: one DID
+ * per running copy of an agent. The copy makes its own key
+ * (generateEd25519) and the parent signs it a grant that names the copy as
+ * delegatee and carries `replicaOf` (the parent's DID), so the copy may act
+ * under it and never hand it on (replica_chain_too_long).
+ *
+ * request_json is {"issuer" (the parent's DID), "ed25519Seed" (the parent's
+ * seed, base64), "replica" (the copy's DID), "action", "target",
+ * "resource", "validSeconds" (default 86400, one day), "credentialStatus"
+ * (a status list entry, so the parent can revoke the grant), "now"
+ * (default: the JavaScript clock), "mldsaSecretKey" and "mldsaPublicKey"
+ * (the parent's ML-DSA key, base64, from generateMldsa), "postQuantum"
+ * (default true: the grant carries both signatures, as every check asks for
+ * by default; false signs with Ed25519 alone)}. Returns the signed grant as
+ * a JSON string; throws on any other member, a missing field or key, or a
+ * copy that has the parent's own DID. The grant is signed by the parent alone, never
+ * under a grant of its own.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function issueReplicaGrant(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.issueReplicaGrant(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The job card rules as one entry (see `vouch_core::job::rules_json`). The
+ * counter on disk is not in the browser build. An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function jobRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.jobRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The rules of every limit as one entry (see
+ * `vouch_core::limits::rules_json`). An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function limitsRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.limitsRules(retptr, ptr0, len0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -1203,12 +1810,150 @@ export function lineagePredecessorProblem(value_json) {
 }
 
 /**
+ * A live pass's authority record {digest, epoch, status, issuer}, or null when
+ * it carries none (a lone authorityEpoch counts as none).
+ * @param {string} live_pass_json
+ * @returns {string}
+ */
+export function livePassAuthority(live_pass_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(live_pass_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.livePassAuthority(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Why a live pass's authority fields (authorityStateDigest, authorityEpoch,
+ * authorityStatus, authorityIssuer: all four or none) are not well formed,
+ * given its credentialSubject, or null. A lone authorityEpoch is no problem
+ * and counts as no authority.
+ * @param {string} subject_json
+ * @returns {string | undefined}
+ */
+export function livePassAuthorityProblem(subject_json) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(subject_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.livePassAuthorityProblem(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        if (r3) {
+            throw takeObject(r2);
+        }
+        let v2;
+        if (r0 !== 0) {
+            v2 = getStringFromWasm0(r0, r1).slice();
+            wasm.__wbindgen_export4(r0, r1 * 1, 1);
+        }
+        return v2;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * The media rules that read a whole file or sound (see
+ * `vouch_core::media_rules::bytes_json`). "watermarkEmbed" writes the marked
+ * sound over `data`, and only when the call succeeds.
+ * @param {string} request_json
+ * @param {Uint8Array} data
+ * @returns {string}
+ */
+export function mediaBytes(request_json, data) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = passArray8ToWasm0(data, wasm.__wbindgen_export2);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.mediaBytes(retptr, ptr0, len0, ptr1, len1, addHeapObject(data));
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * The media rules as one entry (see `vouch_core::media_rules::rules_json`).
+ * An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function mediaRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.mediaRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * Sign raw bytes with an ML-DSA key. The signature carries the fixed
+ * context "vouch-raw-v1", so it never checks as a credential proof;
+ * mldsaVerify checks it.
  * @param {string} secret_b64
  * @param {string} public_b64
  * @param {string} message_b64
  * @returns {string}
  */
-export function mldsa44Sign(secret_b64, public_b64, message_b64) {
+export function mldsaSign(secret_b64, public_b64, message_b64) {
     let deferred5_0;
     let deferred5_1;
     try {
@@ -1219,7 +1964,7 @@ export function mldsa44Sign(secret_b64, public_b64, message_b64) {
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(message_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
-        wasm.mldsa44Sign(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        wasm.mldsaSign(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -1245,7 +1990,7 @@ export function mldsa44Sign(secret_b64, public_b64, message_b64) {
  * @param {string} signature_b64
  * @returns {boolean}
  */
-export function mldsa44Verify(public_b64, message_b64, signature_b64) {
+export function mldsaVerify(public_b64, message_b64, signature_b64) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -1254,7 +1999,7 @@ export function mldsa44Verify(public_b64, message_b64, signature_b64) {
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(signature_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
-        wasm.mldsa44Verify(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        wasm.mldsaVerify(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -1328,6 +2073,39 @@ export function parseDidWebvh(did) {
 }
 
 /**
+ * The policy rules as one entry (see `vouch_core::policy::rules_json`):
+ * `{fn: "load" | "allow" | "check", ...}`. An error means refuse.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function policyRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.policyRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * Why a presented chain (a JSON array of credential texts, root grant first)
  * is not bound credential to credential: "null", or {index, code, reason}.
  * @param {string} credentials_json
@@ -1363,8 +2141,9 @@ export function presentedChainProblem(credentials_json) {
 /**
  * Data Integrity proofs and key formats (see
  * `vouch_core::proof_json::rules_json`): `{op, ...}` to that rule's JSON
- * answer. A refusal's message starts "crypto error: " for a key or signature
- * the strict Ed25519 rules refuse, "json error: " otherwise.
+ * answer. A refusal's message is the reference's words; a key or signature
+ * the strict Ed25519 rules refuse starts "Ed25519 public key " or
+ * "Ed25519 signature ".
  * @param {string} request_json
  * @returns {string}
  */
@@ -1520,85 +2299,6 @@ export function reasoningBuildJustification(intent_json, anchors_json, commitmen
 }
 
 /**
- * Verify a ReasonedActionCredential. Returns null on success, else the stable
- * reason string. Pass null for escrow_public_b64 when no escrow is required.
- * @param {string} credential_json
- * @param {string} public_b64
- * @param {string | null | undefined} escrow_public_b64
- * @param {any} require_escrow
- * @returns {string | undefined}
- */
-export function reasoningCheckReasonedAction(credential_json, public_b64, escrow_public_b64, require_escrow) {
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(escrow_public_b64) ? 0 : passStringToWasm0(escrow_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        wasm.reasoningCheckReasonedAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(require_escrow));
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        if (r3) {
-            throw takeObject(r2);
-        }
-        let v4;
-        if (r0 !== 0) {
-            v4 = getStringFromWasm0(r0, r1).slice();
-            wasm.__wbindgen_export4(r0, r1 * 1, 1);
-        }
-        return v4;
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-}
-
-/**
- * Verify a ReasonedActionCredential against the verifier's clock: also
- * refuses a sealedAt or depositedAt later than `now` plus the skew
- * ("seal_in_future"). Returns null on success, else the stable reason string.
- * @param {string} credential_json
- * @param {string} public_b64
- * @param {string | null | undefined} escrow_public_b64
- * @param {any} require_escrow
- * @param {string} now_iso
- * @param {any} clock_skew_seconds
- * @returns {string | undefined}
- */
-export function reasoningCheckReasonedActionAt(credential_json, public_b64, escrow_public_b64, require_escrow, now_iso, clock_skew_seconds) {
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(escrow_public_b64) ? 0 : passStringToWasm0(escrow_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        const ptr3 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len3 = WASM_VECTOR_LEN;
-        wasm.reasoningCheckReasonedActionAt(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(require_escrow), ptr3, len3, addHeapObject(clock_skew_seconds));
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        if (r3) {
-            throw takeObject(r2);
-        }
-        let v5;
-        if (r0 !== 0) {
-            v5 = getStringFromWasm0(r0, r1).slice();
-            wasm.__wbindgen_export4(r0, r1 * 1, 1);
-        }
-        return v5;
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-}
-
-/**
  * Multibase SHA-256 over the JCS-canonical justification.
  * @param {string} justification_json
  * @returns {string}
@@ -1668,102 +2368,6 @@ export function reasoningPulseWindow(last_pulse, interval_seconds, exec_time) {
 }
 
 /**
- * The intent recheck a verifier runs at a consequence tier (reference tier
- * policy): the seal time comes from the escrow receipt, verified with
- * `escrow_public_b64`, and is compared with the verifier's own clock `now`.
- * Returns null when accepted, else the stable reason string.
- * @param {string} credential_json
- * @param {number} tier
- * @param {string} last_pulse
- * @param {string} now_iso
- * @param {any} clock_skew_seconds
- * @param {string | null} [escrow_public_b64]
- * @returns {string | undefined}
- */
-export function reasoningRecheckIntentFreshness(credential_json, tier, last_pulse, now_iso, clock_skew_seconds, escrow_public_b64) {
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(last_pulse, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(escrow_public_b64) ? 0 : passStringToWasm0(escrow_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        wasm.reasoningRecheckIntentFreshness(retptr, ptr0, len0, tier, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds), ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        if (r3) {
-            throw takeObject(r2);
-        }
-        let v5;
-        if (r0 !== 0) {
-            v5 = getStringFromWasm0(r0, r1).slice();
-            wasm.__wbindgen_export4(r0, r1 * 1, 1);
-        }
-        return v5;
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-}
-
-/**
- * Execution-time reseal: seal the intent at `now` and issue a fresh
- * ReasonedActionCredential whose sealedAt and validFrom are both `now`.
- * @param {string} seed_b64
- * @param {string} issuer_did
- * @param {string} verification_method
- * @param {string} intent_json
- * @param {string} anchors_json
- * @param {number | null | undefined} commitment_level
- * @param {string} now
- * @param {string} credential_id
- * @param {any} include_reasoning
- * @returns {string}
- */
-export function reasoningResealIntent(seed_b64, issuer_did, verification_method, intent_json, anchors_json, commitment_level, now, credential_id, include_reasoning) {
-    let deferred9_0;
-    let deferred9_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(verification_method, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passStringToWasm0(intent_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len3 = WASM_VECTOR_LEN;
-        const ptr4 = passStringToWasm0(anchors_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len4 = WASM_VECTOR_LEN;
-        const ptr5 = passStringToWasm0(now, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len5 = WASM_VECTOR_LEN;
-        const ptr6 = passStringToWasm0(credential_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len6 = WASM_VECTOR_LEN;
-        wasm.reasoningResealIntent(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, isLikeNone(commitment_level) ? Number.MAX_SAFE_INTEGER : (commitment_level) >> 0, ptr5, len5, ptr6, len6, addHeapObject(include_reasoning));
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr8 = r0;
-        var len8 = r1;
-        if (r3) {
-            ptr8 = 0; len8 = 0;
-            throw takeObject(r2);
-        }
-        deferred9_0 = ptr8;
-        deferred9_1 = len8;
-        return getStringFromWasm0(ptr8, len8);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred9_0, deferred9_1, 1);
-    }
-}
-
-/**
  * The reasoned-action and intent-recheck rules as one entry (see
  * `vouch_core::reasoning_json::rules`): `{fn, ...}`.
  * @param {string} request_json
@@ -1797,69 +2401,11 @@ export function reasoningRules(request_json) {
 }
 
 /**
- * Sign a ReasonedActionCredential. Pass null for the optional sealed_at and
- * escrow_receipt_json. Returns the signed credential as a JSON string.
- * @param {string} seed_b64
- * @param {string} issuer_did
- * @param {string} verification_method
- * @param {string} intent_json
- * @param {string} justification_json
- * @param {string} valid_from
- * @param {string} credential_id
- * @param {any} include_reasoning
- * @param {string | null} [sealed_at]
- * @param {string | null} [escrow_receipt_json]
- * @returns {string}
- */
-export function reasoningSignReasonedAction(seed_b64, issuer_did, verification_method, intent_json, justification_json, valid_from, credential_id, include_reasoning, sealed_at, escrow_receipt_json) {
-    let deferred11_0;
-    let deferred11_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(verification_method, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passStringToWasm0(intent_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len3 = WASM_VECTOR_LEN;
-        const ptr4 = passStringToWasm0(justification_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len4 = WASM_VECTOR_LEN;
-        const ptr5 = passStringToWasm0(valid_from, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len5 = WASM_VECTOR_LEN;
-        const ptr6 = passStringToWasm0(credential_id, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len6 = WASM_VECTOR_LEN;
-        var ptr7 = isLikeNone(sealed_at) ? 0 : passStringToWasm0(sealed_at, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len7 = WASM_VECTOR_LEN;
-        var ptr8 = isLikeNone(escrow_receipt_json) ? 0 : passStringToWasm0(escrow_receipt_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len8 = WASM_VECTOR_LEN;
-        wasm.reasoningSignReasonedAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, addHeapObject(include_reasoning), ptr7, len7, ptr8, len8);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr10 = r0;
-        var len10 = r1;
-        if (r3) {
-            ptr10 = 0; len10 = 0;
-            throw takeObject(r2);
-        }
-        deferred11_0 = ptr10;
-        deferred11_1 = len10;
-        return getStringFromWasm0(ptr10, len10);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred11_0, deferred11_1, 1);
-    }
-}
-
-/**
  * Verify intent freshness for a credential at a consequence tier, using the
  * reference tier policy, without an escrow key or a clock: a tier that needs a
  * fresh seal is refused (it needs a verified escrow receipt). A verifier
- * calls reasoningRecheckIntentFreshness, which verifies the escrow receipt
- * and uses the verifier's clock.
+ * calls reasoningRules with "recheckIntentFreshness", which verifies the
+ * escrow receipt and uses the verifier's clock.
  * @param {string} credential_json
  * @param {number} tier
  * @param {string} last_pulse
@@ -2166,32 +2712,35 @@ export function replayKey(issuer, proof_value) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsAcceptTrustStateUpdate(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsAcceptTrustStateUpdate(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsAcceptTrustStateUpdate(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsAcceptTrustStateUpdate(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -2323,11 +2872,12 @@ export function roboticsAttenuatesGrant(params_json) {
  * @param {string} params_json
  * @param {string} operator_public_b64
  * @param {string} robot_public_b64
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsAuthorizeAccess(params_json, operator_public_b64, robot_public_b64) {
-    let deferred5_0;
-    let deferred5_1;
+export function roboticsAuthorizeAccess(params_json, operator_public_b64, robot_public_b64, post_quantum_json) {
+    let deferred6_0;
+    let deferred6_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -2336,23 +2886,25 @@ export function roboticsAuthorizeAccess(params_json, operator_public_b64, robot_
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(robot_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
-        wasm.roboticsAuthorizeAccess(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        var ptr3 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        wasm.roboticsAuthorizeAccess(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr4 = r0;
-        var len4 = r1;
+        var ptr5 = r0;
+        var len5 = r1;
         if (r3) {
-            ptr4 = 0; len4 = 0;
+            ptr5 = 0; len5 = 0;
             throw takeObject(r2);
         }
-        deferred5_0 = ptr4;
-        deferred5_1 = len4;
-        return getStringFromWasm0(ptr4, len4);
+        deferred6_0 = ptr5;
+        deferred6_1 = len5;
+        return getStringFromWasm0(ptr5, len5);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
+        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
     }
 }
 
@@ -2505,11 +3057,12 @@ export function roboticsBlackboxOpen(entry_json, key_b64) {
  * @param {string} hello_public_b64
  * @param {string} policy_json
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsBuildAccept(signer_seed_b64, hello_json, hello_public_b64, policy_json, params_json) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsBuildAccept(signer_seed_b64, hello_json, hello_public_b64, policy_json, params_json, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(signer_seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -2522,23 +3075,25 @@ export function roboticsBuildAccept(signer_seed_b64, hello_json, hello_public_b6
         const len3 = WASM_VECTOR_LEN;
         const ptr4 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len4 = WASM_VECTOR_LEN;
-        wasm.roboticsBuildAccept(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsBuildAccept(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
+        var ptr7 = r0;
+        var len7 = r1;
         if (r3) {
-            ptr6 = 0; len6 = 0;
+            ptr7 = 0; len7 = 0;
             throw takeObject(r2);
         }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
     }
 }
 
@@ -2819,11 +3374,12 @@ export function roboticsBuildConditionalRevocation(seed_b64, params_json) {
  * @param {string} from_did
  * @param {string} session_json
  * @param {string} created
+ * @param {string} params_json
  * @returns {string}
  */
-export function roboticsBuildConfirm(signer_seed_b64, from_did, session_json, created) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsBuildConfirm(signer_seed_b64, from_did, session_json, created, params_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(signer_seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -2834,23 +3390,25 @@ export function roboticsBuildConfirm(signer_seed_b64, from_did, session_json, cr
         const len2 = WASM_VECTOR_LEN;
         const ptr3 = passStringToWasm0(created, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len3 = WASM_VECTOR_LEN;
-        wasm.roboticsBuildConfirm(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        const ptr4 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len4 = WASM_VECTOR_LEN;
+        wasm.roboticsBuildConfirm(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr6 = r0;
+        var len6 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr6 = 0; len6 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
     }
 }
 
@@ -4570,11 +5128,12 @@ export function roboticsCallLimited(name, request_json, max_input_bytes, max_ite
  * @param {string | null} [issuer_did]
  * @param {string | null} [robot_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsCheckAction(scope_credential_json, action_json, public_b64, issuer_did, robot_did, now_iso) {
-    let deferred8_0;
-    let deferred8_1;
+export function roboticsCheckAction(scope_credential_json, action_json, public_b64, issuer_did, robot_did, now_iso, post_quantum_json) {
+    let deferred9_0;
+    let deferred9_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(scope_credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -4589,23 +5148,25 @@ export function roboticsCheckAction(scope_credential_json, action_json, public_b
         var len4 = WASM_VECTOR_LEN;
         var ptr5 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len5 = WASM_VECTOR_LEN;
-        wasm.roboticsCheckAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        var ptr6 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len6 = WASM_VECTOR_LEN;
+        wasm.roboticsCheckAction(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr7 = r0;
-        var len7 = r1;
+        var ptr8 = r0;
+        var len8 = r1;
         if (r3) {
-            ptr7 = 0; len7 = 0;
+            ptr8 = 0; len8 = 0;
             throw takeObject(r2);
         }
-        deferred8_0 = ptr7;
-        deferred8_1 = len7;
-        return getStringFromWasm0(ptr7, len7);
+        deferred9_0 = ptr8;
+        deferred9_1 = len8;
+        return getStringFromWasm0(ptr8, len8);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
+        wasm.__wbindgen_export4(deferred9_0, deferred9_1, 1);
     }
 }
 
@@ -4676,32 +5237,35 @@ export function roboticsCheckControlContinuity(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsCheckCredentialStatusSigned(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsCheckCredentialStatusSigned(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsCheckCredentialStatusSigned(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsCheckCredentialStatusSigned(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -4828,32 +5392,35 @@ export function roboticsCheckStatus(credential_json, status_list_credential_json
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsConditionalRevocationActive(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsConditionalRevocationActive(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsConditionalRevocationActive(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsConditionalRevocationActive(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -4921,94 +5488,103 @@ export function roboticsControllerAt(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsCountConsistent(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsCountConsistent(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsCountConsistent(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsCountConsistent(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsCrossCheckPerception(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsCrossCheckPerception(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsCrossCheckPerception(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsCrossCheckPerception(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsCustodyChainOk(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsCustodyChainOk(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsCustodyChainOk(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsCustodyChainOk(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -5200,32 +5776,35 @@ export function roboticsEpochGapBudget(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsEvaluateSnapshotFreshness(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsEvaluateSnapshotFreshness(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsEvaluateSnapshotFreshness(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsEvaluateSnapshotFreshness(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -5610,32 +6189,35 @@ export function roboticsIsPq(credential_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsIsQuarantined(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsIsQuarantined(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsIsQuarantined(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsIsQuarantined(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -5672,14 +6254,17 @@ export function roboticsKinematicallyReachable(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {boolean}
  */
-export function roboticsLeasePermits(params_json) {
+export function roboticsLeasePermits(params_json, post_quantum_json) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsLeasePermits(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsLeasePermits(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -5725,32 +6310,35 @@ export function roboticsLocateConditionChange(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsLocationConfirmed(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsLocationConfirmed(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsLocationConfirmed(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsLocationConfirmed(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -5864,32 +6452,35 @@ export function roboticsMotionDigest(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsNodeStanding(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsNodeStanding(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsNodeStanding(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsNodeStanding(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -6496,11 +7087,12 @@ export function roboticsValidateSafetySummary(params_json) {
  * @param {string | null} [policy_json]
  * @param {string | null} [responder_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyAccept(accept_json, accept_public_b64, hello_json, expected_nonce, policy_json, responder_did, now_iso) {
-    let deferred9_0;
-    let deferred9_1;
+export function roboticsVerifyAccept(accept_json, accept_public_b64, hello_json, expected_nonce, policy_json, responder_did, now_iso, post_quantum_json) {
+    let deferred10_0;
+    let deferred10_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(accept_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -6517,41 +7109,80 @@ export function roboticsVerifyAccept(accept_json, accept_public_b64, hello_json,
         var len5 = WASM_VECTOR_LEN;
         var ptr6 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len6 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyAccept(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
+        var ptr7 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len7 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyAccept(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6, ptr7, len7);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr8 = r0;
-        var len8 = r1;
+        var ptr9 = r0;
+        var len9 = r1;
         if (r3) {
-            ptr8 = 0; len8 = 0;
+            ptr9 = 0; len9 = 0;
             throw takeObject(r2);
         }
-        deferred9_0 = ptr8;
-        deferred9_1 = len8;
-        return getStringFromWasm0(ptr8, len8);
+        deferred10_0 = ptr9;
+        deferred10_1 = len9;
+        return getStringFromWasm0(ptr9, len9);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred9_0, deferred9_1, 1);
+        wasm.__wbindgen_export4(deferred10_0, deferred10_1, 1);
     }
 }
 
 /**
  * @param {string} credential_json
  * @param {string} operator_public_b64
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyAccessGrant(credential_json, operator_public_b64) {
-    let deferred4_0;
-    let deferred4_1;
+export function roboticsVerifyAccessGrant(credential_json, operator_public_b64, post_quantum_json) {
+    let deferred5_0;
+    let deferred5_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(operator_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyAccessGrant(retptr, ptr0, len0, ptr1, len1);
+        var ptr2 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyAccessGrant(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr4 = r0;
+        var len4 = r1;
+        if (r3) {
+            ptr4 = 0; len4 = 0;
+            throw takeObject(r2);
+        }
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyActionAuthorization(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyActionAuthorization(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -6573,94 +7204,69 @@ export function roboticsVerifyAccessGrant(credential_json, operator_public_b64) 
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyActionAuthorization(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyAutonomySchedule(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyActionAuthorization(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyAutonomySchedule(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyAutonomySchedule(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyBeamPresence(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyAutonomySchedule(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyBeamPresence(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyBeamPresence(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyBeamPresence(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -6669,11 +7275,12 @@ export function roboticsVerifyBeamPresence(params_json) {
  * @param {string} robot_public_b64
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyBlackboxHead(params_json, robot_public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyBlackboxHead(params_json, robot_public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -6684,54 +7291,59 @@ export function roboticsVerifyBlackboxHead(params_json, robot_public_b64, issuer
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyBlackboxHead(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyBlackboxHead(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr6 = r0;
+        var len6 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr6 = 0; len6 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyBundleTrust(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyBundleTrust(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyBundleTrust(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyBundleTrust(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -6802,63 +7414,69 @@ export function roboticsVerifyChainAgainstHead(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyCollectiveAction(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyCollectiveAction(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyCollectiveAction(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyCollectiveAction(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyConditionalRevocation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyConditionalRevocation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyConditionalRevocation(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyConditionalRevocation(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -6868,9 +7486,10 @@ export function roboticsVerifyConditionalRevocation(params_json) {
  * @param {string} accept_json
  * @param {string | null} [initiator_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {boolean}
  */
-export function roboticsVerifyConfirm(confirm_json, confirm_public_b64, accept_json, initiator_did, now_iso) {
+export function roboticsVerifyConfirm(confirm_json, confirm_public_b64, accept_json, initiator_did, now_iso, post_quantum_json) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(confirm_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -6883,7 +7502,9 @@ export function roboticsVerifyConfirm(confirm_json, confirm_public_b64, accept_j
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyConfirm(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyConfirm(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -6901,11 +7522,12 @@ export function roboticsVerifyConfirm(confirm_json, confirm_public_b64, accept_j
  * @param {string} public_b64
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyConformanceAttestation(credential_json, public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyConformanceAttestation(credential_json, public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -6916,109 +7538,154 @@ export function roboticsVerifyConformanceAttestation(credential_json, public_b64
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyConformanceAttestation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyConformanceAttestation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr6 = r0;
+        var len6 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr6 = 0; len6 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
  * @param {string} robot_public_b64
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyConsentEvidence(params_json, robot_public_b64) {
-    let deferred4_0;
-    let deferred4_1;
+export function roboticsVerifyConsentEvidence(params_json, robot_public_b64, post_quantum_json) {
+    let deferred5_0;
+    let deferred5_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(robot_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyConsentEvidence(retptr, ptr0, len0, ptr1, len1);
+        var ptr2 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyConsentEvidence(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr3 = r0;
-        var len3 = r1;
+        var ptr4 = r0;
+        var len4 = r1;
         if (r3) {
-            ptr3 = 0; len3 = 0;
+            ptr4 = 0; len4 = 0;
             throw takeObject(r2);
         }
-        deferred4_0 = ptr3;
-        deferred4_1 = len3;
-        return getStringFromWasm0(ptr3, len3);
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
  * @param {string} bystander_public_b64
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyConsentToken(params_json, bystander_public_b64) {
-    let deferred4_0;
-    let deferred4_1;
+export function roboticsVerifyConsentToken(params_json, bystander_public_b64, post_quantum_json) {
+    let deferred5_0;
+    let deferred5_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(bystander_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyConsentToken(retptr, ptr0, len0, ptr1, len1);
+        var ptr2 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyConsentToken(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr3 = r0;
-        var len3 = r1;
+        var ptr4 = r0;
+        var len4 = r1;
         if (r3) {
-            ptr3 = 0; len3 = 0;
+            ptr4 = 0; len4 = 0;
             throw takeObject(r2);
         }
-        deferred4_0 = ptr3;
-        deferred4_1 = len3;
-        return getStringFromWasm0(ptr3, len3);
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
  * @param {string} agent_public_b64
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyContinuityChain(params_json, agent_public_b64) {
-    let deferred4_0;
-    let deferred4_1;
+export function roboticsVerifyContinuityChain(params_json, agent_public_b64, post_quantum_json) {
+    let deferred5_0;
+    let deferred5_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(agent_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyContinuityChain(retptr, ptr0, len0, ptr1, len1);
+        var ptr2 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyContinuityChain(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr4 = r0;
+        var len4 = r1;
+        if (r3) {
+            ptr4 = 0; len4 = 0;
+            throw takeObject(r2);
+        }
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyControlChain(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyControlChain(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -7040,125 +7707,103 @@ export function roboticsVerifyContinuityChain(params_json, agent_public_b64) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyControlChain(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyControlHandoff(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyControlChain(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyControlHandoff(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyControlHandoff(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyCustodyChain(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyControlHandoff(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyCustodyChain(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyCustodyChain(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyCustodyTransfer(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyCustodyChain(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyCustodyTransfer(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyCustodyTransfer(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyCustodyTransfer(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -7168,11 +7813,12 @@ export function roboticsVerifyCustodyTransfer(params_json) {
  * @param {string | null} [trusted_authorities_json]
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyDecommission(credential_json, public_b64, trusted_authorities_json, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifyDecommission(credential_json, public_b64, trusted_authorities_json, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -7185,7 +7831,86 @@ export function roboticsVerifyDecommission(credential_json, public_b64, trusted_
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyDecommission(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyDecommission(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr7 = r0;
+        var len7 = r1;
+        if (r3) {
+            ptr7 = 0; len7 = 0;
+            throw takeObject(r2);
+        }
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyDistressAttestation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyDistressAttestation(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} credential_json
+ * @param {string} agent_public_b64
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyEmbodiment(credential_json, agent_public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(agent_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyEmbodiment(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -7207,103 +7932,35 @@ export function roboticsVerifyDecommission(credential_json, public_b64, trusted_
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyDistressAttestation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyFreshnessToken(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyDistressAttestation(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyFreshnessToken(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} credential_json
- * @param {string} agent_public_b64
- * @param {string | null} [issuer_did]
- * @param {string | null} [now_iso]
- * @returns {string}
- */
-export function roboticsVerifyEmbodiment(credential_json, agent_public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(agent_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyEmbodiment(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyFreshnessToken(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyFreshnessToken(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -7313,11 +7970,12 @@ export function roboticsVerifyFreshnessToken(params_json) {
  * @param {string | null} [fused_output_mb]
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyFusedAttestation(credential_json, public_b64, fused_output_mb, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifyFusedAttestation(credential_json, public_b64, fused_output_mb, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -7330,23 +7988,25 @@ export function roboticsVerifyFusedAttestation(credential_json, public_b64, fuse
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyFusedAttestation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyFusedAttestation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
+        var ptr7 = r0;
+        var len7 = r1;
         if (r3) {
-            ptr6 = 0; len6 = 0;
+            ptr7 = 0; len7 = 0;
             throw takeObject(r2);
         }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
     }
 }
 
@@ -7383,32 +8043,35 @@ export function roboticsVerifyFusionInputs(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyGeoscopedGrant(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyGeoscopedGrant(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyGeoscopedGrant(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyGeoscopedGrant(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -7417,11 +8080,12 @@ export function roboticsVerifyGeoscopedGrant(params_json) {
  * @param {string} receiver_public_b64
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyHandoff(credential_json, receiver_public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyHandoff(credential_json, receiver_public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -7432,85 +8096,93 @@ export function roboticsVerifyHandoff(credential_json, receiver_public_b64, issu
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyHandoff(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyHandoff(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr6 = r0;
+        var len6 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr6 = 0; len6 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyHandoffChain(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyHandoffChain(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyHandoffChain(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyHandoffChain(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyHandoverAck(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyHandoverAck(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyHandoverAck(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyHandoverAck(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -7519,11 +8191,12 @@ export function roboticsVerifyHandoverAck(params_json) {
  * @param {string} robot_public_b64
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyHeartbeat(credential_json, robot_public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyHeartbeat(credential_json, robot_public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -7534,54 +8207,59 @@ export function roboticsVerifyHeartbeat(credential_json, robot_public_b64, issue
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyHeartbeat(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyHeartbeat(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr6 = r0;
+        var len6 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr6 = 0; len6 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyHumanHandover(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyHumanHandover(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyHumanHandover(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyHumanHandover(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -7591,11 +8269,12 @@ export function roboticsVerifyHumanHandover(params_json) {
  * @param {string | null} [issuer_did]
  * @param {string | null} [hardware_root_mb]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyIdentity(credential_json, robot_public_b64, issuer_did, hardware_root_mb, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifyIdentity(credential_json, robot_public_b64, issuer_did, hardware_root_mb, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -7608,291 +8287,9 @@ export function roboticsVerifyIdentity(credential_json, robot_public_b64, issuer
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyIdentity(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
-        if (r3) {
-            ptr6 = 0; len6 = 0;
-            throw takeObject(r2);
-        }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyIntegrityChain(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyIntegrityChain(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyIntegrityRiskAttestation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyIntegrityRiskAttestation(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyInteractionAttestation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyInteractionAttestation(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyKeyContinuity(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyKeyContinuity(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyKeyHistory(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyKeyHistory(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} credential_json
- * @param {string} old_public_b64
- * @param {string | null} [robot_did]
- * @param {string | null} [now_iso]
- * @returns {string}
- */
-export function roboticsVerifyKeyRotation(credential_json, old_public_b64, robot_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(old_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(robot_did) ? 0 : passStringToWasm0(robot_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyKeyRotation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * @param {string} credential_json
- * @param {string} public_b64
- * @param {string | null} [trusted_authorities_json]
- * @param {string | null} [issuer_did]
- * @param {string | null} [now_iso]
- * @returns {string}
- */
-export function roboticsVerifyKillswitch(credential_json, public_b64, trusted_authorities_json, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(trusted_authorities_json) ? 0 : passStringToWasm0(trusted_authorities_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyKillswitch(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
-        if (r3) {
-            ptr6 = 0; len6 = 0;
-            throw takeObject(r2);
-        }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
-    }
-}
-
-/**
- * @param {string} credential_json
- * @param {string} public_b64
- * @param {string | null} [now_iso]
- * @param {string | null} [parent_scope_json]
- * @param {string | null} [issuer_did]
- * @param {string | null} [expected_robot]
- * @returns {string}
- */
-export function roboticsVerifyLease(credential_json, public_b64, now_iso, parent_scope_json, issuer_did, expected_robot) {
-    let deferred8_0;
-    let deferred8_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(parent_scope_json) ? 0 : passStringToWasm0(parent_scope_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        var ptr4 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len4 = WASM_VECTOR_LEN;
-        var ptr5 = isLikeNone(expected_robot) ? 0 : passStringToWasm0(expected_robot, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len5 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyLease(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        wasm.roboticsVerifyIdentity(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -7914,63 +8311,377 @@ export function roboticsVerifyLease(credential_json, public_b64, now_iso, parent
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyLeaseChain(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyIntegrityChain(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyLeaseChain(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyIntegrityChain(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyNonRevocation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyIntegrityRiskAttestation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyNonRevocation(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyIntegrityRiskAttestation(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyInteractionAttestation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyInteractionAttestation(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyKeyContinuity(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyKeyContinuity(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyKeyHistory(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyKeyHistory(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} credential_json
+ * @param {string} old_public_b64
+ * @param {string | null} [robot_did]
+ * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyKeyRotation(credential_json, old_public_b64, robot_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(old_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(robot_did) ? 0 : passStringToWasm0(robot_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyKeyRotation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr6 = r0;
+        var len6 = r1;
+        if (r3) {
+            ptr6 = 0; len6 = 0;
+            throw takeObject(r2);
+        }
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+    }
+}
+
+/**
+ * @param {string} credential_json
+ * @param {string} public_b64
+ * @param {string | null} [trusted_authorities_json]
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyKillswitch(credential_json, public_b64, trusted_authorities_json, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(trusted_authorities_json) ? 0 : passStringToWasm0(trusted_authorities_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyKillswitch(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr7 = r0;
+        var len7 = r1;
+        if (r3) {
+            ptr7 = 0; len7 = 0;
+            throw takeObject(r2);
+        }
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
+    }
+}
+
+/**
+ * @param {string} credential_json
+ * @param {string} public_b64
+ * @param {string | null} [now_iso]
+ * @param {string | null} [parent_scope_json]
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [expected_robot]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyLease(credential_json, public_b64, now_iso, parent_scope_json, issuer_did, expected_robot, post_quantum_json) {
+    let deferred9_0;
+    let deferred9_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(parent_scope_json) ? 0 : passStringToWasm0(parent_scope_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        var ptr5 = isLikeNone(expected_robot) ? 0 : passStringToWasm0(expected_robot, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        var ptr6 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len6 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyLease(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5, ptr6, len6);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr8 = r0;
+        var len8 = r1;
+        if (r3) {
+            ptr8 = 0; len8 = 0;
+            throw takeObject(r2);
+        }
+        deferred9_0 = ptr8;
+        deferred9_1 = len8;
+        return getStringFromWasm0(ptr8, len8);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred9_0, deferred9_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyLeaseChain(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyLeaseChain(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyNonRevocation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyNonRevocation(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -8007,63 +8718,69 @@ export function roboticsVerifyNonRevocationProof(params_json) {
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyOddConformance(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyOddConformance(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyOddConformance(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyOddConformance(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyOddCredential(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyOddCredential(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyOddCredential(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyOddCredential(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -8073,11 +8790,12 @@ export function roboticsVerifyOddCredential(params_json) {
  * @param {string | null} [issuer_did]
  * @param {string | null} [robot_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyOwnershipTransfer(credential_json, public_b64, issuer_did, robot_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifyOwnershipTransfer(credential_json, public_b64, issuer_did, robot_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -8090,7 +8808,52 @@ export function roboticsVerifyOwnershipTransfer(credential_json, public_b64, iss
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyOwnershipTransfer(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyOwnershipTransfer(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr7 = r0;
+        var len7 = r1;
+        if (r3) {
+            ptr7 = 0; len7 = 0;
+            throw takeObject(r2);
+        }
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
+    }
+}
+
+/**
+ * @param {string} passport_json
+ * @param {string} public_b64
+ * @param {string | null} [now_iso]
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyPassport(passport_json, public_b64, now_iso, issuer_did, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(passport_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPassport(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -8111,73 +8874,36 @@ export function roboticsVerifyOwnershipTransfer(credential_json, public_b64, iss
 }
 
 /**
- * @param {string} passport_json
- * @param {string} public_b64
- * @param {string | null} [now_iso]
- * @param {string | null} [issuer_did]
- * @returns {string}
- */
-export function roboticsVerifyPassport(passport_json, public_b64, now_iso, issuer_did) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(passport_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPassport(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyPassportSummary(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyPassportSummary(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPassportSummary(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPassportSummary(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -8186,11 +8912,12 @@ export function roboticsVerifyPassportSummary(params_json) {
  * @param {string} public_b64
  * @param {string | null} [now_iso]
  * @param {string | null} [issuer_did]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyPassportUri(uri, public_b64, now_iso, issuer_did) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyPassportUri(uri, public_b64, now_iso, issuer_did, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(uri, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -8201,23 +8928,25 @@ export function roboticsVerifyPassportUri(uri, public_b64, now_iso, issuer_did) 
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPassportUri(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPassportUri(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr6 = r0;
+        var len6 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr6 = 0; len6 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred7_0 = ptr6;
+        deferred7_1 = len6;
+        return getStringFromWasm0(ptr6, len6);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
     }
 }
 
@@ -8227,11 +8956,12 @@ export function roboticsVerifyPassportUri(uri, public_b64, now_iso, issuer_did) 
  * @param {string | null} [frame_mb]
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyPerception(credential_json, public_b64, frame_mb, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifyPerception(credential_json, public_b64, frame_mb, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -8244,54 +8974,59 @@ export function roboticsVerifyPerception(credential_json, public_b64, frame_mb, 
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPerception(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPerception(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
+        var ptr7 = r0;
+        var len7 = r1;
         if (r3) {
-            ptr6 = 0; len6 = 0;
+            ptr7 = 0; len7 = 0;
             throw takeObject(r2);
         }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
     }
 }
 
 /**
  * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyPerceptionClaim(params_json) {
-    let deferred3_0;
-    let deferred3_1;
+export function roboticsVerifyPerceptionClaim(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPerceptionClaim(retptr, ptr0, len0);
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPerceptionClaim(retptr, ptr0, len0, ptr1, len1);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
+        var ptr3 = r0;
+        var len3 = r1;
         if (r3) {
-            ptr2 = 0; len2 = 0;
+            ptr3 = 0; len3 = 0;
             throw takeObject(r2);
         }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
     }
 }
 
@@ -8334,11 +9069,12 @@ export function roboticsVerifyPerceptionLog(entries_json, genesis_prev_hash) {
  * @param {string} public_b64
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyPerceptionSegment(params_json, public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyPerceptionSegment(params_json, public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -8349,111 +9085,9 @@ export function roboticsVerifyPerceptionSegment(params_json, public_b64, issuer_
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPerceptionSegment(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * Verify a hybrid robot credential. `mldsa44_public_b64` is base64 of raw
- * 1312-byte bytes or of an ML-DSA-44 Multikey string (UTF-8).
- * @param {string} credential_json
- * @param {string} ed25519_public_b64
- * @param {string} mldsa44_public_b64
- * @returns {boolean}
- */
-export function roboticsVerifyPq(credential_json, ed25519_public_b64, mldsa44_public_b64) {
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(ed25519_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(mldsa44_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPq(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        if (r2) {
-            throw takeObject(r1);
-        }
-        return r0 !== 0;
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyPresenceAttestation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyPresenceAttestation(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} attestation_json
- * @param {string} public_b64
- * @param {string | null} [config_json]
- * @param {string | null} [issuer_did]
- * @param {string | null} [now_iso]
- * @returns {string}
- */
-export function roboticsVerifyProvenance(attestation_json, public_b64, config_json, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(attestation_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(config_json) ? 0 : passStringToWasm0(config_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyProvenance(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        wasm.roboticsVerifyPerceptionSegment(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -8474,92 +9108,210 @@ export function roboticsVerifyProvenance(attestation_json, public_b64, config_js
 }
 
 /**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyProvenanceChain(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyProvenanceChain(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyRangeObservation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyRangeObservation(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * Dual verify auto-detected from the proof. `mldsa44_public_b64`, when present,
- * is base64 of raw 1312-byte bytes or of an ML-DSA-44 Multikey string (UTF-8);
- * a hybrid credential requires it, a classical credential ignores it.
+ * Verify a hybrid robot credential. `mldsa_public_b64` is base64 of raw
+ * 1312-byte bytes or of an ML-DSA-44 Multikey string (UTF-8).
  * @param {string} credential_json
  * @param {string} ed25519_public_b64
- * @param {string | null} [mldsa44_public_b64]
- * @param {string | null} [issuer_did]
- * @param {string | null} [now_iso]
+ * @param {string} mldsa_public_b64
  * @returns {boolean}
  */
-export function roboticsVerifyRobotCredential(credential_json, ed25519_public_b64, mldsa44_public_b64, issuer_did, now_iso) {
+export function roboticsVerifyPq(credential_json, ed25519_public_b64, mldsa_public_b64) {
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(ed25519_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(mldsa44_public_b64) ? 0 : passStringToWasm0(mldsa44_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const ptr2 = passStringToWasm0(mldsa_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len2 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPq(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        if (r2) {
+            throw takeObject(r1);
+        }
+        return r0 !== 0;
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyPresenceAttestation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyPresenceAttestation(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} attestation_json
+ * @param {string} public_b64
+ * @param {string | null} [config_json]
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyProvenance(attestation_json, public_b64, config_json, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(attestation_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(config_json) ? 0 : passStringToWasm0(config_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
         var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyRobotCredential(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyProvenance(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr7 = r0;
+        var len7 = r1;
+        if (r3) {
+            ptr7 = 0; len7 = 0;
+            throw takeObject(r2);
+        }
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyProvenanceChain(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyProvenanceChain(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyRangeObservation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyRangeObservation(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * Dual verify auto-detected from the proof. `mldsa_public_b64`, when present,
+ * is base64 of raw key bytes or of an ML-DSA Multikey string (UTF-8); a
+ * hybrid credential requires it. A classical credential is refused unless
+ * `requirePostQuantum` is false and no ML-DSA key is given.
+ * @param {string} credential_json
+ * @param {string} ed25519_public_b64
+ * @param {string | null} [mldsa_public_b64]
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [now_iso]
+ * @param {boolean | null} [require_post_quantum]
+ * @returns {boolean}
+ */
+export function roboticsVerifyRobotCredential(credential_json, ed25519_public_b64, mldsa_public_b64, issuer_did, now_iso, require_post_quantum) {
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(ed25519_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(mldsa_public_b64) ? 0 : passStringToWasm0(mldsa_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyRobotCredential(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, isLikeNone(require_post_quantum) ? 0xFFFFFF : require_post_quantum ? 1 : 0);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -8609,11 +9361,12 @@ export function roboticsVerifyRobotIdentityChain(params_json) {
  * @param {string} entries_json
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifySafetyEvidence(credential_json, robot_public_b64, entries_json, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifySafetyEvidence(credential_json, robot_public_b64, entries_json, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -8626,23 +9379,25 @@ export function roboticsVerifySafetyEvidence(credential_json, robot_public_b64, 
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifySafetyEvidence(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifySafetyEvidence(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr6 = r0;
-        var len6 = r1;
+        var ptr7 = r0;
+        var len7 = r1;
         if (r3) {
-            ptr6 = 0; len6 = 0;
+            ptr7 = 0; len7 = 0;
             throw takeObject(r2);
         }
-        deferred7_0 = ptr6;
-        deferred7_1 = len6;
-        return getStringFromWasm0(ptr6, len6);
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred7_0, deferred7_1, 1);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
     }
 }
 
@@ -8686,11 +9441,12 @@ export function roboticsVerifySafetyLog(entries_json, genesis_prev_hash) {
  * @param {string | null} [entries_json]
  * @param {string | null} [issuer_did]
  * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifySafetyRecord(credential_json, public_b64, entries_json, issuer_did, now_iso) {
-    let deferred7_0;
-    let deferred7_1;
+export function roboticsVerifySafetyRecord(credential_json, public_b64, entries_json, issuer_did, now_iso, post_quantum_json) {
+    let deferred8_0;
+    let deferred8_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
@@ -8703,7 +9459,188 @@ export function roboticsVerifySafetyRecord(credential_json, public_b64, entries_
         var len3 = WASM_VECTOR_LEN;
         var ptr4 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len4 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifySafetyRecord(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
+        var ptr5 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len5 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifySafetyRecord(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4, ptr5, len5);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr7 = r0;
+        var len7 = r1;
+        if (r3) {
+            ptr7 = 0; len7 = 0;
+            throw takeObject(r2);
+        }
+        deferred8_0 = ptr7;
+        deferred8_1 = len7;
+        return getStringFromWasm0(ptr7, len7);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifySwarmMembership(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifySwarmMembership(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyTimeQualityAttestation(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyTimeQualityAttestation(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyTrustStateUpdate(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyTrustStateUpdate(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} params_json
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyValidityWitness(params_json, post_quantum_json) {
+    let deferred4_0;
+    let deferred4_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        var ptr1 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len1 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyValidityWitness(retptr, ptr0, len0, ptr1, len1);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr3 = r0;
+        var len3 = r1;
+        if (r3) {
+            ptr3 = 0; len3 = 0;
+            throw takeObject(r2);
+        }
+        deferred4_0 = ptr3;
+        deferred4_1 = len3;
+        return getStringFromWasm0(ptr3, len3);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+    }
+}
+
+/**
+ * @param {string} credential_json
+ * @param {string} public_b64
+ * @param {string | null} [issuer_did]
+ * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
+ * @returns {string}
+ */
+export function roboticsVerifyWearAttestation(credential_json, public_b64, issuer_did, now_iso, post_quantum_json) {
+    let deferred7_0;
+    let deferred7_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len1 = WASM_VECTOR_LEN;
+        var ptr2 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len2 = WASM_VECTOR_LEN;
+        var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len3 = WASM_VECTOR_LEN;
+        var ptr4 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len4 = WASM_VECTOR_LEN;
+        wasm.roboticsVerifyWearAttestation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, ptr4, len4);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
@@ -8725,199 +9662,38 @@ export function roboticsVerifySafetyRecord(credential_json, public_b64, entries_
 
 /**
  * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifySwarmMembership(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifySwarmMembership(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyTimeQualityAttestation(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyTimeQualityAttestation(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyTrustStateUpdate(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyTrustStateUpdate(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @returns {string}
- */
-export function roboticsVerifyValidityWitness(params_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyValidityWitness(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} credential_json
  * @param {string} public_b64
- * @param {string | null} [issuer_did]
- * @param {string | null} [now_iso]
+ * @param {string | null} [post_quantum_json]
  * @returns {string}
  */
-export function roboticsVerifyWearAttestation(credential_json, public_b64, issuer_did, now_iso) {
-    let deferred6_0;
-    let deferred6_1;
+export function roboticsVerifyWearChain(params_json, public_b64, post_quantum_json) {
+    let deferred5_0;
+    let deferred5_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(issuer_did) ? 0 : passStringToWasm0(issuer_did, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var ptr2 = isLikeNone(post_quantum_json) ? 0 : passStringToWasm0(post_quantum_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
-        var ptr3 = isLikeNone(now_iso) ? 0 : passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        var len3 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyWearAttestation(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
+        wasm.roboticsVerifyWearChain(retptr, ptr0, len0, ptr1, len1, ptr2, len2);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
+        var ptr4 = r0;
+        var len4 = r1;
         if (r3) {
-            ptr5 = 0; len5 = 0;
+            ptr4 = 0; len4 = 0;
             throw takeObject(r2);
         }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
+        deferred5_0 = ptr4;
+        deferred5_1 = len4;
+        return getStringFromWasm0(ptr4, len4);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * @param {string} params_json
- * @param {string} public_b64
- * @returns {string}
- */
-export function roboticsVerifyWearChain(params_json, public_b64) {
-    let deferred4_0;
-    let deferred4_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(params_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        wasm.roboticsVerifyWearChain(retptr, ptr0, len0, ptr1, len1);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr3 = r0;
-        var len3 = r1;
-        if (r3) {
-            ptr3 = 0; len3 = 0;
-            throw takeObject(r2);
-        }
-        deferred4_0 = ptr3;
-        deferred4_1 = len3;
-        return getStringFromWasm0(ptr3, len3);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred4_0, deferred4_1, 1);
+        wasm.__wbindgen_export4(deferred5_0, deferred5_1, 1);
     }
 }
 
@@ -8981,46 +9757,6 @@ export function rootOfTrustRules(request_json) {
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
         wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * @param {string} credential_json
- * @param {string} seed_b64
- * @param {string} verification_method
- * @param {string} created
- * @returns {string}
- */
-export function sign(credential_json, seed_b64, verification_method, created) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(seed_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(verification_method, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passStringToWasm0(created, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len3 = WASM_VECTOR_LEN;
-        wasm.sign(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
     }
 }
 
@@ -9128,37 +9864,6 @@ export function signDual(credential_json, ed25519_seed_b64, mldsa_secret_b64, ml
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
         wasm.__wbindgen_export4(deferred9_0, deferred9_1, 1);
-    }
-}
-
-/**
- * Generate an SLH-DSA-SHA2-128s key pair. Returns a JSON string
- * {publicKey, secretKey} (standard base64: 32 and 64 bytes) and
- * publicKeyMultibase (the Multikey: "u" plus base64url).
- * @returns {string}
- */
-export function slhdsa128Generate() {
-    let deferred2_0;
-    let deferred2_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        wasm.slhdsa128Generate(retptr);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr1 = r0;
-        var len1 = r1;
-        if (r3) {
-            ptr1 = 0; len1 = 0;
-            throw takeObject(r2);
-        }
-        deferred2_0 = ptr1;
-        deferred2_1 = len1;
-        return getStringFromWasm0(ptr1, len1);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred2_0, deferred2_1, 1);
     }
 }
 
@@ -9487,6 +10192,72 @@ export function timeRules(request_json) {
 }
 
 /**
+ * The tool rules as one entry (see `vouch_core::tool_rules::rules_json`).
+ * An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function toolRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.toolRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
+ * The transport rules as one entry (see
+ * `vouch_core::transport_rules::rules_json`). An error means no.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function transportRules(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.transportRules(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * v1.7 capability-attenuation chain validation. Infallible JSON boundary:
  * returns a `{"valid": bool, ...}` verdict string (see core::attenuation).
  * @param {string} request_json
@@ -9515,7 +10286,7 @@ export function validateDelegationChain(request_json) {
  * Verify a credential's proof, validity window and delegation chain. Returns
  * {proofValid, timeValid, chainValid, valid, chainReason} as a JSON string. A
  * credential that carries a delegation chain is refused here because no
- * trusted starting point is named: use verifyWithRoots for those.
+ * trusted starting point is named: use verifyWithKeys for those.
  * `clockSkewSeconds` is a whole number from 0 to 120. credentialStatus is not
  * checked here (call checkCredentialStatus), and the core keeps no replay
  * store: the caller keeps one.
@@ -9678,10 +10449,10 @@ export function verifyChainTimeBound(chain_json, now_iso, clock_skew_seconds) {
  * Verify a credential with the issuer's keys the caller holds, as one JSON
  * request that keeps a delegation chain's grant keys apart from its trusted
  * roots. request_json is {"credential", "publicKey" (base64 Ed25519),
- * "mldsa44PublicKey" (optional; giving it requires the post-quantum proof),
- * "now", "clockSkewSeconds", "trustedRoots", "requirePostQuantum",
+ * "mldsaPublicKey" (optional; giving it requires the post-quantum proof),
+ * "now", "clockSkewSeconds", "trustedRoot", "requirePostQuantum",
  * "grantKeys" (DID to base64 key: resolves a grant signature, never makes a
- * trusted root), "grantMldsa44Keys", "grantLogs" or "grantLogsB64" (DID to a
+ * trusted root), "grantMldsaKeys", "grantLogs" or "grantLogsB64" (DID to a
  * did:webvh grant issuer's did.jsonl, fetched by the caller),
  * "grantSeenVersionIds", "limits", "logNow"}. Logs are checked against
  * Date.now() unless logNow is given. Returns a JSON string {"proofValid",
@@ -9721,15 +10492,15 @@ export function verifyCredentialRequest(request_json) {
  * Decide whether to accept a credential, as the reference verifier decides
  * it, with everything the caller fetched in one JSON request (see
  * vouch_core::decision::decide_json): {"credential", "now",
- * "clockSkewSeconds", "publicKey", "mldsa44PublicKey", "trustedKeys",
- * "resolvedKeys", "mldsa44Keys", "documents", "didLogs", "didLogsB64",
- * "seenVersionIds", "limits", "logNow", "trustedRoots",
+ * "clockSkewSeconds", "publicKey", "mldsaPublicKey", "trustedKeys",
+ * "resolvedKeys", "mldsaKeys", "documents", "didLogs", "didLogsB64",
+ * "seenVersionIds", "limits", "logNow", "trustedRoot",
  * "requirePostQuantum", "expectedResource", "checkStatus", "statusLists",
  * "maxDepth", "maxReplayWindowSeconds", "allowedIssuers"}. Returns a JSON
  * string {"valid", "reason", "passport", "replay", "didLogVersions",
  * "didLogErrors"}. did:webvh logs are checked against Date.now() unless
  * logNow is given. Throws on a malformed request, and with a message
- * starting "missing_mldsa44_key" when the issuer's Ed25519 key was handed
+ * starting "missing_mldsa_key" when the issuer's Ed25519 key was handed
  * over for a post-quantum proof and no ML-DSA-44 key is known.
  * @param {string} request_json
  * @returns {string}
@@ -9763,24 +10534,26 @@ export function verifyDecision(request_json) {
 
 /**
  * Verify a fleet chain (credential texts, root grant first, leaf last).
- * `trustedRootsJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
+ * `trustedRootJson` is {root DID: base64 Ed25519 key}; `optionsJson` is
  * {"nowIso" (required), "clockSkewSeconds", "revoked", "requireAction",
  * "requireTarget", "requireResource", "checkStatus", "statusLists",
- * "maxDepth"}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
- * ("size" or "depth") when the reason is verifier_budget_exceeded.
+ * "maxDepth", "mldsaKeys" ({DID: "u" ML-DSA Multikey}, for issuers whose
+ * ML-DSA key you pinned), "requirePostQuantum" (default true)}. Returns {"ok", "reason", "leaf", "rootDid"}, plus "limit"
+ * ("size" or "depth") when the reason is verifier_budget_exceeded, and
+ * "code" on a refusal that has one (see `codeFor`).
  * @param {string} credentials_json
- * @param {string} trusted_roots_json
+ * @param {string} trusted_root_json
  * @param {string} options_json
  * @returns {string}
  */
-export function verifyDelegatedChain(credentials_json, trusted_roots_json, options_json) {
+export function verifyDelegatedChain(credentials_json, trusted_root_json, options_json) {
     let deferred5_0;
     let deferred5_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credentials_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(trusted_roots_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const ptr1 = passStringToWasm0(trusted_root_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
         const ptr2 = passStringToWasm0(options_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len2 = WASM_VECTOR_LEN;
@@ -9977,6 +10750,38 @@ export function verifyInputsNeeded(request_json) {
 }
 
 /**
+ * Verify a LivePass (one vitals service, or M of N): {"ok", "reason"}.
+ * @param {string} request_json
+ * @returns {string}
+ */
+export function verifyLivePass(request_json) {
+    let deferred3_0;
+    let deferred3_1;
+    try {
+        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.verifyLivePass(retptr, ptr0, len0);
+        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
+        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
+        var ptr2 = r0;
+        var len2 = r1;
+        if (r3) {
+            ptr2 = 0; len2 = 0;
+            throw takeObject(r2);
+        }
+        deferred3_0 = ptr2;
+        deferred3_1 = len2;
+        return getStringFromWasm0(ptr2, len2);
+    } finally {
+        wasm.__wbindgen_add_to_stack_pointer(16);
+        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
+    }
+}
+
+/**
  * @param {string} credential_json
  * @param {string} public_b64
  * @returns {boolean}
@@ -10033,38 +10838,6 @@ export function verifyProofSet(credential_json, ed25519_public_b64, mldsa_public
         return r0 !== 0;
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-}
-
-/**
- * Verify a SessionVoucher (one validator, or M of N): {"ok", "reason"}.
- * @param {string} request_json
- * @returns {string}
- */
-export function verifySessionVoucher(request_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(request_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.verifySessionVoucher(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
     }
 }
 
@@ -10145,145 +10918,64 @@ export function verifyWithDidWebvhLog(request_json) {
  * bytes) for the proofs the set carries, or null for a key that is not
  * known. A supplied post-quantum key means that suite's proof is required
  * for this credential, and a set member with no key is refused.
- * `requirePostQuantum` (a real boolean) requires a post-quantum proof of
- * every grant too.
+ * `requirePostQuantum` (a real boolean, true when left out) refuses a
+ * credential or grant without its ML-DSA proof; a known ML-DSA key always
+ * needs its proof. The last argument, `grantMldsaKeysJson`, is a JSON object
+ * of DID to ML-DSA Multikey ("u", base64url) for the chain's grant issuers.
+ * `trustedRootJson` names the trusted starting points a delegation chain must
+ * begin from: a JSON array of DIDs, for example '["did:web:yourcompany.com"]'
+ * (a bare domain means its did:web), or a JSON object of DID to base64
+ * Ed25519 key, whose keys also resolve chain grants whose issuer is not a
+ * did:key. An empty array or object trusts nobody. A credential without a
+ * chain needs none.
  * Returns the same verdict as verify; status and replay are the caller's.
  * @param {string} credential_json
  * @param {string} ed25519_public_b64
- * @param {string | null | undefined} mldsa44_public_b64
+ * @param {string | null | undefined} mldsa_public_b64
  * @param {string} now_iso
  * @param {any} clock_skew_seconds
- * @param {string} trusted_roots_json
+ * @param {string} trusted_root_json
  * @param {any} require_post_quantum
  * @param {string | null} [slhdsa128_public_b64]
+ * @param {string | null} [grant_mldsa_keys_json]
  * @returns {string}
  */
-export function verifyWithKeys(credential_json, ed25519_public_b64, mldsa44_public_b64, now_iso, clock_skew_seconds, trusted_roots_json, require_post_quantum, slhdsa128_public_b64) {
-    let deferred8_0;
-    let deferred8_1;
+export function verifyWithKeys(credential_json, ed25519_public_b64, mldsa_public_b64, now_iso, clock_skew_seconds, trusted_root_json, require_post_quantum, slhdsa128_public_b64, grant_mldsa_keys_json) {
+    let deferred9_0;
+    let deferred9_1;
     try {
         const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
         const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len0 = WASM_VECTOR_LEN;
         const ptr1 = passStringToWasm0(ed25519_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len1 = WASM_VECTOR_LEN;
-        var ptr2 = isLikeNone(mldsa44_public_b64) ? 0 : passStringToWasm0(mldsa44_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var ptr2 = isLikeNone(mldsa_public_b64) ? 0 : passStringToWasm0(mldsa_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len2 = WASM_VECTOR_LEN;
         const ptr3 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len3 = WASM_VECTOR_LEN;
-        const ptr4 = passStringToWasm0(trusted_roots_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        const ptr4 = passStringToWasm0(trusted_root_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         const len4 = WASM_VECTOR_LEN;
         var ptr5 = isLikeNone(slhdsa128_public_b64) ? 0 : passStringToWasm0(slhdsa128_public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
         var len5 = WASM_VECTOR_LEN;
-        wasm.verifyWithKeys(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(clock_skew_seconds), ptr4, len4, addHeapObject(require_post_quantum), ptr5, len5);
+        var ptr6 = isLikeNone(grant_mldsa_keys_json) ? 0 : passStringToWasm0(grant_mldsa_keys_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
+        var len6 = WASM_VECTOR_LEN;
+        wasm.verifyWithKeys(retptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, addHeapObject(clock_skew_seconds), ptr4, len4, addHeapObject(require_post_quantum), ptr5, len5, ptr6, len6);
         var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
         var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
         var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
         var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr7 = r0;
-        var len7 = r1;
+        var ptr8 = r0;
+        var len8 = r1;
         if (r3) {
-            ptr7 = 0; len7 = 0;
+            ptr8 = 0; len8 = 0;
             throw takeObject(r2);
         }
-        deferred8_0 = ptr7;
-        deferred8_1 = len7;
-        return getStringFromWasm0(ptr7, len7);
+        deferred9_0 = ptr8;
+        deferred9_1 = len8;
+        return getStringFromWasm0(ptr8, len8);
     } finally {
         wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred8_0, deferred8_1, 1);
-    }
-}
-
-/**
- * verify the way a fleet verifier checks each presented credential:
- * `rootKeysJson` is {root DID: base64 Ed25519 key}. Its DIDs are the trusted
- * starting points an embedded delegation chain must begin from, and its keys
- * resolve chain grants whose issuer is not a did:key. Returns the same
- * verdict as verify; status and replay are the caller's.
- * @param {string} credential_json
- * @param {string} public_b64
- * @param {string} now_iso
- * @param {any} clock_skew_seconds
- * @param {string} root_keys_json
- * @returns {string}
- */
-export function verifyWithRootKeys(credential_json, public_b64, now_iso, clock_skew_seconds, root_keys_json) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passStringToWasm0(root_keys_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len3 = WASM_VECTOR_LEN;
-        wasm.verifyWithRootKeys(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds), ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
-    }
-}
-
-/**
- * verify with the trusted starting points a delegation chain must begin
- * from: `trusted_roots_json` is a JSON array of root DID strings, for example
- * '["did:web:yourcompany.com"]' (a bare domain means its did:web); an empty
- * list trusts nobody. A credential without a chain needs none. Status and
- * replay are the caller's, as for verify.
- * @param {string} credential_json
- * @param {string} public_b64
- * @param {string} now_iso
- * @param {any} clock_skew_seconds
- * @param {string} trusted_roots_json
- * @returns {string}
- */
-export function verifyWithRoots(credential_json, public_b64, now_iso, clock_skew_seconds, trusted_roots_json) {
-    let deferred6_0;
-    let deferred6_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(credential_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        const ptr1 = passStringToWasm0(public_b64, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len1 = WASM_VECTOR_LEN;
-        const ptr2 = passStringToWasm0(now_iso, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len2 = WASM_VECTOR_LEN;
-        const ptr3 = passStringToWasm0(trusted_roots_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len3 = WASM_VECTOR_LEN;
-        wasm.verifyWithRoots(retptr, ptr0, len0, ptr1, len1, ptr2, len2, addHeapObject(clock_skew_seconds), ptr3, len3);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr5 = r0;
-        var len5 = r1;
-        if (r3) {
-            ptr5 = 0; len5 = 0;
-            throw takeObject(r2);
-        }
-        deferred6_0 = ptr5;
-        deferred6_1 = len5;
-        return getStringFromWasm0(ptr5, len5);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred6_0, deferred6_1, 1);
+        wasm.__wbindgen_export4(deferred9_0, deferred9_1, 1);
     }
 }
 
@@ -10307,71 +10999,6 @@ export function version() {
         wasm.__wbindgen_export4(deferred1_0, deferred1_1, 1);
     }
 }
-
-/**
- * A voucher's authority record {digest, epoch, status, issuer}, or null when
- * it carries none (a lone authorityEpoch counts as none).
- * @param {string} voucher_json
- * @returns {string}
- */
-export function voucherAuthority(voucher_json) {
-    let deferred3_0;
-    let deferred3_1;
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(voucher_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.voucherAuthority(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        var ptr2 = r0;
-        var len2 = r1;
-        if (r3) {
-            ptr2 = 0; len2 = 0;
-            throw takeObject(r2);
-        }
-        deferred3_0 = ptr2;
-        deferred3_1 = len2;
-        return getStringFromWasm0(ptr2, len2);
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-        wasm.__wbindgen_export4(deferred3_0, deferred3_1, 1);
-    }
-}
-
-/**
- * Why a voucher's authority fields (authorityStateDigest, authorityEpoch,
- * authorityStatus, authorityIssuer: all four or none) are not well formed,
- * given its credentialSubject, or null. A lone authorityEpoch is no problem
- * and counts as no authority.
- * @param {string} subject_json
- * @returns {string | undefined}
- */
-export function voucherAuthorityProblem(subject_json) {
-    try {
-        const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
-        const ptr0 = passStringToWasm0(subject_json, wasm.__wbindgen_export2, wasm.__wbindgen_export3);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.voucherAuthorityProblem(retptr, ptr0, len0);
-        var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
-        var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
-        var r2 = getDataViewMemory0().getInt32(retptr + 4 * 2, true);
-        var r3 = getDataViewMemory0().getInt32(retptr + 4 * 3, true);
-        if (r3) {
-            throw takeObject(r2);
-        }
-        let v2;
-        if (r0 !== 0) {
-            v2 = getStringFromWasm0(r0, r1).slice();
-            wasm.__wbindgen_export4(r0, r1 * 1, 1);
-        }
-        return v2;
-    } finally {
-        wasm.__wbindgen_add_to_stack_pointer(16);
-    }
-}
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
@@ -10383,6 +11010,9 @@ function __wbg_get_imports() {
             const v = getObject(arg0);
             const ret = typeof(v) === 'boolean' ? v : undefined;
             return isLikeNone(ret) ? 0xFFFFFF : ret ? 1 : 0;
+        },
+        __wbg___wbindgen_copy_to_typed_array_7a3f7b938f93cf12: function(arg0, arg1, arg2) {
+            new Uint8Array(getObject(arg2).buffer, getObject(arg2).byteOffset, getObject(arg2).byteLength).set(getArrayU8FromWasm0(arg0, arg1));
         },
         __wbg___wbindgen_is_function_754e9f305ff6029e: function(arg0) {
             const ret = typeof(getObject(arg0)) === 'function';
@@ -10437,7 +11067,7 @@ function __wbg_get_imports() {
             const ret = getObject(arg0).node;
             return addHeapObject(ret);
         },
-        __wbg_now_1de247901ec7d3fb: function() {
+        __wbg_now_76bfe9db8f82fb0a: function() {
             const ret = Date.now();
             return ret;
         },
@@ -10560,6 +11190,13 @@ let heap_next = heap.length;
 
 function isLikeNone(x) {
     return x === undefined || x === null;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

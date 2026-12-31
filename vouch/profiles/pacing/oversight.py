@@ -38,11 +38,11 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 from vouch.profiles.pacing._common import (
     LockedState,
     PacingError,
+    Proofs,
     base_credential,
     finite_non_negative,
     strict_float,
     subject_of,
-    verify_credential,
 )
 
 RECEIPT_TYPE = "VouchOversightReceipt"
@@ -78,6 +78,7 @@ REASON_UNKNOWN_CLASS = "unknown_work_class"
 REASON_UNKNOWN_INDEPENDENCE = "unknown_independence_label"
 REASON_DUPLICATE_RECEIPT = "duplicate_receipt"
 REASON_MALFORMED_RECEIPT = "malformed_receipt"
+REASON_WRONG_STEP = "wrong_step"
 
 
 def receipt_key(performer: str, nonce: str) -> str:
@@ -100,6 +101,7 @@ def oversight_receipt(
     nonce: str,
     independence: str = INDEPENDENCE_INTERNAL,
     unit: str = "reviewer-hours",
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Record oversight work as a signed, artifact-bound, non-reusable receipt.
@@ -113,6 +115,10 @@ def oversight_receipt(
         nonce: A unique receipt identifier, consumed when relied upon.
         independence: The performing party's independence relative to the operator.
         unit: The unit the measure is expressed in.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if measure < 0:
         raise PacingError("measure must be non-negative")
@@ -133,6 +139,7 @@ def oversight_receipt(
             "period": period,
             "artifacts": sorted(str(digest) for digest in artifact_digests),
         },
+        post_quantum=post_quantum,
     )
 
 
@@ -258,6 +265,8 @@ def accumulate(
     ledger: Optional[NonceLedger] = None,
     class_weights: Optional[Dict[str, float]] = None,
     independence_weights: Optional[Dict[str, float]] = None,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> Accumulation:
     """
     Sum the weighted oversight measure bound to a step's own artifacts.
@@ -267,7 +276,13 @@ def accumulate(
     receipt counts once: a second copy with the same performer and nonce is
     skipped as a duplicate. An independence label missing from the weight table
     weighs nothing, so the receipt is skipped.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     class_table = dict(DEFAULT_CLASS_WEIGHTS)
     class_table.update(class_weights or {})
     independence_table = dict(DEFAULT_INDEPENDENCE_WEIGHTS)
@@ -294,8 +309,11 @@ def accumulate(
         if not isinstance(performer, str):
             reasons.append(REASON_INVALID_PROOF)
             continue
-        if not verify_credential(receipt, public_keys.get(performer), RECEIPT_TYPE):
-            reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(
+            receipt, public_keys.get(performer), RECEIPT_TYPE, signer=performer
+        )
+        if refusal is not None:
+            reasons.append(refusal)
             continue
         if receipt.get("issuer") != performer:
             reasons.append(REASON_INVALID_PROOF)
@@ -393,6 +411,7 @@ def authorize_step(
     policy_reference: Optional[str] = None,
     class_floors: Optional[Dict[str, float]] = None,
     ledger: Optional[NonceLedger] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue the step's oversight authorization and consume the receipts relied on.
@@ -413,6 +432,10 @@ def authorize_step(
         PacingError: The predicate is not satisfied, or the ledger no longer
             holds enough unspent oversight for the ratio or for a class floor.
             Nothing is spent then.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     refusals = check_ratio(
         compute_measure=compute_measure,
@@ -453,7 +476,7 @@ def authorize_step(
         subject["policyReference"] = policy_reference
     if class_floors:
         subject["classFloors"] = {str(k): strict_float(v) for k, v in class_floors.items()}
-    return base_credential(signer, AUTHORIZATION_TYPE, subject)
+    return base_credential(signer, AUTHORIZATION_TYPE, subject, post_quantum=post_quantum)
 
 
 def _backed_now(book: NonceLedger, accumulation: Accumulation) -> Accumulation:
@@ -512,13 +535,13 @@ def _spend_for_step(book: NonceLedger, accumulation: Accumulation, required: flo
 def authorization_figures(subject: Dict[str, Any]) -> Optional[Tuple[float, float, float]]:
     """The oversight measure, compute measure and required ratio of an authorization.
 
-    A missing figure counts as zero. None when any figure is not a plain
-    number that is finite and zero or more: text such as "5.0" or "nan", a
-    boolean, null, NaN, an infinity or a negative number.
+    None when any figure is missing, or is not a plain number that is finite
+    and zero or more: text such as "5.0" or "nan", a boolean, null, NaN, an
+    infinity or a negative number.
     """
-    oversight = finite_non_negative(subject.get("oversightMeasure", 0.0))
-    compute_measure = finite_non_negative(subject.get("computeMeasure", 0.0))
-    ratio = finite_non_negative(subject.get("requiredRatio", 0.0))
+    oversight = finite_non_negative(subject.get("oversightMeasure"))
+    compute_measure = finite_non_negative(subject.get("computeMeasure"))
+    ratio = finite_non_negative(subject.get("requiredRatio"))
     if oversight is None or compute_measure is None or ratio is None:
         return None
     return oversight, compute_measure, ratio
@@ -529,6 +552,9 @@ def verify_authorization(
     operator_public_key: Any,
     *,
     expected_ratio: Optional[float] = None,
+    expected_step: Optional[str] = None,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """Re-check a published authorization against the ratio in force.
 
@@ -536,10 +562,26 @@ def verify_authorization(
     ``expected_ratio`` when given. Anything else (text, a boolean, null, NaN,
     an infinity or a negative number) cannot show the ratio is met, so the
     authorization is refused.
+
+    A missing figure is refused too, and so is a record that does not reach the
+    ``classFloors`` it sets for itself. ``expected_step`` is the step the caller
+    is asking about: an authorization for another step gets ``wrong_step``.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
-    if not verify_credential(authorization, operator_public_key, AUTHORIZATION_TYPE):
-        return [REASON_INVALID_PROOF]
-    figures = authorization_figures(subject_of(authorization))
+    proofs = Proofs(mldsa_keys, require_post_quantum)
+    if expected_step is not None and not isinstance(expected_step, str):
+        raise PacingError("expected_step must be text")
+    refusal = proofs.refusal(authorization, operator_public_key, AUTHORIZATION_TYPE)
+    if refusal is not None:
+        return [refusal]
+    subject = subject_of(authorization)
+    if expected_step is not None and subject.get("id") != expected_step:
+        return [REASON_WRONG_STEP]
+    figures = authorization_figures(subject)
     if figures is None:
         return [REASON_RATIO_NOT_MET]
     oversight, compute_measure, ratio = figures
@@ -549,7 +591,31 @@ def verify_authorization(
             return [REASON_RATIO_NOT_MET]
     if oversight + 1e-9 < ratio * compute_measure:
         return [REASON_RATIO_NOT_MET]
+    if not _own_floors_met(subject):
+        return [REASON_FLOOR_NOT_MET]
     return []
+
+
+def _own_floors_met(subject: Dict[str, Any]) -> bool:
+    """Whether the record's ``oversightByClass`` reaches every floor its own
+    ``classFloors`` sets. A floor that is not a plain number is not met."""
+    if "classFloors" not in subject:
+        return True
+    floors, by_class = subject["classFloors"], subject.get("oversightByClass")
+    if not isinstance(floors, dict):
+        return False
+    given_by_class = by_class if isinstance(by_class, dict) else {}
+    for work_class, floor in floors.items():
+        given = finite_non_negative(given_by_class.get(work_class, 0.0))
+        if isinstance(floor, bool) or not isinstance(floor, (int, float)):
+            return False
+        try:
+            reached = given is not None and given + 1e-9 >= float(floor)
+        except OverflowError:
+            return False
+        if not reached:
+            return False
+    return True
 
 
 def receipt_nonces(receipts: Iterable[Dict[str, Any]]) -> List[str]:

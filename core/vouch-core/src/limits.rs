@@ -114,8 +114,23 @@ pub fn rules_json_text(request: String) -> Result<Value> {
     with_secrets(request, rules_json)
 }
 
-/// A rule of `pacing.<module>`. `None` when there is no such module.
+/// A rule of `pacing.<module>`. `None` when there is no such module. With
+/// `noted.` before its name, the answer may have `notes` for the caller's log.
+/// A request with `stored` is a later step of a check that gave them already.
 fn pacing_rule(name: &str, request: &Value) -> Option<Result<Value>> {
+    if let Some(name) = name.strip_prefix(crate::pacing_notes::PREFIX) {
+        // Named once, so that a name can't stack prefixes.
+        if !name.starts_with("pacing.") {
+            return None;
+        }
+        if request.get("stored").is_some() {
+            return pacing_rule(name, request);
+        }
+        return crate::pacing_notes::with_notes(|| {
+            pacing_rule(name, request).unwrap_or_else(|| unknown_rule(RULES))
+        })
+        .into();
+    }
     let (module, rule) = name.strip_prefix("pacing.")?.split_once('.')?;
     Some(match module {
         "pace" => pace::pace_rule(rule, request),

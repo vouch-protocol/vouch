@@ -334,6 +334,23 @@ from vouch.profiles.pacing import (
 )
 ```
 
+### Signatures
+
+Every record carries an `eddsa-jcs-2022` proof. With `post_quantum=True` the signer
+adds an `mldsa44-jcs-2024` proof over the same content (new in 5.1.0). A check takes
+the ML-DSA key of each signer in `mldsa_keys={did: key}`, and then both proofs must
+be good. With no ML-DSA key for a signer:
+
+- a record with one proof is checked by that proof, as in 5.0.0, and the log says so
+  once for each signer;
+- a record with both proofs is refused with `mldsa_key_missing`, because one of them
+  can't be checked.
+
+`require_post_quantum=True` refuses every record with one proof
+(`post_quantum_required`). `require_post_quantum=False` lets the Ed25519 proof decide
+when no ML-DSA key is given. A `TrustedLog` takes the log's `mldsa_public_key` the
+same way, for the signed head.
+
 ### Running it as a service
 
 **Keep state over a restart.** These objects live in memory. Save their state and pass it back when your service starts again:

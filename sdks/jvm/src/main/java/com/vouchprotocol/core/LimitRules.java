@@ -15,6 +15,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.logging.Logger;
 
 /**
  * The limit rules of the core (budgets, pacing, reputation, governor), the loop
@@ -22,6 +23,8 @@ import java.util.concurrent.ThreadLocalRandom;
  * core holds every rule and every reason.
  */
 final class LimitRules {
+    private static final Logger LOGGER = Logger.getLogger("vouch.pacing");
+
     private LimitRules() {}
 
     /** How many times a swap may say false before the limit answers that it is busy. */
@@ -51,10 +54,17 @@ final class LimitRules {
         return text;
     }
 
-    /** One rule, as JSON text in and out. An error of the core is thrown, which means refuse. */
+    /**
+     * One rule, as JSON text in and out. An error of the core is thrown, which means refuse. The answer of a rule
+     * named "noted.pacing.*" also says what a check left open, which goes to the log.
+     */
     static Map<String, Object> askText(String request) {
         PointerByReference err = new PointerByReference();
-        return JsonReader.objectStrict(take(Loaded.LIB.vouch_limits_rules(request, err), err));
+        Map<String, Object> answer = JsonReader.objectStrict(take(Loaded.LIB.vouch_limits_rules(request, err), err));
+        if (!request.contains("\"noted.pacing.") || !(answer.get("notes") instanceof List<?>)) return answer;
+        Map<String, Object> read = new LinkedHashMap<>(answer);
+        for (Object line : (List<?>) read.remove("notes")) LOGGER.warning(String.valueOf(line));
+        return read;
     }
 
     static Map<String, Object> ask(Map<String, Object> request) {
@@ -272,6 +282,30 @@ final class LimitRules {
         Map<String, Object> signed = new LinkedHashMap<>(document);
         signed.put("proof", attached.get("proof"));
         return signed;
+    }
+
+    /**
+     * {@code document} with the Ed25519 proof of the signer, and its ML-DSA proof too when {@code postQuantum}
+     * is true. A signer with no ML-DSA key is refused then.
+     */
+    static Map<String, Object> withProofs(AgentIdentity signer, Map<String, Object> document, Instant now,
+            boolean postQuantum) {
+        if (!postQuantum) return withProof(signer, document, now);
+        String secret = signer.mldsaSecretKeyB64();
+        String mldsaPublic = signer.mldsaPublicKeyB64();
+        if (secret == null || mldsaPublic == null) {
+            throw new Vouch.VouchException(signer.did() + " holds no post-quantum key, so it cannot sign with one. "
+                    + "Give it an ML-DSA key, or sign with postQuantum false");
+        }
+        Map<String, Object> prepared = Multikey.ask(map("op", "prepare", "document", document,
+                "verificationMethod", AgentIdentity.signerMethod(signer.did()),
+                "created", ProtocolTime.formatProtocolTime(now)));
+        Map<String, Object> credential = new LinkedHashMap<>(document);
+        credential.put("proof", prepared.get("proof"));
+        return JsonReader.objectStrict(VouchRobotics.call("finish", GuardNative.write(map(
+                "credential", credential, "publicKey", signer.publicKeyB64(),
+                "signature", signature(signer, prepared.get("signingInput")),
+                "mldsaSecretKey", secret, "mldsaPublicKey", mldsaPublic))));
     }
 
     /** The credential of a rule that answered {@code prepared} and {@code signingInput}. */

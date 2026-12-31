@@ -22,6 +22,7 @@ use sha2::{Digest, Sha256};
 use crate::decision::{key_entry_from_json, KeyEntry};
 use crate::error::{CoreError, Result};
 use crate::merkle::{self, Hash};
+use crate::pace::Proofs;
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
 
@@ -90,6 +91,8 @@ fn too_deep(value: &Value) -> bool {
 /// The verifier's trust anchor for an append-only log.
 pub(crate) struct TrustedLog<'a> {
     key: Option<Vec<u8>>,
+    mldsa: Option<Vec<u8>>,
+    proofs: Proofs,
     log_id: &'a str,
     head: &'a Value,
 }
@@ -152,9 +155,21 @@ fn head_time(head: &Value) -> Option<(&str, i128)> {
 }
 
 impl<'a> TrustedLog<'a> {
-    /// `{"publicKey", "logId", "head"?}`. A log needs its `logId`.
+    /// `{"publicKey", "logId", "head"?, "mldsaPublicKey"?,
+    /// "requirePostQuantum"?}`. A log needs its `logId`. With an
+    /// `mldsaPublicKey` every tree head needs both proofs. Without one,
+    /// `requirePostQuantum` decides as it does for a pacing record.
     pub(crate) fn from_json(value: &'a Value) -> Result<TrustedLog<'a>> {
-        let members = object(value, &["publicKey", "logId", "head"])?;
+        let members = object(
+            value,
+            &[
+                "publicKey",
+                "logId",
+                "head",
+                "mldsaPublicKey",
+                "requirePostQuantum",
+            ],
+        )?;
         let log_id = members
             .get("logId")
             .and_then(Value::as_str)
@@ -166,8 +181,23 @@ impl<'a> TrustedLog<'a> {
                 KeyEntry::Ed25519(raw) => Some(raw),
                 _ => None,
             });
+        let mldsa = match members.get("mldsaPublicKey") {
+            None | Some(Value::Null) => None,
+            Some(key) => Some(
+                crate::decision::mldsa_key_from_json(key)
+                    .ok_or_else(|| refused("a trusted log's ML-DSA key is not a usable one"))?,
+            ),
+        };
+        if !matches!(
+            members.get("requirePostQuantum"),
+            None | Some(Value::Null | Value::Bool(_))
+        ) {
+            return refuse("a trusted log's post-quantum rule is true or false");
+        }
         Ok(TrustedLog {
             key,
+            mldsa,
+            proofs: Proofs::of(members)?,
             log_id,
             head: members.get("head").unwrap_or(&Value::Null),
         })
@@ -192,11 +222,17 @@ impl<'a> TrustedLog<'a> {
         }
         .and_then(Value::as_str)
         .filter(|issuer| !issuer.is_empty())?;
-        let proof = members.get("proof")?.as_object()?;
-        if !is_head
-            || proof.get("proofPurpose").and_then(Value::as_str) != Some("assertionMethod")
-            || !crate::verification_method::proof_method_names(proof, issuer)
-        {
+        let names_issuer = |proof: &Value| {
+            proof.as_object().is_some_and(|proof| {
+                proof.get("proofPurpose").and_then(Value::as_str) == Some("assertionMethod")
+                    && crate::verification_method::proof_method_names(proof, issuer)
+            })
+        };
+        let named = match members.get("proof")? {
+            Value::Array(set) => set.iter().all(names_issuer),
+            one => names_issuer(one),
+        };
+        if !is_head || !named {
             return None;
         }
         let subject = members.get("credentialSubject")?;
@@ -205,8 +241,11 @@ impl<'a> TrustedLog<'a> {
         let key = self.key.as_ref()?;
         if root.is_empty()
             || !crate::signed_record::did_key_allows(issuer, key)
-            || !matches!(crate::proof_json::verify_eddsa(tree_head, key), Ok(true))
             || subject.get("logId").and_then(Value::as_str) != Some(self.log_id)
+            || self
+                .proofs
+                .signature_refusal(tree_head, Some(issuer), key, self.mldsa.as_deref(), false)
+                .is_some()
         {
             return None;
         }

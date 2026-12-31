@@ -28,9 +28,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
-from vouch import timefmt
+from vouch import _steady_math, timefmt
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
+    REASON_INVALID_PROOF,
     base_credential,
     content_digest_of,
     finite_non_negative,
@@ -39,7 +41,6 @@ from vouch.profiles.pacing._common import (
     strict_float,
     strict_int,
     subject_of,
-    verify_credential,
 )
 
 ENDORSEMENT_TYPE = "VouchPaceEpochEndorsement"
@@ -122,8 +123,18 @@ def epoch_digest(record: Dict[str, Any]) -> str:
     return content_digest_of(record)
 
 
-def endorse_epoch(holder_signer: Any, record: Dict[str, Any]) -> Dict[str, Any]:
-    """One quorum holder's endorsement of a pace epoch record."""
+def endorse_epoch(
+    holder_signer: Any,
+    record: Dict[str, Any],
+    *,
+    post_quantum: bool = False,
+) -> Dict[str, Any]:
+    """One quorum holder's endorsement of a pace epoch record.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     return base_credential(
         holder_signer,
         ENDORSEMENT_TYPE,
@@ -132,6 +143,7 @@ def endorse_epoch(holder_signer: Any, record: Dict[str, Any]) -> Dict[str, Any]:
             "holder": holder_signer.get_did(),
             "epoch": strict_int(record.get("epoch", -1)),
         },
+        post_quantum=post_quantum,
     )
 
 
@@ -156,6 +168,9 @@ def verify_epoch(
     endorsements: Sequence[Dict[str, Any]],
     policy: QuorumPolicy,
     holder_public_keys: Dict[str, Any],
+    *,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """
     Check that a quorum of distinct holders endorsed this exact record.
@@ -163,7 +178,13 @@ def verify_epoch(
     Returns the reasons the epoch is not in force. An empty list means the
     quorum is met by valid endorsements from distinct named holders over this
     record's digest.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     reasons: List[str] = []
     digest = epoch_digest(record)
     seen: set = set()
@@ -173,8 +194,13 @@ def verify_epoch(
         if holder not in policy.holders:
             reasons.append(REASON_NOT_A_HOLDER)
             continue
-        if not verify_credential(endorsement, holder_public_keys.get(holder), ENDORSEMENT_TYPE):
-            reasons.append(REASON_INVALID_ENDORSEMENT)
+        refusal = proofs.refusal(
+            endorsement, holder_public_keys.get(holder), ENDORSEMENT_TYPE, signer=holder
+        )
+        if refusal is not None:
+            reasons.append(
+                REASON_INVALID_ENDORSEMENT if refusal == REASON_INVALID_PROOF else refusal
+            )
             continue
         if endorsement.get("issuer") != holder:
             reasons.append(REASON_INVALID_ENDORSEMENT)
@@ -410,7 +436,8 @@ def effective_standing(
         return 0.0
     if elapsed == 0:
         return strict_float(initial_standing)
-    return strict_float(initial_standing) * math.exp(-strict_float(pace_lambda) * elapsed)
+    rate = strict_float(pace_lambda)
+    return strict_float(initial_standing) * _steady_math.exp(-rate * elapsed)
 
 
 def permitted_classes(standing: float, thresholds: Optional[Dict[str, float]] = None) -> List[str]:
@@ -439,4 +466,4 @@ def half_life_seconds(pace_lambda: float) -> float:
     """How long a grant takes to lose half its standing at this rate."""
     if pace_lambda <= 0:
         return float("inf")
-    return math.log(2.0) / float(pace_lambda)
+    return _steady_math.log(2.0) / float(pace_lambda)

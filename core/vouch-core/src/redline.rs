@@ -21,7 +21,8 @@ use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, truthy};
 use crate::log_order::{self, unmb64, TrustedLog};
 use crate::merkle::{self, Hash};
-use crate::pace::{py_eq, verify_credential};
+use crate::pace::{ed25519_signed, py_eq, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
 use crate::rule_text::py_str;
@@ -52,6 +53,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_HISTORY_MISSING,
     REASON_INCLUSION_FAILED,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_OPERATOR_MISMATCH,
     REASON_ORDER_VIOLATION,
     REASON_SUPERSEDED,
@@ -440,17 +443,28 @@ fn measurement_record(request: &Value) -> Result<Value> {
 // Checks
 // ---------------------------------------------------------------------------
 
-/// `{"reveal", "policy", "operatorPublicKey"}` to `{"reasons"}`. `policy` is
-/// the policy commitment credential.
+/// `{"reveal", "policy", "operatorPublicKey", "mldsaKeys"?,
+/// "requirePostQuantum"?}` to `{"reasons"}`. `policy` is the policy commitment credential.
 fn verify_open(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "reveal", "policy", "operatorPublicKey"])?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "reveal",
+            "policy",
+            "operatorPublicKey",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
+    )?;
     let answer = |reason: Option<&str>| {
         let reasons: Vec<&str> = reason.into_iter().collect();
         Ok(json!({ "reasons": reasons }))
     };
     let policy = member(members, "policy");
-    if !verify_credential(policy, members.get("operatorPublicKey"), POLICY_TYPE)? {
-        return answer(Some(REASON_INVALID_PROOF));
+    let key = members.get("operatorPublicKey");
+    if let Some(why) = Proofs::of(members)?.refusal(policy, By::Issuer, key, POLICY_TYPE)? {
+        return answer(Some(why));
     }
     let subject = subject_of(policy)?;
     let reveal = member(members, "reveal")
@@ -513,11 +527,12 @@ fn verify_open(request: &Value) -> Result<Value> {
 }
 
 /// True when a log entry is a policy commitment signed with any of the
-/// operator's keys, read in its signed form.
+/// operator's keys, read in its signed form. Such an entry can only show a
+/// newer policy, so the Ed25519 signature is enough for it to count.
 fn is_operator_policy(record: &Value, keys: &[&Value]) -> Result<bool> {
     let record = log_order::signed_form(record);
     for key in keys {
-        if verify_credential(&record, Some(key), POLICY_TYPE)? {
+        if ed25519_signed(&record, Some(key), POLICY_TYPE)? {
             return Ok(true);
         }
     }
@@ -538,8 +553,8 @@ fn log_member(members: &Map<String, Value>) -> Result<Option<TrustedLog<'_>>> {
 
 /// `{"policy", "measurement", "operatorPublicKey"?, "evaluatorPublicKey",
 /// "operatorPublicKeys"?, "operatorDid"?, "log"?, "logEntries"?,
-/// "digestEntries"?, "policyHistory"?, "allowAssertedOrdering"?}` to
-/// `{"reasons", "ordering"}`.
+/// "digestEntries"?, "policyHistory"?, "allowAssertedOrdering"?,
+/// "mldsaKeys"?, "requirePostQuantum"?}` to `{"reasons", "ordering"}`.
 fn check_ordering(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -556,6 +571,8 @@ fn check_ordering(request: &Value) -> Result<Value> {
             "digestEntries",
             "policyHistory",
             "allowAssertedOrdering",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let log = log_member(members)?;
@@ -576,16 +593,24 @@ fn check_ordering(request: &Value) -> Result<Value> {
     let policy = member(members, "policy");
     let measurement = member(members, "measurement");
 
-    let mut signed = false;
+    let proofs = Proofs::of(members)?;
+    // The words of a key that signed it, when one did.
+    let mut refusal = Some(REASON_INVALID_PROOF);
     for key in &keys {
-        if verify_credential(policy, Some(key), POLICY_TYPE)? {
-            signed = true;
-            break;
+        match proofs.refusal(policy, By::Issuer, Some(key), POLICY_TYPE)? {
+            Some(REASON_INVALID_PROOF) => {}
+            other => {
+                refusal = other;
+                break;
+            }
         }
     }
-    let evaluator = members.get("evaluatorPublicKey");
-    if !signed || !verify_credential(measurement, evaluator, MEASUREMENT_TYPE)? {
-        return ordered(vec![REASON_INVALID_PROOF], None);
+    if refusal.is_none() {
+        let evaluator = members.get("evaluatorPublicKey");
+        refusal = proofs.refusal(measurement, By::Issuer, evaluator, MEASUREMENT_TYPE)?;
+    }
+    if let Some(why) = refusal {
+        return ordered(vec![why], None);
     }
     let operator = member(members, "operatorDid");
     if !operator.is_null() {
@@ -693,7 +718,7 @@ fn subject_of_or_error<'a>(policy: &'a Value, operator: &'a Value) -> Result<&'a
 }
 
 /// `{"credentials", "operatorPublicKey", "log"?, "evidence"?,
-/// "allowAssertedOrdering"?}` to `{"reasons", "ordering"}`: the versions of a
+/// "allowAssertedOrdering"?, "mldsaKeys"?, "requirePostQuantum"?}` to `{"reasons", "ordering"}`: the versions of a
 /// policy, oldest first.
 fn verify_amendment_chain(request: &Value) -> Result<Value> {
     let members = object(
@@ -705,6 +730,8 @@ fn verify_amendment_chain(request: &Value) -> Result<Value> {
             "log",
             "evidence",
             "allowAssertedOrdering",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let log = log_member(members)?;
@@ -712,6 +739,7 @@ fn verify_amendment_chain(request: &Value) -> Result<Value> {
         .as_array()
         .ok_or_else(|| refused("\"credentials\" must be a list"))?;
     let key = members.get("operatorPublicKey");
+    let proofs = Proofs::of(members)?;
     let evidence = member(members, "evidence");
     let mode = if log.is_none() {
         log_order::ORDERING_ASSERTED
@@ -738,8 +766,8 @@ fn verify_amendment_chain(request: &Value) -> Result<Value> {
     // The subject and the index of the version before.
     let mut previous: Option<(&Map<String, Value>, Option<u64>)> = None;
     for credential in credentials {
-        if !verify_credential(credential, key, POLICY_TYPE)? {
-            reasons.push(REASON_INVALID_PROOF);
+        if let Some(why) = proofs.refusal(credential, By::Issuer, key, POLICY_TYPE)? {
+            reasons.push(why);
             continue;
         }
         let subject = subject_of(credential)?;

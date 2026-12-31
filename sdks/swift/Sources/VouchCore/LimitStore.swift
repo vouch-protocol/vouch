@@ -178,7 +178,19 @@ enum Limits {
 
     private static func ask(_ name: String, _ members: [Json.Member]) throws -> Json {
         let request = Json.object([Json.Member("fn", .string(name))] + members)
-        return try JsonReader.read(limitsRules(requestJson: request.text))
+        return logged(name, try JsonReader.read(limitsRules(requestJson: request.text)))
+    }
+
+    /// The answer of a rule named "noted.pacing.*" also says what a check left
+    /// open. That goes to the log, and the rest is the answer.
+    static func logged(
+        _ name: String, _ answer: Json,
+        write: (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }
+    ) -> Json {
+        guard name.hasPrefix("noted."), let members = answer.members, let notes = answer["notes"]?.strings
+        else { return answer }
+        notes.forEach(write)
+        return .object(members.filter { $0.name != "notes" })
     }
 
     /// Run a rule that keeps a record, and give its finished answer. `core`
@@ -192,7 +204,7 @@ enum Limits {
         var swaps = 0
         while true {
             let round = Json.object([Json.Member("fn", .string(name))] + request + object([("stored", stored)]))
-            let step = try JsonReader.read(core(round.text))
+            let step = logged(name, try JsonReader.read(core(round.text)))
             switch step["next"]?.string {
             case "done":
                 return try need(step["answer"])
@@ -355,6 +367,32 @@ enum Limits {
             ("signature", .string(try signature(signer, prepared["signingInput"]))),
         ])
         return document.with("proof", try need(attached["proof"]))
+    }
+
+    /// `document` with the Ed25519 proof of `signer`, and its ML-DSA proof too
+    /// when `postQuantum` is true. A signer with no ML-DSA key is refused then.
+    static func signedWithBoth(
+        _ signer: RecordSigner, _ document: Json, now: Date?, postQuantum: Bool
+    ) throws -> Json {
+        guard postQuantum else { return try signed(signer, document, now: now) }
+        guard document.members != nil else { throw noStep }
+        guard let keys = (signer as? AgentIdentity)?.mldsaKeys else {
+            throw VouchError.Core(
+                message: "\(signer.did) holds no post-quantum key, so it cannot sign with one. "
+                    + "Give it an ML-DSA key, or sign with postQuantum: false")
+        }
+        let prepared = try proofRule([
+            ("op", .string("prepare")), ("document", document),
+            ("verificationMethod", .string(AgentIdentity.signerMethod(signer.did))),
+            ("created", .string(Guard.protocolTime(now ?? Date()))),
+        ])
+        let request = Json.object(object([
+            ("credential", document.with("proof", try need(prepared["proof"]))),
+            ("publicKey", .string(signer.publicKey.base64EncodedString())),
+            ("signature", .string(try signature(signer, prepared["signingInput"]))),
+            ("mldsaSecretKey", .string(keys.secret)), ("mldsaPublicKey", .string(keys.publicKey)),
+        ]))
+        return try JsonReader.read(roboticsCall(name: "finish", requestJson: request.text))
     }
 
     /// The credential of a step that answered `prepared` and `signingInput`.

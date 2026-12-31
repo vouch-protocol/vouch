@@ -3986,10 +3986,85 @@ def robot_verify_credential(
 
 # Pacing tools: the verify-side surface of the vouch.profiles.pacing rules.
 
-#: The longest wait-proof chain pacing_check_advancement redoes by default.
-#: The chain is redone on the server's event loop, so this bounds how long one
-#: untrusted record can hold the server (about two seconds here).
-PACING_TOOL_MAX_STEPS = 10_000_000
+#: The longest wait-proof chain pacing_check_advancement redoes, unless whoever
+#: runs the server sets another in VOUCH_MCP_PACING_MAX_STEPS. The chain is
+#: redone on the server's event loop, so this bounds how long one untrusted
+#: record can hold the server (about a fifth of a second here).
+PACING_MAX_STEPS = 1_000_000
+PACING_MAX_STEPS_ENV = "VOUCH_MCP_PACING_MAX_STEPS"
+
+
+def _pacing_max_steps() -> int:
+    """The operator's limit on a redone chain: a whole number above zero."""
+    text = os.environ.get(PACING_MAX_STEPS_ENV, "").strip()
+    if not text:
+        return PACING_MAX_STEPS
+    if not re.fullmatch(r"[1-9][0-9]{0,17}", text):
+        raise ValueError(f"{PACING_MAX_STEPS_ENV} must be a whole number above zero")
+    return int(text)
+
+
+def _pacing_record(credential: Dict[str, Any], key: Any, mldsa: Any = None) -> "tuple[Any, ...]":
+    """``(the record to check, its proof rule, None)``, or ``(.., .., why not)``.
+
+    When the policy says credential.requirePostQuantum, or has keys or suites
+    that ask for a second signature, it decides. A set it had checked
+    (:func:`_held_to_the_pin`) comes back with its Ed25519 proof alone, and is
+    not checked for the second one again. Otherwise the record is read as
+    ``vouch.profiles.pacing`` reads it by default.
+    """
+    from vouch.crypto.data_integrity import CRYPTOSUITE_ID
+
+    rules = _policy().credential
+    pin = next(iter(_pins_of(*_issuers_of(credential))), None)
+    decides = (
+        rules.post_quantum_stated
+        or set(rules.require_suites) - {CRYPTOSUITE_ID}
+        or (pin is not None and (pin.mldsa or pin.slhdsa128))
+    )
+    if decides:
+        signed, refusal = _held_to_the_pin(credential, key, mldsa)
+        if refusal is not None or signed is not credential:
+            return signed, {"mldsa_keys": None, "require_post_quantum": False}, refusal
+        required: Optional[bool] = rules.require_post_quantum
+    else:
+        refusal = _against_the_pin(credential, key)
+        if refusal is None and mldsa and pin is not None:
+            refusal = "the policy pins no ML-DSA key for this issuer"
+        if refusal is not None:
+            return credential, {}, refusal
+        required = None
+    known = None
+    if mldsa:
+        issuer = credential.get("issuer")
+        if not isinstance(issuer, str):
+            return credential, {}, "the record names no issuer"
+        known = {issuer: mldsa}
+    return credential, {"mldsa_keys": known, "require_post_quantum": required}, None
+
+
+def _pacing_reasons(reasons: List[str]) -> str:
+    """The reasons in one line, with what to give when an ML-DSA key is missing."""
+    from vouch.profiles.pacing._common import (
+        REASON_MLDSA_KEY_MISSING,
+        REASON_POST_QUANTUM_REQUIRED,
+    )
+
+    plain = {
+        REASON_MLDSA_KEY_MISSING: "the record has two signatures, so give its signer's ML-DSA key",
+        REASON_POST_QUANTUM_REQUIRED: "the record has one signature, and two are asked for",
+    }
+    return "; ".join(f"{why} ({plain[why]})" if why in plain else why for why in reasons)
+
+
+def _on_one_signature(*rules: Dict[str, Any]) -> str:
+    """What an answer adds when a record was taken on one signature."""
+    if all(rule["require_post_quantum"] is not None or rule["mldsa_keys"] for rule in rules):
+        return ""
+    return (
+        " Only one signature (Ed25519) of a record was checked: give its signer's ML-DSA key "
+        "to check both."
+    )
 
 
 @mcp.tool()
@@ -3999,16 +4074,20 @@ def pacing_check_advancement(
     log_root: str,
     registration_digest: str,
     expected_increment: Optional[float] = None,
-    max_steps: int = PACING_TOOL_MAX_STEPS,
+    parameters: OptionalJsonText = None,
+    operator_mldsa_public_key: OptionalJsonText = None,
 ) -> str:
     """Check that a step up in capability waited as long as it had to.
 
     A step up in capability must wait a set time, proven by a chain of hashes
     anyone can redo. This checks the operator's signed advancement record and
-    the wait proof: the signature, that the increment matches the recorded
+    the wait proof: the signatures, that the increment matches the recorded
     measurements, that the wait is long enough for it, that the chain started
     from this log root and registration, and that the chain redoes correctly.
-    Redoing the chain takes time that grows with the length of the wait.
+    Redoing the chain takes time that grows with the length of the wait, so the
+    server refuses a chain longer than its limit before any hashing. Whoever
+    runs the server sets that limit (VOUCH_MCP_PACING_MAX_STEPS, one million
+    steps by default). A caller cannot raise it.
 
     Args:
         credential_json: The signed advancement record as JSON.
@@ -4018,19 +4097,22 @@ def pacing_check_advancement(
         registration_digest: The digest of this step's own registration.
         expected_increment: The capability increment you measured or trust.
             When given, the record must declare the same one.
-        max_steps: The longest chain this tool will redo. A record that asks
-            for more is refused before any hashing. The default, ten million
-            steps, takes about two seconds; raise it to check a longer wait.
+        parameters: The wait rules everyone agreed on, as a JSON object
+            (baseSteps, stepsPerUnit, exponent, maxSteps). Leave out what
+            matches the defaults. The record must have used the same ones.
+        operator_mldsa_public_key: The operator's ML-DSA public key (a "u"
+            Multikey). With it, both signatures are checked. A record with
+            two signatures needs it, unless the policy pins the key.
 
     Returns:
         'ALLOW' when the record passes, or 'DENY' with the reasons.
 
-    Trust model: this tool trusts the key the caller supplies. ALLOW means the
-    holder of that key signed the record and the wait proof holds. The
+    Trust model: this tool trusts the keys the caller supplies. ALLOW means the
+    holder of those keys signed the record and the wait proof holds. The
     measurements are the operator's own, so pass `expected_increment` from an
-    evaluation you trust, and take the key, `log_root` and
-    `registration_digest` from your own sources, never from the record. The
-    record's dates are not checked.
+    evaluation you trust, and take the keys, `log_root`, `registration_digest`
+    and `parameters` from your own sources, never from the record. The record's
+    dates are not checked.
     """
     from vouch.profiles.pacing.fuse import check_advancement
 
@@ -4040,41 +4122,55 @@ def pacing_check_advancement(
         return f"Error: credential_json is not valid JSON ({e})"
     if not isinstance(credential, dict):
         return "DENY: the advancement record must be a JSON object."
+    try:
+        agreed = None if parameters is None else _load_json(parameters)
+    except (json.JSONDecodeError, RecursionError) as e:
+        return f"Error: parameters is not valid JSON ({e})"
+    if agreed is not None and not isinstance(agreed, dict):
+        return "DENY: parameters must be a JSON object."
 
     try:
-        signed, refusal = _held_to_the_pin(credential, operator_public_key)
+        max_steps = _pacing_max_steps()
+        signed, rule, refusal = _pacing_record(
+            credential, operator_public_key, operator_mldsa_public_key
+        )
         if refusal is not None:
             return f"DENY: {refusal}"
         subject = signed.get("credentialSubject")
         steps = subject.get("requiredSteps") if isinstance(subject, dict) else None
         if isinstance(steps, int) and not isinstance(steps, bool) and steps > max_steps:
             return (
-                f"DENY: the wait proof asks for {steps} steps, more than this tool's limit of "
-                f"{max_steps}. Pass a higher max_steps to check it."
+                f"DENY: the wait proof asks for {steps} steps, more than this server's limit of "
+                f"{max_steps}. Whoever runs the server can raise {PACING_MAX_STEPS_ENV}."
             )
         reasons = check_advancement(
             signed,
             operator_public_key,
             log_root=log_root,
             registration_digest=registration_digest,
+            parameters=agreed,
             expected_increment=expected_increment,
+            **rule,
         )
     except Exception as e:
         return f"Error checking advancement: {e}"
     if reasons:
-        return "DENY: " + "; ".join(reasons)
+        return "DENY: " + _pacing_reasons(reasons)
     stopped = _stopped_here(credential)
     if stopped is not None:
         return f"DENY: {stopped[1]}"
     return (
         "ALLOW: the advancement record is signed with the key you supplied and its wait "
-        "proof holds."
+        f"proof holds.{_on_one_signature(rule)}"
     )
 
 
 @mcp.tool()
 def pacing_verify_threshold(
-    reveal_json: JsonText, policy_json: JsonText, operator_public_key: JsonText
+    reveal_json: JsonText,
+    policy_json: JsonText,
+    operator_public_key: JsonText,
+    operator_mldsa_public_key: OptionalJsonText = None,
 ) -> str:
     """Check an opened safety threshold against the operator's signed commitment.
 
@@ -4088,15 +4184,18 @@ def pacing_verify_threshold(
         policy_json: The operator's signed policy commitment as JSON.
         operator_public_key: The operator's Ed25519 public key as a JWK JSON
             string or a Multikey.
+        operator_mldsa_public_key: The operator's ML-DSA public key (a "u"
+            Multikey). With it, both signatures are checked. A record with
+            two signatures needs it, unless the policy pins the key.
 
     Returns:
         'VALID' with the threshold's name, comparison, value and consequence,
         or 'INVALID' with the reasons.
 
-    Trust model: this tool trusts the key the caller supplies. VALID means the
-    holder of that key committed to a set that holds this threshold. It does
+    Trust model: this tool trusts the keys the caller supplies. VALID means the
+    holder of those keys committed to a set that holds this threshold. It does
     not show when the commitment was made, or that it is the one in force now.
-    Take the key from your own configuration, never from the policy. The
+    Take the keys from your own configuration, never from the policy. The
     record's dates are not checked.
     """
     from vouch.profiles.pacing.redline import verify_open
@@ -4113,14 +4212,16 @@ def pacing_verify_threshold(
         return "INVALID: the opened threshold and the policy must each be a JSON object."
 
     try:
-        signed, refusal = _held_to_the_pin(policy, operator_public_key)
+        signed, rule, refusal = _pacing_record(
+            policy, operator_public_key, operator_mldsa_public_key
+        )
         if refusal is not None:
             return f"INVALID: {refusal}."
-        reasons = verify_open(reveal, signed, operator_public_key)
+        reasons = verify_open(reveal, signed, operator_public_key, **rule)
     except Exception as e:
         return f"Error checking threshold: {e}"
     if reasons:
-        return "INVALID: " + "; ".join(reasons)
+        return "INVALID: " + _pacing_reasons(reasons)
     stopped = _stopped_here(policy)
     if stopped is not None:
         return f"INVALID: {stopped[1]}."
@@ -4129,7 +4230,89 @@ def pacing_verify_threshold(
         f"{field} {json.dumps(threshold.get(field))}"
         for field in ("name", "comparison", "value", "consequence")
     )
-    return f"VALID: the opened threshold is in the signed commitment: {shown}."
+    said = f"VALID: the opened threshold is in the signed commitment: {shown}."
+    return said + _on_one_signature(rule)
+
+
+class _NotCounted(Exception):
+    """Why the review receipts do not back an authorization."""
+
+
+def _recounted(
+    subject: Dict[str, Any], given: Dict[str, Any], figures: "tuple[float, float, float]"
+) -> "tuple[float, int, List[Dict[str, Any]]]":
+    """The review measure added up again from the receipts the authorization
+    names, how many there are, and the rule each was read by. ``given`` holds the caller's receipts,
+    reviewers' keys, artifacts and period.
+
+    Raises:
+        _NotCounted: A receipt is missing or does not verify, or together they
+            fall short of what the authorization needs or states.
+    """
+    from vouch.profiles.pacing._common import Proofs
+    from vouch.profiles.pacing.oversight import RECEIPT_TYPE, accumulate, check_ratio
+
+    receipts, mldsa_keys = given["receipts"], given["mldsa_keys"]
+    keys = {did: _as_text(key) for did, key in given["keys"].items()}
+    named = subject.get("receipts")
+    if not isinstance(named, list) or not all(isinstance(nonce, str) for nonce in named):
+        raise _NotCounted("the authorization does not list its receipts")
+    held: List[Dict[str, Any]] = []
+    read: List[Dict[str, Any]] = []
+    for receipt in receipts:
+        if not isinstance(receipt, dict) or not isinstance(receipt.get("credentialSubject"), dict):
+            raise _NotCounted("each receipt must be a signed record")
+        nonce = receipt["credentialSubject"].get("id")
+        if nonce not in named:
+            continue
+        reviewer = receipt.get("issuer")
+        if not isinstance(reviewer, str) or reviewer not in keys:
+            raise _NotCounted(f"no key was given for the reviewer of receipt {_quoted(nonce)}")
+        signed, rule, refusal = _pacing_record(receipt, keys[reviewer], mldsa_keys.get(reviewer))
+        if refusal is not None:
+            raise _NotCounted(f"receipt {_quoted(nonce)}: {refusal}")
+        refusal = Proofs(**rule).refusal(signed, keys[reviewer], RECEIPT_TYPE)
+        if refusal is not None:
+            raise _NotCounted(f"receipt {_quoted(nonce)}: {_pacing_reasons([refusal])}")
+        stopped = _stopped_here(receipt)
+        if stopped is not None:
+            raise _NotCounted(f"receipt {_quoted(nonce)}: {stopped[1]}")
+        read.append(rule)
+        held.append(signed)
+    found = accumulate(
+        held,
+        step_artifacts=given["artifacts"],
+        period=given["period"],
+        public_keys=keys,
+        # Each receipt's signatures were checked above.
+        require_post_quantum=False,
+    )
+    if found.reasons or found.skipped:
+        why = "; ".join(sorted(set(found.reasons + found.skipped)))
+        raise _NotCounted(f"a review receipt does not count for this step: {why}")
+    missing = sorted(set(named) - set(found.receipts_used))
+    if missing:
+        raise _NotCounted(f"receipt {_quoted(missing[0])} is named but was not given")
+    oversight, compute, ratio = figures
+    short = check_ratio(
+        compute_measure=compute,
+        accumulation=found,
+        ratio=ratio,
+        class_floors=subject.get("classFloors"),
+    )
+    if short:
+        raise _NotCounted("the review receipts add up to too little: " + "; ".join(short))
+    if oversight > found.total + 1e-9:
+        raise _NotCounted(
+            f"the authorization states an oversight measure of {oversight}, and its receipts "
+            f"add up to {found.total}"
+        )
+    return found.total, len(found.receipts_used), read
+
+
+def _quoted(value: Any) -> str:
+    """A name from a record, short and on one line."""
+    return json.dumps(str(value)[:120])
 
 
 @mcp.tool()
@@ -4137,12 +4320,24 @@ def pacing_verify_oversight(
     authorization_json: JsonText,
     operator_public_key: JsonText,
     expected_ratio: Optional[float] = None,
+    expected_step: Optional[str] = None,
+    receipts_json: OptionalJsonText = None,
+    reviewer_public_keys: OptionalJsonText = None,
+    step_artifacts: Optional[List[str]] = None,
+    period: Optional[str] = None,
+    operator_mldsa_public_key: OptionalJsonText = None,
+    reviewer_mldsa_public_keys: OptionalJsonText = None,
+    operator_figures_only: bool = False,
 ) -> str:
-    """Re-check a signed oversight authorization for one step.
+    """Check that enough human review stands behind one step of machine work.
 
-    A step is allowed only when enough hours of human review stand behind its
-    machine work. This checks the operator's signature and that the recorded
-    review measure meets the required ratio of the compute measure.
+    This checks the operator's signed authorization for the step. Then it
+    checks each reviewer's signed receipt that the authorization names, adds
+    the review measure up again from them, and compares it with what the
+    required ratio asks for. The receipts, the reviewers' keys, the step's
+    artifacts and the period are needed for that, and without them the answer
+    is INVALID. To check only the figures the operator wrote, and not the
+    reviews behind them, set `operator_figures_only`; the reply then says so.
 
     Args:
         authorization_json: The signed oversight authorization as JSON.
@@ -4150,47 +4345,121 @@ def pacing_verify_oversight(
             string or a Multikey.
         expected_ratio: The ratio you require. When given, the authorization
             must state the same one.
+        expected_step: The step you are asking about. When given, an
+            authorization for another step is refused.
+        receipts_json: The reviewers' signed receipts, as a JSON list.
+        reviewer_public_keys: Each reviewer's Ed25519 public key, as a JSON
+            object from DID to key.
+        step_artifacts: The digests of the artifacts this step uses. A receipt
+            counts only when it covers one of them.
+        period: The period the reviews belong to, such as "2026-Q4".
+        operator_mldsa_public_key: The operator's ML-DSA public key (a "u"
+            Multikey). With it, both signatures are checked. A record with
+            two signatures needs it, unless the policy pins the key.
+        reviewer_mldsa_public_keys: Each reviewer's ML-DSA public key, as a
+            JSON object from DID to key, used as the operator's is.
+        operator_figures_only: Check only the operator's own figures. The
+            reviews behind them are then not checked.
 
     Returns:
-        'VALID' with the oversight measure, compute measure and required ratio,
-        or 'INVALID' with the reasons.
+        'VALID' with the step, the oversight measure, compute measure and
+        required ratio, or 'INVALID' with the reasons.
 
-    Trust model: this tool trusts the key the caller supplies. VALID means the
-    holder of that key stated these figures and they add up. It does not
-    re-check the review receipts behind them. The operator writes the ratio, so
-    pass `expected_ratio` from your own configuration, and take the key from
-    there too. The record's dates are not checked.
+    Trust model: this tool trusts the keys the caller supplies. The operator
+    writes the ratio, so pass `expected_ratio` and `expected_step` from your
+    own configuration, and take every key from there too. The receipts are
+    weighed with the default weights. VALID does not show that the same reviews
+    were not used for another step. The record's dates are not checked.
     """
     from vouch.profiles.pacing._common import subject_of
     from vouch.profiles.pacing.oversight import authorization_figures, verify_authorization
 
-    try:
-        authorization = _load_json(authorization_json)
-    except (json.JSONDecodeError, RecursionError) as e:
-        return f"Error: authorization_json is not valid JSON ({e})"
+    given: Dict[str, Any] = {}
+    for name, text in (
+        ("authorization_json", authorization_json),
+        ("receipts_json", receipts_json),
+        ("reviewer_public_keys", reviewer_public_keys),
+        ("reviewer_mldsa_public_keys", reviewer_mldsa_public_keys),
+    ):
+        try:
+            given[name] = None if text is None else _load_json(text)
+        except (json.JSONDecodeError, RecursionError) as e:
+            return f"Error: {name} is not valid JSON ({e})"
+    authorization, receipts = given["authorization_json"], given["receipts_json"]
     if not isinstance(authorization, dict):
         return "INVALID: the authorization must be a JSON object."
+    if operator_figures_only and receipts is not None:
+        return "INVALID: give the receipts or set operator_figures_only, not both."
+    if not operator_figures_only:
+        needed = {
+            "receipts_json": isinstance(receipts, list),
+            "reviewer_public_keys": isinstance(given["reviewer_public_keys"], dict),
+            "step_artifacts": bool(step_artifacts),
+            "period": bool(period),
+        }
+        lacking = [name for name, there in needed.items() if not there]
+        if lacking:
+            return (
+                "INVALID: the reviews behind this step cannot be checked without "
+                f"{', '.join(lacking)}. To check only the operator's own figures, set "
+                "operator_figures_only to true."
+            )
+        if not isinstance(given["reviewer_mldsa_public_keys"], (dict, type(None))):
+            return "INVALID: reviewer_mldsa_public_keys must be a JSON object."
 
     try:
-        signed, refusal = _held_to_the_pin(authorization, operator_public_key)
+        signed, rule, refusal = _pacing_record(
+            authorization, operator_public_key, operator_mldsa_public_key
+        )
         if refusal is not None:
             return f"INVALID: {refusal}."
-        reasons = verify_authorization(signed, operator_public_key, expected_ratio=expected_ratio)
+        reasons = verify_authorization(
+            signed,
+            operator_public_key,
+            expected_ratio=expected_ratio,
+            expected_step=expected_step,
+            **rule,
+        )
+        subject = subject_of(signed)
+        step = _quoted(subject.get("id"))
         if reasons:
-            return "INVALID: " + "; ".join(reasons)
-        figures = authorization_figures(subject_of(signed))
+            for_step = f" (this authorization is for step {step})" if expected_step else ""
+            return "INVALID: " + _pacing_reasons(reasons) + for_step
+        figures = authorization_figures(subject)
+        if figures is None:  # verify_authorization has already refused this case
+            return "INVALID: oversight_ratio_not_met"
+        oversight, compute, ratio = figures
+        if operator_figures_only:
+            answer = (
+                f"VALID for the operator's own figures only: for step {step} it states an "
+                f"oversight measure of {oversight}, which meets the required ratio {ratio} for "
+                f"compute measure {compute}. The reviews behind that figure were not checked."
+            ) + _on_one_signature(rule)
+        else:
+            total, count, read = _recounted(
+                subject,
+                {
+                    "receipts": receipts,
+                    "keys": given["reviewer_public_keys"],
+                    "mldsa_keys": given["reviewer_mldsa_public_keys"] or {},
+                    "artifacts": step_artifacts,
+                    "period": period,
+                },
+                figures,
+            )
+            answer = (
+                f"VALID: for step {step}, {count} signed review receipts add up to an oversight "
+                f"measure of {total}, which meets the required ratio {ratio} for compute "
+                f"measure {compute}."
+            ) + _on_one_signature(rule, *read)
+    except _NotCounted as e:
+        return f"INVALID: {e}."
     except Exception as e:
         return f"Error checking oversight: {e}"
-    if figures is None:  # verify_authorization has already refused this case
-        return "INVALID: oversight_ratio_not_met"
     stopped = _stopped_here(authorization)
     if stopped is not None:
         return f"INVALID: {stopped[1]}."
-    oversight, compute, ratio = figures
-    return (
-        f"VALID: oversight measure {oversight} meets the required ratio {ratio} for "
-        f"compute measure {compute}."
-    )
+    return answer
 
 
 #: What the server logs when its HTTP transport listens beyond this machine.

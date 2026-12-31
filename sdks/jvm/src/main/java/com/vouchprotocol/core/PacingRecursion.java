@@ -19,6 +19,7 @@ public final class PacingRecursion {
         private List<String> derivedFrom;
         private String artifactClass;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code custodyClass} member. Left out: not sent. */
         public AuthorshipCredentialOptions custodyClass(String custodyClass) {
@@ -49,6 +50,12 @@ public final class PacingRecursion {
             this.validFrom = validFrom;
             return this;
         }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public AuthorshipCredentialOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** A signed record of who made an artifact. */
@@ -69,7 +76,7 @@ public final class PacingRecursion {
                 .put("derivedFrom", o.derivedFrom)
                 .put("artifactClass", o.artifactClass)
                 .put("validFrom", LimitRules.time(now))
-                .signed(author, now);
+                .signed(author, now, o.postQuantum);
     }
 
     /** The optional members of {@link #humanReview}. */
@@ -77,6 +84,7 @@ public final class PacingRecursion {
         private String custodyClass;
         private String statement;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code custodyClass} member. Left out: not sent. */
         public HumanReviewOptions custodyClass(String custodyClass) {
@@ -93,6 +101,12 @@ public final class PacingRecursion {
         /** The {@code validFrom} member. Left out: now. */
         public HumanReviewOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public HumanReviewOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -112,12 +126,22 @@ public final class PacingRecursion {
                 .put("custodyClass", o.custodyClass)
                 .put("statement", o.statement)
                 .put("validFrom", LimitRules.time(now))
-                .signed(reviewer, now);
+                .signed(reviewer, now, o.postQuantum);
     }
 
     /** How far each artifact is from human custody. */
     public static String humanDistances(List<String> graph, List<String> artifacts) {
+        return humanDistances(graph, artifacts, null);
+    }
+
+    /**
+     * {@link #humanDistances(List, List)},
+     * and how the signers' proofs are read, as {@code {"mldsaKeys", "requirePostQuantum"}}.
+     * New in 5.1.0.
+     */
+    public static String humanDistances(List<String> graph, List<String> artifacts, String postQuantumJson) {
         return new PacingCall("recursion.distances")
+                .proofs(postQuantumJson)
                 .jsonList("graph", graph)
                 .put("artifacts", artifacts)
                 .object("admitted", "reasons", "distances", "reviewed", "maxHumanDistance");
@@ -128,6 +152,8 @@ public final class PacingRecursion {
         private Map<String, ? extends Number> classBounds;
         private String policyReference;
         private Instant validFrom;
+        private String postQuantumJson;
+        private boolean postQuantum;
 
         /** The {@code classBounds} member. Left out: not sent. */
         public PipelineStepCredentialOptions classBounds(Map<String, ? extends Number> classBounds) {
@@ -146,6 +172,21 @@ public final class PacingRecursion {
             this.validFrom = validFrom;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public PipelineStepCredentialOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public PipelineStepCredentialOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** A signed pipeline step, holding the distances measured from the graph. */
@@ -158,6 +199,7 @@ public final class PacingRecursion {
         PipelineStepCredentialOptions o = options == null ? new PipelineStepCredentialOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("recursion.stepCredential")
+                .proofs(o.postQuantumJson)
                 .put("operator", operator.did())
                 .put("stepId", stepId)
                 .put("inputs", inputs)
@@ -166,13 +208,14 @@ public final class PacingRecursion {
                 .put("classBounds", o.classBounds)
                 .put("policyReference", o.policyReference)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #checkPipelineStep}. */
     public static final class CheckPipelineStepOptions {
         private Long bound;
         private Map<String, ? extends Number> classBounds;
+        private String postQuantumJson;
 
         /** The {@code bound} member. Left out: not sent. */
         public CheckPipelineStepOptions bound(long bound) {
@@ -183,6 +226,15 @@ public final class PacingRecursion {
         /** The {@code classBounds} member. Left out: not sent. */
         public CheckPipelineStepOptions classBounds(Map<String, ? extends Number> classBounds) {
             this.classBounds = classBounds;
+            return this;
+        }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public CheckPipelineStepOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
             return this;
         }
     }
@@ -196,6 +248,7 @@ public final class PacingRecursion {
     public static List<String> checkPipelineStep(String step, String operatorPublicKey, List<String> graph, CheckPipelineStepOptions options) {
         CheckPipelineStepOptions o = options == null ? new CheckPipelineStepOptions() : options;
         return new PacingCall("recursion.checkStep")
+                .proofs(o.postQuantumJson)
                 .json("step", step)
                 .put("operatorPublicKey", operatorPublicKey)
                 .jsonList("graph", graph)

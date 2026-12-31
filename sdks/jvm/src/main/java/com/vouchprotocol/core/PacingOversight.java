@@ -25,6 +25,7 @@ public final class PacingOversight {
         private String independence;
         private String unit;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code independence} member. Left out: not sent. */
         public OversightReceiptOptions independence(String independence) {
@@ -41,6 +42,12 @@ public final class PacingOversight {
         /** The {@code validFrom} member. Left out: now. */
         public OversightReceiptOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public OversightReceiptOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -64,7 +71,7 @@ public final class PacingOversight {
                 .put("independence", o.independence)
                 .put("unit", o.unit)
                 .put("validFrom", LimitRules.time(now))
-                .signed(performer, now);
+                .signed(performer, now, o.postQuantum);
     }
 
     /** The optional members of {@link #registerOversightMeasure}. */
@@ -150,6 +157,7 @@ public final class PacingOversight {
         private String ledger;
         private Map<String, ? extends Number> classWeights;
         private Map<String, ? extends Number> independenceWeights;
+        private String postQuantumJson;
 
         /** The {@code ledger} member. Left out: not sent. */
         public AccumulateOversightOptions ledger(String ledger) {
@@ -168,6 +176,15 @@ public final class PacingOversight {
             this.independenceWeights = independenceWeights;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public AccumulateOversightOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** The weighted oversight bound to a step's own artifacts. */
@@ -179,6 +196,7 @@ public final class PacingOversight {
     public static String accumulateOversight(List<String> receipts, List<String> stepArtifacts, String period, Map<String, String> publicKeys, AccumulateOversightOptions options) {
         AccumulateOversightOptions o = options == null ? new AccumulateOversightOptions() : options;
         return new PacingCall("oversight.accumulate")
+                .proofs(o.postQuantumJson)
                 .jsonList("receipts", receipts)
                 .put("stepArtifacts", stepArtifacts)
                 .put("period", period)
@@ -221,6 +239,7 @@ public final class PacingOversight {
         private String policyReference;
         private Map<String, ? extends Number> classFloors;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code policyReference} member. Left out: not sent. */
         public AuthorizeOversightStepOptions policyReference(String policyReference) {
@@ -237,6 +256,12 @@ public final class PacingOversight {
         /** The {@code validFrom} member. Left out: now. */
         public AuthorizeOversightStepOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public AuthorizeOversightStepOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -260,16 +285,33 @@ public final class PacingOversight {
                 .put("policyReference", o.policyReference)
                 .put("classFloors", o.classFloors)
                 .put("validFrom", LimitRules.time(now))
-                .signedMember(operator, now, "credential", false, "credential", "ledger");
+                .signedMember(operator, now, o.postQuantum, "credential", false, "credential", "ledger");
     }
 
     /** The optional members of {@link #verifyOversightAuthorization}. */
     public static final class VerifyOversightAuthorizationOptions {
         private Number expectedRatio;
+        private String expectedStep;
+        private String postQuantumJson;
 
         /** The {@code expectedRatio} member. Left out: not sent. */
         public VerifyOversightAuthorizationOptions expectedRatio(Number expectedRatio) {
             this.expectedRatio = expectedRatio;
+            return this;
+        }
+
+        /** The step the record must name. Left out: any step. New in 5.1.0. */
+        public VerifyOversightAuthorizationOptions expectedStep(String expectedStep) {
+            this.expectedStep = expectedStep;
+            return this;
+        }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public VerifyOversightAuthorizationOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
             return this;
         }
     }
@@ -283,9 +325,11 @@ public final class PacingOversight {
     public static List<String> verifyOversightAuthorization(String authorization, String publicKey, VerifyOversightAuthorizationOptions options) {
         VerifyOversightAuthorizationOptions o = options == null ? new VerifyOversightAuthorizationOptions() : options;
         return new PacingCall("oversight.verifyAuthorization")
+                .proofs(o.postQuantumJson)
                 .json("authorization", authorization)
                 .put("publicKey", publicKey)
                 .put("expectedRatio", o.expectedRatio)
+                .put("expectedStep", o.expectedStep)
                 .texts("reasons");
     }
 

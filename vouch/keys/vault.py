@@ -47,6 +47,11 @@ class NoVaultError(VaultError):
     """This computer has no OS vault to keep a new identity's lock in, and no
     passphrase was given. The message says how to go on."""
 
+    def __init__(self, message: str, reason: str = "") -> None:
+        super().__init__(message)
+        #: What each vault of this computer said, such as the Keychain's error.
+        self.reason = reason
+
 
 @dataclass
 class Lock:
@@ -79,7 +84,9 @@ def put(did: str) -> Lock:
         raise VaultError(answer["refusal"])
     lock = answer.get("lock")
     if lock is None:
-        raise NoVaultError(answer.get("why") or "this computer has no OS vault")
+        raise NoVaultError(
+            answer.get("why") or "this computer has no OS vault", answer.get("reason") or ""
+        )
     return Lock(
         key=base64.b64decode(lock["keyB64"]),
         params=lock["params"],
@@ -156,11 +163,13 @@ def rerun_command(argv: List[str], flag: str = "--no-passphrase") -> str:
     return f"VOUCH_DIR={shlex.quote(folder)} {command}" if folder else command
 
 
-def no_vault_refusal(rerun: str) -> str:
+def no_vault_refusal(rerun: str, reason: str = "") -> str:
     """Why a new identity was not saved on a computer with no OS vault, and
-    the exact command or variable that saves it."""
+    the exact command or variable that saves it. ``reason`` is what each vault
+    of this computer said (:attr:`NoVaultError.reason`)."""
+    said = f" that it can use ({reason})" if reason else ""
     return (
-        "no identity was saved: this computer has no OS vault for the key's lock, and "
+        f"no identity was saved: this computer has no OS vault for the key's lock{said}, and "
         f"VOUCH_KEY_PASSPHRASE is not set. To save it with no lock at all, run `{rerun}`. "
         "To lock it with a passphrase, set VOUCH_KEY_PASSPHRASE and run it again"
     )

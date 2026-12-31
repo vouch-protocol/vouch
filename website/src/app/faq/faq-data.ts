@@ -124,7 +124,7 @@ It is not affiliated with or endorsed by any employer.`,
 
 Vouch Protocol works with three kinds:
 
-- **did:key**, like \`did:key:z6Mk...\`. The public key is inside the name, so there's nothing to host. Good for getting started and for agents with no website.
+- **did:key**, like \`did:key:z6Mk...\`. One public key is inside the name, so there's nothing to host. A verifier is given the second key once. Good for getting started and for agents with no website.
 - **did:web**, like \`did:web:agent.example.com\`. It points to a small JSON file on your domain. Good when you own a domain people already know.
 - **did:webvh**, like \`did:webvh:Qm...:agent.example.com\`. It points to a signed history of every key change. Good for long-lived agents, where a verifier should see the history behind today's key.`,
         helpLinks: [
@@ -422,7 +422,7 @@ Now every tool call is signed before it runs. The identity comes from the keysto
 
 \`sign_tools\` works with plain functions and with CrewAI, LangChain, LangGraph, AutoGen, AutoGPT, Vertex AI, Google ADK and OpenAI tools.
 
-On the receiving side, \`vouch.verify(credential, trusted_root=[agent_did])\` checks a credential from an agent you name. Or a guard checks it for you.`,
+On the receiving side, \`vouch.verify(credential, public_key=..., mldsa_public_key=...)\` checks a credential from a did:key agent, using both of its public keys. A did:web agent needs neither. Or a guard checks it for you.`,
         helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
       },
       {
@@ -506,8 +506,18 @@ You still install one package per language, with nothing extra to set up.`,
         helpLinks: [{ label: 'Other languages', href: '/help/#other-languages' }],
       },
       {
+        q: 'Will a check give the same answer on Windows, a phone and a microcontroller?',
+        a: `Yes, from 5.1.0.
+
+Some checks need maths. A robot's trust fades over time, and the check asks if it is still above a line. Computers can differ in the very last digit of such a sum, so right at the line one could say yes and another no. Vouch Protocol works the sum out itself, so every platform gets the same number.
+
+For example, a trust weight that sits exactly on the 0.9 "critical" line is allowed everywhere. One the smallest step below it is refused everywhere.
+
+The same goes for a node's standing, a predicted orbit position, whether a peer is inside a radio beam, and the tones of the sound mark. It also goes for a robot's speed worked out from its parts, a reputation score, and the wait a bigger AI step has to sit through.`,
+      },
+      {
         q: 'What does vouch init make, and do I need to host anything?',
-        a: `On its own, \`vouch init\` makes a **did:key**, and you don't need to host anything. The public key is inside the name, so anyone can check its signatures straight away, even offline. \`vouch whoami\` prints the DID when you need to share it.
+        a: `On its own, \`vouch init\` makes a **did:key**, and you don't need to host anything. \`vouch whoami\` prints the DID when you need to share it. Signatures use two keys. The name holds one, and \`vouch whoami --mldsa-key\` prints the other. Anyone who has both can check your signatures, even offline.
 
 Want a name on your own domain? There are two more options, and each needs one file on your website:
 
@@ -637,7 +647,9 @@ One guard engine runs behind MCP servers, FastAPI routes, the Hasura webhook, Op
       },
       {
         q: 'If I trust a root, do I have to list every agent it delegates to?',
-        a: `No. Name the root in \`trust.roots\`. An agent that carries a valid grant chain from that root is then accepted, within what its grant allows. You don't keep a second list of agents.
+        a: `You don't write a rule for each agent. Name the root in \`trust.roots\`. An agent that carries a valid grant chain from that root is then accepted, within what its grant allows.
+
+An agent with a web address identity (did:web) needs nothing more. A did:key agent signs with two keys, and its name holds only one, so the server also needs its [second key pinned](/help/#two-keys).
 
 This is on by default once roots are set (the setting is \`trust.acceptDelegates\`). Each grant in the chain is checked from the root down, and a grant can only narrow the one above it.
 
@@ -994,6 +1006,47 @@ So if an agent announces a one-day wait and you saw it an hour ago, the action i
 It is \`check_parent_grants\` in Python (\`vouch.delegation.grants\`) and C++, \`check_parent_grants_json\` in Rust, \`checkParentGrants\` in TypeScript, Java and Swift, \`CheckParentGrants\` in Go and .NET.`,
         helpLinks: [{ label: 'Check grants', href: '/help/#grant-checks' }],
       },
+      {
+        q: 'Why is a signed call refused with "credential did not verify"?',
+        a: `Most often, the server has only one of the agent's two keys.
+
+A signed call carries two signatures by default. A did:web agent's web document lists both public keys, so the server can fetch them. A did:key name holds only one. The server's log then says that the policy pins no ML-DSA key for that DID.
+
+To fix it, print the second key on the agent's machine:
+
+\`\`\`bash
+vouch whoami --mldsa-key
+\`\`\`
+
+Then pin it on the server, with the agent's DID and that key:
+
+\`\`\`bash
+vouch trust --mldsa-key DID=KEY
+\`\`\`
+
+Do the same for a did:key owner who gives grants. If both keys are already pinned, the credential was changed after signing, has run out of time, or was signed with another key. The server's log says which check failed.`,
+        helpLinks: [{ label: 'Pin a did:key\'s second key', href: '/help/#two-keys' }],
+      },
+      {
+        q: 'Can a grant carry extra conditions, such as business hours?',
+        a: `Yes. These conditions are called caveats. For example: only for shipped orders, at most 200 dollars, only in business hours.
+
+A caveat travels down the chain of grants. An agent further down can add more, and cannot drop one. The verifier checks every caveat, offline.
+
+It is in all eight SDKs. In Python it is \`vouch.profiles.reasoning.caveats\`.`,
+        helpLinks: [{ label: 'Executable caveats', href: '/help/#accountable-autonomy-overview' }],
+      },
+      {
+        q: 'Can Vouch Protocol warn me about a dangerous mix of tools?',
+        a: `Yes. An agent that can read private data, read text a stranger wrote, and send data out is at risk from hidden instructions. People call this the lethal trifecta.
+
+\`\`\`bash
+vouch trifecta --scopes read_email,browse_web,send_email
+\`\`\`
+
+It says which abilities make up each of the three, and exits with 1, so a build can stop there.`,
+        helpLinks: [{ label: 'Spot a dangerous mix of tools', href: '/help/#dangerous-mix' }],
+      },
     ],
   },
 
@@ -1061,13 +1114,13 @@ import { McpServer } from '@vouch-protocol-official/mcp-guard';
 
 The client sends its credential in the request's \`_meta\`, under \`com.vouch-protocol/credential\`, so the model never sees it. In Python this needs \`pip install "vouch-protocol[mcp]"\`.
 
-The server reads the policy file and won't start without one. This writes one that works as it is:
+The server reads the policy file and won't start without one. This writes one for grants from your company:
 
 \`\`\`bash
 vouch policy init --root yourcompany.com
 \`\`\`
 
-Any agent holding a grant from your company may then call, and may do what its grant allows. The server tells each agent that connects what a call needs. A tool can opt out on purpose with \`@mcp.tool(unprotected=True)\`.
+Any agent holding a grant from your company may then call, and may do what its grant allows. A did:key agent also needs its [second key pinned](/help/#two-keys). The server tells each agent that connects what a call needs. A tool can opt out on purpose with \`@mcp.tool(unprotected=True)\`.
 
 A grant usually names a folder or a table, such as \`reports\`. Tell the server what each call acts on, and such a grant covers the tool:
 
@@ -1145,10 +1198,6 @@ TypeScript has the same guard, and the Hasura webhook takes the same policy.`,
 
 **Call rate**: a rate limiter caps how many calls one DID can make in a window. \`MemoryRateLimiter\` serves one process. \`RedisRateLimiter\` serves many, and says no when Redis can't be reached.`,
         helpLinks: [{ label: 'Budgets and rate limits', href: '/help/#budgets' }],
-      },
-      {
-        q: 'Can Vouch Protocol tell if my agent is still doing what I meant?',
-        a: `No. It checks each guarded action against the limits you set, and it records signed actions.`,
       },
       {
         q: 'Identity proves who acted. What stops an authorized agent from doing harm?',
@@ -1247,7 +1296,7 @@ A verifier pins one root. The root recognizes issuers. A recognized issuer vouch
 
 There's no central root. Anyone can run one with \`vouch root init\`: a company for its fleet, a marketplace for the agents it lists.
 
-\`vouch agent enroll\` writes a portable identity bundle, and \`vouch agent verify --bundle FILE --root DID\` checks it. With did:key at every step, the whole chain checks offline.`,
+\`vouch agent enroll\` writes a portable identity bundle, and \`vouch agent verify --bundle FILE --root DID\` checks it. With did:key at every step, the whole chain checks offline, once you pin each signer's ML-DSA key.`,
         helpLinks: [{ label: 'A root of trust for agents', href: '/help/#root-of-trust' }],
       },
       {
@@ -1256,7 +1305,7 @@ There's no central root. Anyone can run one with \`vouch root init\`: a company 
 
 For example: did anyone go over a compute limit? Were safety thresholds fixed before the results came in? Did oversight grow with capability?
 
-Every record is an ordinary signed credential, so it checks like any other.
+Every record is an ordinary signed credential, so it checks like any other. Since 5.1.0 a record can also carry a second signature, one made to hold up against quantum computers. Pass \`post_quantum=True\` when you sign, and give the check the signer's ML-DSA key. Records made with 5.0.0 have one signature and still work.
 
 All of them are in every language since 5.0.0.`,
         helpLinks: [
@@ -1334,6 +1383,43 @@ The audit trail is \`AuditTrail\` in every language. Outcomes are \`commit_outco
 
 For pictures it is \`sign_image_native\` in Python, \`signImageNative\` in TypeScript, Java and Swift, and \`SignImageNative\` in Go and .NET. New in 5.0.0: these outside Python.`,
         helpLinks: [{ label: 'Sign pictures and sound', href: '/help/#signed-media' }],
+      },
+      {
+        q: 'Can I check an AP2 or x402 payment against a spending limit?',
+        a: `Yes. You sign a budget for the agent. Before money moves, you pass the payment's amount, currency and payee to \`verify_mandate_within_budget\`, and it says yes or why not.
+
+For daily and monthly totals, use a \`BudgetVerifier\`. Vouch Protocol checks the limit. Your payment library moves the money.`,
+        helpLinks: [{ label: 'Check an AP2 or x402 payment', href: '/help/#agent-payments' }],
+      },
+      {
+        q: 'Can I sign a plain JSON document?',
+        a: `Yes. \`build_proof\` puts a signature on any JSON document, and \`verify_proof\` checks it.
+
+\`\`\`python
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from vouch.crypto.data_integrity import build_proof, verify_proof
+
+key = Ed25519PrivateKey.generate()
+document = {"@context": ["https://www.w3.org/ns/credentials/v2"], "id": "urn:uuid:1", "note": "hello"}
+document["proof"] = build_proof(document, key, "did:web:example.com#key-1")
+
+print(verify_proof(document, key.public_key()))  # True
+document["note"] = "changed"
+print(verify_proof(document, key.public_key()))  # False
+\`\`\`
+
+This adds one signature, Ed25519. To add ML-DSA as well, use \`sign_dual\`.`,
+        helpLinks: [{ label: 'Which signatures each call makes', href: '/help/#shared-names-signatures' }],
+      },
+      {
+        q: 'Can I load my audit trail into BigQuery?',
+        a: `Yes. \`vouch audit export audit.jsonl --format bigquery --out actions\` checks the trail first, then writes the two files BigQuery loads. A trail that was changed is refused, and nothing is written.`,
+        helpLinks: [{ label: 'Send a trail to BigQuery', href: '/help/#audit-export' }],
+      },
+      {
+        q: 'What is the canary chain?',
+        a: `It is a way to catch a copied key. Each heartbeat promises a secret and reveals the one promised last time. A second copy of the agent does not know the secret, so its chain breaks and the vitals service can tell.`,
+        helpLinks: [{ label: 'Trust that stays live', href: '/help/#state-verifiability-quickstart' }],
       },
     ],
   },
@@ -1621,7 +1707,7 @@ It verifies Ed25519 credentials, writes JSON in its fixed signing form, reads di
 
 Verifying one credential takes about 287 KiB of flash on the Pico and 357 KiB on the ESP32-C3. Give the main stack about 48 KiB.
 
-On a board, a few things return an error: anything that needs a random source, the system clock, reading gzip or transcendental math, and JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one.`,
+On a board, a few things return an error: anything that needs a random source, the system clock, reading gzip, and JSON nested more than 32 levels deep. Pass in a seed or a nonce where you need one. From 5.1.0, the trust fading, orbit and radio beam checks work on a board too.`,
         helpLinks: [{ label: 'Microcontrollers', href: '/help/#microcontrollers' }],
       },
       {
@@ -1645,6 +1731,21 @@ A robot credential signed in one language checks in every other. Status lists, w
         q: 'Why does is_live say my robot is not live?',
         a: `A robot counts as live only when its heartbeat says its moves were checked against its limits (\`scopeChecked\` is true). So build the motion collector with the robot's scope, such as \`MotionCollector(scope=scope["physicalScope"])\` in Python. The heartbeat must also be recent, hold at least one move, and report no move outside the limits. With no setting of your own, a robot may miss 2 heartbeats. New in 5.0.0: the \`scopeChecked\` rule and the grace of 2.`,
         helpLinks: [{ label: 'Keep a robot live', href: '/help/#robot-liveness' }],
+      },
+      {
+        q: 'Can it check a robot stays in its approved area and speed?',
+        a: `Yes. An operator signs the zones, top speed, limits such as wind, and hours a robot may run in. \`check_in_domain\` compares what the robot saw with that. Another check, \`kinematically_reachable\`, catches a position the robot could not have reached in the time.`,
+        helpLinks: [{ label: 'Approved area and speed', href: '/help/#robotics-odd' }],
+      },
+      {
+        q: 'Does it work with NVIDIA Halos?',
+        a: `It sits beside it. A certified safety stack shows a design is safe. Vouch Protocol keeps a signed record of what one robot did in service, and ties it to the robot and to the certified setup it ran on.`,
+        helpLinks: [{ label: 'Certified safety stacks', href: '/help/#robotics-halos' }],
+      },
+      {
+        q: 'What happens to its records when a robot is sold or retired?',
+        a: `The seller signs a transfer to the new owner, the robot can get a new key, and a retired robot gets a signed decommission record. A verifier follows the chain from the first owner.`,
+        helpLinks: [{ label: 'Identity, bodies and ownership', href: '/help/#robotics-identity-and-bodies' }],
       },
     ],
   },
@@ -1714,7 +1815,7 @@ A guard finds the escrow's ML-DSA key in your policy's \`trust.keys\`, next to t
 }
 \`\`\`
 
-In Python you can also pass \`mldsa_public_key=\` to \`vouch.verify\`. An agent checking its own credential needs nothing, because it knows its own keys. A did:web or did:webvh lists both keys for you.`,
+On a server, \`vouch trust --mldsa-key DID=KEY\` writes that entry for you. In Python you can also pass \`mldsa_public_key=\` to \`vouch.verify\`. An agent checking its own credential needs nothing, because it knows its own keys. A did:web or did:webvh lists both keys for you.`,
         helpLinks: [{ label: 'Post-quantum signing', href: '/help/#hybrid-pq' }],
       },
       {
@@ -2344,9 +2445,9 @@ Earlier versions skipped a proof they couldn't check. From 4.4 on, every proof o
 
 A did:key carries its own key, so anyone can make one in a second. A verifier given no key source no longer trusts a did:key just because its signature checks out. It refuses with "the issuer is a did:key that was not pinned or listed".
 
-So say which issuer you trust. List it, \`vouch.verify(credential, trusted_root=[issuer_did])\`, or pass its key (\`public_key=\`). A policy that names the issuer works too.
+So say which issuer you trust, and give both of its public keys, because the credential carries two signatures. Pass \`public_key=\` and \`mldsa_public_key=\` to \`vouch.verify\`, or pin both in a policy that names the issuer.
 
-On the command line, \`vouch verify\` accepts your own saved identities, and takes \`--trust <DID>\` or \`--key\` for any other.`,
+On the command line, \`vouch verify\` accepts your own saved identities. For any other did:key, pass \`--key\` and \`--mldsa-key DID=KEY\`.`,
         helpLinks: [{ label: 'Verifying a credential', href: '/help/#quickstart-python' }],
       },
       {
@@ -2537,6 +2638,71 @@ If the AI assistant gets something wrong, please [open an issue](https://github.
         q: 'Does Vouch Protocol work with the Antigravity CLI?',
         a: `Yes. Install the \`gemini-extension\` folder as a plugin: \`agy plugin install <path to gemini-extension>\`, then \`agy plugin enable vouch\`.`,
         helpLinks: [{ label: 'AI assistants', href: '/help/#assistants' }],
+      },
+      {
+        q: 'Is there a VS Code extension?',
+        a: `Yes. It inserts a sign and verify starter for Python, TypeScript or Go, runs \`vouch init\` for a did:web identity, and opens the Vouch Protocol AI Assistant. It is in the \`vscode-vouch\` folder on GitHub.`,
+        helpLinks: [{ label: 'The VS Code extension', href: '/help/#vscode-extension' }],
+      },
+      {
+        q: 'Is there a browser extension?',
+        a: `Yes, for Chrome and Edge. Select text on a page, right-click and sign it. Others with the extension see the signed text and the email address it was signed with, and you choose whose keys to trust.
+
+It uses the email of your browser account. The signed text, your email and your public key are sent to our service to make a short link. It is in the [browser-extension folder](https://github.com/vouch-protocol/vouch/tree/main/browser-extension) on GitHub.`,
+        helpLinks: [{ label: 'What the browser extension checks', href: '/help/#signed-media' }],
+      },
+      {
+        q: 'Can I sign my git commits, and check them?',
+        a: `Yes. \`vouch git init\` sets git to sign your commits with your Vouch Protocol identity and adds a \`Vouch-DID\` line to each one. Then check them:
+
+\`\`\`bash
+vouch git verify -n 20
+\`\`\`
+
+It checks that each commit's signature is good and that its \`Vouch-DID\` line names the key that signed it. Add \`--strict\` to fail a build. Commits with no \`Vouch-DID\` line are skipped.`,
+        helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Can my build fail when a private key is committed?',
+        a: `Yes. Add one line to a GitHub workflow:
+
+\`\`\`yaml
+- uses: vouch-protocol/vouch/actions/vouch-scan@main
+\`\`\`
+
+It runs \`vouch scan\` on the repository and turns red when it finds a private Vouch Protocol key. The Gatekeeper GitHub App does the same for a whole organisation, and checks that commits are signed.`,
+        helpLinks: [{ label: 'Stop a leaked key in a pull request', href: '/help/#leak-check' }],
+      },
+      {
+        q: 'How do I grade how my domain proves who its agent is?',
+        a: `Run \`vouch grade\` with your domain in place of this one:
+
+\`\`\`bash
+vouch grade agent.example.com
+\`\`\`
+
+It prints the grade and how to raise it. The [Agent Trust Index](/help/#agent-trust-index) uses the same rules.`,
+        helpLinks: [{ label: 'Grade your own domain', href: '/help/#vouch-grade' }],
+      },
+      {
+        q: 'Can I use Vouch Protocol over HTTP, without an SDK?',
+        a: `Yes. Run \`vouch media serve\` and send it requests to sign and verify images, or to sign and watermark audio. There are ready-made TypeScript and Python clients and an OpenAPI file in the repo. To sign what an agent is about to do, run the sidecar instead.`,
+        helpLinks: [{ label: 'HTTP API clients', href: '/help/#http-api-clients' }],
+      },
+      {
+        q: 'Can I sign a photo or a sound and see if it changed?',
+        a: `Yes. After \`pip install "vouch-protocol[media]"\`, \`vouch media sign\` signs a picture and \`vouch media verify\` checks it, so a changed picture fails. The signature goes in a small file next to the picture, so keep the two together. Python can also write C2PA Content Credentials, the industry label for where a picture came from. For sound, a watermark shows that it was marked, and a signed record says who made it.`,
+        helpLinks: [{ label: 'Signed media', href: '/help/#signed-media' }],
+      },
+      {
+        q: 'Does it work with AAT attenuating tokens?',
+        a: `Yes. AAT is an IETF draft for permission tokens that only get narrower. \`vouch mcp-signer --aat-chain\` takes its rules from an AAT chain. The verifier and the bridge to job cards are in [integrations/aat](https://github.com/vouch-protocol/vouch/tree/main/integrations/aat).`,
+        helpLinks: [{ label: 'The vouch command', href: '/help/#cli-reference' }],
+      },
+      {
+        q: 'Does it work with Amnesia?',
+        a: `Yes. Amnesia is a separate open project that decides what may leave your computer on a git push. \`vouch.integrations.amnesia\` signs each of its decisions, so you keep a record nobody can change unnoticed.`,
+        helpLinks: [{ label: 'Framework integrations', href: '/help/#integrations' }],
       },
     ],
   },

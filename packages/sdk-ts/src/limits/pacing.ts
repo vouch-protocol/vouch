@@ -9,7 +9,7 @@
 import { b64 } from '../core';
 import type { Signer } from '../signer';
 import { BudgetPublicKey, publicKeyMember } from './budgets';
-import { ask, signed } from './rules';
+import { ask, proofRule, signed, type PacingProofs, type PacingSigning } from './rules';
 import { LimitStore, limitStoreOrDefault, limitsCall, protocolNow, runLimit } from './store';
 
 type Json = Record<string, unknown>;
@@ -71,14 +71,14 @@ export function epochDigest(record: Json): string {
  * import { endorseEpoch, paceEpoch, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const holderId = await generateDidKeyIdentity();
- * const holder = new Signer({ privateKey: holderId.privateKeyJwk, did: holderId.did! });
+ * const holder = Signer.fromKeypair(holderId);
  * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
  * const endorsement = await endorseEpoch(holder, record);
  * console.log(endorsement.proof);
  * ```
  */
-export function endorseEpoch(holder: Signer, record: Json): Promise<Json> {
-  return signed(holder, 'pace.endorseEpoch', 'holder', { record });
+export function endorseEpoch(holder: Signer, record: Json, options: PacingSigning = {}): Promise<Json> {
+  return signed(holder, 'pace.endorseEpoch', 'holder', { ...options, record });
 }
 
 /**
@@ -116,7 +116,7 @@ export class QuorumPolicy {
  * import { QuorumPolicy, endorseEpoch, paceEpoch, verifyEpoch, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const aliceId = await generateDidKeyIdentity();
- * const alice = new Signer({ privateKey: aliceId.privateKeyJwk, did: aliceId.did! });
+ * const alice = Signer.fromKeypair(aliceId);
  * const policy = new QuorumPolicy([alice.getDid()], 1);
  * const keys = { [alice.getDid()]: await alice.getPublicKeyMultikey() };
  * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
@@ -128,11 +128,12 @@ export function verifyEpoch(
   record: Json,
   endorsements: readonly Json[],
   policy: QuorumPolicy,
-  holderPublicKeys: Record<string, BudgetPublicKey>
+  holderPublicKeys: Record<string, BudgetPublicKey>,
+  options: PacingProofs = {}
 ): string[] {
   return ask(
     'pace.verifyEpoch',
-    { record, endorsements, policy, holderPublicKeys: holderKeys(holderPublicKeys) },
+    { record, endorsements, policy, holderPublicKeys: holderKeys(holderPublicKeys), ...proofRule(options) },
     'reasons', 'ls'
   );
 }
@@ -275,7 +276,7 @@ export interface PaceAnswer {
   candidates: string[][];
 }
 
-export interface PaceKeeperOptions {
+export interface PaceKeeperOptions extends PacingProofs {
   store?: LimitStore | null;
   /** The epoch your earlier keeper last accepted, 1 or more. */
   floorEpoch?: number;
@@ -294,7 +295,7 @@ export interface PaceKeeperOptions {
  * import { MemoryLimitStore, PaceKeeper, QuorumPolicy, endorseEpoch, paceEpoch, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const aliceId = await generateDidKeyIdentity();
- * const alice = new Signer({ privateKey: aliceId.privateKeyJwk, did: aliceId.did! });
+ * const alice = Signer.fromKeypair(aliceId);
  * const policy = new QuorumPolicy([alice.getDid()], 1);
  * const keys = { [alice.getDid()]: await alice.getPublicKeyMultikey() };
  * const record = paceEpoch({ epoch: 1, paceLambda: 0.001 });
@@ -309,6 +310,7 @@ export class PaceKeeper {
   private readonly store: LimitStore;
   private readonly floorEpoch?: number;
   private readonly newKeeper: boolean;
+  private readonly proofs: object;
 
   constructor(
     private readonly policy: QuorumPolicy,
@@ -319,6 +321,7 @@ export class PaceKeeper {
     this.store = limitStoreOrDefault(options.store);
     this.floorEpoch = options.floorEpoch;
     this.newKeeper = options.newKeeper === true;
+    this.proofs = proofRule(options);
   }
 
   /**
@@ -335,6 +338,7 @@ export class PaceKeeper {
       scope,
       floorEpoch: this.floorEpoch,
       newKeeper: this.newKeeper ? true : undefined,
+      ...this.proofs,
     });
     return {
       allowed: answer.allowed === true,
@@ -469,7 +473,7 @@ export function authorizationDigest(record: Json): string {
  * import { endorseAuthorization, identifierFor, loadAuthorization, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const holderId = await generateDidKeyIdentity();
- * const holder = new Signer({ privateKey: holderId.privateKeyJwk, did: holderId.did! });
+ * const holder = Signer.fromKeypair(holderId);
  * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
  * const record = loadAuthorization({
  *   weightIdentifier: identifierFor(tensors),
@@ -480,8 +484,12 @@ export function authorizationDigest(record: Json): string {
  * console.log(endorsement.proof);
  * ```
  */
-export function endorseAuthorization(holder: Signer, record: Json): Promise<Json> {
-  return signed(holder, 'loadAuth.endorseAuthorization', 'holder', { record });
+export function endorseAuthorization(
+  holder: Signer,
+  record: Json,
+  options: PacingSigning = {}
+): Promise<Json> {
+  return signed(holder, 'loadAuth.endorseAuthorization', 'holder', { ...options, record });
 }
 
 /**
@@ -492,7 +500,7 @@ export function endorseAuthorization(holder: Signer, record: Json): Promise<Json
  * import { runtimeAttestation, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const runtimeId = await generateDidKeyIdentity();
- * const runtime = new Signer({ privateKey: runtimeId.privateKeyJwk, did: runtimeId.did! });
+ * const runtime = Signer.fromKeypair(runtimeId);
  * const statement = await runtimeAttestation(runtime, {
  *   runtimeClass: 'sandboxed',
  *   configuration: { network: 'off' },
@@ -502,7 +510,7 @@ export function endorseAuthorization(holder: Signer, record: Json): Promise<Json
  */
 export function runtimeAttestation(
   runtime: Signer,
-  options: { runtimeClass: string; configuration: Json }
+  options: { runtimeClass: string; configuration: Json } & PacingSigning
 ): Promise<Json> {
   return signed(runtime, 'loadAuth.runtimeAttestation', 'runtime', { ...options });
 }
@@ -538,7 +546,7 @@ export function isAttenuation(derived: Json, authorized: Json): boolean {
   return ask<boolean>('loadAuth.isAttenuation', { derived, authorized }, 'attenuation', 'b');
 }
 
-export interface CheckLoadOptions {
+export interface CheckLoadOptions extends PacingProofs {
   record: Json;
   endorsements: readonly Json[];
   policy: QuorumPolicy;
@@ -566,7 +574,7 @@ export interface LoadDecision {
  * import { QuorumPolicy, checkLoad, endorseAuthorization, identifierFor, loadAuthorization, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const aliceId = await generateDidKeyIdentity();
- * const alice = new Signer({ privateKey: aliceId.privateKeyJwk, did: aliceId.did! });
+ * const alice = Signer.fromKeypair(aliceId);
  * const policy = new QuorumPolicy([alice.getDid()], 1);
  * const keys = { [alice.getDid()]: await alice.getPublicKeyMultikey() };
  * const tensors = [{ name: 'layer.weight', bytes: new Uint8Array([1, 2, 3]) }];
@@ -589,6 +597,7 @@ export interface LoadDecision {
 export function checkLoad(options: CheckLoadOptions): LoadDecision {
   const decision = limitsCall<LoadDecision>({
     ...options,
+    ...proofRule(options),
     fn: 'pacing.loadAuth.checkLoad',
     holderPublicKeys: holderKeys(options.holderPublicKeys),
     tensors: tensorList(options.tensors),
@@ -681,7 +690,7 @@ function censusMembers(census: Census): Json {
  * import { enrollCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const record = await enrollCensusDevice(operator, {
  *   deviceDid: 'did:web:gpu.example',
  *   deviceId: 'serial-1',
@@ -697,7 +706,7 @@ export function enrollCensusDevice(
     deviceId: string;
     hardwareAttestation: Json;
     deviceClass?: string;
-  }
+  } & PacingSigning
 ): Promise<Json> {
   return signed(operator, 'census.enrollDevice', 'operator', { ...options });
 }
@@ -710,7 +719,7 @@ export function enrollCensusDevice(
  * import { decommissionCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const record = await decommissionCensusDevice(operator, {
  *   deviceDid: 'did:web:gpu.example',
  *   period: '2027-01',
@@ -721,7 +730,7 @@ export function enrollCensusDevice(
  */
 export function decommissionCensusDevice(
   operator: Signer,
-  options: { deviceDid: string; period: string; reason: string; censusCommitment?: string }
+  options: { deviceDid: string; period: string; reason: string; censusCommitment?: string } & PacingSigning
 ): Promise<Json> {
   return signed(operator, 'census.decommissionDevice', 'operator', { ...options });
 }
@@ -735,7 +744,7 @@ export function decommissionCensusDevice(
  * import { buildCensus, enrollCensusDevice, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const record = await enrollCensusDevice(operator, {
  *   deviceDid: 'did:web:gpu.example',
  *   deviceId: 'serial-1',
@@ -749,9 +758,15 @@ export function decommissionCensusDevice(
 export function buildCensus(
   operator: string,
   enrollments: readonly Json[],
-  publicKeys: Record<string, BudgetPublicKey>
+  publicKeys: Record<string, BudgetPublicKey>,
+  options: PacingProofs = {}
 ): CensusAnswer {
-  return censusAnswer('census.buildCensus', { operator, enrollments, publicKeys: holderKeys(publicKeys) });
+  return censusAnswer('census.buildCensus', {
+    operator,
+    enrollments,
+    publicKeys: holderKeys(publicKeys),
+    ...proofRule(options),
+  });
 }
 
 /**
@@ -763,7 +778,7 @@ export function buildCensus(
  * import { buildCensus, chainCensus, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
  * const empty = buildCensus(operator.getDid(), [], keys).census!;
  * const next = chainCensus(empty, {
@@ -784,10 +799,11 @@ export function chainCensus(
     decommissions: readonly Json[];
     priorEnrollments: readonly Json[];
     publicKeys: Record<string, BudgetPublicKey>;
-  }
+  } & PacingProofs
 ): CensusAnswer {
   return censusAnswer('census.chainCensus', {
     ...options,
+    ...proofRule(options),
     prior: censusMembers(prior),
     publicKeys: holderKeys(options.publicKeys),
   });

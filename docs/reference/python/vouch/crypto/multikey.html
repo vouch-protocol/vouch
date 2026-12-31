@@ -44,6 +44,18 @@
                     <a class="variable" href="#MLDSA44_PRIV_CODE">MLDSA44_PRIV_CODE</a>
             </li>
             <li>
+                    <a class="variable" href="#MLDSA65_PUB_CODE">MLDSA65_PUB_CODE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA65_PRIV_CODE">MLDSA65_PRIV_CODE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA87_PUB_CODE">MLDSA87_PUB_CODE</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA87_PRIV_CODE">MLDSA87_PRIV_CODE</a>
+            </li>
+            <li>
                     <a class="variable" href="#SLHDSA128_PUB_CODE">SLHDSA128_PUB_CODE</a>
             </li>
             <li>
@@ -62,6 +74,18 @@
                     <a class="variable" href="#MLDSA44_PRIV_PREFIX">MLDSA44_PRIV_PREFIX</a>
             </li>
             <li>
+                    <a class="variable" href="#MLDSA65_PUB_PREFIX">MLDSA65_PUB_PREFIX</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA65_PRIV_PREFIX">MLDSA65_PRIV_PREFIX</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA87_PUB_PREFIX">MLDSA87_PUB_PREFIX</a>
+            </li>
+            <li>
+                    <a class="variable" href="#MLDSA87_PRIV_PREFIX">MLDSA87_PRIV_PREFIX</a>
+            </li>
+            <li>
                     <a class="variable" href="#SLHDSA128_PUB_PREFIX">SLHDSA128_PUB_PREFIX</a>
             </li>
             <li>
@@ -74,13 +98,22 @@
                     <a class="variable" href="#PUBLIC_KEY_LENGTHS">PUBLIC_KEY_LENGTHS</a>
             </li>
             <li>
+                    <a class="variable" href="#MLDSA_ALGORITHMS">MLDSA_ALGORITHMS</a>
+            </li>
+            <li>
+                    <a class="variable" href="#REASON_PQ_KEY_NOT_BASE64URL">REASON_PQ_KEY_NOT_BASE64URL</a>
+            </li>
+            <li>
+                    <a class="function" href="#mldsa_algorithm_of_length">mldsa_algorithm_of_length</a>
+            </li>
+            <li>
                     <a class="variable" href="#MAX_BASE58_LEN">MAX_BASE58_LEN</a>
             </li>
             <li>
                     <a class="function" href="#encode_ed25519_public">encode_ed25519_public</a>
             </li>
             <li>
-                    <a class="function" href="#encode_mldsa44_public">encode_mldsa44_public</a>
+                    <a class="function" href="#encode_mldsa_public">encode_mldsa_public</a>
             </li>
             <li>
                     <a class="function" href="#encode_slhdsa128_public">encode_slhdsa128_public</a>
@@ -116,22 +149,24 @@
 <p>Per the Controlled Identifiers specification, public keys in DID Documents
 are encoded as a <code>Multikey</code> with the format:</p>
 
-<p>publicKeyMultibase = base58btc( multicodec_prefix || raw_public_key_bytes )</p>
-
-<p>The leading <code>z</code> character of the multibase output indicates base58btc.</p>
+<p>publicKeyMultibase = multibase( multicodec_prefix || raw_public_key_bytes )</p>
 
 <p>Supported algorithms (Vouch Protocol Specification §13.5), with the codes of
 the multicodec table:
   Ed25519            ed25519-pub           0xed     (32-byte key)
   ML-DSA-44          mldsa-44-pub          0x1210   (1312-byte key)
+  ML-DSA-65          mldsa-65-pub          0x1211   (1952-byte key)
+  ML-DSA-87          mldsa-87-pub          0x1212   (2592-byte key)
   SLH-DSA-SHA2-128s  slhdsa-sha2-128s-pub  0x1220   (32-byte key)</p>
 
 <p>Each code is written as an unsigned varint in front of the key bytes.</p>
 
-<p>An SLH-DSA-SHA2-128s key is written the way the W3C Quantum-Resistant
-Cryptosuites draft writes it: base64url without padding, with a leading <code>u</code>.
-Each algorithm has one spelling: an Ed25519 or ML-DSA-44 key under <code>u</code>, or an
-SLH-DSA key under <code>z</code>, is refused.</p>
+<p>An Ed25519 key is written in base58btc, with a leading <code>z</code>. A post-quantum
+key (ML-DSA at any level, SLH-DSA-SHA2-128s) is written the way the W3C
+Quantum-Resistant Cryptosuites draft writes it: base64url without padding,
+with a leading <code>u</code>. Each algorithm has one spelling: an Ed25519 key under
+<code>u</code> is refused, and an ML-DSA or SLH-DSA key under <code>z</code> is refused with
+REASON_PQ_KEY_NOT_BASE64URL.</p>
 
 <p>Decoding is strict, the same way as the Rust core: only public-key codecs
 decode as keys, each key must have exactly its algorithm's length, and a
@@ -189,6 +224,54 @@ decoding work is done.</p>
         
     </div>
     <a class="headerlink" href="#MLDSA44_PRIV_CODE"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA65_PUB_CODE">
+                    <div class="attr variable">
+            <span class="name">MLDSA65_PUB_CODE</span>        =
+<span class="default_value">4625</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA65_PUB_CODE"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA65_PRIV_CODE">
+                    <div class="attr variable">
+            <span class="name">MLDSA65_PRIV_CODE</span>        =
+<span class="default_value">4888</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA65_PRIV_CODE"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA87_PUB_CODE">
+                    <div class="attr variable">
+            <span class="name">MLDSA87_PUB_CODE</span>        =
+<span class="default_value">4626</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA87_PUB_CODE"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA87_PRIV_CODE">
+                    <div class="attr variable">
+            <span class="name">MLDSA87_PRIV_CODE</span>        =
+<span class="default_value">4889</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA87_PRIV_CODE"></a>
     
     
 
@@ -265,6 +348,54 @@ decoding work is done.</p>
     
 
                 </section>
+                <section id="MLDSA65_PUB_PREFIX">
+                    <div class="attr variable">
+            <span class="name">MLDSA65_PUB_PREFIX</span>        =
+<span class="default_value">b&#39;\x91$&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA65_PUB_PREFIX"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA65_PRIV_PREFIX">
+                    <div class="attr variable">
+            <span class="name">MLDSA65_PRIV_PREFIX</span>        =
+<span class="default_value">b&#39;\x98&amp;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA65_PRIV_PREFIX"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA87_PUB_PREFIX">
+                    <div class="attr variable">
+            <span class="name">MLDSA87_PUB_PREFIX</span>        =
+<span class="default_value">b&#39;\x92$&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA87_PUB_PREFIX"></a>
+    
+    
+
+                </section>
+                <section id="MLDSA87_PRIV_PREFIX">
+                    <div class="attr variable">
+            <span class="name">MLDSA87_PRIV_PREFIX</span>        =
+<span class="default_value">b&#39;\x99&amp;&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA87_PRIV_PREFIX"></a>
+    
+    
+
+                </section>
                 <section id="SLHDSA128_PUB_PREFIX">
                     <div class="attr variable">
             <span class="name">SLHDSA128_PUB_PREFIX</span>        =
@@ -304,13 +435,52 @@ decoding work is done.</p>
                 <section id="PUBLIC_KEY_LENGTHS">
                     <div class="attr variable">
             <span class="name">PUBLIC_KEY_LENGTHS</span>        =
-<span class="default_value">{&#39;Ed25519&#39;: 32, &#39;ML-DSA-44&#39;: 1312, &#39;SLH-DSA-SHA2-128s&#39;: 32}</span>
+<span class="default_value">{&#39;Ed25519&#39;: 32, &#39;ML-DSA-44&#39;: 1312, &#39;ML-DSA-65&#39;: 1952, &#39;ML-DSA-87&#39;: 2592, &#39;SLH-DSA-SHA2-128s&#39;: 32}</span>
 
         
     </div>
     <a class="headerlink" href="#PUBLIC_KEY_LENGTHS"></a>
     
     
+
+                </section>
+                <section id="MLDSA_ALGORITHMS">
+                    <div class="attr variable">
+            <span class="name">MLDSA_ALGORITHMS</span>        =
+<span class="default_value">(&#39;ML-DSA-44&#39;, &#39;ML-DSA-65&#39;, &#39;ML-DSA-87&#39;)</span>
+
+        
+    </div>
+    <a class="headerlink" href="#MLDSA_ALGORITHMS"></a>
+    
+    
+
+                </section>
+                <section id="REASON_PQ_KEY_NOT_BASE64URL">
+                    <div class="attr variable">
+            <span class="name">REASON_PQ_KEY_NOT_BASE64URL</span>        =
+<span class="default_value">&#39;ML-DSA and SLH-DSA keys are now written in base64url (u), as in the W3C draft&#39;</span>
+
+        
+    </div>
+    <a class="headerlink" href="#REASON_PQ_KEY_NOT_BASE64URL"></a>
+    
+    
+
+                </section>
+                <section id="mldsa_algorithm_of_length">
+                    <div class="attr function">
+            
+        <span class="def">def</span>
+        <span class="name">mldsa_algorithm_of_length</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">length</span><span class="p">:</span> <span class="nb">int</span></span><span class="return-annotation">) -> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+
+        
+    </div>
+    <a class="headerlink" href="#mldsa_algorithm_of_length"></a>
+    
+            <div class="docstring"><p>The ML-DSA algorithm whose public key is <code>length</code> bytes, or None.</p>
+</div>
+
 
                 </section>
                 <section id="MAX_BASE58_LEN">
@@ -340,21 +510,29 @@ decoding work is done.</p>
 
 
                 </section>
-                <section id="encode_mldsa44_public">
+                <section id="encode_mldsa_public">
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">encode_mldsa44_public</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">raw_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
+        <span class="name">encode_mldsa_public</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">raw_key</span><span class="p">:</span> <span class="nb">bytes</span></span><span class="return-annotation">) -> <span class="nb">str</span>:</span></span>
 
         
     </div>
-    <a class="headerlink" href="#encode_mldsa44_public"></a>
+    <a class="headerlink" href="#encode_mldsa_public"></a>
     
-            <div class="docstring"><p>Encode an ML-DSA-44 public key (1312 bytes) as a Multikey string.</p>
+            <div class="docstring"><p>Encode an ML-DSA public key as a Multikey string: "u" plus base64url
+without padding, as the W3C Quantum-Resistant Cryptosuites draft writes
+it. The level comes from the key's length (1312 bytes for ML-DSA-44,
+1952 for ML-DSA-65, 2592 for ML-DSA-87).</p>
 
-<p>Used in the hybrid post-quantum profile (Specification §13.2). The
-DID Document publishes this alongside an Ed25519 Multikey under a
-parallel <code>verificationMethod</code> slot.</p>
+<p>The DID Document publishes this alongside an Ed25519 Multikey, in the
+<code>#key-2</code> slot.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the key is not of an ML-DSA length.</li>
+</ul>
 </div>
 
 
@@ -390,10 +568,11 @@ Cryptosuites draft writes it.</p>
 
 <p>Only public-key multicodecs decode: a private-key codec is refused, so a
 secret can never be read as a verification key. The key must have exactly
-its algorithm's length (Ed25519 32 bytes, ML-DSA-44 1312 bytes,
-SLH-DSA-SHA2-128s 32 bytes), and an Ed25519 key must pass the strict checks
-of <code><a href="ed25519_check.html">vouch.crypto.ed25519_check</a></code>. An SLH-DSA-SHA2-128s key is base64url
-("u"); the other two are base58btc ("z"). The Rust core decides.</p>
+its algorithm's length (Ed25519 32 bytes, ML-DSA-44 1312, ML-DSA-65 1952,
+ML-DSA-87 2592, SLH-DSA-SHA2-128s 32), and an Ed25519 key must pass the
+strict checks of <code><a href="ed25519_check.html">vouch.crypto.ed25519_check</a></code>. An Ed25519 key is
+base58btc ("z"); a post-quantum key is base64url ("u"). The Rust core
+decides.</p>
 
 <p>Raises ValueError if the format is unrecognized or the key is malformed.</p>
 </div>

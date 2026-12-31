@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // Comparing measurements without either side seeing the other first (new in
 // sidecar 1.0.0), as vouch.profiles.pacing.disclosure does it in Python.
@@ -20,6 +24,9 @@ type OpenDisclosureRoundOptions struct {
 	ID             string   `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // OpenDisclosureRound: the convenor's signed round descriptor, fixing every
@@ -58,6 +65,9 @@ type CommitMeasurementOptions struct {
 	ID         string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // CommitMeasurement: a participant's signed, blinded commitment to a
@@ -75,6 +85,9 @@ type RevealMeasurementOptions struct {
 	ID         string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // RevealMeasurement: a participant's signed reveal of the value behind a
@@ -106,6 +119,14 @@ type CollectDisclosureRoundOptions struct {
 	Log                   map[string]any `json:"log,omitempty"`
 	Evidence              map[string]any `json:"evidence,omitempty"`
 	AllowAssertedOrdering *bool          `json:"allowAssertedOrdering,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // CollectDisclosureRound: the round's state, built from the published
@@ -122,6 +143,9 @@ type DisclosureClosureRecordOptions struct {
 	ID         string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // DisclosureClosureRecord: the signed closure of a round, naming who did not

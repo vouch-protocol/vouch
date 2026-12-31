@@ -789,6 +789,34 @@ def standing_cases():
                 [("success", 0, None), ("boost", 0, 30), ("read", 2, None), ("read", 4, None)],
             )
         )
+        # The system's power is a digit off for these, which moves the score
+        # to the next whole number.
+        for seconds, rate in ((2640, 0.9543399401976542), (14100, 0.7641186168113132)):
+            asyncio.run(
+                run(
+                    f"exact power after {seconds} seconds",
+                    (
+                        {"decayRate": rate, "decayThresholdDays": 0},
+                        {"decay_rate": rate, "decay_threshold_days": 0},
+                    ),
+                    [("boost", 0, 50), ("read", seconds / 86400, None)],
+                )
+            )
+
+
+def exact_weight_cases():
+    # The system's power is a digit off for these, which moves the sixth
+    # decimal of the weight.
+    for days, half_life in ((207, 839.3054116569132), (386, 1682.0666736918806)):
+        old = [state(BANK, days)]
+        score_case(
+            f"a fading weight that must be exact, {days} days old",
+            old,
+            old,
+            [],
+            options={"half_life_days": half_life},
+            halfLifeDays=half_life,
+        )
 
 
 def main():
@@ -804,6 +832,7 @@ def main():
             verify_cases(good, dispute, ruling, snapshot, proof, predicates)
             evaluate_cases(score, snapshot)
             standing_cases()
+            exact_weight_cases()
     OUT.parent.mkdir(parents=True, exist_ok=True)
     note = "Made by scripts/gen_reputation_vectors.py from the Python reference."
     OUT.write_text(json.dumps({"note": note, "cases": CASES}, indent=1) + "\n")

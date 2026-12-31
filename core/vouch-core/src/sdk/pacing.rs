@@ -14,6 +14,10 @@
 //! compute custody and proof of restraint. A function that makes a signed
 //! record takes the signer and the time to date it (`None`: now).
 //!
+//! A record is signed with Ed25519. [`WithPostQuantum`] adds the signer's ML-DSA
+//! signature. [`PostQuantumCheck`] holds the ML-DSA keys to check with, and a
+//! record from one of those signers needs both.
+//!
 //! The rules are those of `vouch.profiles.pacing.pace`, `load_auth` and
 //! `census` in Python. Records are JSON values. An error is a
 //! refusal.
@@ -52,17 +56,128 @@ pub use redline::*;
 pub use restraint::*;
 
 use super::limits::{
-    allowed, default_limit_store, named, reasons_of, refused, rule, run, taken, time_text,
-    with_proof, LimitStore, RecordSigner,
+    allowed, default_limit_store, logged, named, noted_rule, reasons_of, refused, rule, run,
+    signature, taken, time_text, LimitStore, RecordSigner,
 };
+use super::BoxError;
 use crate::error::Result;
 
 const NO_ANSWER: &str = "the core gave no answer";
 
+/// How a check of pacing records reads their proofs. Each check of this module
+/// is a method here too, under the same name:
+///
+/// ```ignore
+/// let both = PostQuantumCheck { mldsa_keys: Some(&keys), ..Default::default() };
+/// let reasons = both.verify_epoch(&record, &endorsements, &policy, &holder_keys)?;
+/// ```
+///
+/// New in 5.1.0.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PostQuantumCheck<'a> {
+    /// The ML-DSA public keys you know: an object from DID to "u" Multikey. A
+    /// record from one of these DIDs always needs both proofs.
+    pub mldsa_keys: Option<&'a Value>,
+    /// `Some(true)` needs both proofs on every record. `Some(false)` lets the
+    /// Ed25519 proof decide for a signer whose ML-DSA key is not known. `None`
+    /// does too for a record with one proof, and says so on standard error. It
+    /// refuses a record with two proofs whose second one cannot be checked.
+    pub require_post_quantum: Option<bool>,
+}
+
+impl PostQuantumCheck<'_> {
+    /// A rule's `params` with these two members.
+    fn on(&self, mut params: Value) -> Value {
+        if let Some(keys) = self.mldsa_keys {
+            params["mldsaKeys"] = keys.clone();
+        }
+        if let Some(required) = self.require_post_quantum {
+            params["requirePostQuantum"] = json!(required);
+        }
+        params
+    }
+}
+
+/// A signer that adds its ML-DSA signature to the pacing records it makes. One
+/// with no ML-DSA key is refused.
+///
+/// New in 5.1.0.
+pub struct WithPostQuantum<'a>(pub &'a dyn RecordSigner);
+
+impl RecordSigner for WithPostQuantum<'_> {
+    fn did(&self) -> &str {
+        self.0.did()
+    }
+
+    fn public_key(&self) -> [u8; 32] {
+        self.0.public_key()
+    }
+
+    fn sign_bytes(&self, input: &[u8]) -> std::result::Result<Vec<u8>, BoxError> {
+        self.0.sign_bytes(input)
+    }
+
+    fn mldsa_keys(&self) -> Option<(String, String)> {
+        self.0.mldsa_keys()
+    }
+
+    fn post_quantum(&self) -> bool {
+        true
+    }
+}
+
+/// `document` signed by `signer`: with its Ed25519 key, and with its ML-DSA key
+/// too when it says [`RecordSigner::post_quantum`].
+fn with_proofs(
+    signer: &dyn RecordSigner,
+    mut document: Value,
+    now: Option<SystemTime>,
+) -> Result<Value> {
+    if !document.is_object() {
+        return Err(refused(NO_ANSWER));
+    }
+    let keys = signer.mldsa_keys().filter(|_| signer.post_quantum());
+    if keys.is_none() && signer.post_quantum() {
+        return Err(refused(format!(
+            "{}. Give it one, or sign without WithPostQuantum",
+            crate::identity::no_post_quantum_key(signer.did())
+        )));
+    }
+    let prepared = crate::proof_json::rules_json(&json!({
+        "op": "prepare",
+        "document": document,
+        "verificationMethod": crate::verification_method::ed25519_method(signer.did()),
+        "created": protocol_time(now.unwrap_or_else(SystemTime::now)),
+    }))?;
+    document["proof"] = prepared["proof"].clone();
+    let mut request = json!({
+        "credential": document,
+        "publicKey": crate::identity::b64(&signer.public_key()),
+        "signature": signature(signer, &prepared["signingInput"])?,
+        "postQuantum": keys.is_some(),
+    });
+    if let Some((secret, public)) = keys {
+        request["mldsaSecretKey"] = json!(secret);
+        request["mldsaPublicKey"] = json!(public);
+    }
+    let written = zeroize::Zeroizing::new(request.to_string());
+    crate::jcs::wipe_strings(&mut request);
+    let signed = crate::robotics_prepare::finish(&written)?;
+    serde_json::from_str(&signed).map_err(|_| refused(NO_ANSWER))
+}
+
+/// The rule's name with what its checks left open asked for.
+fn noted(name: &str) -> String {
+    format!("{}pacing.{name}", crate::pacing_notes::PREFIX)
+}
+
+fn asked(name: &str, params: &Value) -> Result<Value> {
+    noted_rule(&Value::Object(named(&noted(name), params)?))
+}
+
 /// The rule `pacing.<name>` on the members of `params`, and its `member`.
 fn ask(name: &str, params: Value, member: &str) -> Result<Value> {
-    let request = Value::Object(named(&format!("pacing.{name}"), &params)?);
-    taken(rule(&request)?, member)
+    taken(asked(name, &params)?, member)
 }
 
 /// `params` without the members that are null.
@@ -104,14 +219,14 @@ fn ask_secret(name: &str, params: Value, member: &str) -> Result<Value> {
 }
 
 fn answer_secret(name: &str, params: Value) -> Result<Value> {
-    let request = named(&format!("pacing.{name}"), &params);
+    let request = named(&noted(name), &params);
     let mut params = params;
     crate::jcs::wipe_strings(&mut params);
     let mut request = Value::Object(request?);
     let written = serde_json::to_string(&request);
     crate::jcs::wipe_strings(&mut request);
     let written = written.map_err(|_| refused("the request cannot be written"))?;
-    crate::limits::rules_json_text(written)
+    crate::limits::rules_json_text(written).map(logged)
 }
 
 /// The whole answer, when it holds every one of `members`.
@@ -128,8 +243,7 @@ fn answered(answer: Value, members: &[&str]) -> Result<Value> {
 }
 
 fn whole(name: &str, params: Value, members: &[&str]) -> Result<Value> {
-    let request = Value::Object(named(&format!("pacing.{name}"), &params)?);
-    answered(rule(&request)?, members)
+    answered(asked(name, &params)?, members)
 }
 
 fn whole_secret(name: &str, params: Value, members: &[&str]) -> Result<Value> {
@@ -145,7 +259,7 @@ fn sign_member(
 ) -> Result<Value> {
     let unsigned = answer[member].take();
     if !unsigned.is_null() {
-        answer[member] = with_proof(signer, unsigned, now)?;
+        answer[member] = with_proofs(signer, unsigned, now)?;
     }
     Ok(answer)
 }
@@ -217,7 +331,7 @@ fn endorsed(
     let params = json!({
         "holder": holder.did(), "record": record, "validFrom": time_text(now)?,
     });
-    with_proof(holder, ask(name, params, "credential")?, now)
+    with_proofs(holder, ask(name, params, "credential")?, now)
 }
 
 /// The holders of the pace control, and how many of them must agree.
@@ -264,11 +378,24 @@ pub fn verify_epoch(
     policy: &QuorumPolicy,
     holder_public_keys: &Value,
 ) -> Result<Vec<String>> {
-    let params = json!({
-        "record": record, "endorsements": endorsements, "policy": policy.json(),
-        "holderPublicKeys": holder_public_keys,
-    });
-    texts(&ask("pace.verifyEpoch", params, "reasons")?)
+    PostQuantumCheck::default().verify_epoch(record, endorsements, policy, holder_public_keys)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`verify_epoch`] under this rule.
+    pub fn verify_epoch(
+        &self,
+        record: &Value,
+        endorsements: &[Value],
+        policy: &QuorumPolicy,
+        holder_public_keys: &Value,
+    ) -> Result<Vec<String>> {
+        let params = json!({
+            "record": record, "endorsements": endorsements, "policy": policy.json(),
+            "holderPublicKeys": holder_public_keys,
+        });
+        texts(&ask("pace.verifyEpoch", self.on(params), "reasons")?)
+    }
 }
 
 /// The epoch in force at `at` among records you already verified.
@@ -367,6 +494,8 @@ pub struct PaceKeeper {
     store: Arc<dyn LimitStore>,
     floor_epoch: Option<i64>,
     new_keeper: bool,
+    mldsa_keys: Option<Value>,
+    require_post_quantum: Option<bool>,
 }
 
 impl PaceKeeper {
@@ -377,7 +506,16 @@ impl PaceKeeper {
             store: default_limit_store(),
             floor_epoch: None,
             new_keeper: false,
+            mldsa_keys: None,
+            require_post_quantum: None,
         }
+    }
+
+    /// The ML-DSA keys of the holders, and whether both proofs are needed.
+    pub fn post_quantum(mut self, check: &PostQuantumCheck<'_>) -> Self {
+        self.mldsa_keys = check.mldsa_keys.cloned();
+        self.require_post_quantum = check.require_post_quantum;
+        self
     }
 
     /// Keep the pace in your own store.
@@ -408,7 +546,7 @@ impl PaceKeeper {
         scope: Option<&[&str]>,
     ) -> Result<PaceAnswer> {
         let mut request = json!({
-            "fn": "pacing.pace.accept",
+            "fn": noted("pace.accept"),
             "policy": self.policy.json(),
             "holderPublicKeys": self.holder_public_keys,
             "candidates": candidates,
@@ -423,7 +561,11 @@ impl PaceKeeper {
         if self.new_keeper {
             request["newKeeper"] = json!(true);
         }
-        let answer = run(&*self.store, request)?;
+        let check = PostQuantumCheck {
+            mldsa_keys: self.mldsa_keys.as_ref(),
+            require_post_quantum: self.require_post_quantum,
+        };
+        let answer = run(&*self.store, check.on(request))?;
         let held = |name: &str| Some(answer[name].clone()).filter(|v| !v.is_null());
         Ok(PaceAnswer {
             allowed: allowed(&answer),
@@ -507,7 +649,7 @@ pub fn runtime_attestation(
         "configuration": configuration, "validFrom": time_text(now)?,
     });
     let unsigned = ask("loadAuth.runtimeAttestation", params, "credential")?;
-    with_proof(runtime, unsigned, now)
+    with_proofs(runtime, unsigned, now)
 }
 
 /// The envelope that is left at this standing.
@@ -531,11 +673,12 @@ pub fn is_attenuation(derived: &Value, authorized: &Value) -> Result<bool> {
 /// Whether these exact parameters may be loaded now, and under what envelope.
 /// `params` is `{"record", "endorsements", "policy": {"holders", "minimum"},
 /// "holderPublicKeys", "deploymentClass", "at", "paceLambda"?, "thresholds"?,
-/// "runtimeClass"?}`. To `{"admitted", "standing", "envelope", "reasons"}`.
+/// "runtimeClass"?, "mldsaKeys"?, "requirePostQuantum"?}`. To `{"admitted",
+/// "standing", "envelope", "reasons"}`.
 pub fn check_load(params: &Value, tensors: &[(&str, &[u8])]) -> Result<Value> {
-    let mut request: Map<String, Value> = named("pacing.loadAuth.checkLoad", params)?;
+    let mut request: Map<String, Value> = named(&noted("loadAuth.checkLoad"), params)?;
     request.insert("tensors".into(), tensors_json(tensors));
-    rule(&Value::Object(request))
+    noted_rule(&Value::Object(request))
 }
 
 // ---------------------------------------------------------------------------
@@ -593,7 +736,7 @@ pub struct CensusAnswer {
 }
 
 fn census_answer(name: &str, params: Value) -> Result<CensusAnswer> {
-    let answer = rule(&Value::Object(named(&format!("pacing.{name}"), &params)?))?;
+    let answer = asked(name, &params)?;
     let census = match &answer["census"] {
         Value::Null => None,
         census => Some(Census::read(census)?),
@@ -621,7 +764,7 @@ pub fn enroll_census_device(
         "hardwareAttestation": hardware_attestation, "deviceClass": device_class,
         "validFrom": time_text(now)?,
     }));
-    with_proof(
+    with_proofs(
         operator,
         ask("census.enrollDevice", params, "credential")?,
         now,
@@ -642,7 +785,7 @@ pub fn decommission_census_device(
         "reason": reason, "censusCommitment": census_commitment,
         "validFrom": time_text(now)?,
     }));
-    with_proof(
+    with_proofs(
         operator,
         ask("census.decommissionDevice", params, "credential")?,
         now,
@@ -656,14 +799,27 @@ pub fn build_census(
     enrollments: &[Value],
     public_keys: &Value,
 ) -> Result<CensusAnswer> {
-    let params = json!({
-        "operator": operator, "enrollments": enrollments, "publicKeys": public_keys,
-    });
-    census_answer("census.buildCensus", params)
+    PostQuantumCheck::default().build_census(operator, enrollments, public_keys)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`build_census`] under this rule.
+    pub fn build_census(
+        &self,
+        operator: &str,
+        enrollments: &[Value],
+        public_keys: &Value,
+    ) -> Result<CensusAnswer> {
+        let params = json!({
+            "operator": operator, "enrollments": enrollments, "publicKeys": public_keys,
+        });
+        census_answer("census.buildCensus", self.on(params))
+    }
 }
 
 /// The next period's census, from the last one and the signed changes.
 /// `prior_enrollments` are the records behind `prior`.
+#[allow(clippy::too_many_arguments)]
 pub fn chain_census(
     prior: &Census,
     period: &str,
@@ -672,12 +828,35 @@ pub fn chain_census(
     prior_enrollments: &[Value],
     public_keys: &Value,
 ) -> Result<CensusAnswer> {
-    let params = json!({
-        "prior": prior.json(), "period": period, "enrollments": enrollments,
-        "decommissions": decommissions, "priorEnrollments": prior_enrollments,
-        "publicKeys": public_keys,
-    });
-    census_answer("census.chainCensus", params)
+    PostQuantumCheck::default().chain_census(
+        prior,
+        period,
+        enrollments,
+        decommissions,
+        prior_enrollments,
+        public_keys,
+    )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`chain_census`] under this rule.
+    #[allow(clippy::too_many_arguments)]
+    pub fn chain_census(
+        &self,
+        prior: &Census,
+        period: &str,
+        enrollments: &[Value],
+        decommissions: &[Value],
+        prior_enrollments: &[Value],
+        public_keys: &Value,
+    ) -> Result<CensusAnswer> {
+        let params = json!({
+            "prior": prior.json(), "period": period, "enrollments": enrollments,
+            "decommissions": decommissions, "priorEnrollments": prior_enrollments,
+            "publicKeys": public_keys,
+        });
+        census_answer("census.chainCensus", self.on(params))
+    }
 }
 
 /// The devices a set of enrollments names, in order.
@@ -693,6 +872,27 @@ mod tests {
     use super::*;
     use crate::sdk::limits::FileLimitStore;
     use crate::sdk::AgentIdentity;
+
+    /// The ML-DSA key of each agent, by DID.
+    fn mldsa_keys<'a>(agents: impl IntoIterator<Item = &'a AgentIdentity>) -> Value {
+        let key = |a: &AgentIdentity| {
+            let raw = a.mldsa_public_key().unwrap();
+            crate::multikey::encode_mldsa_public(&raw).unwrap()
+        };
+        Value::Object(
+            agents
+                .into_iter()
+                .map(|a| (a.did().to_owned(), json!(key(a))))
+                .collect(),
+        )
+    }
+
+    fn known(keys: &Value) -> PostQuantumCheck<'_> {
+        PostQuantumCheck {
+            mldsa_keys: Some(keys),
+            ..Default::default()
+        }
+    }
 
     fn holders() -> (Vec<AgentIdentity>, QuorumPolicy, Value) {
         let all: Vec<_> = (0..3).map(|_| AgentIdentity::create().unwrap()).collect();
@@ -740,6 +940,81 @@ mod tests {
             reasons.contains(&"quorum_not_met".to_owned()),
             "{reasons:?}"
         );
+    }
+
+    #[test]
+    fn a_second_proof_is_added_and_checked_when_asked_for() {
+        let (agents, policy, keys) = holders();
+        let mldsa = mldsa_keys(&agents);
+        let (record, _) = candidate(&agents[..1], 1, 0.5);
+        let sign = |s: &dyn RecordSigner| endorse_epoch(s, &record, None);
+        let alone = [sign(&agents[0]).unwrap(), sign(&agents[1]).unwrap()];
+        assert!(alone[0]["proof"].is_object());
+        let both = [
+            sign(&WithPostQuantum(&agents[0])).unwrap(),
+            sign(&WithPostQuantum(&agents[1])).unwrap(),
+        ];
+        for one in &both {
+            assert_eq!(one["proof"][0]["cryptosuite"], "eddsa-jcs-2022");
+            assert_eq!(one["proof"][1]["cryptosuite"], "mldsa44-jcs-2024");
+        }
+        let check = |given: &[Value], pq: &PostQuantumCheck<'_>| {
+            pq.verify_epoch(&record, given, &policy, &keys).unwrap()
+        };
+        let must = |require_post_quantum| PostQuantumCheck {
+            mldsa_keys: None,
+            require_post_quantum,
+        };
+        assert!(check(&alone, &must(None)).is_empty());
+        assert!(check(&alone, &must(Some(false))).is_empty());
+        assert!(check(&both, &must(Some(false))).is_empty());
+        assert!(check(&both, &known(&mldsa)).is_empty());
+        let needed = "post_quantum_required";
+        for pq in [known(&mldsa), must(Some(true))] {
+            assert_eq!(check(&alone, &pq), [needed, needed, "quorum_not_met"]);
+        }
+        let missing = "mldsa_key_missing";
+        assert_eq!(
+            check(&both, &must(None)),
+            [missing, missing, "quorum_not_met"]
+        );
+
+        /// A signer whose keys are somewhere else.
+        struct Elsewhere<'a>(&'a AgentIdentity);
+        impl RecordSigner for Elsewhere<'_> {
+            fn did(&self) -> &str {
+                self.0.did()
+            }
+            fn public_key(&self) -> [u8; 32] {
+                self.0.public_key()
+            }
+            fn sign_bytes(&self, input: &[u8]) -> std::result::Result<Vec<u8>, BoxError> {
+                Ok(self.0.sign_bytes(input)?)
+            }
+        }
+        let refused = sign(&WithPostQuantum(&Elsewhere(&agents[0])))
+            .unwrap_err()
+            .to_string();
+        assert!(refused.contains("holds no post-quantum key"), "{refused}");
+        assert!(sign(&Elsewhere(&agents[0])).is_ok());
+    }
+
+    #[test]
+    fn a_keeper_takes_two_proofs_with_the_holders_keys() {
+        let (agents, policy, keys) = holders();
+        let mldsa = mldsa_keys(&agents);
+        let (record, _) = candidate(&agents[..1], 1, 0.5);
+        let sign = |s| endorse_epoch(&WithPostQuantum(s), &record, None).unwrap();
+        let both = [sign(&agents[0]), sign(&agents[1])];
+        let text = json!({"record": record, "endorsements": both}).to_string();
+        let store = Arc::new(crate::sdk::limits::MemoryLimitStore::new());
+        let open = || PaceKeeper {
+            store: store.clone(),
+            ..PaceKeeper::new(policy.clone(), keys.clone()).new_keeper()
+        };
+        assert!(!open().accept(&[&text], None, None).unwrap().allowed);
+        let keeper = open().post_quantum(&known(&mldsa));
+        assert!(keeper.accept(&[&text], None, None).unwrap().allowed);
     }
 
     #[test]

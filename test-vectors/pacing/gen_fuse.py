@@ -177,6 +177,9 @@ def _steps():
         ("an increment that is not a number", "much"),
         ("an increment that is null", None),
         ("a power too large", 1e300),
+        # The system's power is a digit off here, which moves the whole number.
+        ("a power that must be exact, one step fewer", 2.8746855762003687),
+        ("a power that must be exact, one step more", 1.5682946308765435),
     ):
         steps(name, increment)
     for label, text in OTHER_DIGITS:

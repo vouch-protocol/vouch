@@ -6,8 +6,22 @@ struct PacingCall {
     private let members: [(String, Json?)]
 
     init(_ name: String, _ members: [(String, Json?)]) {
-        self.name = "pacing." + name
+        self.name = "noted.pacing." + name
         self.members = members
+    }
+
+    /// A rule that reads signed records, with how to read their proofs.
+    init(_ name: String, proofs: String?, _ members: [(String, Json?)]) throws {
+        self.init(name, members + (try PacingCall.proofs(proofs)))
+    }
+
+    /// The members of `{"mldsaKeys", "requirePostQuantum"}`. None for nil.
+    static func proofs(_ text: String?) throws -> [(String, Json?)] {
+        guard let given = try Limits.parse(text) else { return [] }
+        guard let members = given.members,
+            members.allSatisfy({ ["mldsaKeys", "requirePostQuantum"].contains($0.name) })
+        else { throw VouchError.Core(message: "postQuantumJson takes mldsaKeys and requirePostQuantum") }
+        return members.map { ($0.name, $0.value) }
     }
 
     private func answer() throws -> Json { try Limits.rule(name, members) }
@@ -64,13 +78,13 @@ struct PacingCall {
     func object(_ wanted: [String]) throws -> String { try checked(wanted).text }
 
     /// The unsigned credential the rule made, signed by `signer`.
-    func signed(_ signer: RecordSigner, now: Date) throws -> String {
-        try Limits.signed(signer, try one("credential"), now: now).text
+    func signed(_ signer: RecordSigner, now: Date, postQuantum: Bool) throws -> String {
+        try Limits.signedWithBoth(signer, try one("credential"), now: now, postQuantum: postQuantum).text
     }
 
     /// The whole answer, with its member `unsigned` signed by `signer`.
     func signedMember(
-        _ signer: RecordSigner, now: Date, _ unsigned: String, mayBeNull: Bool, _ wanted: [String]
+        _ signer: RecordSigner, now: Date, postQuantum: Bool, _ unsigned: String, mayBeNull: Bool, _ wanted: [String]
     ) throws -> String {
         let answer = try checked(wanted)
         let credential = try Limits.need(answer[unsigned])
@@ -78,7 +92,9 @@ struct PacingCall {
             guard mayBeNull else { throw Limits.noStep }
             return answer.text
         }
-        return answer.with(unsigned, try Limits.signed(signer, credential, now: now)).text
+        return answer.with(
+            unsigned, try Limits.signedWithBoth(signer, credential, now: now, postQuantum: postQuantum)
+        ).text
     }
 
     /// A number as it is given: a whole one is written with no fraction.

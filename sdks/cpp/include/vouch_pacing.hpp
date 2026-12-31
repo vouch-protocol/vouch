@@ -11,7 +11,13 @@
 // Records are JSON text. The names are those of the Python SDK. A thrown
 // VouchError is a refusal.
 //
-// New in 5.0.0.
+// A record is signed with Ed25519. With `post_quantum` true a builder adds the signer's
+// ML-DSA proof. A check takes `post_quantum_json`, {"mldsaKeys": {DID: ML-DSA Multikey},
+// "requirePostQuantum": bool}. A record from a DID in "mldsaKeys" needs both proofs, and
+// "requirePostQuantum": true needs both of every record. With neither, a record with one
+// proof is taken, and standard error says so.
+//
+// New in 5.0.0. Two proofs: new in 5.1.0.
 
 #ifndef VOUCH_PACING_HPP
 #define VOUCH_PACING_HPP
@@ -66,16 +72,32 @@ inline void thresholds_into(Json& request, const std::string& thresholds_json) {
 }
 
 inline std::string endorsed(const char* name, const RecordSigner& holder, const std::string& record_json,
-                            const std::optional<Time>& now) {
+                            const std::optional<Time>& now, bool post_quantum) {
   Json request = object();
   request.set("holder", limits_detail::text(holder.did()));
   request.set("record", limits_detail::parsed(record_json));
   request.set("validFrom", time_of(now));
-  return limits_detail::with_proof(holder, ask(name, std::move(request), "credential"), now).dump();
+  return limits_detail::with_proofs(holder, ask(name, std::move(request), "credential"), now, post_quantum).dump();
 }
 
 
 // -- one rule of the core -----------------------------------------------------------
+
+// How a check reads the proofs: {"mldsaKeys", "requirePostQuantum"} as JSON text, put
+// among the members of its request.
+inline void proofs_into(Json& request, const std::string& post_quantum_json) {
+  if (post_quantum_json.empty()) return;
+  limits_detail::checked([&] {
+    const Json given = Json::parse(post_quantum_json);
+    for (const std::string& name : given.names()) {
+      if (name != "mldsaKeys" && name != "requirePostQuantum") {
+        throw VouchError("post_quantum_json takes mldsaKeys and requirePostQuantum");
+      }
+      request.set(name, given.at(name));
+    }
+    return 0;
+  });
+}
 
 // A text that held a secret is written over once the call is done.
 struct Wiped {
@@ -142,18 +164,20 @@ class Request {
     if (value) flag(name, *value);
   }
 
+  void proofs(const std::string& post_quantum_json) { proofs_into(request_, post_quantum_json); }
+
   Json ask(const char* rule) { return ask_rule(rule, std::move(request_)); }
 
   // For a request or an answer that holds a secret: both texts are wiped.
   Json secret(const char* rule) {
     return limits_detail::checked([&] {
-      request_.set("fn", Json::text(rule));
+      request_.set("fn", Json::text(std::string(limits_detail::kNoted) + rule));
       std::string sent = request_.dump();
       const Wiped wipe_sent{sent};
       char* err = nullptr;
       std::string got = detail::take(vouch_limits_rules(sent.c_str(), &err), err);
       const Wiped wipe_got{got};
-      return Json::parse(got);
+      return limits_detail::logged(Json::parse(got));
     });
   }
 
@@ -207,16 +231,17 @@ inline std::string whole_answer(const Json& answer, std::initializer_list<const 
 }
 
 // The answer's unsigned credential, signed.
-inline std::string signed_record(const RecordSigner& signer, const Json& answer, const Time& when) {
-  return limits_detail::with_proof(signer, member(answer, "credential"), when).dump();
+inline std::string signed_record(const RecordSigner& signer, const Json& answer, const Time& when,
+                                 bool post_quantum) {
+  return limits_detail::with_proofs(signer, member(answer, "credential"), when, post_quantum).dump();
 }
 
 // The whole answer, with its unsigned record signed. A null record stays null.
 inline std::string signed_within(const RecordSigner& signer, Json answer, const char* name,
-                                 std::initializer_list<const char*> members, const Time& when) {
+                                 std::initializer_list<const char*> members, const Time& when, bool post_quantum) {
   whole_answer(answer, members);
   const Json& record = member(answer, name);
-  if (!record.is_null()) answer.set(name, limits_detail::with_proof(signer, record, when));
+  if (!record.is_null()) answer.set(name, limits_detail::with_proofs(signer, record, when, post_quantum));
   return answer.dump();
 }
 
@@ -235,8 +260,9 @@ inline std::string epoch_digest(const std::string& record_json) {
 }
 
 inline std::string endorse_epoch(const RecordSigner& holder, const std::string& record_json,
-                                 const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
-  return pacing_detail::endorsed("pace.endorseEpoch", holder, record_json, now);
+                                 const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt,
+                                 bool post_quantum = false) {
+  return pacing_detail::endorsed("pace.endorseEpoch", holder, record_json, now, post_quantum);
 }
 
 // Who may endorse, and how many of them it takes.
@@ -259,7 +285,7 @@ class QuorumPolicy {
  private:
   friend class PaceKeeper;
   friend std::vector<std::string> verify_epoch(const std::string&, const std::vector<std::string>&,
-                                               const QuorumPolicy&, const std::string&);
+                                               const QuorumPolicy&, const std::string&, const std::string&);
 
   limits_detail::Json json() const {
     limits_detail::Json out = limits_detail::Json::object();
@@ -273,16 +299,19 @@ class QuorumPolicy {
 };
 
 // Why the endorsements do not carry the record; empty when they do.
-// `holder_public_keys_json` is {holder DID: public key}.
+// `holder_public_keys_json` is {holder DID: public key}. `post_quantum_json` is
+// {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}.
 inline std::vector<std::string> verify_epoch(const std::string& record_json,
                                              const std::vector<std::string>& endorsements_json,
                                              const QuorumPolicy& policy,
-                                             const std::string& holder_public_keys_json) {
+                                             const std::string& holder_public_keys_json,
+                                             const std::string& post_quantum_json = "") {
   using namespace pacing_detail;
   Json request = with("record", record_json);
   request.set("endorsements", list_of(endorsements_json));
   request.set("policy", policy.json());
   request.set("holderPublicKeys", limits_detail::parsed(holder_public_keys_json));
+  proofs_into(request, post_quantum_json);
   return limits_detail::strings_of(ask("pace.verifyEpoch", std::move(request), "reasons"));
 }
 
@@ -381,6 +410,12 @@ class PaceKeeper {
     return *this;
   }
 
+  // How the holders' proofs are read, as in verify_epoch. New in 5.1.0.
+  PaceKeeper& post_quantum(std::string json) {
+    post_quantum_json_ = std::move(json);
+    return *this;
+  }
+
   // Take in candidates, each {"record", "endorsements"} as JSON, and say which
   // pace is in force now.
   PaceAnswer accept(const std::vector<std::string>& candidates_json,
@@ -396,6 +431,7 @@ class PaceKeeper {
     if (scope) request.set("scope", limits_detail::strings(*scope));
     if (floor_epoch_) request.set("floorEpoch", Json::integer(*floor_epoch_));
     if (new_keeper_) request.set("newKeeper", Json::boolean(true));
+    proofs_into(request, post_quantum_json_);
     const Json answer = limits_detail::run(*store_, "pacing.pace.accept", request);
 
     PaceAnswer out;
@@ -419,6 +455,7 @@ class PaceKeeper {
   std::shared_ptr<LimitStore> store_;
   std::optional<int64_t> floor_epoch_;
   bool new_keeper_ = false;
+  std::string post_quantum_json_;
 };
 
 // -- permission to load a model ----------------------------------------------------
@@ -474,14 +511,14 @@ inline std::string authorization_digest(const std::string& record_json) {
 
 inline std::string endorse_authorization(
     const RecordSigner& holder, const std::string& record_json,
-    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
-  return pacing_detail::endorsed("loadAuth.endorseAuthorization", holder, record_json, now);
+    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = false) {
+  return pacing_detail::endorsed("loadAuth.endorseAuthorization", holder, record_json, now, post_quantum);
 }
 
 // What the runtime says about itself, signed by it.
 inline std::string runtime_attestation(
     const RecordSigner& runtime, const std::string& runtime_class, const std::string& configuration_json,
-    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = false) {
   using namespace pacing_detail;
   Json request = object();
   request.set("runtime", limits_detail::text(runtime.did()));
@@ -489,7 +526,7 @@ inline std::string runtime_attestation(
   request.set("configuration", limits_detail::parsed(configuration_json));
   request.set("validFrom", time_of(now));
   const Json unsigned_one = ask("loadAuth.runtimeAttestation", std::move(request), "credential");
-  return limits_detail::with_proof(runtime, unsigned_one, now).dump();
+  return limits_detail::with_proofs(runtime, unsigned_one, now, post_quantum).dump();
 }
 
 // The envelope cut down to what `standing` still permits.
@@ -510,6 +547,7 @@ inline bool is_attenuation(const std::string& derived_json, const std::string& a
 }
 
 // May these weights be loaded, and how far? The answer is the core's, as JSON.
+// `params_json` may hold "mldsaKeys" and "requirePostQuantum".
 inline std::string check_load(const std::string& params_json, const std::vector<Tensor>& tensors) {
   pacing_detail::Json request = limits_detail::request_of(params_json);
   request.set("tensors", pacing_detail::tensors_json(tensors));
@@ -580,10 +618,11 @@ inline CensusAnswer census_answer(const char* name, Json request) {
 }
 
 inline std::string signed_record(const char* name, const RecordSigner& operator_key, Json request,
-                                 const std::optional<Time>& now) {
+                                 const std::optional<Time>& now, bool post_quantum) {
   request.set("operator", limits_detail::text(operator_key.did()));
   request.set("validFrom", time_of(now));
-  return limits_detail::with_proof(operator_key, ask(name, std::move(request), "credential"), now).dump();
+  return limits_detail::with_proofs(operator_key, ask(name, std::move(request), "credential"), now, post_quantum)
+      .dump();
 }
 
 }  // namespace pacing_detail
@@ -594,14 +633,14 @@ inline std::string signed_record(const char* name, const RecordSigner& operator_
 inline std::string enroll_census_device(
     const RecordSigner& operator_key, const std::string& device_did, const std::string& device_id,
     const std::string& hardware_attestation_json, const std::string& device_class = "",
-    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = false) {
   using namespace pacing_detail;
   Json request = object();
   request.set("deviceDid", limits_detail::text(device_did));
   request.set("deviceId", limits_detail::text(device_id));
   request.set("hardwareAttestation", limits_detail::parsed(hardware_attestation_json));
   if (!device_class.empty()) request.set("deviceClass", limits_detail::text(device_class));
-  return signed_record("census.enrollDevice", operator_key, std::move(request), now);
+  return signed_record("census.enrollDevice", operator_key, std::move(request), now, post_quantum);
 }
 
 // The operator's signed record of why a device does no work in a period. A
@@ -609,26 +648,28 @@ inline std::string enroll_census_device(
 inline std::string decommission_census_device(
     const RecordSigner& operator_key, const std::string& device_did, const std::string& period,
     const std::string& reason, const std::string& census_commitment = "",
-    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt) {
+    const std::optional<std::chrono::system_clock::time_point>& now = std::nullopt, bool post_quantum = false) {
   using namespace pacing_detail;
   Json request = object();
   request.set("deviceDid", limits_detail::text(device_did));
   request.set("period", limits_detail::text(period));
   request.set("reason", limits_detail::text(reason));
   if (!census_commitment.empty()) request.set("censusCommitment", limits_detail::text(census_commitment));
-  return signed_record("census.decommissionDevice", operator_key, std::move(request), now);
+  return signed_record("census.decommissionDevice", operator_key, std::move(request), now, post_quantum);
 }
 
 // The census over enrollments the operator signed. `public_keys_json` is
 // {operator DID: public key}.
 inline CensusAnswer build_census(const std::string& operator_did,
                                  const std::vector<std::string>& enrollments_json,
-                                 const std::string& public_keys_json) {
+                                 const std::string& public_keys_json,
+                                 const std::string& post_quantum_json = "") {
   using namespace pacing_detail;
   Json request = object();
   request.set("operator", limits_detail::text(operator_did));
   request.set("enrollments", list_of(enrollments_json));
   request.set("publicKeys", limits_detail::parsed(public_keys_json));
+  proofs_into(request, post_quantum_json);
   return census_answer("census.buildCensus", std::move(request));
 }
 
@@ -638,7 +679,8 @@ inline CensusAnswer chain_census(const Census& prior, const std::string& period,
                                  const std::vector<std::string>& enrollments_json,
                                  const std::vector<std::string>& decommissions_json,
                                  const std::vector<std::string>& prior_enrollments_json,
-                                 const std::string& public_keys_json) {
+                                 const std::string& public_keys_json,
+                                 const std::string& post_quantum_json = "") {
   using namespace pacing_detail;
   Json request = object();
   request.set("prior", census_members(prior));
@@ -647,6 +689,7 @@ inline CensusAnswer chain_census(const Census& prior, const std::string& period,
   request.set("decommissions", list_of(decommissions_json));
   request.set("priorEnrollments", list_of(prior_enrollments_json));
   request.set("publicKeys", limits_detail::parsed(public_keys_json));
+  proofs_into(request, post_quantum_json);
   return census_answer("census.chainCensus", std::move(request));
 }
 

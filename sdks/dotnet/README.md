@@ -39,32 +39,6 @@ Run `build-native.sh` on each platform you target (Linux, macOS, Windows) so all
 runtime identifiers are populated. The native library is bundled in the NuGet
 package under `runtimes/<rid>/native`, so consumers need no extra setup.
 
-## Use
-
-```csharp
-using System;
-using System.Text.Json;
-using VouchProtocol.Core;
-
-using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
-var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
-var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
-var did  = kp.RootElement.GetProperty("did_key").GetString()!;
-
-var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
-    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
-    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
-    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-// AttachProof is new in 5.0.0; in 4.4.0 it is Vouch.Sign
-var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
-bool ok = Vouch.VerifyProof(signed, pub);
-var result = Vouch.Verify(signed, pub, "2026-04-26T10:00:00Z");  // JSON {proofValid, timeValid, valid}
-Console.WriteLine($"{ok} {result}");
-```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-Methods throw `VouchException` on error.
-
 ## Sign, verify and delegate (new in 5.0.0)
 
 ```csharp
@@ -89,6 +63,33 @@ VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
     new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
 Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
 ```
+
+## Sign with your own Ed25519 key
+
+This is the low-level call, with one signature. `AgentIdentity` above signs with
+both keys, which is what a guard asks for.
+
+```csharp
+using System;
+using System.Text.Json;
+using VouchProtocol.Core;
+
+using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
+var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
+var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
+var did  = kp.RootElement.GetProperty("did_key").GetString()!;
+
+var credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+    + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+    + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+    + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
+bool ok = Vouch.VerifyProof(signed, pub);
+Console.WriteLine(ok);   // True
+```
+
+Binary values are base64 strings; credentials and proofs are JSON strings.
+Methods throw `VouchException` on error.
 
 ## Guard a call (new in 5.0.0)
 
@@ -454,7 +455,9 @@ await pay("{\"invoice\":\"42\",\"cost\":10}");
 using System;
 
 var boss = AgentIdentity.Create();   // the caller
-var rules = new Rules(target: "crm", issuers: boss.Did).Allow("read_customer", resource: "customers/**");
+var rules = new Rules(target: "crm", issuers: boss.Did)
+    .TrustKey(boss)                                // both public keys of the caller
+    .Allow("read_customer", resource: "customers/**");
 var registry = new RevocationRegistry();           // DIDs you revoked
 registry.Revoke("did:web:gone.example");
 
@@ -484,7 +487,7 @@ Console.WriteLine(policy.CheckRules(boss.Did, "read_customer", "crm", "customers
 Console.WriteLine(Vouch.HelpFor(GuardReason.AlreadyUsed));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).Allow("read_customer", resource: "customers/**"),
+var meshGate = new Guard(new Rules(target: "crm", issuers: bound.Did).TrustKey(bound).Allow("read_customer", resource: "customers/**"),
     new GuardOptions { Spiffe = SpiffeBindings.FromFile(bindingsFile) });
 Decision fromMesh = meshGate.Check(boundCredential, new Call("read_customer", "customers/7")
 {
@@ -778,6 +781,7 @@ var helper = AgentIdentity.Create();
 
 var limited = new Rules(target: "crm", trustedRoot: boss.Did,
         sections: new JsonObject { ["credential"] = new JsonObject { ["maxGrantLifetime"] = "1h" } })
+    .TrustKey(boss).TrustKey(helper)
     .Allow("read", resource: "customers/**", except: new[] { "customers/vip/**" });
 var door = new Guard(limited);
 
@@ -880,3 +884,5 @@ Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`,
 Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.EnrollCensusDevice` and `Pacing.BuildCensus`.
 
 The rest of the pacing profile is there too (new in 5.0.0): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one `Pacing` method for each rule. Start with `Pacing.ProvePosition` or `Pacing.RegisterConcern`.
+
+New in 5.1.0: a pacing record can carry two signatures, Ed25519 and ML-DSA (made to hold up against quantum computers). To add the second one when you sign, pass `postQuantum: true`. To check both, give the signers' ML-DSA keys as JSON in `postQuantumJson`, such as `{"mldsaKeys": {"did:web:lab.example": "u..."}}`, and a record from one of them needs both signatures. With no key, a record with one signature is still accepted, as in 5.0.0, and the log says so once for each signer. A record with two is refused with `mldsa_key_missing`, because one of them can't be checked. To ask for both signatures on every record, pass `{"requirePostQuantum": true}`.

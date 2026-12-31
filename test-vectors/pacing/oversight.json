@@ -3583,7 +3583,9 @@
     },
     {
       "answer": {
-        "reasons": []
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
       },
       "name": "verifyAuthorization: no figures",
       "request": {
@@ -4580,6 +4582,1088 @@
           "validFrom": "2026-01-01T00:00:00Z"
         },
         "expectedRatio": -1e-10,
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: no compute measure",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000003c",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3mpRyx2vqRdFJ6GqPG9u3WvNb4G4RSTpuz91qsyVuSmVgAWrRbADJSJx6a6YTyNhhzVujb5TMYz8vh5VzCZFuF8y",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedRatio": 0.5,
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: no oversight measure",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "requiredRatio": 0.0
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000003d",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "znqBNe3HsoJsdXUhhwMpiohuja2NcMntVrEECaAn1MwuyP5Cow9j91vH2y7C45WQQLAoD6JsgVpC4K2jLicUiHPN",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "oversight_ratio_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: no ratio",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000003e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3rjieQzwqucuL8sfMkuBRSxJMzSkhvjoag7CdM5Mf2U6ooNdbLHNQ2EVMGZz5JF4jeTUba7K4yUJymCiVRmMLXPS",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: its own class floors are met",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": 4
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {
+              "human-review": 5
+            },
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000003f",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2ze3FzHCyZMeF5XBFnZFkYjgyyQM9hs6yZh2vVCSW1Fzv8z5HYtpEdYoDi1vF4ViSmtTWQtvTjRfx6UN1Jx1Ydsr",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedRatio": 0.5,
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: a class floor it does not meet",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": 6
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {
+              "human-review": 5
+            },
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000040",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z21eAav9dnHeJFkmqgUtANUriTWUrZYu4GPkwSVKgfEC2Yfqy5wUkCwt66gwzCR4EfWEikbPPbHemEYccaHqEDFSr",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedRatio": 0.5,
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: a class floor for work it does not list",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "adversarial-evaluation": 1
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {},
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000041",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z4MRHhw1HWHKDQiHDwYJPX99aKeyTmDYD4vTePNBihXCoJ4fwUDtU2xAK9pJFYuw1yew2jWfDkAJPmwLPWWufRENH",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: a class floor of zero for no work",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "adversarial-evaluation": 0
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {},
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000042",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z2xaB2KhwYhsqtsWCs1DT8btAj6STVUvdaQCnLce492YYtwU7nUJTBrxusxx5xmeMhazUDVKFYk3KCZrfGqLAF7Y9",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: class floors and no work by class",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": 1
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000043",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zZwQJ8X5PYJi2bCLFKQjJTSDUhXcV3TuSN96681UjuzqigJLgpnAHSJNytNLvY1AdYTacVnFsrKr4wQaPWNvAps2",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: an empty floor table",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {},
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000044",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3HHZzDhcj4qzsGGr4g1NtmPQUZ1J6mPC562x8H6fHukuAxSSoeqvY4MwzxEDAChFKhgahj4nxZ4uvuCFomr3x7yj",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: floors that are null",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": null,
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000045",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z3dAHcCXxRZx4NQDu9tShmmPxB4n5ggJYT3RFG5mJdEtwSXKyPUkNWBcaLCa8T6913beyxudpFrQE2Ut6xf9tB82E",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: floors as a list",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": [
+              "human-review"
+            ],
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000046",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5ashrVMTCZVgHUDoDYVkB2oZ4jGp3qTxm6VqDgJfCH7YGpZxpy8ufJHLEYtGC14qLP2Zm7s8dGvCVJ541AhH3zR3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: a floor written as text",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": "1"
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {
+              "human-review": 5
+            },
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000047",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5PQLDwSdVCCC9WcQww23WwPMvfRo46Mh3xmRZhto1St85ts1cH9okJHCqj4XBRwhNExJ57n4x5Puvs74S1Q6Bfkt",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: a floor that is a boolean",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": true
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {
+              "human-review": 5
+            },
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000048",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zBsFSWsSqJUL8pHh19gGfT6hPhcrNK9s7UvvsQWseLAvUrKTdsK49hgy1ZpRYGmZVjHEUpxjEv9kGaATMZHEPPMe",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: work by class written as text",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": 1
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {
+              "human-review": "5"
+            },
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-000000000049",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zu2oHKXy9abBpjvAt5i69wbAPcZjeDNsJJNs34mNvP4NW7Q6BrHaYiD5fwSZuamB2Ymz3rb8s1M8noXbVvzXi7v1",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "class_floor_not_met"
+        ]
+      },
+      "name": "verifyAuthorization: a negative amount of work",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "classFloors": {
+              "human-review": -9
+            },
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightByClass": {
+              "human-review": -5
+            },
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000004a",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z47AMNwp5y1XNDFT7FqPXRoAdzb2EKbEMeqEx1z16tL28j6MpafeBGdZbHRyp2mCiiJqnUuQtyKdLccUsGudpPWGk",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": []
+      },
+      "name": "verifyAuthorization: the step that was asked about",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "step-1",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "wrong_step"
+        ]
+      },
+      "name": "verifyAuthorization: another step",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "step-2",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "wrong_step"
+        ]
+      },
+      "name": "verifyAuthorization: a step in another case",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "Step-1",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "wrong_step"
+        ]
+      },
+      "name": "verifyAuthorization: an empty step",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "wrong_step"
+        ]
+      },
+      "name": "verifyAuthorization: a record that names no step",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000004b",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5ubdnQy55D8jTiGB9y6YVUgMa4SwfPEH9ofJXS3CbQh2DyCzUYXWcfyWKQwYa6oWtJSDYQfivTnRsz1bWS1TX3xt",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "step-1",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "wrong_step"
+        ]
+      },
+      "name": "verifyAuthorization: a record whose step is a number",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": 1,
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000004c",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "z5wgFNJen7XtDnxMAU8eSLFtDX8evVAoTJCE486thjykp6zyiB9XZyH3QsAzU92TvaNzH4ZYHWskvosi7b2ixD7Y2",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "1",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "answer": {
+        "reasons": [
+          "invalid_proof"
+        ]
+      },
+      "name": "verifyAuthorization: another step, changed after signing",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:other",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": "step-2",
+        "fn": "pacing.oversight.verifyAuthorization",
+        "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
+      }
+    },
+    {
+      "error": "",
+      "name": "verifyAuthorization: a step that is not text",
+      "request": {
+        "authorization": {
+          "@context": [
+            "https://www.w3.org/ns/credentials/v2",
+            "https://vouch-protocol.com/contexts/v1",
+            "https://vouch-protocol.com/pacing/v1"
+          ],
+          "credentialSubject": {
+            "computeMeasure": 10.0,
+            "id": "step-1",
+            "oversightMeasure": 5.0,
+            "requiredRatio": 0.5
+          },
+          "id": "urn:uuid:00000000-0000-0000-0000-00000000001e",
+          "issuer": "did:web:operator.example",
+          "proof": {
+            "@context": [
+              "https://www.w3.org/ns/credentials/v2",
+              "https://vouch-protocol.com/contexts/v1",
+              "https://vouch-protocol.com/pacing/v1"
+            ],
+            "created": "2026-01-01T00:00:00Z",
+            "cryptosuite": "eddsa-jcs-2022",
+            "proofPurpose": "assertionMethod",
+            "proofValue": "zaKvk1QVKYJftbBm4vS2ukYZ6eiXr3J1Yfh5vHsymSTxabdnBLS8cz3xXnLrUqFAgYQMxauAyw5EQTui9YLUpUW3",
+            "type": "DataIntegrityProof",
+            "verificationMethod": "did:web:operator.example#key-1"
+          },
+          "type": [
+            "VerifiableCredential",
+            "VouchOversightAuthorization"
+          ],
+          "validFrom": "2026-01-01T00:00:00Z"
+        },
+        "expectedStep": 1,
         "fn": "pacing.oversight.verifyAuthorization",
         "publicKey": "{\"kty\": \"OKP\", \"crv\": \"Ed25519\", \"x\": \"ptJFXqOldxq6n8sDeSQRTJL58yUEn2tCaec52QSLuGk\"}"
       }

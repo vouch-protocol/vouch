@@ -150,6 +150,18 @@
       ]
     },
     {
+      "id": "cl-510-a-pacing-record-states-every-figure",
+      "source": "CHANGELOG.md",
+      "text": "**A pacing record that leaves out a figure is refused.** A step's permission must say its compute, its review hours and its ratio.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_an_authorization_states_every_figure",
+        "tests/test_pacing_post_quantum.py::test_an_authorization_meets_its_own_floors"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-ambiguous-path-or-query-refused",
       "source": "CHANGELOG.md",
       "text": "**A path or query that could be read two ways is refused.** Both web guards refuse a request whose path has a `.`, `..` or empty piece (`/a/../b`, `/a//b`), or whose query has a `.` or `..` piece (`?dir=..`, `?next=/../x`, `?file=..%2Fb`), as `invalid resource`.",
@@ -468,6 +480,17 @@
       ]
     },
     {
+      "id": "cl-an-orbit-with-no-answer-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead.",
+      "tests": [
+        "tests/test_steady_math.py::test_an_orbit_with_no_answer_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-174-c-net-and-java-text-that-holds-a-zero-character",
       "source": "CHANGELOG.md",
       "text": "**C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass.",
@@ -742,6 +765,18 @@
       ]
     },
     {
+      "id": "cl-aat-bridge-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "**The AAT bridge works with two signatures.** With 5.0.0, its example in `integrations/aat` refused every call, because it named only one of the owner's two keys.",
+      "tests": [
+        "integrations/aat/tests/test_aat02_jws.py::test_readme_quickstart_code_executes_cleanly",
+        "integrations/aat/tests/test_aat02_jws.py::test_aat02_bridge_20_workers_share_one_pool_and_instant_stop"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-host-header-lower-case",
       "source": "CHANGELOG.md",
       "text": "**The Host header must be in lower case.** Both web guards sign the Host header exactly as it was sent, and refuse one with an upper-case letter, such as `API.example.com`, as `invalid resource`.",
@@ -895,6 +930,18 @@
       "tests": [
         "tests/test_status_list_signing.py::test_a_list_signed_with_a_key_nobody_published_has_to_be_signed_again",
         "tests/test_status_list_signing.py::test_the_default_list_works_for_a_did_key_issuer"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-vouch-init-says-why-the-key-vault-said-no",
+      "source": "CHANGELOG.md",
+      "text": "**`vouch init` says why your computer's key vault said no.** If the Mac Keychain or another vault refuses to keep a new identity's lock, the message now gives the reason it got.",
+      "tests": [
+        "tests/test_os_vault.py::test_init_says_what_the_vault_answered",
+        "tests/test_os_vault.py::test_the_core_gives_the_reason_on_its_own"
       ],
       "languages": [
         "python"
@@ -2374,6 +2421,22 @@
       ]
     },
     {
+      "id": "cl-510-a-permission-for-another-step-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A permission for another step is refused with `wrong_step`, and the MCP tool names the step in its answer.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_an_authorization_is_for_one_step",
+        "tests/test_mcp_pacing_tools.py::test_oversight_is_for_the_step_that_was_asked_about",
+        "packages/sdk-ts/tests/pacing-post-quantum.test.ts::holds an oversight authorization to the step it names",
+        "go-sidecar/signer::TestAnOversightAuthorizationIsForOneStep"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-a-pinned-ed25519-key-that-cannot-be-read-stops",
       "source": "CHANGELOG.md",
       "text": "A pinned Ed25519 key that cannot be read stops the guard from starting.",
@@ -2653,6 +2716,23 @@
         "dotnet",
         "jvm",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-510-a-pacing-record-with-two-signatures-needs-the-key",
+      "source": "CHANGELOG.md",
+      "text": "A record with two signatures is refused with `mldsa_key_missing`, because one of them could not be checked.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_two_proofs_need_the_ml_dsa_key",
+        "packages/sdk-ts/tests/pacing-post-quantum.test.ts::signs both and checks both when asked to",
+        "go-sidecar/signer::TestPacingRecordsWithTwoProofs",
+        "core/vouch-core/tests/pacing_post_quantum.rs::every_case_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust"
       ]
     },
     {
@@ -4746,6 +4826,18 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
+      "source": "CHANGELOG.md",
+      "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
+      "tests": [
+        "tests/test_steady_math.py::test_a_velocity_is_added_part_by_part",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {
@@ -9766,6 +9858,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-510-pacing-checks-can-need-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "`require_post_quantum=True` refuses every record with one signature.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_one_proof_is_checked_when_no_ml_dsa_key_is_given",
+        "packages/sdk-ts/tests/pacing-post-quantum.test.ts::signs one and reads one by default",
+        "core/vouch-core/tests/pacing_post_quantum.rs::every_case_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "rust"
       ]
     },
     {

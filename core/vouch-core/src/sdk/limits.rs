@@ -308,13 +308,29 @@ pub(super) fn swap_step(store: &dyn LimitStore, step: &Value) -> Option<bool> {
     guarded(|| store.swap(key, old, new, keep_until))?.ok()
 }
 
+/// [`rule`] on a request whose `fn` starts with [`crate::pacing_notes::PREFIX`]:
+/// what the check left open goes to the log.
+pub(super) fn noted_rule(request: &Value) -> Result<Value> {
+    Ok(logged(rule(request)?))
+}
+
+/// `answer` without its `notes`, which are logged.
+pub(super) fn logged(mut answer: Value) -> Value {
+    if let Some(Value::Array(lines)) = answer.as_object_mut().and_then(|a| a.remove("notes")) {
+        for line in lines.iter().filter_map(Value::as_str) {
+            eprintln!("{line}");
+        }
+    }
+    answer
+}
+
 /// Run a rule that keeps a record, and give its finished answer. A store that
 /// cannot answer gets the refusal the core made ready.
 pub(super) fn run(store: &dyn LimitStore, request: Value) -> Result<Value> {
     let mut request = request;
     let mut swaps = 0;
     loop {
-        let mut step = rule(&request)?;
+        let mut step = noted_rule(&request)?;
         match step["next"].as_str() {
             Some("done") => return taken(step, "answer"),
             Some("read") if request.get("stored").is_none() => {
@@ -405,6 +421,11 @@ pub trait RecordSigner {
     fn mldsa_keys(&self) -> Option<(String, String)> {
         None
     }
+    /// Whether this signer adds its ML-DSA signature to pacing records. False
+    /// is the default. [`super::WithPostQuantum`] turns it on. New in 5.1.0.
+    fn post_quantum(&self) -> bool {
+        false
+    }
 }
 
 impl RecordSigner for AgentIdentity {
@@ -428,7 +449,7 @@ impl RecordSigner for AgentIdentity {
     }
 }
 
-fn signature(signer: &dyn RecordSigner, signing_input: &Value) -> Result<String> {
+pub(super) fn signature(signer: &dyn RecordSigner, signing_input: &Value) -> Result<String> {
     let input = crate::identity::decode_b64(
         signing_input.as_str().ok_or_else(|| refused(NO_STEP))?,
         "signingInput",

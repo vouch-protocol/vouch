@@ -44,9 +44,20 @@ internal static class LimitRules
     internal static JsonObject Ask(JsonObject request)
     {
         Check(request);
+        string? name = request["fn"] is JsonValue fn && fn.TryGetValue(out string? said) ? said : null;
+        bool noted = name?.StartsWith("pacing.", StringComparison.Ordinal) == true;
+        // The answer then says what a check left open, for standard error.
+        if (noted) request["fn"] = "noted." + name;
         string text = request.ToJsonString(TrustNative.Writing);
+        if (noted) request["fn"] = name;
         string answer = Take(vouch_limits_rules(text, out IntPtr err), err);
-        return JsonNode.Parse(answer, documentOptions: Deep) as JsonObject ?? throw NoStep();
+        JsonObject read = JsonNode.Parse(answer, documentOptions: Deep) as JsonObject ?? throw NoStep();
+        if (noted && read["notes"] is JsonArray lines)
+        {
+            foreach (JsonNode? line in lines) Console.Error.WriteLine((string?)line);
+            read.Remove("notes");
+        }
+        return read;
     }
 
     /// <summary>A request without its null members.</summary>
@@ -286,6 +297,37 @@ internal static class LimitRules
         var signed = (JsonObject)document.DeepClone();
         signed["proof"] = attached["proof"]?.DeepClone() ?? throw NoStep();
         return signed;
+    }
+
+    /// <summary>
+    /// The document with the Ed25519 proof of the signer, and its ML-DSA proof too when
+    /// <paramref name="postQuantum"/> is true. A signer with no ML-DSA key is refused then.
+    /// </summary>
+    internal static JsonObject WithProofs(AgentIdentity signer, JsonObject document, DateTimeOffset now, bool postQuantum)
+    {
+        if (!postQuantum) return WithProof(signer, document, now);
+        if (signer.MldsaSecretKeyB64 is not string secret || signer.MldsaPublicKeyB64 is not string mldsaPublic)
+            throw new VouchException(signer.Did + " holds no post-quantum key, so it cannot sign with one. "
+                + "Give it an ML-DSA key, or sign with postQuantum: false");
+        JsonObject prepared = Proof(new JsonObject
+        {
+            ["op"] = "prepare",
+            ["document"] = document.DeepClone(),
+            ["verificationMethod"] = AgentIdentity.SignerMethod(signer.Did),
+            ["created"] = AgentIdentity.Iso(now),
+        });
+        var credential = (JsonObject)document.DeepClone();
+        credential["proof"] = prepared["proof"]?.DeepClone() ?? throw NoStep();
+        var request = new JsonObject
+        {
+            ["credential"] = credential,
+            ["publicKey"] = signer.PublicKeyB64,
+            ["signature"] = Signature(signer, prepared["signingInput"]),
+            ["mldsaSecretKey"] = secret,
+            ["mldsaPublicKey"] = mldsaPublic,
+        };
+        Check(request);
+        return Object(VouchRobotics.Call("finish", Json(request)!), "credential");
     }
 
     internal static JsonObject Proof(JsonObject request)

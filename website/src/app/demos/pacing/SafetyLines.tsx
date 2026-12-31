@@ -4,9 +4,9 @@ import React, { useState } from 'react';
 
 import CoreStatus from '../_shared/CoreStatus';
 import styles from '../_shared/demo.module.css';
-import { iso, short, useCore, type Json } from '../_shared/wasm';
+import { iso, newIdentity, short, useCore, type Identity, type Json } from '../_shared/wasm';
 import own from './PacingDemos.module.css';
-import { keyholder, refusal, rule, signAs, type Keyholder } from './pacing';
+import { checkedWith, NEEDS, refusal, rule, signAs } from './pacing';
 
 /**
  * Safety thresholds fixed before testing: the lab commits to its lines and signs
@@ -23,11 +23,11 @@ const LINES = [
 const MEASURED = 0.25;
 const MOVED_TO = 0.3;
 
-type Published = { operator: Keyholder; policy: Json; signed: Json };
+type Published = { operator: Identity; policy: Json; signed: Json };
 type Opened = { reveal: Json; reasons: string[]; moved: boolean; crossed: boolean };
 
 export default function SafetyLines() {
-  const state = useCore(['limitsRules', 'generateEd25519', 'sign']);
+  const state = useCore([...NEEDS]);
   const { core } = state;
   const [published, setPublished] = useState<Published | null>(null);
   const [opened, setOpened] = useState<Opened | null>(null);
@@ -36,7 +36,7 @@ export default function SafetyLines() {
   const publish = () => {
     if (!core) return;
     try {
-      const operator = keyholder(core);
+      const operator = newIdentity(core);
       const { policy } = rule(core, 'pacing.redline.commitPolicy', { thresholds: LINES });
       const { credential } = rule(core, 'pacing.redline.publishPolicy', {
         operator: operator.did_key,
@@ -60,6 +60,7 @@ export default function SafetyLines() {
         reveal,
         policy: published.signed,
         operatorPublicKey: published.operator.multikey,
+        ...checkedWith(core, published.operator),
       });
       const { crossed } = rule(core, 'pacing.redline.crossed', { threshold: reveal.threshold, measured: MEASURED });
       setOpened({ reveal, reasons, moved, crossed });
@@ -76,7 +77,8 @@ export default function SafetyLines() {
       <p className={styles.said}>
         Before testing a new model, the lab writes down its safety thresholds: the lines that mean
         &ldquo;stop&rdquo;. It publishes a signed commitment to them, which shows nobody the numbers. Later it can
-        open one line, and anyone can check that this line is the one it committed to. Your browser made the lab&apos;s throwaway key and does every step here.
+        open one line, and anyone can check that this line is the one it committed to. Your browser made the lab&apos;s throwaway
+        keys and does every step here.
       </p>
       <CoreStatus {...state} />
       {core && (

@@ -457,6 +457,7 @@ std::string canonical = vouch::canonicalize(R"({"b":1,"a":2})");  // {"a":2,"b":
 vouch::AgentIdentity agent = vouch::AgentIdentity::create();
 vouch::Policy policy = vouch::Rules("crm")
                            .trusted_root(agent.did())
+                           .trust_key(agent)  // both public keys of the caller
                            .allow("read_customer", "customers/**")
                            .policy();
 
@@ -959,6 +960,8 @@ vouch::Policy policy =
     vouch::Rules::from_json(
         R"({"version":1,"target":"crm","credential":{"maxGrantLifetime":"30d"},"rules":[]})")
         .trusted_root(boss.did())
+        .trust_key(boss)
+        .trust_key(helper)
         .allow("read", "reports/**", not_pay)
         .policy();
 
@@ -1107,6 +1110,8 @@ Start with `vouch::BudgetVerifier`, `vouch::FileLimitStore` (`vouch_limits.hpp`)
 Also new in 5.0.0: a signed list of an operator's devices. Start with `vouch::pacing::enroll_census_device` and `vouch::pacing::build_census`.
 
 The rest of the pacing profile is there too (new in 5.0.0): proven ordering, the pipeline bound, sequential delays, sealed concerns, registered steps, redlines, disclosure rounds, oversight, compute custody and proof of restraint. There is one function for each rule in `vouch::pacing`, in the `vouch_pacing_<part>.hpp` headers that `vouch_pacing.hpp` includes. Start with `vouch::pacing::prove_position` or `vouch::pacing::register_concern`.
+
+New in 5.1.0: a pacing record can carry two signatures, Ed25519 and ML-DSA (made to hold up against quantum computers). To add the second one when you sign, pass `post_quantum = true`. To check both, give the signers' ML-DSA keys as JSON in `post_quantum_json`, such as `{"mldsaKeys": {"did:web:lab.example": "u..."}}`, and a record from one of them needs both signatures. With no key, a record with one signature is still accepted, as in 5.0.0, and the log says so once for each signer. A record with two is refused with `mldsa_key_missing`, because one of them can't be checked. To ask for both signatures on every record, pass `{"requirePostQuantum": true}`.
 
 ## Job cards
 

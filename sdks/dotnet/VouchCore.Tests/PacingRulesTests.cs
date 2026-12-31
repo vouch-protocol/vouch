@@ -18,7 +18,7 @@ public partial class PacingRulesTests
     private static readonly string[] Parts =
     {
         "ordering", "recursion", "fuse", "dissent", "prereg", "redline", "disclosure", "oversight", "custody",
-        "restraint",
+        "restraint", "post_quantum", "released_5_0_0",
     };
 
     private static readonly AgentIdentity Key = AgentIdentity.Create();
@@ -115,6 +115,17 @@ public partial class PacingRulesTests
             return found.EnumerateObject().ToDictionary(p => p.Name, p => p.Value.GetString()!);
         }
 
+        // How the case reads its proofs, as a check's last argument takes it.
+        internal string? PostQuantum()
+        {
+            var given = new JsonObject();
+            foreach (string name in new[] { "mldsaKeys", "requirePostQuantum" })
+            {
+                if (Member(name) is JsonElement found) given[name] = JsonNode.Parse(found.GetRawText());
+            }
+            return given.Count == 0 ? null : given.ToJsonString();
+        }
+
         private bool Has(string name) => Member(name) is not null;
 
         internal string? MaybeText(string name) => Has(name) ? Text(name) : null;
@@ -158,6 +169,47 @@ public partial class PacingRulesTests
         if (o[name] is JsonNode record) o[name] = Unsigned(record);
         return o;
     }
+
+    private static JsonObject OfCensus(CensusAnswer got)
+    {
+        JsonObject? census = got.Census?.ToJson();
+        if (census is not null) census["commitment"] = JsonNode.Parse(got.Census!.CommitmentJson);
+        return new JsonObject { ["census"] = census, ["reasons"] = LimitRules.Texts(got.Reasons) };
+    }
+
+    private static QuorumPolicy Quorum(string policy)
+    {
+        JsonObject o = Parsed(policy);
+        return new QuorumPolicy(LimitRules.Strings(o["holders"]), o["minimum"]!.GetValue<int>());
+    }
+
+    // The census, the pace and permission to load, which only the cases with two proofs reach.
+    private static readonly Dictionary<string, Func<Read, JsonObject?>> QuorumCalls = new()
+    {
+        ["pacing.census.buildCensus"] = read => OfCensus(Pacing.BuildCensus(read.Text("operator"),
+            read.Records("enrollments"), read.Map("publicKeys"), read.PostQuantum())),
+        ["pacing.census.chainCensus"] = read => OfCensus(Pacing.ChainCensus(new Census(Parsed(read.Json("prior"))),
+            read.Text("period"), read.Records("enrollments"), read.Records("decommissions"),
+            read.Records("priorEnrollments"), read.Map("publicKeys"), read.PostQuantum())),
+        ["pacing.pace.verifyEpoch"] = read => OfTexts("reasons", Pacing.VerifyEpoch(read.Json("record"),
+            read.Records("endorsements"), Quorum(read.Json("policy")), read.Map("holderPublicKeys"), read.PostQuantum())),
+        ["pacing.loadAuth.checkLoad"] = read =>
+        {
+            LoadDecision got = LoadAuth.CheckLoad(new LoadRequest(read.Json("record"), read.Records("endorsements"),
+                Quorum(read.Json("policy")), read.Map("holderPublicKeys"),
+                JsonNode.Parse(read.Json("tensors"))!.AsArray().ToDictionary(t => t!["name"]!.GetValue<string>(),
+                    t => Convert.FromBase64String(t!["bytes"]!.GetValue<string>())),
+                read.Text("deploymentClass"))
+            { At = read.Time("at"), PostQuantumJson = read.PostQuantum() });
+            return new JsonObject
+            {
+                ["admitted"] = got.Admitted,
+                ["envelope"] = got.Envelope is null ? null : JsonNode.Parse(got.Envelope),
+                ["reasons"] = LimitRules.Texts(got.Reasons),
+                ["standing"] = got.Standing,
+            };
+        },
+    };
 
     // The same JSON, whatever the order of its members and the form of its numbers.
     private static bool Same(JsonNode? a, JsonElement b)
@@ -210,7 +262,7 @@ public partial class PacingRulesTests
                 bool publicCall = true;
                 try
                 {
-                    got = Calls[rule](new Read(request));
+                    got = (QuorumCalls.GetValueOrDefault(rule) ?? Calls[rule])(new Read(request));
                     if (got is null)
                     {
                         publicCall = false;

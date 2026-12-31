@@ -7,7 +7,16 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, keyMember, signed, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  keyMember,
+  proofRule,
+  signed,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
 export interface RequiredDelayStepsOptions {
   increment: number;
@@ -90,7 +99,7 @@ export function verifyDelay(options: VerifyDelayOptions): boolean {
   return ask('fuse.verify', { ...options }, 'valid', 'b');
 }
 
-export interface AdvancementCredentialOptions {
+export interface AdvancementCredentialOptions extends PacingSigning {
   stepId: string;
   increment: number;
   referencePoint: number;
@@ -113,7 +122,7 @@ export interface AdvancementCredentialOptions {
  * import { advancementCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const parameters = { baseSteps: 10, maxSteps: 200, stepsPerUnit: 4 };
  * const roots = { logRoot: 'uLogRoot', registrationDigest: 'uRegistration' };
  * const credential = await advancementCredential(operator, {
@@ -131,7 +140,7 @@ export function advancementCredential(signer: Signer, options: AdvancementCreden
   return signed(signer, 'fuse.advancementCredential', 'operator', { ...options });
 }
 
-export interface CheckAdvancementOptions {
+export interface CheckAdvancementOptions extends PacingProofs {
   credential: unknown;
   operatorPublicKey: BudgetPublicKey;
   logRoot: string;
@@ -149,7 +158,7 @@ export interface CheckAdvancementOptions {
  * import { advancementCredential, checkAdvancement, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const parameters = { baseSteps: 10, maxSteps: 200, stepsPerUnit: 4 };
  * const roots = { logRoot: 'uLogRoot', registrationDigest: 'uRegistration' };
  * const credential = await advancementCredential(operator, {
@@ -165,7 +174,7 @@ export interface CheckAdvancementOptions {
  * ```
  */
 export function checkAdvancement(options: CheckAdvancementOptions): string[] {
-  return ask('fuse.checkAdvancement', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey) }, 'reasons', 'ls');
+  return ask('fuse.checkAdvancement', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey) }, 'reasons', 'ls');
 }
 
 export interface StageUnlockOptions {

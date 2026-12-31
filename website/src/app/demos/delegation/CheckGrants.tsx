@@ -4,11 +4,12 @@ import React, { useEffect, useState } from 'react';
 
 import CoreStatus from '../_shared/CoreStatus';
 import styles from '../_shared/demo.module.css';
-import { iso, issue, newIdentity, short, useCore, type Core, type Json } from '../_shared/wasm';
+import { KEY_CALLS, iso, issue, mldsaKeysOf, newIdentity, short, useCore, type Core, type Json } from '../_shared/wasm';
 
 /**
  * Checking the signatures of a grant chain without signing anything: the core's
- * checkParentGrants, on grants made fresh in the browser.
+ * checkParentGrants, on grants made fresh in the browser. Each grant carries two
+ * signatures, Ed25519 and ML-DSA, and both are checked.
  */
 
 const CASES = [
@@ -19,7 +20,12 @@ const CASES = [
 
 type CaseId = (typeof CASES)[number]['id'];
 
-type World = { names: [string, string, string]; chain: [Json, Json] };
+type World = {
+  names: [string, string, string];
+  chain: [Json, Json];
+  /** The ML-DSA key of each one who signed a grant, by DID. */
+  mldsaKeys: Record<string, string>;
+};
 
 type Answer = { refusal: string | null; unchecked: unknown[] };
 
@@ -34,11 +40,15 @@ function begin(core: Core): World {
     { action: 'read', resource: 'reports/q3', delegatee: helper.did_key },
     { seconds: 3600, parent: first },
   );
-  return { names: [company.did_key, agent.did_key, helper.did_key], chain: [first, second] };
+  return {
+    names: [company.did_key, agent.did_key, helper.did_key],
+    chain: [first, second],
+    mldsaKeys: mldsaKeysOf(company, agent),
+  };
 }
 
 export default function CheckGrants() {
-  const state = useCore(['checkParentGrants']);
+  const state = useCore([...KEY_CALLS, 'issueCredential', 'checkParentGrants']);
   const { core } = state;
   const [world, setWorld] = useState<World | null>(null);
   const [picked, setPicked] = useState<CaseId | null>(null);
@@ -52,7 +62,13 @@ export default function CheckGrants() {
     if (!core || !world) return;
     const chain = structuredClone(world.chain);
     if (id !== 'as-given') chain[id === 'first' ? 0 : 1].credentialSubject.intent.resource = '*';
-    setAnswer(JSON.parse(core.checkParentGrants(JSON.stringify({ parentCredential: chain, now: iso(new Date()) }))));
+    setAnswer(
+      JSON.parse(
+        core.checkParentGrants(
+          JSON.stringify({ parentCredential: chain, now: iso(new Date()), mldsaKeys: world.mldsaKeys }),
+        ),
+      ),
+    );
     setPicked(id);
   };
 
@@ -65,7 +81,8 @@ export default function CheckGrants() {
     <div className={styles.demo}>
       <p className={styles.said}>
         A helper is handed two grants and wants to know they are sound before it signs anything under them. The check
-        needs only the grants themselves. Your browser made three throwaway keys and signed both.
+        needs the grants and the public ML-DSA key of each signer, and no private key. Your browser made throwaway keys
+        for all three and signed both grants, each with Ed25519 and ML-DSA.
       </p>
       <CoreStatus {...state} />
       {world && (

@@ -20,6 +20,7 @@ from dataclasses import dataclass, field, asdict
 from enum import Enum
 from collections import defaultdict
 
+from vouch import _steady_math
 from vouch.exceptions import VouchError
 from vouch.profiles.reputation.receipts import _number
 
@@ -820,7 +821,7 @@ class ReputationEngine:
         # Apply decay toward base score
         base = self._config["base_score"]
         decay_days = days_inactive - self._config["decay_threshold_days"]
-        decay_factor = math.pow(1 - self._config["decay_rate"], decay_days)
+        decay_factor = _steady_math.pow(1 - self._config["decay_rate"], decay_days)
 
         # Decay pulls score toward base
         distance_from_base = current - base

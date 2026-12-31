@@ -1280,6 +1280,7 @@ export {
   Census,
   type CensusAnswer,
 } from './limits/pacing';
+export type { PacingProofs, PacingSigning } from './limits/rules';
 
 // Which record came first, shown by a public log.
 export {

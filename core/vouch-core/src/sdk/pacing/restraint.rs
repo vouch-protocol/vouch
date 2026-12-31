@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use super::{
     ask, ask_secret, given, list, object_of, protocol_time, sign_member, text, uint, whole,
-    whole_secret, with_proof, RecordSigner,
+    whole_secret, with_proofs, PostQuantumCheck, RecordSigner,
 };
 use crate::error::Result;
 
@@ -92,37 +92,49 @@ pub fn period_accounting(
     period: &str,
     options: &PeriodAccountingOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "census": census,
-        "period": period,
-        "records": options.records,
-        "absences": options.absences,
-        "priorCommitments": options.prior_commitments,
-        "log": options.log,
-        "logEntries": options.log_entries,
-        "digestEntries": options.digest_entries,
-        "devicePublicKeys": options.device_public_keys,
-        "operatorPublicKey": options.operator_public_key,
-    });
-    whole(
-        "restraint.periodAccounting",
-        given(params),
-        &[
-            "absences",
-            "admitted",
-            "brokenContinuity",
-            "completenessReasons",
-            "firstRecordIndex",
-            "lastRecordIndex",
-            "periodRoot",
-            "reasons",
-            "records",
-            "totalCommitment",
-            "totalRecordCount",
-            "workloadAggregates",
-            "workloadRecordCounts",
-        ],
-    )
+    PostQuantumCheck::default().period_accounting(census, period, options)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`period_accounting`] under this rule.
+    pub fn period_accounting(
+        &self,
+        census: &Value,
+        period: &str,
+        options: &PeriodAccountingOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "census": census,
+            "period": period,
+            "records": options.records,
+            "absences": options.absences,
+            "priorCommitments": options.prior_commitments,
+            "log": options.log,
+            "logEntries": options.log_entries,
+            "digestEntries": options.digest_entries,
+            "devicePublicKeys": options.device_public_keys,
+            "operatorPublicKey": options.operator_public_key,
+        });
+        whole(
+            "restraint.periodAccounting",
+            self.on(given(params)),
+            &[
+                "absences",
+                "admitted",
+                "brokenContinuity",
+                "completenessReasons",
+                "firstRecordIndex",
+                "lastRecordIndex",
+                "periodRoot",
+                "reasons",
+                "records",
+                "totalCommitment",
+                "totalRecordCount",
+                "workloadAggregates",
+                "workloadRecordCounts",
+            ],
+        )
+    }
 }
 
 /// 32 fresh random bytes to sample by.
@@ -150,12 +162,28 @@ pub fn sample_seed_commitment(seed: &str, period: &str) -> Result<Value> {
 /// The log entry that reveals a seed. With `accounting`, the period must be
 /// complete.
 pub fn sample_seed_reveal(seed: &str, period: &str, accounting: Option<&Value>) -> Result<Value> {
-    let params = json!({
-        "seed": seed,
-        "period": period,
-        "accounting": accounting,
-    });
-    object_of(ask_secret("restraint.seedReveal", given(params), "entry")?)
+    PostQuantumCheck::default().sample_seed_reveal(seed, period, accounting)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`sample_seed_reveal`] under this rule.
+    pub fn sample_seed_reveal(
+        &self,
+        seed: &str,
+        period: &str,
+        accounting: Option<&Value>,
+    ) -> Result<Value> {
+        let params = json!({
+            "seed": seed,
+            "period": period,
+            "accounting": accounting,
+        });
+        object_of(ask_secret(
+            "restraint.seedReveal",
+            self.on(given(params)),
+            "entry",
+        )?)
+    }
 }
 
 /// The seed root of a period, from the verifier's seed and the period's root.
@@ -201,11 +229,26 @@ pub fn required_sample_size(
 /// One opening per workload. `per_record` maps each device to its `magnitude`
 /// and `blinding`.
 pub fn build_restraint_openings(accounting: &Value, per_record: &Value) -> Result<Vec<Value>> {
-    let params = json!({
-        "accounting": accounting,
-        "perRecord": per_record,
-    });
-    list(ask_secret("restraint.buildOpenings", params, "openings")?)
+    PostQuantumCheck::default().build_restraint_openings(accounting, per_record)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`build_restraint_openings`] under this rule.
+    pub fn build_restraint_openings(
+        &self,
+        accounting: &Value,
+        per_record: &Value,
+    ) -> Result<Vec<Value>> {
+        let params = json!({
+            "accounting": accounting,
+            "perRecord": per_record,
+        });
+        list(ask_secret(
+            "restraint.buildOpenings",
+            self.on(params),
+            "openings",
+        )?)
+    }
 }
 
 /// What [`attest_restraint`] may also be given.
@@ -229,23 +272,42 @@ pub fn attest_restraint(
     options: &AttestRestraintOptions<'_>,
     now: Option<SystemTime>,
 ) -> Result<Value> {
-    let now = now.unwrap_or_else(SystemTime::now);
-    let params = json!({
-        "operator": signer.did(),
-        "validFrom": protocol_time(now),
-        "accounting": accounting,
-        "ceiling": ceiling.into(),
-        "quota": quota.into(),
-        "mode": options.mode,
-        "openings": options.openings,
-        "seedRoot": options.seed_root,
-        "sampleSize": options.sample_size.clone(),
-        "externalProof": options.external_proof,
-        "totalOpening": options.total_opening,
-        "id": options.id,
-    });
-    let unsigned = ask_secret("restraint.attestRestraint", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    PostQuantumCheck::default().attest_restraint(signer, accounting, ceiling, quota, options, now)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`attest_restraint`] under this rule.
+    pub fn attest_restraint(
+        &self,
+        signer: &dyn RecordSigner,
+        accounting: &Value,
+        ceiling: impl Into<Value>,
+        quota: impl Into<Value>,
+        options: &AttestRestraintOptions<'_>,
+        now: Option<SystemTime>,
+    ) -> Result<Value> {
+        let now = now.unwrap_or_else(SystemTime::now);
+        let params = json!({
+            "operator": signer.did(),
+            "validFrom": protocol_time(now),
+            "accounting": accounting,
+            "ceiling": ceiling.into(),
+            "quota": quota.into(),
+            "mode": options.mode,
+            "openings": options.openings,
+            "seedRoot": options.seed_root,
+            "sampleSize": options.sample_size.clone(),
+            "externalProof": options.external_proof,
+            "totalOpening": options.total_opening,
+            "id": options.id,
+        });
+        let unsigned = ask_secret(
+            "restraint.attestRestraint",
+            self.on(given(params)),
+            "credential",
+        )?;
+        with_proofs(signer, unsigned, Some(now))
+    }
 }
 
 /// What [`verify_restraint`] may also be given.
@@ -271,21 +333,39 @@ pub fn verify_restraint(
     accounting: &Value,
     options: &VerifyRestraintOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "attestation": attestation,
-        "operatorPublicKey": operator_public_key,
-        "accounting": accounting,
-        "policy": options.policy,
-        "sampleSeed": options.sample_seed,
-        "log": options.log,
-        "logEntries": options.log_entries,
-        "digestEntries": options.digest_entries,
-        "devicePublicKeys": options.device_public_keys,
-        "proofResults": options.proof_results,
-    });
-    whole_secret(
-        "restraint.verifyRestraint",
-        given(params),
-        &["reasons", "seedBasis", "proofCheck"],
+    PostQuantumCheck::default().verify_restraint(
+        attestation,
+        operator_public_key,
+        accounting,
+        options,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`verify_restraint`] under this rule.
+    pub fn verify_restraint(
+        &self,
+        attestation: &Value,
+        operator_public_key: &Value,
+        accounting: &Value,
+        options: &VerifyRestraintOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "attestation": attestation,
+            "operatorPublicKey": operator_public_key,
+            "accounting": accounting,
+            "policy": options.policy,
+            "sampleSeed": options.sample_seed,
+            "log": options.log,
+            "logEntries": options.log_entries,
+            "digestEntries": options.digest_entries,
+            "devicePublicKeys": options.device_public_keys,
+            "proofResults": options.proof_results,
+        });
+        whole_secret(
+            "restraint.verifyRestraint",
+            self.on(given(params)),
+            &["reasons", "seedBasis", "proofCheck"],
+        )
+    }
 }

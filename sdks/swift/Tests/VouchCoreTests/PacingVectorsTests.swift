@@ -5,9 +5,13 @@ import XCTest
 
 // Every case of test-vectors/pacing for the parts whose rules are in the core.
 
-private let pacingParts = ["ordering", "recursion", "fuse", "dissent", "prereg", "redline", "disclosure", "oversight", "custody", "restraint"]
+private let pacingParts = ["ordering", "recursion", "fuse", "dissent", "prereg", "redline", "disclosure", "oversight", "custody", "restraint", "post_quantum", "released_5_0_0"]
 
 private let pacingAnswers: [String: String] = [
+    "pacing.census.buildCensus": "obj:census,reasons",
+    "pacing.census.chainCensus": "obj:census,reasons",
+    "pacing.pace.verifyEpoch": "one:reasons:texts",
+    "pacing.loadAuth.checkLoad": "obj:admitted,envelope,reasons,standing",
     "pacing.ordering.headFailure": "one:reason:str?",
     "pacing.ordering.currentSize": "one:size:long?",
     "pacing.ordering.verifiedHead": "one:subject:json?",
@@ -134,6 +138,17 @@ private struct PacingCase {
         return value
     }
 
+    /// How the case reads its proofs, as a check takes it. Nil when it says nothing.
+    var proofs: String? {
+        let given = (request.members ?? []).filter { ["mldsaKeys", "requirePostQuantum"].contains($0.name) }
+        return given.isEmpty ? nil : Json.object(given).text
+    }
+
+    func policy() throws -> QuorumPolicy {
+        let policy = try need(request["policy"])
+        return try QuorumPolicy(holders: try need(policy["holders"]?.strings), minimum: try need(policy["minimum"].map(whole)))
+    }
+
     private func given(_ name: String) -> Json? {
         guard let value = request[name], !value.isNull else { return nil }
         return value
@@ -247,6 +262,44 @@ final class PacingVectorsTests: XCTestCase {
         return try JsonReader.read(String(contentsOf: url, encoding: .utf8), deepest: 512)
     }
 
+    private func text(_ got: CensusAnswer) throws -> Json {
+        var census = Json.null
+        if let made = got.census {
+            census = made.json.with("commitment", try JsonReader.read(made.commitment))
+        }
+        return .object([Json.Member("census", census), Json.Member("reasons", .array(got.reasons.map(Json.string)))])
+    }
+
+    /// The census, the pace and permission to load.
+    private func quorumWrapper(_ rule: String, _ c: PacingCase) throws -> (() throws -> Json)? {
+        switch rule {
+        case "pacing.census.buildCensus":
+            return { try self.text(try Pacing.buildCensus(try c.need(c.s("operator")), enrollments: try c.need(c.l("enrollments")), publicKeys: try c.need(c.sm("publicKeys")), postQuantumJson: c.proofs)) }
+        case "pacing.census.chainCensus":
+            let prior = try Census(try c.need(c.request["prior"]))
+            return { try self.text(try Pacing.chainCensus(prior, period: try c.need(c.s("period")), enrollments: try c.need(c.l("enrollments")), decommissions: try c.need(c.l("decommissions")), priorEnrollments: try c.need(c.l("priorEnrollments")), publicKeys: try c.need(c.sm("publicKeys")), postQuantumJson: c.proofs)) }
+        case "pacing.pace.verifyEpoch":
+            return { .array((try Pacing.verifyEpoch(try c.need(c.j("record")), endorsements: try c.need(c.l("endorsements")), policy: try c.policy(), holderPublicKeys: try c.need(c.sm("holderPublicKeys")), postQuantumJson: c.proofs)).map(Json.string)) }
+        case "pacing.loadAuth.checkLoad":
+            let tensors = try limitList(c.request["tensors"]).map { one in
+                (name: try c.need(one["name"]?.string), bytes: try c.need(Data(base64Encoded: try c.need(one["bytes"]?.string))))
+            }
+            return {
+                let got = try Pacing.checkLoad(
+                    record: try c.need(c.j("record")), endorsements: try c.need(c.l("endorsements")),
+                    policy: try c.policy(), holderPublicKeys: try c.need(c.sm("holderPublicKeys")), tensors: tensors,
+                    deploymentClass: try c.need(c.s("deploymentClass")), at: try c.t("at"), postQuantumJson: c.proofs)
+                return .object([
+                    Json.Member("admitted", .bool(got.admitted)),
+                    Json.Member("envelope", try JsonReader.read(got.envelope)),
+                    Json.Member("reasons", .array(got.reasons.map(Json.string))),
+                    Json.Member("standing", .number(String(got.standing))),
+                ])
+            }
+        default: return nil
+        }
+    }
+
     private func orderingWrapper(_ rule: String, _ c: PacingCase) throws -> (() throws -> Json)? {
         switch rule {
         case "pacing.ordering.headFailure":
@@ -347,7 +400,7 @@ final class PacingVectorsTests: XCTestCase {
         case "pacing.recursion.distances":
             let a0 = try c.need(c.l("graph"))
             let a1 = try c.need(c.sl("artifacts"))
-            return { try JsonReader.read(try PacingRecursion.humanDistances(graph: a0, artifacts: a1)) }
+            return { try JsonReader.read(try PacingRecursion.humanDistances(graph: a0, artifacts: a1, postQuantumJson: c.proofs)) }
         case "pacing.recursion.stepCredential":
             let signer = try c.signer("operator")
             let a0 = try c.need(c.s("stepId"))
@@ -357,14 +410,14 @@ final class PacingVectorsTests: XCTestCase {
             let a4 = try c.nm("classBounds")
             let a5 = try c.s("policyReference")
             let at = try c.t("validFrom")
-            return { try JsonReader.read(try PacingRecursion.pipelineStepCredential(signer, stepId: a0, inputs: a1, graph: a2, bound: a3, classBounds: a4, policyReference: a5, now: at)) }
+            return { try JsonReader.read(try PacingRecursion.pipelineStepCredential(signer, stepId: a0, inputs: a1, graph: a2, bound: a3, classBounds: a4, policyReference: a5, now: at, postQuantumJson: c.proofs)) }
         case "pacing.recursion.checkStep":
             let a0 = try c.need(c.j("step"))
             let a1 = try c.need(c.s("operatorPublicKey"))
             let a2 = try c.need(c.l("graph"))
             let a3 = try c.i("bound")
             let a4 = try c.nm("classBounds")
-            return { .array((try PacingRecursion.checkPipelineStep(step: a0, operatorPublicKey: a1, graph: a2, bound: a3, classBounds: a4)).map(Json.string)) }
+            return { .array((try PacingRecursion.checkPipelineStep(step: a0, operatorPublicKey: a1, graph: a2, bound: a3, classBounds: a4, postQuantumJson: c.proofs)).map(Json.string)) }
         default: return nil
         }
     }
@@ -410,7 +463,7 @@ final class PacingVectorsTests: XCTestCase {
             let a4 = try c.j("parameters")
             let a5 = try c.n("expectedIncrement")
             let a6 = try c.n("maxCheckpointInterval")
-            return { .array((try PacingFuse.checkAdvancement(credential: a0, operatorPublicKey: a1, logRoot: a2, registrationDigest: a3, parameters: a4, expectedIncrement: a5, maxCheckpointInterval: a6)).map(Json.string)) }
+            return { .array((try PacingFuse.checkAdvancement(credential: a0, operatorPublicKey: a1, logRoot: a2, registrationDigest: a3, parameters: a4, expectedIncrement: a5, maxCheckpointInterval: a6, postQuantumJson: c.proofs)).map(Json.string)) }
         case "pacing.fuse.stageUnlock":
             let a0 = try c.need(c.n("cumulativeSteps"))
             let a1 = try c.need(c.l("stages"))
@@ -546,7 +599,7 @@ final class PacingVectorsTests: XCTestCase {
             let a10 = try c.t("firstSeen")
             let a11 = try c.i("minWindowSeconds")
             let a12 = try c.b("allowAssertedOrdering")
-            return { try JsonReader.read(try PacingPrereg.decideStepAdmission(execution: a0, registration: a1, submittedConfiguration: a2, operatorPublicKey: a3, objections: a4, objectionPublicKeys: a5, now: a6, supersededBy: a7, log: a8, registrationEvidence: a9, firstSeen: a10, minWindowSeconds: a11, allowAssertedOrdering: a12)) }
+            return { try JsonReader.read(try PacingPrereg.decideStepAdmission(execution: a0, registration: a1, submittedConfiguration: a2, operatorPublicKey: a3, objections: a4, objectionPublicKeys: a5, now: a6, supersededBy: a7, log: a8, registrationEvidence: a9, firstSeen: a10, minWindowSeconds: a11, allowAssertedOrdering: a12, postQuantumJson: c.proofs)) }
         case "pacing.prereg.publishResults":
             let signer = try c.signer("operator")
             let a0 = try c.need(c.j("registration"))
@@ -557,7 +610,7 @@ final class PacingVectorsTests: XCTestCase {
             let a0 = try c.need(c.j("results"))
             let a1 = try c.need(c.j("registration"))
             let a2 = try c.need(c.s("operatorPublicKey"))
-            return { .array((try PacingPrereg.checkStepResults(results: a0, registration: a1, operatorPublicKey: a2)).map(Json.string)) }
+            return { .array((try PacingPrereg.checkStepResults(results: a0, registration: a1, operatorPublicKey: a2, postQuantumJson: c.proofs)).map(Json.string)) }
         default: return nil
         }
     }
@@ -589,7 +642,7 @@ final class PacingVectorsTests: XCTestCase {
             let a0 = try c.need(c.j("reveal"))
             let a1 = try c.need(c.j("policy"))
             let a2 = try c.need(c.s("operatorPublicKey"))
-            return { .array((try PacingRedline.verifyOpenedThreshold(reveal: a0, policy: a1, operatorPublicKey: a2)).map(Json.string)) }
+            return { .array((try PacingRedline.verifyOpenedThreshold(reveal: a0, policy: a1, operatorPublicKey: a2, postQuantumJson: c.proofs)).map(Json.string)) }
         case "pacing.redline.publishPolicy":
             let signer = try c.signer("operator")
             let a0 = try c.need(c.j("policy"))
@@ -618,14 +671,14 @@ final class PacingVectorsTests: XCTestCase {
             let a8 = try c.il("digestEntries")
             let a9 = try c.l("policyHistory")
             let a10 = try c.b("allowAssertedOrdering")
-            return { try JsonReader.read(try PacingRedline.checkRedlineOrdering(policy: a0, measurement: a1, operatorPublicKey: a2, evaluatorPublicKey: a3, operatorPublicKeys: a4, operatorDid: a5, log: a6, logEntries: a7, digestEntries: a8, policyHistory: a9, allowAssertedOrdering: a10)) }
+            return { try JsonReader.read(try PacingRedline.checkRedlineOrdering(policy: a0, measurement: a1, operatorPublicKey: a2, evaluatorPublicKey: a3, operatorPublicKeys: a4, operatorDid: a5, log: a6, logEntries: a7, digestEntries: a8, policyHistory: a9, allowAssertedOrdering: a10, postQuantumJson: c.proofs)) }
         case "pacing.redline.verifyAmendmentChain":
             let a0 = try c.need(c.l("credentials"))
             let a1 = try c.need(c.s("operatorPublicKey"))
             let a2 = try c.j("log")
             let a3 = try c.j("evidence")
             let a4 = try c.b("allowAssertedOrdering")
-            return { try JsonReader.read(try PacingRedline.verifyPolicyAmendments(credentials: a0, operatorPublicKey: a1, log: a2, evidence: a3, allowAssertedOrdering: a4)) }
+            return { try JsonReader.read(try PacingRedline.verifyPolicyAmendments(credentials: a0, operatorPublicKey: a1, log: a2, evidence: a3, allowAssertedOrdering: a4, postQuantumJson: c.proofs)) }
         default: return nil
         }
     }
@@ -683,7 +736,7 @@ final class PacingVectorsTests: XCTestCase {
             let a6 = try c.j("log")
             let a7 = try c.j("evidence")
             let a8 = try c.b("allowAssertedOrdering")
-            return { try JsonReader.read(try PacingDisclosure.collectDisclosureRound(descriptor: a0, commitments: a1, reveals: a2, participantPublicKeys: a3, convenorPublicKey: a4, logSize: a5, log: a6, evidence: a7, allowAssertedOrdering: a8)) }
+            return { try JsonReader.read(try PacingDisclosure.collectDisclosureRound(descriptor: a0, commitments: a1, reveals: a2, participantPublicKeys: a3, convenorPublicKey: a4, logSize: a5, log: a6, evidence: a7, allowAssertedOrdering: a8, postQuantumJson: c.proofs)) }
         case "pacing.disclosure.closureRecord":
             let signer = try c.signer("signer")
             let a0 = try c.need(c.j("descriptor"))
@@ -744,7 +797,7 @@ final class PacingVectorsTests: XCTestCase {
             let a4 = try c.j("ledger")
             let a5 = try c.nm("classWeights")
             let a6 = try c.nm("independenceWeights")
-            return { try JsonReader.read(try PacingOversight.accumulateOversight(receipts: a0, stepArtifacts: a1, period: a2, publicKeys: a3, ledger: a4, classWeights: a5, independenceWeights: a6)) }
+            return { try JsonReader.read(try PacingOversight.accumulateOversight(receipts: a0, stepArtifacts: a1, period: a2, publicKeys: a3, ledger: a4, classWeights: a5, independenceWeights: a6, postQuantumJson: c.proofs)) }
         case "pacing.oversight.checkRatio":
             let a0 = try c.need(c.n("computeMeasure"))
             let a1 = try c.need(c.j("accumulation"))
@@ -766,7 +819,7 @@ final class PacingVectorsTests: XCTestCase {
             let a0 = try c.need(c.j("authorization"))
             let a1 = try c.need(c.s("publicKey"))
             let a2 = try c.n("expectedRatio")
-            return { .array((try PacingOversight.verifyOversightAuthorization(authorization: a0, publicKey: a1, expectedRatio: a2)).map(Json.string)) }
+            return { .array((try PacingOversight.verifyOversightAuthorization(authorization: a0, publicKey: a1, expectedRatio: a2, expectedStep: try c.s("expectedStep"), postQuantumJson: c.proofs)).map(Json.string)) }
         case "pacing.oversight.receiptNonces":
             let a0 = try c.need(c.l("receipts"))
             return { .array((try PacingOversight.receiptNonces(receipts: a0)).map(Json.string)) }
@@ -803,7 +856,7 @@ final class PacingVectorsTests: XCTestCase {
             let a2 = try c.need(c.s("providerDid"))
             let a3 = try c.i("tally")
             let a4 = try c.lm("admitted")
-            return { try JsonReader.read(try PacingCustody.admissionLimit(mandate: a0, mandatePublicKey: a1, providerDid: a2, tally: a3, admitted: a4)) }
+            return { try JsonReader.read(try PacingCustody.admissionLimit(mandate: a0, mandatePublicKey: a1, providerDid: a2, tally: a3, admitted: a4, postQuantumJson: c.proofs)) }
         case "pacing.custody.admit":
             let signer = try c.signer("signerDid")
             let a0 = try c.need(c.j("mandate"))
@@ -815,7 +868,7 @@ final class PacingVectorsTests: XCTestCase {
             let a6 = try c.i("tally")
             let a7 = try c.lm("admitted")
             let at = try c.t("validFrom")
-            return { try JsonReader.read(try PacingCustody.admitWorkload(signer, mandate: a0, mandatePublicKey: a1, providerDid: a2, workloadId: a3, period: a4, magnitude: a5, tally: a6, admitted: a7, now: at)) }
+            return { try JsonReader.read(try PacingCustody.admitWorkload(signer, mandate: a0, mandatePublicKey: a1, providerDid: a2, workloadId: a3, period: a4, magnitude: a5, tally: a6, admitted: a7, now: at, postQuantumJson: c.proofs)) }
         case "pacing.custody.declaredLedger":
             let signer = try c.signer("operator")
             let a0 = try c.need(c.s("period"))
@@ -831,7 +884,7 @@ final class PacingVectorsTests: XCTestCase {
             let a4 = try c.j("mandate")
             let a5 = try c.s("mandatePublicKey")
             let a6 = try c.i("tolerance")
-            return { try JsonReader.read(try PacingCustody.reconcileCompute(ledger: a0, receipts: a1, operatorPublicKey: a2, providerPublicKeys: a3, mandate: a4, mandatePublicKey: a5, tolerance: a6)) }
+            return { try JsonReader.read(try PacingCustody.reconcileCompute(ledger: a0, receipts: a1, operatorPublicKey: a2, providerPublicKeys: a3, mandate: a4, mandatePublicKey: a5, tolerance: a6, postQuantumJson: c.proofs)) }
         case "pacing.custody.providerAggregate":
             let signer = try c.signer("signerDid")
             let a0 = try c.need(c.s("counterparty"))
@@ -872,7 +925,7 @@ final class PacingVectorsTests: XCTestCase {
             let a7 = try c.il("digestEntries")
             let a8 = try c.sm("devicePublicKeys")
             let a9 = try c.s("operatorPublicKey")
-            return { try JsonReader.read(try PacingRestraint.periodAccounting(census: a0, period: a1, records: a2, absences: a3, priorCommitments: a4, log: a5, logEntries: a6, digestEntries: a7, devicePublicKeys: a8, operatorPublicKey: a9)) }
+            return { try JsonReader.read(try PacingRestraint.periodAccounting(census: a0, period: a1, records: a2, absences: a3, priorCommitments: a4, log: a5, logEntries: a6, digestEntries: a7, devicePublicKeys: a8, operatorPublicKey: a9, postQuantumJson: c.proofs)) }
         case "pacing.restraint.newSampleSeed":
             return { .string(try PacingRestraint.newSampleSeed()) }
         case "pacing.restraint.seedDigest":
@@ -886,7 +939,7 @@ final class PacingVectorsTests: XCTestCase {
             let a0 = try c.need(c.s("seed"))
             let a1 = try c.need(c.s("period"))
             let a2 = try c.j("accounting")
-            return { try JsonReader.read(try PacingRestraint.sampleSeedReveal(seed: a0, period: a1, accounting: a2)) }
+            return { try JsonReader.read(try PacingRestraint.sampleSeedReveal(seed: a0, period: a1, accounting: a2, postQuantumJson: c.proofs)) }
         case "pacing.restraint.sampleSeedFor":
             let a0 = try c.need(c.s("verifierSeed"))
             let a1 = try c.need(c.s("period"))
@@ -904,7 +957,7 @@ final class PacingVectorsTests: XCTestCase {
         case "pacing.restraint.buildOpenings":
             let a0 = try c.need(c.j("accounting"))
             let a1 = try c.need(c.j("perRecord"))
-            return { try JsonReader.read(try PacingRestraint.buildRestraintOpenings(accounting: a0, perRecord: a1)) }
+            return { try JsonReader.read(try PacingRestraint.buildRestraintOpenings(accounting: a0, perRecord: a1, postQuantumJson: c.proofs)) }
         case "pacing.restraint.attestRestraint":
             let signer = try c.signer("operator")
             let a0 = try c.need(c.j("accounting"))
@@ -917,7 +970,7 @@ final class PacingVectorsTests: XCTestCase {
             let a7 = try c.j("externalProof")
             let a8 = try c.j("totalOpening")
             let at = try c.t("validFrom")
-            return { try JsonReader.read(try PacingRestraint.attestRestraint(signer, accounting: a0, ceiling: a1, quota: a2, mode: a3, openings: a4, seedRoot: a5, sampleSize: a6, externalProof: a7, totalOpening: a8, now: at)) }
+            return { try JsonReader.read(try PacingRestraint.attestRestraint(signer, accounting: a0, ceiling: a1, quota: a2, mode: a3, openings: a4, seedRoot: a5, sampleSize: a6, externalProof: a7, totalOpening: a8, now: at, postQuantumJson: c.proofs)) }
         case "pacing.restraint.verifyRestraint":
             let a0 = try c.need(c.j("attestation"))
             let a1 = try c.need(c.s("operatorPublicKey"))
@@ -929,13 +982,15 @@ final class PacingVectorsTests: XCTestCase {
             let a7 = try c.il("digestEntries")
             let a8 = try c.sm("devicePublicKeys")
             let a9 = try c.j("proofResults")
-            return { try JsonReader.read(try PacingRestraint.verifyRestraint(attestation: a0, operatorPublicKey: a1, accounting: a2, policy: a3, sampleSeed: a4, log: a5, logEntries: a6, digestEntries: a7, devicePublicKeys: a8, proofResults: a9)) }
+            return { try JsonReader.read(try PacingRestraint.verifyRestraint(attestation: a0, operatorPublicKey: a1, accounting: a2, policy: a3, sampleSeed: a4, log: a5, logEntries: a6, digestEntries: a7, devicePublicKeys: a8, proofResults: a9, postQuantumJson: c.proofs)) }
         default: return nil
         }
     }
 
     private func wrapper(_ part: String, _ rule: String, _ c: PacingCase) throws -> (() throws -> Json)? {
-        switch part {
+        // These two take in the rules of every part.
+        switch ["post_quantum", "released_5_0_0"].contains(part) ? String(rule.split(separator: ".")[1]) : part {
+        case "census", "pace", "loadAuth": return try quorumWrapper(rule, c)
         case "ordering": return try orderingWrapper(rule, c)
         case "recursion": return try recursionWrapper(rule, c)
         case "fuse": return try fuseWrapper(rule, c)

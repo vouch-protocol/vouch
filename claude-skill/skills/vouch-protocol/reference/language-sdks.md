@@ -98,7 +98,7 @@ All of the local SDKs cover the same ground:
   proof on the same credential)
 - Delegation: build a link and validate a chain's time-bound rule
 - Revocation: check a credential's BitstringStatusList status
-- Robotics: the twenty-one embodied-agent capabilities (see the Robotics section below)
+- Robotics: the embodied-agent capabilities (see the Robotics section below)
 
 Binary values cross the boundary as base64. Credentials and proofs cross as JSON.
 
@@ -205,7 +205,7 @@ Your own code opens the pictures and sound and connects to the network. See `med
 
 ## Robotics in every language
 
-All twenty-one robotics primitives work in every language. They run from
+The robotics primitives work in every language. They run from
 hardware-rooted identity and the scannable passport to fused-sensor provenance and
 bystander-consent evidence.
 

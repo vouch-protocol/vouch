@@ -228,9 +228,14 @@ server to sign, delegate or open sessions.
 | `robot_check_conformance(credentials_json, profile_id)` | Check the credentials a robot presents against a built-in regulatory profile and report per clause: `CONFORMS` or the gaps. |
 | `robot_verify_conformance_attestation(attestation_json, issuer_public_key_jwk)` | Verify a signed robot conformance attestation offline, including that the embedded report matches its bound digest. |
 | `robot_verify_credential(credential_json, ed25519_public_key_jwk, mldsa_public_key=None, issuer_did=None)` | Verify a robot credential, classical or post-quantum, auto-detected. A classical one is refused unless the policy sets `credential.requirePostQuantum` to false. |
-| `pacing_check_advancement(credential_json, operator_public_key, log_root, registration_digest, expected_increment=None, max_steps=10000000)` | Check that a step up in capability waited the set time, proven by a chain of hashes anyone can redo. A record that asks for more than `max_steps` steps is refused before any hashing. Answers `ALLOW`, or `DENY` with the reasons. (New in 5.1.0.) |
-| `pacing_verify_threshold(reveal_json, policy_json, operator_public_key)` | Check an opened safety threshold against the operator's signed commitment, while the other thresholds stay hidden. (New in 5.1.0.) |
-| `pacing_verify_oversight(authorization_json, operator_public_key, expected_ratio=None)` | Re-check a signed oversight authorization: enough hours of human review stand behind the step's machine work. (New in 5.1.0.) |
+| `pacing_check_advancement(credential_json, operator_public_key, log_root, registration_digest, expected_increment=None, parameters=None, operator_mldsa_public_key=None)` | Check that a step up in capability waited the set time, proven by a chain of hashes anyone can redo. Pass `parameters` when the operator uses its own waiting rule. A record that asks for more steps than the server allows is refused before any hashing. Whoever runs the server sets that limit with `VOUCH_MCP_PACING_MAX_STEPS` (default 1000000). Answers `ALLOW`, or `DENY` with the reasons. (New in 5.1.0.) |
+| `pacing_verify_threshold(reveal_json, policy_json, operator_public_key, operator_mldsa_public_key=None)` | Check an opened safety threshold against the operator's signed commitment, while the other thresholds stay hidden. (New in 5.1.0.) |
+| `pacing_verify_oversight(authorization_json, operator_public_key, expected_ratio=None, expected_step=None, receipts_json=None, reviewer_public_keys=None, step_artifacts=None, period=None, operator_mldsa_public_key=None, reviewer_mldsa_public_keys=None, operator_figures_only=False)` | Check that enough hours of human review stand behind a step's machine work. It checks each signed review with the reviewer's keys and adds the hours again. Without the reviews it says no. With `operator_figures_only` it checks only what the operator wrote, and the answer says so. (New in 5.1.0.) |
+
+The three `pacing_*` tools check both signatures of a record when you pass the
+ML-DSA keys too, or the policy pins them. Without them, a record with one signature
+is still checked, and the answer says that only one was. Set
+`credential.requirePostQuantum` to true in the policy to refuse such records.
 
 ## Why `verify` matters
 
@@ -246,7 +251,11 @@ well-formed will not pass. When you do not pass a key, it resolves the issuer's
 key from the credential's DID: `did:key` is
 self-certifying and resolves offline, while `did:web` is fetched over HTTPS from
 the issuer's own domain. If the key cannot be resolved, the credential is
-rejected. A `did:key` issuer verifies fully offline. A `did:web` issuer's key always
+rejected. A `did:key` issuer signs with two keys, and its name holds only the
+first. So pin both under `trust.keys` in the policy:
+`"keys": {"did:key:z6Mk...": {"ed25519": "z6Mk...", "mldsa": "u..."}}`.
+The other agent prints the second key with `vouch whoami --mldsa-key`. With both
+pinned, its credentials verify fully offline. A `did:web` issuer's key always
 comes from its DID document (or, for this server's own DID, from the server's own
 key), and `public_key` is not a way to supply one: it counts only for a `did:key`
 issuer that encodes exactly that key. A credential that names no issuer DID is

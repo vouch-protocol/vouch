@@ -326,21 +326,30 @@ to extend it. The customer-policy-aware, allow-list version is out of scope here
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">capabilities_from_credential</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
+        <span class="name">capabilities_from_credential</span><span class="signature pdoc-code condensed">(<span class="param"><span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span></span><span class="return-annotation">) -> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#capabilities_from_credential"></a>
     
             <div class="docstring"><p>Extract capability tokens from a Vouch credential: its intent action,
-target and resource and any scope list, then the same fields of every
-grant in its delegation chain, root first.</p>
+target and resource and its scope, each a text or a list of texts, then
+the same fields of every grant in its delegation chain, root first. A
+grant chain (a list of grants, root first, as <code>vouch delegate</code> writes it
+under another grant) is read grant by grant.</p>
 
 <p>Each grant's fields are read from the signed grant the link embeds
 (<code>parentCredential</code>: its <code>credentialSubject.intent</code> and
 <code>credentialSubject.scope</code>), never from the link's own fields, which
-only the outer credential's signature covers. A link without a grant
-object adds nothing.</p>
+only the outer credential's signature covers.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  a part of the credential cannot be read, or it (or a grant
+in it) names nothing, so what it allows is not known.</li>
+<li><strong>TypeError:</strong>  the credential holds a value that is not JSON.</li>
+</ul>
 </div>
 
 
@@ -349,13 +358,21 @@ object adds nothing.</p>
                     <div class="attr function">
             
         <span class="def">def</span>
-        <span class="name">analyze_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#TrifectaResult">TrifectaResult</a></span>:</span></span>
+        <span class="name">analyze_credential</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">credential</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">],</span> <span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span>,</span><span class="param">	<span class="n">rules</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Set</span><span class="p">[</span><span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span></span><span class="return-annotation">) -> <span class="n"><a href="#TrifectaResult">TrifectaResult</a></span>:</span></span>
 
         
     </div>
     <a class="headerlink" href="#analyze_credential"></a>
     
             <div class="docstring"><p>Convenience: extract capabilities from a credential and analyze them.</p>
+
+<h6 id="raises">Raises:</h6>
+
+<ul>
+<li><strong>ValueError:</strong>  the credential cannot be read in full, or names nothing
+(see <code><a href="#capabilities_from_credential">capabilities_from_credential()</a></code>).</li>
+<li><strong>TypeError:</strong>  the credential holds a value that is not JSON.</li>
+</ul>
 </div>
 
 

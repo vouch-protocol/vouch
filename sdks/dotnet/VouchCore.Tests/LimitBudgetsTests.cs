@@ -21,6 +21,15 @@ internal static class LimitShared
 
     internal static string Key(AgentIdentity who) => Multikey.EncodeEd25519Public(Convert.FromBase64String(who.PublicKeyB64));
 
+    /// <summary>How a check reads these signers' two proofs: their ML-DSA keys, as JSON text.</summary>
+    internal static string Proofs(params AgentIdentity[] who)
+        => new System.Text.Json.Nodes.JsonObject
+        {
+            ["mldsaKeys"] = new System.Text.Json.Nodes.JsonObject(who.Select(one =>
+                KeyValuePair.Create<string, System.Text.Json.Nodes.JsonNode?>(one.Did,
+                    Multikey.EncodeMldsaPublic(Convert.FromBase64String(one.MldsaPublicKeyB64!))))),
+        }.ToJsonString();
+
     internal static string Folder() => Directory.CreateTempSubdirectory("vouch-limits").FullName;
 
     internal sealed class Down : ILimitStore

@@ -1032,7 +1032,7 @@ The reference implementation, the Python module `vouch.servers.mcp_signer` (pack
 | Freshness and edge | `evaluate_freshness`, `check_intent_freshness`, `verify_disconnected_edge` | Bounded-staleness revocation for a consequence tier, the event-triggered recheck of Section 11.9, and authentication of disconnected-edge credentials. |
 | Identity and review | `get_identity`, `job_status`, `decode_did`, `scan`, `reputation`, `attribute`, `check_action_aat` | The server's DID, the counts and open requests of the job card it signs under (read from the card's counter on this computer; approving and stopping are left to the card's owner), the algorithm and size of a `did:key`, a scan of text for leaked private keys, a reputation score from recorded outcomes, authorship attribution from a signed manifest, and a check of a tool call against an AAT delegation chain. |
 | Robotics | `robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential` | Checks of a robot's proposed action, its credentials against a regulatory profile, a conformance attestation, and a robot credential. |
-| Pacing | `pacing_check_advancement`, `pacing_verify_threshold`, `pacing_verify_oversight` | Checks of a capability step's wait proof, an opened safety threshold against its signed commitment, and a signed oversight authorization. |
+| Pacing | `pacing_check_advancement`, `pacing_verify_threshold`, `pacing_verify_oversight` | Checks of a capability step's wait proof, an opened safety threshold against its signed commitment, and a signed oversight authorization with the review receipts it names. |
 
 **Signing policy.** Every tool that signs (`sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state`) checks what it is about to sign against the policy rules for the server's own DID (Section 10.7). Nothing it signs lasts longer than `signing.maxValidity`, and a longer `valid_seconds` is refused, not shortened. The server does not start when the rules have nothing for its DID, unless `signing.allowAnyAction` is on (for local development). An `except` in the policy holds also then.
 
@@ -1083,7 +1083,7 @@ The sidecar holds one signing key and signs as one DID. It will not start withou
 - `GET  /.well-known/did.json`: the DID Document for the signing key
 - `POST /sign`: sign a Vouch Credential for an intent, with an `eddsa-jcs-2022` proof
 - `POST /sign/hybrid`: the same, with the post-quantum proof set
-- `POST /sign/content`: sign page content for the browser extension (only with `signing.consent` on)
+- `POST /sign/content`: sign page content for a browser client (only with `signing.consent` on)
 
 A signing request carries `intent` and may add `validSeconds`, `reputationScore`, `credentialStatus` and `parentCredential`. A field the sidecar does not know is a 400 that names it. To sign under a grant, the caller sends the grant, or the grant chain (root first), as `parentCredential`. The sidecar checks the intent against it with the rules of Section 9, builds the delegation links itself and never signs links sent to it. An operator can also name one grant for everything the sidecar signs (`VOUCH_GRANT`, a file). A request that then brings a grant of its own is refused, and the answer to an intent that names a delegatee is the whole grant chain, root first.
 

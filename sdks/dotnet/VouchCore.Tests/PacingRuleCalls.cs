@@ -164,8 +164,9 @@ public partial class PacingRulesTests
         {
             var a0 = read.Records("graph");
             var a1 = read.Texts("artifacts");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.HumanDistances(a0, a1));
+            return Parsed(Pacing.HumanDistances(a0, a1, proofs));
         },
         ["pacing.recursion.stepCredential"] = read =>
         {
@@ -178,8 +179,9 @@ public partial class PacingRulesTests
             var a5 = read.MaybeText("policyReference");
             var a6 = read.Stamped("validFrom");
             var a7 = read.MaybeText("id");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfRecord(Pacing.PipelineStepCredential(signer!, a0, a1, a2, a3, a4, a5, a6, a7));
+            return OfRecord(Pacing.PipelineStepCredential(signer!, a0, a1, a2, a3, a4, a5, a6, a7, proofs));
         },
         ["pacing.recursion.checkStep"] = read =>
         {
@@ -188,8 +190,9 @@ public partial class PacingRulesTests
             var a2 = read.Records("graph");
             var a3 = read.MaybeWhole("bound");
             var a4 = read.MaybeJson("classBounds");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfTexts("reasons", Pacing.CheckPipelineStep(a0, a1, a2, a3, a4));
+            return OfTexts("reasons", Pacing.CheckPipelineStep(a0, a1, a2, a3, a4, proofs));
         },
         ["pacing.fuse.requiredSteps"] = read =>
         {
@@ -247,8 +250,9 @@ public partial class PacingRulesTests
             var a4 = read.MaybeJson("parameters");
             var a5 = read.MaybeNumber("expectedIncrement");
             var a6 = read.MaybeWhole("maxCheckpointInterval");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfTexts("reasons", Pacing.CheckAdvancement(a0, a1, a2, a3, a4, a5, a6));
+            return OfTexts("reasons", Pacing.CheckAdvancement(a0, a1, a2, a3, a4, a5, a6, proofs));
         },
         ["pacing.fuse.stageUnlock"] = read =>
         {
@@ -437,8 +441,9 @@ public partial class PacingRulesTests
             var a10 = read.MaybeTime("firstSeen");
             var a11 = read.MaybeWhole("minWindowSeconds");
             var a12 = read.MaybeFlag("allowAssertedOrdering");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.DecideStepAdmission(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12));
+            return Parsed(Pacing.DecideStepAdmission(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, proofs));
         },
         ["pacing.prereg.publishResults"] = read =>
         {
@@ -455,8 +460,9 @@ public partial class PacingRulesTests
             var a0 = read.Json("results");
             var a1 = read.Json("registration");
             var a2 = read.Text("operatorPublicKey");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfTexts("divergences", Pacing.CheckStepResults(a0, a1, a2));
+            return OfTexts("divergences", Pacing.CheckStepResults(a0, a1, a2, proofs));
         },
         ["pacing.redline.threshold"] = read =>
         {
@@ -502,8 +508,9 @@ public partial class PacingRulesTests
             var a0 = read.Json("reveal");
             var a1 = read.Json("policy");
             var a2 = read.Text("operatorPublicKey");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfTexts("reasons", Pacing.VerifyOpenedThreshold(a0, a1, a2));
+            return OfTexts("reasons", Pacing.VerifyOpenedThreshold(a0, a1, a2, proofs));
         },
         ["pacing.redline.publishPolicy"] = read =>
         {
@@ -542,8 +549,9 @@ public partial class PacingRulesTests
             var a8 = read.MaybeWholes("digestEntries");
             var a9 = read.MaybeRecords("policyHistory");
             var a10 = read.MaybeFlag("allowAssertedOrdering");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.CheckRedlineOrdering(a0, a1, a3, a2, a4, a5, a6, a7, a8, a9, a10));
+            return Parsed(Pacing.CheckRedlineOrdering(a0, a1, a3, a2, a4, a5, a6, a7, a8, a9, a10, proofs));
         },
         ["pacing.redline.verifyAmendmentChain"] = read =>
         {
@@ -552,8 +560,9 @@ public partial class PacingRulesTests
             var a2 = read.MaybeJson("log");
             var a3 = read.MaybeJson("evidence");
             var a4 = read.MaybeFlag("allowAssertedOrdering");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.VerifyPolicyAmendments(a0, a1, a2, a3, a4));
+            return Parsed(Pacing.VerifyPolicyAmendments(a0, a1, a2, a3, a4, proofs));
         },
         ["pacing.disclosure.openRound"] = read =>
         {
@@ -628,8 +637,9 @@ public partial class PacingRulesTests
             var a6 = read.MaybeJson("log");
             var a7 = read.MaybeJson("evidence");
             var a8 = read.MaybeFlag("allowAssertedOrdering");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.CollectDisclosureRound(a0, a1, a2, a3, a4, a5, a6, a7, a8));
+            return Parsed(Pacing.CollectDisclosureRound(a0, a1, a2, a3, a4, a5, a6, a7, a8, proofs));
         },
         ["pacing.disclosure.closureRecord"] = read =>
         {
@@ -712,8 +722,9 @@ public partial class PacingRulesTests
             var a4 = read.MaybeJson("ledger");
             var a5 = read.MaybeJson("classWeights");
             var a6 = read.MaybeJson("independenceWeights");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.AccumulateOversight(a0, a1, a2, a3, a4, a5, a6));
+            return Parsed(Pacing.AccumulateOversight(a0, a1, a2, a3, a4, a5, a6, proofs));
         },
         ["pacing.oversight.checkRatio"] = read =>
         {
@@ -744,8 +755,10 @@ public partial class PacingRulesTests
             var a0 = read.Json("authorization");
             var a1 = read.Text("publicKey");
             var a2 = read.MaybeNumber("expectedRatio");
+            var a3 = read.MaybeText("expectedStep");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfTexts("reasons", Pacing.VerifyOversightAuthorization(a0, a1, a2));
+            return OfTexts("reasons", Pacing.VerifyOversightAuthorization(a0, a1, a2, a3, proofs));
         },
         ["pacing.oversight.receiptNonces"] = read =>
         {
@@ -792,8 +805,9 @@ public partial class PacingRulesTests
             var a2 = read.Text("providerDid");
             var a3 = read.MaybeWhole("tally");
             var a4 = read.MaybeJson("admitted");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.AdmissionLimit(a0, a1, a2, a3, a4));
+            return Parsed(Pacing.AdmissionLimit(a0, a1, a2, a3, a4, proofs));
         },
         ["pacing.custody.admit"] = read =>
         {
@@ -808,8 +822,9 @@ public partial class PacingRulesTests
             var a7 = read.MaybeJson("admitted");
             var a8 = read.Stamped("validFrom");
             var a9 = read.MaybeText("id");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return UnsignedWithin(Pacing.AdmitWorkload(signer!, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9), "receipt");
+            return UnsignedWithin(Pacing.AdmitWorkload(signer!, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, proofs), "receipt");
         },
         ["pacing.custody.declaredLedger"] = read =>
         {
@@ -831,8 +846,9 @@ public partial class PacingRulesTests
             var a4 = read.MaybeJson("mandate");
             var a5 = read.MaybeText("mandatePublicKey");
             var a6 = read.MaybeWhole("tolerance");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfJson("divergences", Pacing.ReconcileCompute(a0, a1, a2, a3, a4, a5, a6));
+            return OfJson("divergences", Pacing.ReconcileCompute(a0, a1, a2, a3, a4, a5, a6, proofs));
         },
         ["pacing.custody.providerAggregate"] = read =>
         {
@@ -880,8 +896,9 @@ public partial class PacingRulesTests
             var a7 = read.MaybeWholes("digestEntries");
             var a8 = read.MaybeMap("devicePublicKeys");
             var a9 = read.MaybeText("operatorPublicKey");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.PeriodAccounting(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+            return Parsed(Pacing.PeriodAccounting(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, proofs));
         },
         ["pacing.restraint.newSampleSeed"] = read =>
         {
@@ -906,8 +923,9 @@ public partial class PacingRulesTests
             var a0 = read.Text("seed");
             var a1 = read.Text("period");
             var a2 = read.MaybeJson("accounting");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfJson("entry", Pacing.SampleSeedReveal(a0, a1, a2));
+            return OfJson("entry", Pacing.SampleSeedReveal(a0, a1, a2, proofs));
         },
         ["pacing.restraint.sampleSeedFor"] = read =>
         {
@@ -936,8 +954,9 @@ public partial class PacingRulesTests
         {
             var a0 = read.Json("accounting");
             var a1 = read.Json("perRecord");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfJson("openings", Pacing.BuildRestraintOpenings(a0, a1));
+            return OfJson("openings", Pacing.BuildRestraintOpenings(a0, a1, proofs));
         },
         ["pacing.restraint.attestRestraint"] = read =>
         {
@@ -953,8 +972,9 @@ public partial class PacingRulesTests
             var a8 = read.MaybeJson("totalOpening");
             var a9 = read.Stamped("validFrom");
             var a10 = read.MaybeText("id");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return OfRecord(Pacing.AttestRestraint(signer!, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10));
+            return OfRecord(Pacing.AttestRestraint(signer!, a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, proofs));
         },
         ["pacing.restraint.verifyRestraint"] = read =>
         {
@@ -968,8 +988,9 @@ public partial class PacingRulesTests
             var a7 = read.MaybeWholes("digestEntries");
             var a8 = read.MaybeMap("devicePublicKeys");
             var a9 = read.MaybeJson("proofResults");
+            string? proofs = read.PostQuantum();
             if (!read.Fits) return null;
-            return Parsed(Pacing.VerifyRestraint(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9));
+            return Parsed(Pacing.VerifyRestraint(a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, proofs));
         },
     };
 }

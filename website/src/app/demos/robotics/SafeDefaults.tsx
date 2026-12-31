@@ -2,12 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 
+import { mldsaKeysOf, newIdentity, type Identity } from '../_shared/wasm';
 import styles from './RoboticsDemos.module.css';
 
 /**
  * Four safe defaults of the robot checks, run for real in the browser: keys,
- * signatures, verdicts and liveness all come from the WebAssembly core. A step
- * whose behavior is newer than the loaded core says so and runs nothing.
+ * signatures, verdicts and liveness all come from the WebAssembly core. Each
+ * credential is signed with Ed25519 and ML-DSA, and both are checked.
  */
 
 const ALLOW = '#3f7d55';
@@ -19,17 +20,14 @@ type Line = { ok: boolean; badge: string; text: string };
 const LIMITS = { maxForceN: 40, maxSpeedMps: 2, maxSpeedNearHumansMps: 0.5 };
 const INTERVAL = 10;
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z');
-const newKey = (core: Core) =>
-  JSON.parse(core.generateEd25519()) as { seed_b64: string; public_b64: string; did_key: string };
+/** The signer's ML-DSA key pair, as a robot credential's params take it. */
+const mldsaPair = (by: Identity) => ({ mldsaSecretKey: by.mldsa.secret_b64, mldsaPublicKey: by.mldsa.public_b64 });
 const digestOf = (core: Core, scope: typeof LIMITS | null) =>
   JSON.parse(core.roboticsMotionDigest(JSON.stringify({ scope, samples: [{ speedMps: 0.4, forceN: 10 }] })));
 
-/** The safe defaults arrived together: a core that has them reports scopeChecked. */
-const hasSafeDefaults = (core: Core) => 'scopeChecked' in digestOf(core, null);
-
 /** Sign a speed limit, then check one 1.2 m/s move against it. */
 function checkMove(core: Core, nearHumans?: boolean): Line[] {
-  const operator = newKey(core);
+  const operator = newIdentity(core);
   const robot = 'did:web:robot.example';
   const now = Date.now();
   const scope = core.roboticsBuildScope(
@@ -38,13 +36,22 @@ function checkMove(core: Core, nearHumans?: boolean): Line[] {
       issuerDid: operator.did_key,
       subjectDid: robot,
       ...LIMITS,
+      ...mldsaPair(operator),
       validFrom: iso(now),
       validUntil: iso(now + 3600_000),
     }),
   );
   const move = { speedMps: 1.2, forceN: 10, ...(nearHumans === undefined ? {} : { nearHumans }) };
   const result = JSON.parse(
-    core.roboticsCheckAction(scope, JSON.stringify(move), operator.public_b64, operator.did_key, robot, iso(now)),
+    core.roboticsCheckAction(
+      scope,
+      JSON.stringify(move),
+      operator.public_b64,
+      operator.did_key,
+      robot,
+      iso(now),
+      JSON.stringify({ mldsaKeys: mldsaKeysOf(operator) }),
+    ),
   ) as { ok: boolean; reasons: string[] };
   return [
     {
@@ -57,7 +64,7 @@ function checkMove(core: Core, nearHumans?: boolean): Line[] {
 
 /** Sign a heartbeat carrying `digest`, then ask whether the robot is live `after` seconds later. */
 function liveAfter(core: Core, digest: unknown, after: number): boolean {
-  const robot = newKey(core);
+  const robot = newIdentity(core);
   const now = Date.now();
   const heartbeat = core.roboticsBuildHeartbeat(
     robot.seed_b64,
@@ -68,10 +75,17 @@ function liveAfter(core: Core, digest: unknown, after: number): boolean {
       intervalSeconds: INTERVAL,
       motionDigest: digest,
       validFrom: iso(now),
+      ...mldsaPair(robot),
     }),
   );
-  // The core returns "null" when the signature or the signer does not check out.
-  const checked = core.roboticsVerifyHeartbeat(heartbeat, robot.public_b64, robot.did_key, iso(now));
+  // The core returns "null" when a signature or the signer does not check out.
+  const checked = core.roboticsVerifyHeartbeat(
+    heartbeat,
+    robot.public_b64,
+    robot.did_key,
+    iso(now),
+    JSON.stringify({ mldsaKeys: mldsaKeysOf(robot) }),
+  );
   if (!checked || checked === 'null') {
     throw new Error('The heartbeat signature did not check out.');
   }
@@ -89,7 +103,6 @@ const STEPS: Array<{
   title: string;
   setup: string;
   button: string;
-  isNew: boolean;
   run: (core: Core) => Line[];
   proved: (lines: Line[]) => string | null;
 }> = [
@@ -97,7 +110,6 @@ const STEPS: Array<{
     title: '1. Nobody said whether a person is near',
     setup: 'The signed limit is 2 m/s, or 0.5 m/s near people. The robot asks to move at 1.2 m/s and leaves "near people" out.',
     button: 'Check the move',
-    isNew: true,
     run: (core) => checkMove(core),
     proved: ([a]) =>
       a.ok ? null : 'You proved that a move which does not say whether a person is near gets the slower near-people limit.',
@@ -106,7 +118,6 @@ const STEPS: Array<{
     title: '2. Someone said no person is near',
     setup: 'Same signed limit and same 1.2 m/s move, this time with an explicit "not near people".',
     button: 'Check the move',
-    isNew: false,
     run: (core) => checkMove(core, false),
     proved: ([a]) => (a.ok ? 'You proved that an explicit "not near people" lifts the near-people limit.' : null),
   },
@@ -114,7 +125,6 @@ const STEPS: Array<{
     title: '3. Nobody checked the moves',
     setup: 'Two signed heartbeats report the same calm move. One was checked against the robot’s limits, one was not.',
     button: 'Send both heartbeats',
-    isNew: true,
     run: (core) => [
       liveLine(liveAfter(core, digestOf(core, null), 1), 'moves not checked against any limits'),
       liveLine(liveAfter(core, digestOf(core, LIMITS), 1), 'moves checked against the limits'),
@@ -126,7 +136,6 @@ const STEPS: Array<{
     title: '4. Two missed heartbeats',
     setup: `The robot signs one heartbeat, due every ${INTERVAL} seconds, then goes quiet.`,
     button: 'Let time pass',
-    isNew: true,
     run: (core) => {
       const digest = digestOf(core, LIMITS);
       return [
@@ -139,36 +148,31 @@ const STEPS: Array<{
   },
 ];
 
-function Step({ step, core, safe }: { step: (typeof STEPS)[number]; core: Core | null; safe: boolean }) {
+function Step({ step, core }: { step: (typeof STEPS)[number]; core: Core | null }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [error, setError] = useState('');
-  const waiting = core !== null && step.isNew && !safe;
   const proved = lines.length ? step.proved(lines) : null;
 
   return (
     <div className={styles.step}>
       <h3 className="font-serif font-semibold text-ink text-[1.15rem]">{step.title}</h3>
       <p className="text-ink-soft text-[0.95rem] leading-relaxed">{step.setup}</p>
-      {waiting ? (
-        <div className={styles.mono}>Available after the next release of the browser core. Nothing runs here yet.</div>
-      ) : (
-        <button
-          className={styles.radio}
-          disabled={!core}
-          onClick={() => {
-            if (!core) return;
-            try {
-              setLines(step.run(core));
-              setError('');
-            } catch (e) {
-              setLines([]);
-              setError(e instanceof Error ? e.message : String(e));
-            }
-          }}
-        >
-          {step.button}
-        </button>
-      )}
+      <button
+        className={styles.radio}
+        disabled={!core}
+        onClick={() => {
+          if (!core) return;
+          try {
+            setLines(step.run(core));
+            setError('');
+          } catch (e) {
+            setLines([]);
+            setError(e instanceof Error ? e.message : String(e));
+          }
+        }}
+      >
+        {step.button}
+      </button>
       <div aria-live="polite" className="flex flex-col gap-3 empty:hidden">
         {lines.map((line) => (
           <div key={line.text} className={styles.result}>
@@ -187,7 +191,6 @@ function Step({ step, core, safe }: { step: (typeof STEPS)[number]; core: Core |
 
 export default function SafeDefaults() {
   const [core, setCore] = useState<Core | null>(null);
-  const [safe, setSafe] = useState(false);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -196,11 +199,7 @@ export default function SafeDefaults() {
       try {
         const mod = await import('@vouch-protocol-official/core-wasm');
         await mod.default();
-        const newer = hasSafeDefaults(mod);
-        if (!cancelled) {
-          setSafe(newer);
-          setCore(mod);
-        }
+        if (!cancelled) setCore(mod);
       } catch {
         if (!cancelled) setFailed(true);
       }
@@ -219,7 +218,7 @@ export default function SafeDefaults() {
       {failed && <div className={styles.mono}>The WebAssembly core could not load, so nothing was signed or checked.</div>}
       <div className={styles.steps}>
         {STEPS.map((step) => (
-          <Step key={step.title} step={step} core={core} safe={safe} />
+          <Step key={step.title} step={step} core={core} />
         ))}
       </div>
     </>

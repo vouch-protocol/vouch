@@ -47,6 +47,12 @@ while a test sends it to a software key.
 A robotics verifier never guesses who signed. Each one needs the inputs below,
 and refuses without them:
 
+- **Both public keys.** A signed robot credential carries two signatures,
+  Ed25519 and ML-DSA. A `did:key` name holds only the Ed25519 key, and a map of
+  Ed25519 keys does not hold the ML-DSA one. So also pass
+  `mldsa_keys={did: signer.public_key_mldsa_multikey()}`, with every signer in
+  it. An agent with a web address identity (did:web) lists both keys in its web
+  document.
 - **A key source.** Pass a key map (`{DID: key}`), a set of trusted issuers, or
   pin the issuer's key. With none of these, a `did:key` issuer verifies only
   when you pin it or the verifier's trusted-issuer set names it. A
@@ -119,8 +125,9 @@ cred = identity.mint_robot_identity(
     make="Acme Robotics", model="AR-7", serial="SN-000123",
     owner="did:web:owner.example.com",
 )
-keys = {robot.did: robot.get_public_key_multikey()}      # DID -> key
-ok, subject = identity.verify_robot_identity(cred, keys)
+keys = {robot.did: robot.get_public_key_multikey()}      # DID -> Ed25519 key
+robot_mldsa = {robot.did: robot.public_key_mldsa_multikey()}   # DID -> ML-DSA key
+ok, subject = identity.verify_robot_identity(cred, keys, mldsa_keys=robot_mldsa)
 assert ok and subject["make"] == "Acme Robotics"
 ```
 
@@ -308,15 +315,19 @@ a = Signer.from_keypair(generate_identity("robot-a.example.com"))
 b = Signer.from_keypair(generate_identity("robot-b.example.com"))
 a_keys = {a.did: a.get_public_key_multikey()}
 b_keys = {b.did: b.get_public_key_multikey()}
+a_mldsa = {a.did: a.public_key_mldsa_multikey()}
+b_mldsa = {b.did: b.public_key_mldsa_multikey()}
 
 policy = handshake.TrustPolicy(trusted_domains={"robot-a.example.com"})
 hello = handshake.build_hello(a, proposed_scope=["lift", "carry", "scan"], peer_did=b.did)
 accept = handshake.build_accept(b, hello=hello, hello_public_key=a_keys,
-                                policy=policy, offered_scope=["carry", "scan", "weld"])
-ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"])
+                                policy=policy, offered_scope=["carry", "scan", "weld"],
+                                mldsa_keys=a_mldsa)
+ok, session = handshake.verify_accept(accept, b_keys, hello=hello, expected_nonce=hello["nonce"],
+                                      mldsa_keys=b_mldsa)
 print(ok, session.scope)                                  # True ['carry', 'scan']
 confirm = handshake.build_confirm(a, session=session)
-print(handshake.verify_confirm(confirm, a_keys, accept=accept))   # True
+print(handshake.verify_confirm(confirm, a_keys, accept=accept, mldsa_keys=a_mldsa))   # True
 ```
 
 Security boundary:
@@ -380,7 +391,8 @@ stop = blackbox.build_killswitch_credential(operator, target=robot_did,
                                             reason="human in path", scope=["arm", "drive"])
 ok, subject = blackbox.verify_killswitch_credential(
     stop, {operator.did: operator.get_public_key_multikey()},
-    trusted_authorities={operator.did})
+    trusted_authorities={operator.did},
+    mldsa_keys={operator.did: operator.public_key_mldsa_multikey()})
 assert ok
 ```
 
@@ -639,7 +651,8 @@ att = perception.build_perception_attestation(
     frame_hash=entry["frameHash"], log_head=log.head())
 ok, subject = perception.verify_perception_attestation(
     att, {robot.did: robot.get_public_key_multikey()},
-    frame=frame_bytes)                                 # recomputes and compares the hash
+    frame=frame_bytes,                                 # recomputes and compares the hash
+    mldsa_keys={robot.did: robot.public_key_mldsa_multikey()})
 assert ok
 ```
 
@@ -701,9 +714,11 @@ lease = build_delegation_lease(
     scope={"maxForceN": 80.0, "allowedZones": ["dock-a"]}, valid_seconds=3600,   # one-hour window
 )
 operator_keys = {operator.did: operator.get_public_key_multikey()}
-ok, subject = verify_delegation_lease(lease, operator_keys, expected_robot=robot_did)   # offline
+operator_mldsa = {operator.did: operator.public_key_mldsa_multikey()}
+ok, subject = verify_delegation_lease(lease, operator_keys, expected_robot=robot_did,
+                                      mldsa_keys=operator_mldsa)   # offline
 allowed = lease_permits(subject, PhysicalAction(force_n=10.0, zone="dock-a"), lease,
-                        public_key=operator_keys)
+                        public_key=operator_keys, mldsa_keys=operator_mldsa)
 assert ok and allowed
 ```
 
@@ -762,6 +777,7 @@ approver_keys = {a.did: a.get_public_key_multikey() for a in (approver_one, appr
 authorized, who = verify_action_authorization(
     approvals, action_id="open-cell-gate-3", robot_did=robot_did,
     approver_keys=approver_keys, threshold=2,
+    mldsa_keys={a.did: a.public_key_mldsa_multikey() for a in (approver_one, approver_two)},
 )
 assert authorized, who
 ```
@@ -830,6 +846,8 @@ ok, current_owner = verify_ownership_chain(
     {owner.did: owner.get_public_key_multikey(), robot_did: robot.get_public_key_multikey()},
     robot_did=robot_did, origin_owner=owner.did,        # the owner the robot began with
     custody_head=head, challenge="check-381",
+    mldsa_keys={owner.did: owner.public_key_mldsa_multikey(),
+                robot_did: robot.public_key_mldsa_multikey()},
 )
 assert ok and current_owner == new_owner.did
 ```
@@ -1041,7 +1059,8 @@ a = build_embodiment(agent, agent_did=agent.did, body_did="body-a", body_hardwar
 b = build_embodiment(agent, agent_did=agent.did, body_did="body-b", body_hardware_root="uB",
                      from_body="body-a", embodied_at=now - timedelta(minutes=30),
                      valid_seconds=7200)                                          # the mind moves to body B
-ok, current_body = verify_continuity_chain([a, b], agent.get_public_key_multikey())
+ok, current_body = verify_continuity_chain([a, b], agent.get_public_key_multikey(),
+                                           mldsa_keys={agent.did: agent.public_key_mldsa_multikey()})
 no_fork, clash = check_no_fork([a, b])
 assert ok and current_body == "body-b" and no_fork
 ```
@@ -1119,7 +1138,9 @@ release2 = build_release(robot_a, task_id="tote-42", to_actor=robot_b.did)
 h2 = build_handoff(robot_b, task_id="tote-42", from_actor=robot_a.did, to_actor=robot_b.did,
                    condition="damaged", release=release2, prev_handoff_id=h1["id"])
 keys = {s.did: s.get_public_key_multikey() for s in (picker, robot_a, robot_b)}
-ok, holder = verify_handoff_chain([h1, h2], keys, task_id="tote-42", origin_actor=picker.did)
+mldsa = {s.did: s.public_key_mldsa_multikey() for s in (picker, robot_a, robot_b)}
+ok, holder = verify_handoff_chain([h1, h2], keys, task_id="tote-42", origin_actor=picker.did,
+                                  mldsa_keys=mldsa)
 change = locate_condition_change([h1, h2])      # the holder responsible for the change
 print(ok, holder, change)
 ```
@@ -1207,7 +1228,8 @@ request = build_access_request(robot, robot_did=robot_did, resource="dock-door-7
                                operation="open", zone="bay-3")
 seen_nonces = set()                             # the resource's replay cache: each request works once
 result = authorize_access(grant, request, {operator.did: operator.get_public_key_multikey()},
-                          {robot.did: robot.get_public_key_multikey()}, seen_nonces=seen_nonces)
+                          {robot.did: robot.get_public_key_multikey()}, seen_nonces=seen_nonces,
+                          mldsa_keys={s.did: s.public_key_mldsa_multikey() for s in (operator, robot)})
 assert result.ok
 ```
 
@@ -1292,7 +1314,8 @@ inputs = [hash_frame(f) for f in (cam, lidar, radar)]
 att = build_fused_attestation(robot, robot_did=robot_did, fusion_method="occupancy-grid-v1",
                               input_frame_hashes=inputs, fused_output=world_model)
 ok, subject = verify_fused_attestation(att, {robot.did: robot.get_public_key_multikey()},
-                                     fused_output=world_model)
+                                     fused_output=world_model,
+                                     mldsa_keys={robot.did: robot.public_key_mldsa_multikey()})
 assert ok
 ```
 
@@ -1360,14 +1383,16 @@ and `attenuate_for_wear`. Credential type: `WearAttestation`.
 Worked example (Python):
 
 ```python
-from vouch.profiles.robotics import build_wear_attestation, verify_wear_chain, attenuate_for_wear
+from vouch.profiles.robotics import (build_wear_attestation, verify_wear_chain,
+                                     attenuate_for_wear, proof_reference)
 
 w1 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.1)
 w2 = build_wear_attestation(robot, robot_did=robot_did, wear_level=0.4,
-                            prev_proof=w1["proof"]["proofValue"],    # hash-links to the one before
+                            prev_proof=proof_reference(w1),           # hash-links to the one before
                             challenge="check-512")                   # made for this verifier
 ok, latest = verify_wear_chain([w1, w2], {robot.did: robot.get_public_key_multikey()},
-                               challenge="check-512")
+                               challenge="check-512",
+                               mldsa_keys={robot.did: robot.public_key_mldsa_multikey()})
 narrowed = attenuate_for_wear({"maxForceN": 100.0, "maxSpeedMps": 2.0}, latest["wearLevel"])
 print(ok, narrowed)
 ```
@@ -1459,7 +1484,8 @@ ev = build_consent_evidence(robot, robot_did=robot_did, capture_hash=ch,
                             basis="explicit-consent", consent_tokens=[token])   # the robot signs the basis
 ok, subject = verify_consent_evidence(
     ev, {robot.did: robot.get_public_key_multikey()}, capture=frame, consent_tokens=[token],
-    bystander_keys={approver_one.did: approver_one.get_public_key_multikey()})
+    bystander_keys={approver_one.did: approver_one.get_public_key_multikey()},
+    mldsa_keys={s.did: s.public_key_mldsa_multikey() for s in (robot, approver_one)})
 assert ok
 ```
 
@@ -1527,7 +1553,7 @@ A real deployment uses them together. A robot:
     (21).
 
 Every one of these is the same Verifiable Credential format. So one verifier
-and one trust model cover all twenty-one.
+and one trust model cover all of them.
 
 ## Long logs and the input limits
 
@@ -2004,7 +2030,7 @@ Point people there when they ask about cars, fleets, V2V messages, over-the-air 
 
 ## Status
 
-All twenty-one capabilities are implemented and tested in Python, TypeScript,
+The numbered capabilities are implemented and tested in Python, TypeScript,
 Go and the Rust core. The Rust core flows on to the Swift, Kotlin/JVM, .NET,
 C/C++ and WebAssembly wrappers.
 

@@ -25,6 +25,7 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <iostream>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -179,9 +180,31 @@ auto checked(Work&& work) -> decltype(work()) {
   }
 }
 
+// Put before a pacing rule's name, so that the answer says what a check left open.
+inline constexpr const char* kNoted = "noted.";
+
+// `answer` without its "notes", which go to standard error.
+inline Json logged(const Json& answer) {
+  return checked([&] {
+    const Json* notes = answer.find("notes");
+    if (notes == nullptr) return answer;
+    for (const Json& line : notes->as_list()) std::cerr << line.as_text() << '\n';
+    Json out = Json::object();
+    for (const std::string& name : answer.names()) {
+      if (name != "notes") out.set(name, answer.at(name));
+    }
+    return out;
+  });
+}
+
 // One request to the core's limit rules. Any error of the core is thrown.
 inline Json rule(const std::string& name, Json request) {
-  return checked([&] { return guard_detail::ask_core(vouch_limits_rules, name.c_str(), std::move(request)); });
+  return checked([&] {
+    if (name.rfind("pacing.", 0) != 0) {
+      return guard_detail::ask_core(vouch_limits_rules, name.c_str(), std::move(request));
+    }
+    return logged(guard_detail::ask_core(vouch_limits_rules, (kNoted + name).c_str(), std::move(request)));
+  });
 }
 
 inline Json parsed(const std::string& text) {
@@ -508,6 +531,43 @@ inline Json attach_both(const RecordSigner& signer, const Json& step) {
     }
     const Json answer = guard_detail::ask_core(vouch_identity_rules, "attach", std::move(request));
     return answer.at("credential");
+  });
+}
+
+// `document` with the Ed25519 proof of `signer`, and its ML-DSA proof too when
+// `post_quantum` is true. A signer with no ML-DSA key is refused then.
+inline Json with_proofs(const RecordSigner& signer, Json document, const std::optional<Time>& now,
+                        bool post_quantum) {
+  if (!post_quantum) return with_proof(signer, std::move(document), now);
+  return checked([&] {
+    const auto& keys = detail::RecordSignerAccess::mldsa_keys(signer);
+    if (!keys) {
+      throw VouchError(signer.did() +
+                       " holds no post-quantum key, so it cannot sign with one. Give it an ML-DSA key, or sign "
+                       "with post_quantum = false");
+    }
+    Json prepare = Json::object();
+    prepare.set("op", Json::text("prepare"));
+    prepare.set("document", document);
+    prepare.set("verificationMethod", Json::text(detail::signer_method(signer.did())));
+    prepare.set("created", Json::text(whole_seconds(now ? *now : std::chrono::system_clock::now())));
+    char* err = nullptr;
+    const Json prepared =
+        Json::parse(detail::take(vouch_proof_rules(detail::cstr(prepare.dump()), &err), err));
+    document.set("proof", prepared.at("proof"));
+    Json request = Json::object();
+    request.set("credential", std::move(document));
+    request.set("publicKey", Json::text(signer.public_key_b64()));
+    request.set("signature", Json::text(signer.sign(prepared.at("signingInput").as_text())));
+    request.set("mldsaSecretKey", Json::text(keys->first));
+    request.set("mldsaPublicKey", Json::text(keys->second));
+    std::string sent = request.dump();
+    struct Wipe {
+      std::string& text;
+      ~Wipe() { std::fill(text.begin(), text.end(), '\0'); }
+    } const wipe{sent};
+    err = nullptr;
+    return Json::parse(detail::take(vouch_robotics_call("finish", detail::cstr(sent), &err), err));
   });
 }
 

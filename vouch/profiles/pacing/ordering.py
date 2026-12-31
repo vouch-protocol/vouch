@@ -69,10 +69,13 @@ from datetime import datetime
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Tuple
 
 from vouch.accountability import transparency
+from vouch.accountability._owner import names_party
 from vouch.crypto.jcs import canonicalize
 from vouch._limits import too_deep
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
+    eddsa_proof,
     content_digest_of,
     mb64,
     parse_iso,
@@ -138,22 +141,75 @@ class TrustedLog:
             than it, every proven index must sit below its size, and checks
             that need the log's current size, such as whether a disclosure
             round has closed, read it from here.
+        mldsa_public_key: The ML-DSA key the log signs its tree heads with (raw
+            bytes or a "u" Multikey). Every tree head then needs both proofs.
+        require_post_quantum: True refuses a tree head with the Ed25519 proof
+            alone. Left out with no ``mldsa_public_key``, such a head is checked
+            by its Ed25519 proof, and the log says so. A head with two proofs
+            needs the ``mldsa_public_key``, unless this is False.
     """
 
     public_key: Any
     log_id: str
     head: Optional[Dict[str, Any]] = None
+    mldsa_public_key: Any = None
+    require_post_quantum: Optional[bool] = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.log_id, str) or not self.log_id:
             raise PacingError("a trusted log needs its log_id")
+        if self.mldsa_public_key is not None and self._mldsa_bytes() is None:
+            raise PacingError("a trusted log's ML-DSA key is not a usable one")
+        if not isinstance(self.require_post_quantum, (bool, type(None))):
+            raise PacingError("a trusted log's post-quantum rule is true or false")
+
+    def _mldsa_bytes(self) -> Optional[bytes]:
+        """The log's ML-DSA key as raw bytes, or None."""
+        from vouch.verifier import _coerce_mldsa_public_key
+
+        key = self.mldsa_public_key
+        return None if key is None else _coerce_mldsa_public_key(key)
+
+    def _proofs(self) -> Proofs:
+        """How this log's tree heads are read."""
+        return Proofs(
+            None, self.require_post_quantum, said=self.__dict__.setdefault("_said", set())
+        )
+
+    def ed25519_head(self, tree_head: Any) -> Optional[Dict[str, Any]]:
+        """
+        ``tree_head`` with its Ed25519 proof alone, once its proofs hold as this
+        log's rule asks. None when they do not. Whether the Ed25519 proof is this
+        log's is for the caller to check.
+        """
+        from vouch.verifier import _coerce_ed25519_public_key
+
+        if not isinstance(tree_head, dict) or too_deep(tree_head):
+            return None
+        key = _coerce_ed25519_public_key(self.public_key) if self.public_key is not None else None
+        if key is None:
+            return None
+        issuer = tree_head.get("issuer")
+        party = issuer.get("id") if isinstance(issuer, dict) else issuer
+        refusal = self._proofs().signature_refusal(
+            tree_head, party, key, self._mldsa_bytes(), unpinned=False
+        )
+        if refusal is not None:
+            return None
+        proof = tree_head.get("proof")
+        if not isinstance(proof, list):
+            return tree_head
+        if not all(names_party({**tree_head, "proof": one}, party) for one in proof):
+            return None
+        return {**tree_head, "proof": eddsa_proof(proof)}
 
     def verified_head(self, tree_head: Any) -> Optional[Dict[str, Any]]:
         """Return a tree head's subject if this log signed it for this log_id, else None."""
-        if not isinstance(tree_head, dict) or too_deep(tree_head):
+        alone = self.ed25519_head(tree_head)
+        if alone is None:
             return None
         try:
-            ok, subject = transparency.verify_tree_head(tree_head, self.public_key)
+            ok, subject = transparency.verify_tree_head(alone, self.public_key)
         except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
             return None
         if not ok or subject is None:
@@ -212,7 +268,10 @@ class TrustedLog:
             return False
         try:
             failure = transparency.check_consistency(
-                tree_head, self.head, proof, log_public_key=self.public_key
+                self.ed25519_head(tree_head),
+                self.ed25519_head(self.head),
+                proof,
+                log_public_key=self.public_key,
             )
         except (transparency.TransparencyError, ValueError, TypeError, KeyError):
             return False
@@ -477,7 +536,7 @@ def _prove_one(entry: Any, evidence: Dict[str, Any], log: TrustedLog) -> Optiona
         return None
     try:
         failure = transparency.check_inclusion(
-            leaf, index, tree_head, path, log_public_key=log.public_key
+            leaf, index, log.ed25519_head(tree_head), path, log_public_key=log.public_key
         )
         logged_by = parse_iso(str(tree_head.get("validFrom")))
     except (

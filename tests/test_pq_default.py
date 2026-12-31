@@ -337,6 +337,15 @@ def test_the_suite_opt_out_names_every_post_quantum_default():
                 for item in node.body:
                     if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
                         item.qualname = f"{node.name}.{item.name}"  # type: ignore[attr-defined]
+                    # A dataclass field is an argument of its constructor.
+                    elif (
+                        isinstance(item, ast.AnnAssign)
+                        and isinstance(item.target, ast.Name)
+                        and item.target.id in ("post_quantum", "require_post_quantum")
+                        and isinstance(item.value, ast.Constant)
+                        and item.value.value is True
+                    ):
+                        found.add((module, f"{node.name}.__init__", item.target.id))
         for node in ast.walk(tree):
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                 continue
@@ -350,7 +359,7 @@ def test_the_suite_opt_out_names_every_post_quantum_default():
                 ):
                     found.add((module, getattr(node, "qualname", node.name), arg.arg))
     fields = {entry for entry in _classical.DEFAULTS if entry[1].endswith("Policy.__init__")}
-    assert found == (set(_classical.DEFAULTS) - fields) | set(_classical.KEPT)
+    assert found - fields == (set(_classical.DEFAULTS) - fields) | set(_classical.KEPT)
     # Policy defaults are dataclass fields, read through CredentialPolicy().
     from vouch.policy import CredentialPolicy, SigningPolicy
 

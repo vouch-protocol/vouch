@@ -25,7 +25,11 @@ Apache-2.0. Part of the Vouch Protocol (https://vouch-protocol.org).
   a wait anyone can check before a step up in capability, safety thresholds
   committed before testing, and enough human review behind each step. Call
   `limitsRules` with the rule's name, for example
-  `core.limitsRules(JSON.stringify({ fn: 'pacing.fuse.verify', seed, steps, proof }))`
+  `core.limitsRules(JSON.stringify({ fn: 'pacing.fuse.verify', seed, steps, proof }))`.
+  New in 5.1.0: a pacing record can carry two signatures. Sign it with
+  `signDual`, and give the check each signer's ML-DSA key as
+  `mldsaKeys: { [did]: multikey }`. With no such key, a record with one signature
+  is checked as before. To refuse those, say `requirePostQuantum: true`
 
 ## Install
 

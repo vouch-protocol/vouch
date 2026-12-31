@@ -7,6 +7,10 @@ namespace VouchProtocol.Core;
 // The core's pacing.ordering rules: which record came first, shown by a public log.
 // Records and nested values are JSON text, named as in the Python SDK. An argument left null
 // is left out. Anything thrown means refuse. New in 5.0.0.
+//
+// A log is {"publicKey", "logId", "head"}. Give it "mldsaPublicKey", the log's ML-DSA key as a
+// "u" Multikey, and its heads need both signatures. "requirePostQuantum" is read as for a
+// check. Both are new in 5.1.0.
 public static partial class Pacing
 {
     /// <summary>Why the log's head cannot be used, or nothing.</summary>

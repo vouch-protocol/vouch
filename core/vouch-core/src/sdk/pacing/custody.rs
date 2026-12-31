@@ -12,7 +12,10 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 
-use super::{ask, given, list, protocol_time, sign_member, text, whole, with_proof, RecordSigner};
+use super::{
+    ask, given, list, protocol_time, sign_member, text, whole, with_proofs, PostQuantumCheck,
+    RecordSigner,
+};
 use crate::error::Result;
 
 /// What [`compute_mandate`] may also be given.
@@ -44,7 +47,7 @@ pub fn compute_mandate(
         "id": options.id,
     });
     let unsigned = ask("custody.computeMandate", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What receipts name a mandate by.
@@ -79,7 +82,7 @@ pub fn allocation_receipt(
         "id": id,
     });
     let unsigned = ask("custody.allocationReceipt", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What a provider may still admit: `{"limit", "reason", "envelope",
@@ -91,18 +94,38 @@ pub fn admission_limit(
     tally: Option<&Value>,
     admitted: Option<&Value>,
 ) -> Result<Value> {
-    let params = json!({
-        "mandate": mandate,
-        "mandatePublicKey": mandate_public_key,
-        "providerDid": provider_did,
-        "tally": tally,
-        "admitted": admitted,
-    });
-    whole(
-        "custody.admissionLimit",
-        given(params),
-        &["limit", "reason", "envelope", "ceiling"],
+    PostQuantumCheck::default().admission_limit(
+        mandate,
+        mandate_public_key,
+        provider_did,
+        tally,
+        admitted,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`admission_limit`] under this rule.
+    pub fn admission_limit(
+        &self,
+        mandate: &Value,
+        mandate_public_key: &Value,
+        provider_did: &str,
+        tally: Option<&Value>,
+        admitted: Option<&Value>,
+    ) -> Result<Value> {
+        let params = json!({
+            "mandate": mandate,
+            "mandatePublicKey": mandate_public_key,
+            "providerDid": provider_did,
+            "tally": tally,
+            "admitted": admitted,
+        });
+        whole(
+            "custody.admissionLimit",
+            self.on(given(params)),
+            &["limit", "reason", "envelope", "ceiling"],
+        )
+    }
 }
 
 /// What [`admit_workload`] may also be given.
@@ -127,30 +150,59 @@ pub fn admit_workload(
     options: &AdmitWorkloadOptions<'_>,
     now: Option<SystemTime>,
 ) -> Result<Value> {
-    let now = now.unwrap_or_else(SystemTime::now);
-    let params = json!({
-        "signerDid": signer.did(),
-        "validFrom": protocol_time(now),
-        "mandate": mandate,
-        "mandatePublicKey": mandate_public_key,
-        "providerDid": provider_did,
-        "workloadId": workload_id,
-        "period": period,
-        "magnitude": magnitude.into(),
-        "tally": options.tally,
-        "admitted": options.admitted,
-        "id": options.id,
-    });
-    sign_member(
+    PostQuantumCheck::default().admit_workload(
         signer,
-        whole(
-            "custody.admit",
-            given(params),
-            &["receipt", "reason", "tally", "admitted"],
-        )?,
-        "receipt",
-        Some(now),
+        mandate,
+        mandate_public_key,
+        provider_did,
+        workload_id,
+        period,
+        magnitude,
+        options,
+        now,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`admit_workload`] under this rule.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admit_workload(
+        &self,
+        signer: &dyn RecordSigner,
+        mandate: &Value,
+        mandate_public_key: &Value,
+        provider_did: &str,
+        workload_id: &str,
+        period: &str,
+        magnitude: impl Into<Value>,
+        options: &AdmitWorkloadOptions<'_>,
+        now: Option<SystemTime>,
+    ) -> Result<Value> {
+        let now = now.unwrap_or_else(SystemTime::now);
+        let params = json!({
+            "signerDid": signer.did(),
+            "validFrom": protocol_time(now),
+            "mandate": mandate,
+            "mandatePublicKey": mandate_public_key,
+            "providerDid": provider_did,
+            "workloadId": workload_id,
+            "period": period,
+            "magnitude": magnitude.into(),
+            "tally": options.tally,
+            "admitted": options.admitted,
+            "id": options.id,
+        });
+        sign_member(
+            signer,
+            whole(
+                "custody.admit",
+                self.on(given(params)),
+                &["receipt", "reason", "tally", "admitted"],
+            )?,
+            "receipt",
+            Some(now),
+        )
+    }
 }
 
 /// The operator's signed ledger of what it says it used.
@@ -172,7 +224,7 @@ pub fn declared_compute_ledger(
         "id": id,
     });
     let unsigned = ask("custody.declaredLedger", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What [`reconcile_compute`] may also be given.
@@ -191,16 +243,40 @@ pub fn reconcile_compute(
     provider_public_keys: &Value,
     options: &ReconcileComputeOptions<'_>,
 ) -> Result<Vec<Value>> {
-    let params = json!({
-        "ledger": ledger,
-        "receipts": receipts,
-        "operatorPublicKey": operator_public_key,
-        "providerPublicKeys": provider_public_keys,
-        "mandate": options.mandate,
-        "mandatePublicKey": options.mandate_public_key,
-        "tolerance": options.tolerance.clone(),
-    });
-    list(ask("custody.reconcile", given(params), "divergences")?)
+    PostQuantumCheck::default().reconcile_compute(
+        ledger,
+        receipts,
+        operator_public_key,
+        provider_public_keys,
+        options,
+    )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`reconcile_compute`] under this rule.
+    pub fn reconcile_compute(
+        &self,
+        ledger: &Value,
+        receipts: &[Value],
+        operator_public_key: &Value,
+        provider_public_keys: &Value,
+        options: &ReconcileComputeOptions<'_>,
+    ) -> Result<Vec<Value>> {
+        let params = json!({
+            "ledger": ledger,
+            "receipts": receipts,
+            "operatorPublicKey": operator_public_key,
+            "providerPublicKeys": provider_public_keys,
+            "mandate": options.mandate,
+            "mandatePublicKey": options.mandate_public_key,
+            "tolerance": options.tolerance.clone(),
+        });
+        list(ask(
+            "custody.reconcile",
+            self.on(given(params)),
+            "divergences",
+        )?)
+    }
 }
 
 /// A provider's signed total for one party.
@@ -224,5 +300,5 @@ pub fn provider_aggregate(
         "id": id,
     });
     let unsigned = ask("custody.providerAggregate", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }

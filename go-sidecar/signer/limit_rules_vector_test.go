@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudflare/circl/sign"
 )
 
 type pacingRule struct {
@@ -230,6 +232,26 @@ func arguments(t *testing.T, rule pacingRule, base *Signer, members map[string]j
 			into.Set(reflect.ValueOf(at))
 			return err == nil
 		}
+		if _, ok := into.Interface().(map[string]sign.PublicKey); ok {
+			var texts map[string]string
+			if json.Unmarshal(raw, &texts) != nil {
+				return false
+			}
+			keys := map[string]sign.PublicKey{}
+			for did, text := range texts {
+				_, raw, err := MultikeyDecode(text)
+				if err != nil {
+					return false
+				}
+				key, err := ParseMLDSAPublicKey(raw)
+				if err != nil {
+					return false
+				}
+				keys[did] = key
+			}
+			into.Set(reflect.ValueOf(keys))
+			return true
+		}
 		reader := json.NewDecoder(bytes.NewReader(raw))
 		reader.UseNumber()
 		return reader.Decode(into.Addr().Interface()) == nil
@@ -402,5 +424,152 @@ func TestPacingRandomRules(t *testing.T) {
 	next, _ := EscrowKeypair()
 	if err != nil || pair["privateKey"] == next["privateKey"] {
 		t.Fatal(err)
+	}
+}
+
+// The rules that take their arguments one by one, called by options.
+func twoProofRules() map[string]pacingRule {
+	type epoch struct {
+		Record             map[string]any            `json:"record"`
+		Endorsements       []map[string]any          `json:"endorsements"`
+		Policy             QuorumPolicy              `json:"policy"`
+		HolderPublicKeys   map[string]any            `json:"holderPublicKeys"`
+		MLDSAKeys          map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+		RequirePostQuantum *bool                     `json:"requirePostQuantum"`
+	}
+	type build struct {
+		Operator           string                    `json:"operator"`
+		Enrollments        []map[string]any          `json:"enrollments"`
+		PublicKeys         map[string]any            `json:"publicKeys"`
+		MLDSAKeys          map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+		RequirePostQuantum *bool                     `json:"requirePostQuantum"`
+	}
+	type chain struct {
+		Prior              Census                    `json:"prior"`
+		Period             string                    `json:"period"`
+		Enrollments        []map[string]any          `json:"enrollments"`
+		Decommissions      []map[string]any          `json:"decommissions"`
+		PriorEnrollments   []map[string]any          `json:"priorEnrollments"`
+		PublicKeys         map[string]any            `json:"publicKeys"`
+		MLDSAKeys          map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+		RequirePostQuantum *bool                     `json:"requirePostQuantum"`
+	}
+	type load struct {
+		Record             map[string]any            `json:"record"`
+		Endorsements       []map[string]any          `json:"endorsements"`
+		Policy             QuorumPolicy              `json:"policy"`
+		HolderPublicKeys   map[string]any            `json:"holderPublicKeys"`
+		Tensors            []Tensor                  `json:"tensors"`
+		DeploymentClass    string                    `json:"deploymentClass"`
+		At                 time.Time                 `json:"at"`
+		MLDSAKeys          map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+		RequirePostQuantum *bool                     `json:"requirePostQuantum"`
+	}
+	answer := func(census *Census, reasons []string, err error) (map[string]any, error) {
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{"census": nil, "reasons": listOf(reasons)}
+		if census != nil {
+			out["census"] = map[string]any{
+				"operator": census.Operator, "root": census.Root, "cardinality": census.Cardinality,
+				"deviceDids": listOf(census.DeviceDIDs), "commitment": census.Commitment(),
+				"commitmentDigest": census.CommitmentDigest,
+			}
+		}
+		return out, nil
+	}
+	return map[string]pacingRule{
+		"pace.verifyEpoch": {member: "reasons", fn: func(o epoch) ([]string, error) {
+			return VerifyEpochWith(o.Record, o.Endorsements, o.Policy, o.HolderPublicKeys,
+				PacingProofs{MLDSAKeys: o.MLDSAKeys, RequirePostQuantum: o.RequirePostQuantum})
+		}},
+		"loadAuth.checkLoad": {fn: func(o load) (LoadDecision, error) {
+			return CheckLoad(CheckLoadOptions{
+				Record: o.Record, Endorsements: o.Endorsements, Policy: o.Policy,
+				HolderPublicKeys: o.HolderPublicKeys, Tensors: o.Tensors, DeploymentClass: o.DeploymentClass,
+				At: o.At, MLDSAKeys: o.MLDSAKeys, RequirePostQuantum: o.RequirePostQuantum,
+			})
+		}},
+		"census.buildCensus": {fn: func(o build) (map[string]any, error) {
+			return answer(BuildCensusWith(o.Operator, o.Enrollments, o.PublicKeys,
+				PacingProofs{MLDSAKeys: o.MLDSAKeys, RequirePostQuantum: o.RequirePostQuantum}))
+		}},
+		"census.chainCensus": {fn: func(o chain) (map[string]any, error) {
+			return answer(ChainCensus(o.Prior, ChainCensusOptions{
+				Period: o.Period, Enrollments: o.Enrollments, Decommissions: o.Decommissions,
+				PriorEnrollments: o.PriorEnrollments, PublicKeys: o.PublicKeys,
+				MLDSAKeys: o.MLDSAKeys, RequirePostQuantum: o.RequirePostQuantum,
+			}))
+		}},
+	}
+}
+
+// Records with both proofs, and the same with either one missing or wrong.
+func TestPacingVectorsWithTwoProofs(t *testing.T) {
+	playProofVectors(t, "post_quantum", 26)
+}
+
+// Records made by the published 5.0.0.
+func TestPacingRecordsOf500(t *testing.T) {
+	playProofVectors(t, "released_5_0_0", 25)
+}
+
+func playProofVectors(t *testing.T, name string, rules int) {
+	t.Helper()
+	base := limitSigner(t)
+	text, err := os.ReadFile("../../test-vectors/pacing/" + name + ".json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file pacingFile
+	if err := json.Unmarshal(text, &file); err != nil {
+		t.Fatal(err)
+	}
+	extra := twoProofRules()
+	played := map[string]bool{}
+	for _, one := range file.Cases {
+		var fn string
+		if err := json.Unmarshal(one.Request["fn"], &fn); err != nil {
+			t.Fatal(err)
+		}
+		name := strings.TrimPrefix(fn, "pacing.")
+		rule, ok := pacingRules[name]
+		if !ok {
+			rule, ok = extra[name]
+		}
+		if !ok {
+			t.Fatalf("%s: no function for %s", one.Name, name)
+		}
+		members := map[string]json.RawMessage{}
+		for member, raw := range one.Request {
+			if member != "fn" {
+				members[member] = raw
+			}
+		}
+		args, _, said := arguments(t, rule, base, members)
+		if !said {
+			// Go's types leave out keys and options of the wrong kind. The core
+			// refuses the same request as it was written.
+			var answer map[string]json.RawMessage
+			request := map[string]any{}
+			for member, raw := range one.Request {
+				request[member] = raw
+			}
+			if one.Error == nil {
+				t.Errorf("%s: Go cannot say this case", one.Name)
+			} else if limitsCall(request, &answer) == nil {
+				t.Errorf("%s: answered as it was written", one.Name)
+			}
+			continue
+		}
+		answer, err := call(t, rule, args)
+		if why := differs(t, file, one, answer, err); why != "" {
+			t.Errorf("%s: %s", one.Name, why)
+		}
+		played[name] = true
+	}
+	if len(played) != rules {
+		t.Fatalf("%d rules played", len(played))
 	}
 }

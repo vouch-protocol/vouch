@@ -12,7 +12,12 @@ import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
 VECTORS = ROOT / "test-vectors" / "pacing"
-GENERATORS = sorted([VECTORS / "generate.py", *VECTORS.glob("gen_*.py")])
+# released_5_0_0.json holds what the published 5.0.0 made, so it never changes.
+GENERATORS = sorted(
+    path
+    for path in [VECTORS / "generate.py", *VECTORS.glob("gen_*.py")]
+    if path.name != "gen_released.py"
+)
 
 
 @pytest.mark.parametrize("generator", GENERATORS, ids=lambda path: path.stem)

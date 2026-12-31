@@ -29,6 +29,8 @@ struct OversightReceiptOptions {
   std::optional<std::string> unit;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // A receipt for review work, signed by the person who did it.
@@ -53,7 +55,7 @@ inline std::string oversight_receipt(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.oversight.oversightReceipt");
-  return pacing_detail::signed_record(performer, answer, when);
+  return pacing_detail::signed_record(performer, answer, when, options.post_quantum);
 }
 
 // Make a receipt's measure available in the ledger.
@@ -100,6 +102,8 @@ struct AccumulateOversightOptions {
   std::string ledger_json;
   std::string class_weights_json;
   std::string independence_weights_json;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // Add up the oversight that receipts show for a step.
@@ -117,6 +121,7 @@ inline std::string accumulate_oversight(
   request.maybe_json("ledger", options.ledger_json);
   request.maybe_json("classWeights", options.class_weights_json);
   request.maybe_json("independenceWeights", options.independence_weights_json);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.oversight.accumulate");
   return pacing_detail::whole_answer(answer, {"accumulation", "ledger"});
 }
@@ -142,6 +147,8 @@ struct AuthorizeOversightStepOptions {
   std::string class_floors_json;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // Sign the authorization of a step. Keep the new ledger.
@@ -166,18 +173,22 @@ inline std::string authorize_oversight_step(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.oversight.authorizeStep");
-  return pacing_detail::signed_within(operator_signer, answer, "credential", {"credential", "ledger"}, when);
+  return pacing_detail::signed_within(operator_signer, answer, "credential", {"credential", "ledger"}, when, options.post_quantum);
 }
 
 // Why an authorization does not hold; empty when it does.
 inline std::vector<std::string> verify_oversight_authorization(
     const std::string& authorization_json,
     const std::string& public_key,
-    const std::optional<double>& expected_ratio = std::nullopt) {
+    const std::optional<double>& expected_ratio = std::nullopt,
+    const std::optional<std::string>& expected_step = std::nullopt,
+    const std::string& post_quantum_json = "") {
   pacing_detail::Request request;
   request.json("authorization", authorization_json);
   request.text("publicKey", public_key);
   request.maybe_number("expectedRatio", expected_ratio);
+  request.maybe_text("expectedStep", expected_step);
+  request.proofs(post_quantum_json);
   const auto answer = request.ask("pacing.oversight.verifyAuthorization");
   return pacing_detail::texts_member(answer, "reasons");
 }

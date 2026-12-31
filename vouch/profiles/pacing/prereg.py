@@ -36,6 +36,8 @@ from vouch import timefmt
 from vouch.profiles.pacing import ordering as _ordering
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
+    ed25519_signed,
     base_credential,
     content_digest_of,
     digest_of,
@@ -43,7 +45,6 @@ from vouch.profiles.pacing._common import (
     parse_iso,
     strict_int,
     subject_of,
-    verify_credential,
 )
 
 REGISTRATION_TYPE = "VouchStepRegistrationCredential"
@@ -96,6 +97,7 @@ def register_step(
     opens_at: Optional[datetime] = None,
     supersedes: Optional[str] = None,
     log_reference: Optional[Dict[str, Any]] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Register a step before it begins.
@@ -112,6 +114,10 @@ def register_step(
         opens_at: When the window opens. Defaults to now.
         supersedes: The digest of a registration this one replaces.
         log_reference: Where the registration is published, carried opaquely.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if min_seconds <= 0:
         raise PacingError("a pre-registered step requires a positive challenge window")
@@ -141,7 +147,9 @@ def register_step(
         subject["supersedes"] = supersedes
     if log_reference:
         subject["logReference"] = dict(log_reference)
-    return base_credential(signer, REGISTRATION_TYPE, subject, valid_from=opened)
+    return base_credential(
+        signer, REGISTRATION_TYPE, subject, valid_from=opened, post_quantum=post_quantum
+    )
 
 
 def registration_digest(registration: Dict[str, Any]) -> str:
@@ -162,8 +170,14 @@ def object_to_step(
     registration: Dict[str, Any],
     reason_code: str,
     statement: str = "",
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """Issue a binding objection against a registered step during its window."""
+    """Issue a binding objection against a registered step during its window.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     if not reason_code or not isinstance(reason_code, str):
         raise PacingError("reason_code is required")
     subject: Dict[str, Any] = {
@@ -174,7 +188,7 @@ def object_to_step(
     }
     if statement:
         subject["statement"] = statement
-    return base_credential(objector_signer, OBJECTION_TYPE, subject)
+    return base_credential(objector_signer, OBJECTION_TYPE, subject, post_quantum=post_quantum)
 
 
 def issue_execution(
@@ -185,6 +199,7 @@ def issue_execution(
     log_tree_size: Optional[int] = None,
     inclusion_proof: Optional[Sequence[str]] = None,
     issued_at: Optional[datetime] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue the execution credential once the window has closed without objection.
@@ -192,6 +207,10 @@ def issue_execution(
     The credential repeats the configuration digest so the scheduler can compare
     it against the workload it is asked to admit, and carries the registration's
     position in the log so the ordering is checkable.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     reg_subject = subject_of(registration)
     subject: Dict[str, Any] = {
@@ -207,7 +226,9 @@ def issue_execution(
         subject["registrationLogTreeSize"] = strict_int(log_tree_size)
     if inclusion_proof is not None:
         subject["registrationInclusionProof"] = list(inclusion_proof)
-    return base_credential(signer, EXECUTION_TYPE, subject, valid_from=issued_at)
+    return base_credential(
+        signer, EXECUTION_TYPE, subject, valid_from=issued_at, post_quantum=post_quantum
+    )
 
 
 def window_closes_at(registration: Dict[str, Any]) -> datetime:
@@ -278,6 +299,13 @@ def _plan_digests_hold(subject: Dict[str, Any]) -> Optional[str]:
     return None
 
 
+def _signed_at(record: Dict[str, Any]) -> datetime:
+    """When a record was signed: its proof's ``created``, or the latest of a set."""
+    proof = record.get("proof")
+    proofs = proof if isinstance(proof, list) else [proof or {}]
+    return max(parse_iso(str(item.get("created"))) for item in proofs)
+
+
 def decide_admission(
     execution: Dict[str, Any],
     registration: Dict[str, Any],
@@ -293,6 +321,8 @@ def decide_admission(
     first_seen: Optional[datetime] = None,
     min_window_seconds: int = 0,
     allow_asserted_ordering: bool = False,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> AdmissionDecision:
     """
     The scheduler's decision, with the basis it rests on.
@@ -324,11 +354,17 @@ def decide_admission(
         allow_asserted_ordering: With no log and no ``first_seen``, start the
             window from the operator's own dates. The decision's ``ordering`` is
             then ``"asserted"``.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
-    if not verify_credential(registration, operator_public_key, REGISTRATION_TYPE):
-        return _refuse(REASON_INVALID_PROOF)
-    if not verify_credential(execution, operator_public_key, EXECUTION_TYPE):
-        return _refuse(REASON_INVALID_PROOF)
+    proofs = Proofs(mldsa_keys, require_post_quantum)
+    for record, kind in ((registration, REGISTRATION_TYPE), (execution, EXECUTION_TYPE)):
+        refusal = proofs.refusal(record, operator_public_key, kind)
+        if refusal is not None:
+            return _refuse(refusal)
 
     reg_subject = subject_of(registration)
     exec_subject = subject_of(execution)
@@ -368,7 +404,7 @@ def decide_admission(
     try:
         starts = [
             parse_iso(str(window.get("opensAt"))),
-            parse_iso(str((registration.get("proof") or {}).get("created"))),
+            _signed_at(registration),
         ]
     except PacingError:
         return _refuse(REASON_MALFORMED_WINDOW)
@@ -413,7 +449,9 @@ def decide_admission(
         objector = (objection.get("credentialSubject") or {}).get("objector")
         if objector not in authorities:
             continue
-        if not verify_credential(objection, keys.get(objector), OBJECTION_TYPE):
+        # An objection only ever closes the window, so the objector's Ed25519
+        # signature is enough for it to count.
+        if not ed25519_signed(objection, keys.get(objector), OBJECTION_TYPE):
             continue
         subject = subject_of(objection)
         if subject.get("id") != registration_digest(registration):
@@ -440,6 +478,8 @@ def check_admission(
     first_seen: Optional[datetime] = None,
     min_window_seconds: int = 0,
     allow_asserted_ordering: bool = False,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> Optional[str]:
     """
     The scheduler's decision. Returns None to admit, or the reason to refuse.
@@ -449,6 +489,11 @@ def check_admission(
     ``ordering_not_proven``. A caller that sets ``allow_asserted_ordering``
     should call :func:`decide_admission` to see that the window rested on the
     operator's own dates.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
     return decide_admission(
         execution,
@@ -464,6 +509,8 @@ def check_admission(
         first_seen=first_seen,
         min_window_seconds=min_window_seconds,
         allow_asserted_ordering=allow_asserted_ordering,
+        mldsa_keys=mldsa_keys,
+        require_post_quantum=require_post_quantum,
     ).reason
 
 
@@ -472,8 +519,14 @@ def publish_results(
     *,
     registration: Dict[str, Any],
     results: Dict[str, Any],
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """Publish a step's results bound to the committed evaluation plan digest."""
+    """Publish a step's results bound to the committed evaluation plan digest.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     reg_subject = subject_of(registration)
     subject: Dict[str, Any] = {
         "id": reg_subject.get("id"),
@@ -482,24 +535,33 @@ def publish_results(
         "evaluationPlanDigest": dict(reg_subject.get("evaluationPlanDigest") or {}),
         "results": dict(results),
     }
-    return base_credential(signer, RESULTS_TYPE, subject)
+    return base_credential(signer, RESULTS_TYPE, subject, post_quantum=post_quantum)
 
 
 def check_results(
     results_credential: Dict[str, Any],
     registration: Dict[str, Any],
     operator_public_key: Any,
+    *,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """
     Compare published results against the committed evaluation plan.
 
     Returns the divergences: evaluations reported that the plan did not name,
     and evaluations the plan named that were not reported.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
-    if not verify_credential(results_credential, operator_public_key, RESULTS_TYPE):
-        return [REASON_INVALID_PROOF]
-    if not verify_credential(registration, operator_public_key, REGISTRATION_TYPE):
-        return [REASON_INVALID_PROOF]
+    proofs = Proofs(mldsa_keys, require_post_quantum)
+    for record, kind in ((results_credential, RESULTS_TYPE), (registration, REGISTRATION_TYPE)):
+        refusal = proofs.refusal(record, operator_public_key, kind)
+        if refusal is not None:
+            return [refusal]
 
     reg_subject = subject_of(registration)
     res_subject = subject_of(results_credential)

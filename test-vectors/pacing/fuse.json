@@ -133,6 +133,26 @@
    }
   },
   {
+   "answer": {
+    "steps": 3436
+   },
+   "name": "a power that must be exact, one step fewer",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 2.8746855762003687
+   }
+  },
+  {
+   "answer": {
+    "steps": 1982
+   },
+   "name": "a power that must be exact, one step more",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1.5682946308765435
+   }
+  },
+  {
    "error": true,
    "name": "an increment in Arabic-Indic digits",
    "request": {

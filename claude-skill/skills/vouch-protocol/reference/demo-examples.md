@@ -115,7 +115,7 @@ if vouch verify edited.json --trust "$ALICE" $PINS > /dev/null; then echo "shoul
 echo "grant edited to cover everything: refused (signature does not match)"
 ```
 
-## Step 4: Stop an agent with one command
+## Step 6: Stop an agent with one command
 
 An agent goes wrong. One command stops it at your server from the next call on, and every agent it passed its permission on to.
 
@@ -179,7 +179,7 @@ if vouch verify agent.json > /dev/null 2>&1; then echo "should have failed"; exi
 echo "the agent, with a damaged list: refused"
 ```
 
-## Step 5: Show who stands behind an agent
+## Step 7: Show who stands behind an agent
 
 An organisation vouches for an agent through a chain a verifier can check by pinning one name.
 
@@ -230,7 +230,7 @@ if vouch root verify-chain --identity stranger-identity.json --recognition recog
 echo "identity from an issuer the root never recognized: refused (identity_not_from_recognized_issuer)"
 ```
 
-## Step 6: Keep an identity safe across devices
+## Step 8: Keep an identity safe across devices
 
 Revoke a lost device, rebuild an identity from shares, and sign without the full key ever existing in one place.
 
@@ -323,7 +323,7 @@ except ValueError:
     print("custodian A alone: refused (below the threshold of 2)")
 ```
 
-## Step 7: Stop an agent the moment its authority changes
+## Step 11: Stop an agent the moment its authority changes
 
 Suspend an agent, and a guard that requires a live pass and has the new authority counter refuses old passes for sensitive and critical actions.
 
@@ -400,7 +400,7 @@ check("sensitive transfer, after the fraud signal", "sensitive", suspended, expe
 check("critical transfer, after the fraud signal", "critical", suspended, expect=False)
 ```
 
-## Step 8: Run one agent as many copies
+## Step 12: Run one agent as many copies
 
 Give each copy an identity of its own, watch a copy refused when it reaches too far, and cut one off while the others keep working.
 
@@ -478,7 +478,7 @@ assert not read(3, stop_copy_3).valid
 print("after copy 3 is stopped: copies 1 and 2 allowed, copy 3 refused")
 ```
 
-## Step 11: Make every action say why
+## Step 19: Make every action say why
 
 The agent states its reason before it acts, and can't change it afterwards.
 
@@ -555,7 +555,7 @@ assert not good
 print(f"rewritten after acting: refused ({why})")
 ```
 
-## Step 12: Make irreversible actions wait for a veto
+## Step 20: Make irreversible actions wait for a veto
 
 A risky action waits for a short window, and you can stop it.
 
@@ -624,7 +624,7 @@ veto = veto_intent(controller, intent_credential=intent, reason="over unattended
 try_execute("execute after the controller's veto", 20, [veto], expect_ok=False)
 ```
 
-## Step 13: Keep a rule binding two hops down
+## Step 21: Keep a rule binding two hops down
 
 A limit set at the top still holds for an agent two steps down the chain.
 
@@ -694,7 +694,7 @@ refund("$120 refund at 22:00", full, 120, 22, True, expect_ok=False)
 refund("agent hides the CEO's rule", [manager_grant], 120, 11, False, expect_ok=False)
 ```
 
-## Step 14: Recheck intent at the moment of action
+## Step 22: Recheck intent at the moment of action
 
 An agent can't seal its intent early and use that seal much later.
 
@@ -770,7 +770,7 @@ resealed = reseal_intent(agent, intent=intent, anchors=reasons, escrow=escrow, n
 check("resealed now", resealed, expect_ok=True)
 ```
 
-## Step 15: A log nobody can rewrite
+## Step 23: A log nobody can rewrite
 
 Every action goes on a log that can't be hidden or edited later.
 
@@ -835,7 +835,7 @@ assert why is not None
 print(f"log rewrote an old entry: caught ({why})")
 ```
 
-## Step 16: Prove where an output came from
+## Step 27: Prove where an output came from
 
 Show that an output came from this model, on this input.
 
@@ -892,7 +892,7 @@ assert why is not None
 print(f"swapped the model: mismatch ({why})")
 ```
 
-## Step 17: Mark AI-made content
+## Step 28: Mark AI-made content
 
 Sign a disclosure that a piece of text was made by AI, and watch it fail when one character changes.
 
@@ -951,7 +951,7 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-## Step 19: Prove you kept to an agreed pace
+## Step 30: Prove you kept to an agreed pace
 
 Wait before a step up in capability, fix the safety thresholds before testing, and show enough people reviewed each step.
 
@@ -969,10 +969,15 @@ from vouch import Signer, generate_identity
 from vouch.profiles.pacing import fuse, oversight, redline
 
 
+mldsa_keys = {}  # everyone's second public key (ML-DSA), by DID
+
+
 def throwaway(name):
     """A throwaway identity, kept in memory."""
     pair = generate_identity(f"{name}.example.com")
-    return Signer(private_key=pair.private_key_jwk, did=pair.did), pair.public_key_jwk
+    signer = Signer.from_keypair(pair)
+    mldsa_keys[pair.did] = signer.public_key_mldsa_multikey()
+    return signer, pair.public_key_jwk
 
 
 operator, operator_key = throwaway("lab")
@@ -999,12 +1004,12 @@ lines = [
     redline.Threshold("copies", "self-copies-made", redline.OP_ABOVE, 0, "halt"),
 ]
 commitment = redline.commit_policy(lines)
-policy = redline.publish_policy(operator, commitment)
+policy = redline.publish_policy(operator, commitment, post_quantum=True)
 opened = redline.open_threshold(commitment, "bio")
-assert redline.verify_open(opened, policy, operator_key) == []
+assert redline.verify_open(opened, policy, operator_key, mldsa_keys=mldsa_keys) == []
 moved = copy.deepcopy(opened)
 moved["threshold"]["value"] = 0.4  # moved after the results came in
-assert redline.verify_open(moved, policy, operator_key) != []
+assert redline.verify_open(moved, policy, operator_key, mldsa_keys=mldsa_keys) != []
 print("opened line 'bio': matches the signed commitment; moved to 0.4: refused")
 
 # 3. Human review behind machine work. Two reviewers sign 6 and 4 hours on the
@@ -1023,13 +1028,19 @@ for name, hours in (("alice", 6), ("bo", 4)):
             period="2026-12",
             artifact_digests=[artifact],
             nonce=f"{name}-1",
+            post_quantum=True,
         )
     )
 
 
 def ask(step_id):
     found = oversight.accumulate(
-        receipts, step_artifacts=[artifact], period="2026-12", public_keys=keys, ledger=book
+        receipts,
+        step_artifacts=[artifact],
+        period="2026-12",
+        public_keys=keys,
+        ledger=book,
+        mldsa_keys=mldsa_keys,
     )
     return oversight.authorize_step(
         operator,
@@ -1038,11 +1049,21 @@ def ask(step_id):
         accumulation=found,
         ratio=0.25,
         ledger=book,
+        post_quantum=True,
     )
 
 
 authorization = ask("step-1")
-assert oversight.verify_authorization(authorization, operator_key, expected_ratio=0.25) == []
+assert (
+    oversight.verify_authorization(
+        authorization,
+        operator_key,
+        expected_ratio=0.25,
+        expected_step="step-1",
+        mldsa_keys=mldsa_keys,
+    )
+    == []
+)
 try:
     ask("step-2")  # the same review hours again
     raise AssertionError("the same review hours were counted twice")
@@ -1050,7 +1071,7 @@ except oversight.PacingError as refused:
     print(f"step 1: allowed with 10 review hours; step 2 on the same hours: refused ({refused})")
 ```
 
-## Step 20: Robots that check before they act
+## Step 31: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -1118,7 +1139,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-## Step 21: A robot’s safety black box
+## Step 36: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

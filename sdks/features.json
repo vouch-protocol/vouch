@@ -1854,7 +1854,10 @@
         "Pacing.Epoch.statement", "Pacing.LambdaOptions", "Pacing.LambdaOptions.at",
         "Pacing.LambdaOptions.consequenceClass", "Pacing.LambdaOptions.defaultLambda",
         "Pacing.LambdaOptions.lastObserved", "Pacing.LambdaOptions.maxAgeSeconds",
-        "Pacing.LambdaOptions.staleLambda"
+        "Pacing.LambdaOptions.staleLambda", "LoadAuth.Load.postQuantumJson",
+        "PaceKeeper::post_quantum", "pacing.PaceKeeper.post_quantum", "PostQuantumCheck",
+        "PostQuantumCheck::verify_epoch", "EndorseAuthorizationWith", "EndorseEpochWith",
+        "RuntimeAttestationWith", "VerifyEpochWith"
       ]
     },
     {
@@ -1868,7 +1871,7 @@
         "cpp": "vouch::pacing::build_census",
         "dotnet": "Pacing.BuildCensus",
         "java": "Pacing.buildCensus",
-        "swift": "Pacing.buildCensus(_:enrollments:publicKeys:)"
+        "swift": "Pacing.buildCensus(_:enrollments:publicKeys:postQuantumJson:)"
       },
       "also": [
         "Census", "Census.contains", "Census.commitment", "Census.commitment_json",
@@ -1877,7 +1880,8 @@
         "CensusAnswer.census", "CensusAnswer.reasons", "pacing.Census", "pacing.Census.contains",
         "pacing.Census.commitment_json", "enrollCensusDevice", "decommissionCensusDevice",
         "chainCensus", "censusDeviceDids", "pacing.enroll_census_device",
-        "pacing.decommission_census_device", "pacing.chain_census", "pacing.census_device_dids"
+        "pacing.decommission_census_device", "pacing.chain_census", "pacing.census_device_dids",
+        "BuildCensusWith", "PostQuantumCheck::build_census", "PostQuantumCheck::chain_census"
       ]
     },
     {
@@ -1956,7 +1960,7 @@
         "cpp": "vouch::pacing::check_pipeline_step",
         "dotnet": "Pacing.CheckPipelineStep",
         "java": "PacingRecursion.checkPipelineStep",
-        "swift": "PacingRecursion.checkPipelineStep(step:operatorPublicKey:graph:bound:classBounds:)"
+        "swift": "PacingRecursion.checkPipelineStep(step:operatorPublicKey:graph:bound:classBounds:postQuantumJson:)"
       },
       "also": [
         "authorshipCredential", "humanReview", "humanDistances", "pipelineStepCredential",
@@ -1983,10 +1987,17 @@
         "PacingRecursion.PipelineStepCredentialOptions.validFrom",
         "PacingRecursion.authorshipCredential", "PacingRecursion.humanDistances",
         "PacingRecursion.humanReview", "PacingRecursion.pipelineStepCredential",
-        "PacingRecursion.authorshipCredential(_:artifactDigest:authorClass:custodyClass:authorizedBy:derivedFrom:artifactClass:now:)",
-        "PacingRecursion.humanDistances(graph:artifacts:)",
-        "PacingRecursion.humanReview(_:artifactDigest:custodyClass:statement:now:)",
-        "PacingRecursion.pipelineStepCredential(_:stepId:inputs:graph:bound:classBounds:policyReference:now:)"
+        "PacingRecursion.authorshipCredential(_:artifactDigest:authorClass:custodyClass:authorizedBy:derivedFrom:artifactClass:now:postQuantum:)",
+        "PacingRecursion.humanDistances(graph:artifacts:postQuantumJson:)",
+        "PacingRecursion.humanReview(_:artifactDigest:custodyClass:statement:now:postQuantum:)",
+        "PacingRecursion.pipelineStepCredential(_:stepId:inputs:graph:bound:classBounds:policyReference:now:postQuantumJson:postQuantum:)",
+        "PacingRecursion.AuthorshipCredentialOptions.postQuantum",
+        "PacingRecursion.CheckPipelineStepOptions.postQuantumJson",
+        "PacingRecursion.HumanReviewOptions.postQuantum",
+        "PacingRecursion.PipelineStepCredentialOptions.postQuantum",
+        "PacingRecursion.PipelineStepCredentialOptions.postQuantumJson",
+        "PostQuantumCheck::check_pipeline_step", "PostQuantumCheck::human_distances",
+        "PostQuantumCheck::pipeline_step_credential"
       ]
     },
     {
@@ -2000,7 +2011,7 @@
         "cpp": "vouch::pacing::check_advancement",
         "dotnet": "Pacing.CheckAdvancement",
         "java": "PacingFuse.checkAdvancement",
-        "swift": "PacingFuse.checkAdvancement(credential:operatorPublicKey:logRoot:registrationDigest:parameters:expectedIncrement:maxCheckpointInterval:)"
+        "swift": "PacingFuse.checkAdvancement(credential:operatorPublicKey:logRoot:registrationDigest:parameters:expectedIncrement:maxCheckpointInterval:postQuantumJson:)"
       },
       "also": [
         "requiredDelaySteps", "deriveDelaySeed", "evaluateDelay", "verifyDelay",
@@ -2025,12 +2036,15 @@
         "PacingFuse.advancementCredential", "PacingFuse.deriveDelaySeed",
         "PacingFuse.evaluateDelay", "PacingFuse.requiredDelaySteps", "PacingFuse.stageUnlock",
         "PacingFuse.verifyDelay",
-        "PacingFuse.advancementCredential(_:stepId:increment:referencePoint:measurement:logRoot:registrationDigest:parameters:checkpointInterval:deploymentClass:now:)",
+        "PacingFuse.advancementCredential(_:stepId:increment:referencePoint:measurement:logRoot:registrationDigest:parameters:checkpointInterval:deploymentClass:now:postQuantum:)",
         "PacingFuse.deriveDelaySeed(logRoot:registrationDigest:)",
         "PacingFuse.evaluateDelay(seed:steps:checkpointInterval:)",
         "PacingFuse.requiredDelaySteps(increment:parameters:)",
         "PacingFuse.stageUnlock(cumulativeSteps:stages:)",
-        "PacingFuse.verifyDelay(seed:steps:proof:)"
+        "PacingFuse.verifyDelay(seed:steps:proof:)",
+        "PacingFuse.AdvancementCredentialOptions.postQuantum",
+        "PacingFuse.CheckAdvancementOptions.postQuantumJson",
+        "PostQuantumCheck::check_advancement"
       ]
     },
     {
@@ -2112,7 +2126,7 @@
         "cpp": "vouch::pacing::decide_step_admission",
         "dotnet": "Pacing.DecideStepAdmission",
         "java": "PacingPrereg.decideStepAdmission",
-        "swift": "PacingPrereg.decideStepAdmission(execution:registration:submittedConfiguration:operatorPublicKey:objections:objectionPublicKeys:now:supersededBy:log:registrationEvidence:firstSeen:minWindowSeconds:allowAssertedOrdering:)"
+        "swift": "PacingPrereg.decideStepAdmission(execution:registration:submittedConfiguration:operatorPublicKey:objections:objectionPublicKeys:now:supersededBy:log:registrationEvidence:firstSeen:minWindowSeconds:allowAssertedOrdering:postQuantumJson:)"
       },
       "also": [
         "configurationDigest", "evaluationPlanDigest", "stepRegistrationDigest", "registerStep",
@@ -2152,15 +2166,20 @@
         "PacingPrereg.objectToStep", "PacingPrereg.objectionWindowClosesAt",
         "PacingPrereg.publishStepResults", "PacingPrereg.registerStep",
         "PacingPrereg.stepRegistrationDigest",
-        "PacingPrereg.checkStepResults(results:registration:operatorPublicKey:)",
+        "PacingPrereg.checkStepResults(results:registration:operatorPublicKey:postQuantumJson:)",
         "PacingPrereg.configurationDigest(configuration:)",
         "PacingPrereg.evaluationPlanDigest(evaluationPlan:)",
-        "PacingPrereg.issueExecution(_:registration:logIndex:logTreeSize:inclusionProof:now:)",
-        "PacingPrereg.objectToStep(_:registration:reasonCode:statement:now:)",
+        "PacingPrereg.issueExecution(_:registration:logIndex:logTreeSize:inclusionProof:now:postQuantum:)",
+        "PacingPrereg.objectToStep(_:registration:reasonCode:statement:now:postQuantum:)",
         "PacingPrereg.objectionWindowClosesAt(registration:)",
-        "PacingPrereg.publishStepResults(_:registration:results:now:)",
-        "PacingPrereg.registerStep(_:stepId:configuration:evaluationPlan:minSeconds:objectionAuthorities:opensAt:supersedes:logReference:)",
-        "PacingPrereg.stepRegistrationDigest(registration:)"
+        "PacingPrereg.publishStepResults(_:registration:results:now:postQuantum:)",
+        "PacingPrereg.registerStep(_:stepId:configuration:evaluationPlan:minSeconds:objectionAuthorities:opensAt:supersedes:logReference:postQuantum:)",
+        "PacingPrereg.stepRegistrationDigest(registration:)",
+        "PacingPrereg.DecideStepAdmissionOptions.postQuantumJson",
+        "PacingPrereg.IssueExecutionOptions.postQuantum",
+        "PacingPrereg.ObjectToStepOptions.postQuantum",
+        "PacingPrereg.RegisterStepOptions.postQuantum", "PostQuantumCheck::check_step_results",
+        "PostQuantumCheck::decide_step_admission"
       ]
     },
     {
@@ -2174,7 +2193,7 @@
         "cpp": "vouch::pacing::check_redline_ordering",
         "dotnet": "Pacing.CheckRedlineOrdering",
         "java": "PacingRedline.checkRedlineOrdering",
-        "swift": "PacingRedline.checkRedlineOrdering(policy:measurement:operatorPublicKey:evaluatorPublicKey:operatorPublicKeys:operatorDid:log:logEntries:digestEntries:policyHistory:allowAssertedOrdering:)"
+        "swift": "PacingRedline.checkRedlineOrdering(policy:measurement:operatorPublicKey:evaluatorPublicKey:operatorPublicKeys:operatorDid:log:logEntries:digestEntries:policyHistory:allowAssertedOrdering:postQuantumJson:)"
       },
       "also": [
         "redlineThreshold", "redlineThresholdFromValue", "thresholdCrossed",
@@ -2223,14 +2242,20 @@
         "PacingRedline.thresholdCrossed", "PacingRedline.verifyOpenedThreshold",
         "PacingRedline.verifyPolicyAmendments",
         "PacingRedline.commitRedlinePolicy(thresholds:blindings:)",
-        "PacingRedline.measurementRecord(_:measurement:value:subjectOfMeasurement:logIndex:now:)",
+        "PacingRedline.measurementRecord(_:measurement:value:subjectOfMeasurement:logIndex:now:postQuantum:)",
         "PacingRedline.openThreshold(policy:name:)",
-        "PacingRedline.publishRedlinePolicy(_:policy:logIndex:supersedes:supersedesIndex:now:)",
+        "PacingRedline.publishRedlinePolicy(_:policy:logIndex:supersedes:supersedesIndex:now:postQuantum:)",
         "PacingRedline.redlinePolicyRoot(policy:)", "PacingRedline.redlineThreshold(threshold:)",
         "PacingRedline.redlineThresholdFromValue(value:)",
         "PacingRedline.thresholdCrossed(threshold:measured:)",
-        "PacingRedline.verifyOpenedThreshold(reveal:policy:operatorPublicKey:)",
-        "PacingRedline.verifyPolicyAmendments(credentials:operatorPublicKey:log:evidence:allowAssertedOrdering:)"
+        "PacingRedline.verifyOpenedThreshold(reveal:policy:operatorPublicKey:postQuantumJson:)",
+        "PacingRedline.verifyPolicyAmendments(credentials:operatorPublicKey:log:evidence:allowAssertedOrdering:postQuantumJson:)",
+        "PacingRedline.CheckRedlineOrderingOptions.postQuantumJson",
+        "PacingRedline.MeasurementRecordOptions.postQuantum",
+        "PacingRedline.PublishRedlinePolicyOptions.postQuantum",
+        "PacingRedline.VerifyPolicyAmendmentsOptions.postQuantumJson",
+        "PostQuantumCheck::check_redline_ordering", "PostQuantumCheck::verify_opened_threshold",
+        "PostQuantumCheck::verify_policy_amendments"
       ]
     },
     {
@@ -2244,7 +2269,7 @@
         "cpp": "vouch::pacing::collect_disclosure_round",
         "dotnet": "Pacing.CollectDisclosureRound",
         "java": "PacingDisclosure.collectDisclosureRound",
-        "swift": "PacingDisclosure.collectDisclosureRound(descriptor:commitments:reveals:participantPublicKeys:convenorPublicKey:logSize:log:evidence:allowAssertedOrdering:)"
+        "swift": "PacingDisclosure.collectDisclosureRound(descriptor:commitments:reveals:participantPublicKeys:convenorPublicKey:logSize:log:evidence:allowAssertedOrdering:postQuantumJson:)"
       },
       "also": [
         "openDisclosureRound", "descriptorDigest", "measurementCommitmentPayload",
@@ -2288,14 +2313,19 @@
         "PacingDisclosure.measurementCommitmentPayload", "PacingDisclosure.openDisclosureRound",
         "PacingDisclosure.revealMeasurement",
         "PacingDisclosure.absoluteFromOrdinal(descriptor:difference:)",
-        "PacingDisclosure.commitMeasurement(_:descriptor:value:blinding:logIndex:now:)",
+        "PacingDisclosure.commitMeasurement(_:descriptor:value:blinding:logIndex:now:postQuantum:)",
         "PacingDisclosure.descriptorDigest(descriptor:)",
-        "PacingDisclosure.disclosureClosureRecord(_:descriptor:state:logSize:now:)",
+        "PacingDisclosure.disclosureClosureRecord(_:descriptor:state:logSize:now:postQuantum:)",
         "PacingDisclosure.disclosureRoundClosed(descriptor:logSize:)",
         "PacingDisclosure.evaluateDisclosurePredicate(descriptor:state:threshold:)",
         "PacingDisclosure.measurementCommitmentPayload(round:participant:descriptor:value:)",
-        "PacingDisclosure.openDisclosureRound(_:roundId:participants:schema:closingIndex:revealIndex:predicate:mode:referenceValue:now:)",
-        "PacingDisclosure.revealMeasurement(_:descriptor:value:blinding:logIndex:now:)"
+        "PacingDisclosure.openDisclosureRound(_:roundId:participants:schema:closingIndex:revealIndex:predicate:mode:referenceValue:now:postQuantum:)",
+        "PacingDisclosure.revealMeasurement(_:descriptor:value:blinding:logIndex:now:postQuantum:)",
+        "PacingDisclosure.CollectDisclosureRoundOptions.postQuantumJson",
+        "PacingDisclosure.CommitMeasurementOptions.postQuantum",
+        "PacingDisclosure.OpenDisclosureRoundOptions.postQuantum",
+        "PacingDisclosure.RevealMeasurementOptions.postQuantum",
+        "PostQuantumCheck::collect_disclosure_round"
       ]
     },
     {
@@ -2309,7 +2339,7 @@
         "cpp": "vouch::pacing::authorize_oversight_step",
         "dotnet": "Pacing.AuthorizeOversightStep",
         "java": "PacingOversight.authorizeOversightStep",
-        "swift": "PacingOversight.authorizeOversightStep(_:stepId:computeMeasure:accumulation:ratio:ledger:policyReference:classFloors:now:)"
+        "swift": "PacingOversight.authorizeOversightStep(_:stepId:computeMeasure:accumulation:ratio:ledger:policyReference:classFloors:now:postQuantum:)"
       },
       "also": [
         "oversightReceiptKey", "oversightReceipt", "registerOversightMeasure",
@@ -2354,15 +2384,22 @@
         "PacingOversight.oversightReceiptKey", "PacingOversight.receiptNonces",
         "PacingOversight.registerOversightMeasure", "PacingOversight.spendOversight",
         "PacingOversight.verifyOversightAuthorization",
-        "PacingOversight.accumulateOversight(receipts:stepArtifacts:period:publicKeys:ledger:classWeights:independenceWeights:)",
+        "PacingOversight.accumulateOversight(receipts:stepArtifacts:period:publicKeys:ledger:classWeights:independenceWeights:postQuantumJson:)",
         "PacingOversight.availableOversight(ledger:key:measure:)",
         "PacingOversight.checkOversightRatio(computeMeasure:accumulation:ratio:classFloors:)",
-        "PacingOversight.oversightReceipt(_:workClass:measure:period:artifactDigests:nonce:independence:unit:now:)",
+        "PacingOversight.oversightReceipt(_:workClass:measure:period:artifactDigests:nonce:independence:unit:now:postQuantum:)",
         "PacingOversight.oversightReceiptKey(performer:nonce:)",
         "PacingOversight.receiptNonces(receipts:)",
         "PacingOversight.registerOversightMeasure(ledger:key:measure:)",
         "PacingOversight.spendOversight(ledger:key:amount:)",
-        "PacingOversight.verifyOversightAuthorization(authorization:publicKey:expectedRatio:)"
+        "PacingOversight.verifyOversightAuthorization(authorization:publicKey:expectedRatio:expectedStep:postQuantumJson:)",
+        "PacingOversight.AccumulateOversightOptions.postQuantumJson",
+        "PacingOversight.AuthorizeOversightStepOptions.postQuantum",
+        "PacingOversight.OversightReceiptOptions.postQuantum",
+        "PacingOversight.VerifyOversightAuthorizationOptions.expectedStep",
+        "PacingOversight.VerifyOversightAuthorizationOptions.postQuantumJson",
+        "PostQuantumCheck::accumulate_oversight",
+        "PostQuantumCheck::verify_oversight_authorization"
       ]
     },
     {
@@ -2376,7 +2413,7 @@
         "cpp": "vouch::pacing::admit_workload",
         "dotnet": "Pacing.AdmitWorkload",
         "java": "PacingCustody.admitWorkload",
-        "swift": "PacingCustody.admitWorkload(_:mandate:mandatePublicKey:providerDid:workloadId:period:magnitude:tally:admitted:now:)"
+        "swift": "PacingCustody.admitWorkload(_:mandate:mandatePublicKey:providerDid:workloadId:period:magnitude:tally:admitted:now:postQuantumJson:postQuantum:)"
       },
       "also": [
         "computeMandate", "mandateId", "allocationReceipt", "admissionLimit",
@@ -2411,13 +2448,23 @@
         "PacingCustody.allocationReceipt", "PacingCustody.computeMandate",
         "PacingCustody.declaredComputeLedger", "PacingCustody.mandateId",
         "PacingCustody.providerAggregate", "PacingCustody.reconcileCompute",
-        "PacingCustody.admissionLimit(mandate:mandatePublicKey:providerDid:tally:admitted:)",
-        "PacingCustody.allocationReceipt(_:mandate:workloadId:period:magnitude:magnitudeCommitment:now:)",
-        "PacingCustody.computeMandate(_:operatorDid:period:envelope:perWorkloadCeiling:providerEnvelopes:now:)",
-        "PacingCustody.declaredComputeLedger(_:period:entries:mandate:now:)",
+        "PacingCustody.admissionLimit(mandate:mandatePublicKey:providerDid:tally:admitted:postQuantumJson:)",
+        "PacingCustody.allocationReceipt(_:mandate:workloadId:period:magnitude:magnitudeCommitment:now:postQuantum:)",
+        "PacingCustody.computeMandate(_:operatorDid:period:envelope:perWorkloadCeiling:providerEnvelopes:now:postQuantum:)",
+        "PacingCustody.declaredComputeLedger(_:period:entries:mandate:now:postQuantum:)",
         "PacingCustody.mandateId(mandate:)",
-        "PacingCustody.providerAggregate(_:counterparty:period:totalMagnitude:workloadCount:now:)",
-        "PacingCustody.reconcileCompute(ledger:receipts:operatorPublicKey:providerPublicKeys:mandate:mandatePublicKey:tolerance:)"
+        "PacingCustody.providerAggregate(_:counterparty:period:totalMagnitude:workloadCount:now:postQuantum:)",
+        "PacingCustody.reconcileCompute(ledger:receipts:operatorPublicKey:providerPublicKeys:mandate:mandatePublicKey:tolerance:postQuantumJson:)",
+        "PacingCustody.AdmissionLimitOptions.postQuantumJson",
+        "PacingCustody.AdmitWorkloadOptions.postQuantum",
+        "PacingCustody.AdmitWorkloadOptions.postQuantumJson",
+        "PacingCustody.AllocationReceiptOptions.postQuantum",
+        "PacingCustody.ComputeMandateOptions.postQuantum",
+        "PacingCustody.DeclaredComputeLedgerOptions.postQuantum",
+        "PacingCustody.ProviderAggregateOptions.postQuantum",
+        "PacingCustody.ReconcileComputeOptions.postQuantumJson",
+        "PostQuantumCheck::admission_limit", "PostQuantumCheck::admit_workload",
+        "PostQuantumCheck::reconcile_compute"
       ]
     },
     {
@@ -2431,7 +2478,7 @@
         "cpp": "vouch::pacing::attest_restraint",
         "dotnet": "Pacing.AttestRestraint",
         "java": "PacingRestraint.attestRestraint",
-        "swift": "PacingRestraint.attestRestraint(_:accounting:ceiling:quota:mode:openings:seedRoot:sampleSize:externalProof:totalOpening:now:)"
+        "swift": "PacingRestraint.attestRestraint(_:accounting:ceiling:quota:mode:openings:seedRoot:sampleSize:externalProof:totalOpening:now:postQuantumJson:postQuantum:)"
       },
       "also": [
         "workloadCommitment", "workRecord", "periodAccounting", "newSampleSeed",
@@ -2491,18 +2538,26 @@
         "PacingRestraint.sampleSeedReveal", "PacingRestraint.sampleWorkloads",
         "PacingRestraint.verifyRestraint", "PacingRestraint.workRecord",
         "PacingRestraint.workloadCommitment",
-        "PacingRestraint.buildRestraintOpenings(accounting:perRecord:)",
+        "PacingRestraint.buildRestraintOpenings(accounting:perRecord:postQuantumJson:)",
         "PacingRestraint.newSampleSeed()",
-        "PacingRestraint.periodAccounting(census:period:records:absences:priorCommitments:log:logEntries:digestEntries:devicePublicKeys:operatorPublicKey:)",
+        "PacingRestraint.periodAccounting(census:period:records:absences:priorCommitments:log:logEntries:digestEntries:devicePublicKeys:operatorPublicKey:postQuantumJson:)",
         "PacingRestraint.requiredSampleSize(workloadCount:policy:)",
         "PacingRestraint.sampleSeedCommitment(seed:period:)",
         "PacingRestraint.sampleSeedDigest(seed:)",
         "PacingRestraint.sampleSeedFor(verifierSeed:period:periodRoot:)",
-        "PacingRestraint.sampleSeedReveal(seed:period:accounting:)",
+        "PacingRestraint.sampleSeedReveal(seed:period:accounting:postQuantumJson:)",
         "PacingRestraint.sampleWorkloads(seedRoot:handles:sampleSize:)",
-        "PacingRestraint.verifyRestraint(attestation:operatorPublicKey:accounting:policy:sampleSeed:log:logEntries:digestEntries:devicePublicKeys:proofResults:)",
-        "PacingRestraint.workRecord(_:censusCommitment:period:workload:magnitude:blinding:chainCommitment:chainReveal:now:)",
-        "PacingRestraint.workloadCommitment(workloadId:salt:)"
+        "PacingRestraint.verifyRestraint(attestation:operatorPublicKey:accounting:policy:sampleSeed:log:logEntries:digestEntries:devicePublicKeys:proofResults:postQuantumJson:)",
+        "PacingRestraint.workRecord(_:censusCommitment:period:workload:magnitude:blinding:chainCommitment:chainReveal:now:postQuantum:)",
+        "PacingRestraint.workloadCommitment(workloadId:salt:)",
+        "PacingRestraint.AttestRestraintOptions.postQuantum",
+        "PacingRestraint.AttestRestraintOptions.postQuantumJson",
+        "PacingRestraint.PeriodAccountingOptions.postQuantumJson",
+        "PacingRestraint.SampleSeedRevealOptions.postQuantumJson",
+        "PacingRestraint.VerifyRestraintOptions.postQuantumJson",
+        "PacingRestraint.WorkRecordOptions.postQuantum", "PostQuantumCheck::attest_restraint",
+        "PostQuantumCheck::build_restraint_openings", "PostQuantumCheck::period_accounting",
+        "PostQuantumCheck::sample_seed_reveal", "PostQuantumCheck::verify_restraint"
       ]
     },
     {

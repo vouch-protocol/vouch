@@ -35,8 +35,9 @@ impl Plan {
         let mut sin = Vec::with_capacity(half);
         for k in 0..half {
             let angle = 2.0 * core::f64::consts::PI * k as f64 / n as f64;
-            cos.push(angle.cos());
-            sin.push(angle.sin());
+            // Exact, not the system's, so every machine gets the same plan.
+            cos.push(crate::steady_math::cos(angle));
+            sin.push(crate::steady_math::sin(angle));
         }
         let reversed = (0..n)
             .map(|i| {

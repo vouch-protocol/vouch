@@ -106,6 +106,81 @@ final class LimitPacingTests: XCTestCase {
         XCTAssertEqual(try Pacing.halfLifeSeconds(log(2.0)), 1, accuracy: 1e-9)
         XCTAssertThrowsError(try Pacing.halfLifeSeconds(.nan))
     }
+    func testARecordCanCarryTwoProofs() throws {
+        let quorum = try quorum()
+        let proofs = try twoProofs(quorum.holders)
+        let record = try epoch(1, 0.1)
+        func endorsed(_ both: Bool) throws -> [String] {
+            try quorum.holders.prefix(2).map { try Pacing.endorseEpoch($0, record: record, postQuantum: both) }
+        }
+        func reasons(_ endorsements: [String], _ how: String?) throws -> [String] {
+            try Pacing.verifyEpoch(
+                record, endorsements: endorsements, policy: quorum.policy, holderPublicKeys: quorum.keys,
+                postQuantumJson: how)
+        }
+        let one = try endorsed(false)
+        let two = try endorsed(true)
+        XCTAssertEqual(limitList(try JsonReader.read(two[0])["proof"]).count, 2)
+        XCTAssertEqual(try reasons(one, nil), [])
+        XCTAssertEqual(try reasons(one, "{\"requirePostQuantum\":false}"), [])
+        XCTAssertTrue(try reasons(one, proofs).contains("post_quantum_required"))
+        XCTAssertTrue(try reasons(one, "{\"requirePostQuantum\":true}").contains("post_quantum_required"))
+        XCTAssertEqual(try reasons(two, proofs), [])
+        XCTAssertTrue(try reasons(two, nil).contains("mldsa_key_missing"))
+
+        let candidate = Json.object([
+            Json.Member("record", try JsonReader.read(record)),
+            Json.Member("endorsements", .array(try two.map { try JsonReader.read($0) })),
+        ]).text
+        func keeper(_ how: String?) -> PaceKeeper {
+            PaceKeeper(
+                quorum.policy, holderPublicKeys: quorum.keys, store: MemoryLimitStore(), newKeeper: true,
+                postQuantumJson: how)
+        }
+        XCTAssertTrue(try keeper(proofs).accept([candidate]).allowed)
+        XCTAssertFalse(try keeper(nil).accept([candidate]).allowed)
+        XCTAssertThrowsError(try reasons(two, "{\"other\":1}"))
+
+        // A signer with no ML-DSA key says so when both are asked for.
+        struct Plain: RecordSigner {
+            let key: AgentIdentity
+            var did: String { key.did }
+            var publicKey: Data { key.publicKey }
+            func signBytes(_ input: Data) throws -> Data { try key.signBytes(input) }
+        }
+        XCTAssertThrowsError(try Pacing.endorseEpoch(Plain(key: quorum.holders[0]), record: record, postQuantum: true)) { error in
+            guard case VouchError.Core(let message) = error else { return XCTFail("\(error)") }
+            XCTAssertTrue(message.contains("holds no post-quantum key"), message)
+        }
+    }
+
+    func testWhatACheckLeftOpenGoesToTheLog() throws {
+        var said: [String] = []
+        let noted = try JsonReader.read("{\"reasons\":[],\"notes\":[\"a\",\"b\"]}")
+        XCTAssertEqual(Limits.logged("noted.pacing.x", noted) { said.append($0) }.text, "{\"reasons\":[]}")
+        XCTAssertEqual(said, ["a", "b"])
+        XCTAssertEqual(Limits.logged("budget.x", noted) { said.append($0) }.text, noted.text)
+        XCTAssertEqual(said.count, 2)
+
+        // The core's own words, for a record with two signatures and no ML-DSA key given.
+        let quorum = try quorum()
+        let record = try epoch(1, 0.1)
+        let endorsement = try Pacing.endorseEpoch(quorum.holders[0], record: record, postQuantum: true)
+        let request = Json.object([
+            Json.Member("fn", .string("noted.pacing.pace.verifyEpoch")),
+            Json.Member("record", try JsonReader.read(record)),
+            Json.Member("endorsements", .array([try JsonReader.read(endorsement)])),
+            Json.Member("policy", quorum.policy.json),
+            Json.Member("holderPublicKeys", .object(quorum.keys.map { Json.Member($0.key, .string($0.value)) })),
+        ])
+        said = []
+        let answer = Limits.logged(
+            "noted.pacing.pace.verifyEpoch", try JsonReader.read(limitsRules(requestJson: request.text))
+        ) { said.append($0) }
+        XCTAssertNil(answer["notes"])
+        XCTAssertTrue(said.contains { $0.contains("a record from \(quorum.holders[0].did) has two signatures") })
+    }
+
 
     func testLoadAuthorization() throws {
         let quorum = try quorum()

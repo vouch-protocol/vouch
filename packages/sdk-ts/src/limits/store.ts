@@ -456,7 +456,12 @@ export function allowedOrThrow(answer: LimitAnswer): LimitAnswer {
 
 /** One rule of a limit in the core. A core error throws, which means refuse. */
 export function limitsCall<T = Record<string, unknown>>(request: Record<string, unknown>): T {
-  return ruleCall<T>('limitsRules', request);
+  const { fn } = request;
+  if (typeof fn !== 'string' || !fn.startsWith('pacing.')) return ruleCall<T>('limitsRules', request);
+  // The answer then says what a check left open, for the log.
+  const { notes, ...answer } = ruleCall<{ notes?: string[] }>('limitsRules', { ...request, fn: `noted.${fn}` });
+  for (const line of notes ?? []) console.warn(line);
+  return answer as T;
 }
 
 /** How many times a swap may say false before the limit answers that it is busy. */

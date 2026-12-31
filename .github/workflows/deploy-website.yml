@@ -97,6 +97,10 @@ jobs:
         if: steps.api.outputs.build != 'true'
         run: python scripts/reference/gen_api_docs.py --reuse docs/reference
 
+      - name: Test the build scripts
+        working-directory: website
+        run: npm test
+
       - name: Build static export
         working-directory: website
         env:

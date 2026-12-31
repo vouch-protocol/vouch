@@ -76,7 +76,17 @@ public final class PacingRedline {
 
     /** Why an opened red line does not match the published policy; empty when it does. */
     public static List<String> verifyOpenedThreshold(String reveal, String policy, String operatorPublicKey) {
+        return verifyOpenedThreshold(reveal, policy, operatorPublicKey, null);
+    }
+
+    /**
+     * {@link #verifyOpenedThreshold(String, String, String)},
+     * and how the signers' proofs are read, as {@code {"mldsaKeys", "requirePostQuantum"}}.
+     * New in 5.1.0.
+     */
+    public static List<String> verifyOpenedThreshold(String reveal, String policy, String operatorPublicKey, String postQuantumJson) {
         return new PacingCall("redline.verifyOpen")
+                .proofs(postQuantumJson)
                 .json("reveal", reveal)
                 .json("policy", policy)
                 .put("operatorPublicKey", operatorPublicKey)
@@ -89,6 +99,7 @@ public final class PacingRedline {
         private String supersedes;
         private Long supersedesIndex;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code logIndex} member. Left out: not sent. */
         public PublishRedlinePolicyOptions logIndex(long logIndex) {
@@ -113,6 +124,12 @@ public final class PacingRedline {
             this.validFrom = validFrom;
             return this;
         }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public PublishRedlinePolicyOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** The signed commitment to a policy, showing no red line. */
@@ -131,13 +148,14 @@ public final class PacingRedline {
                 .put("supersedes", o.supersedes)
                 .put("supersedesIndex", o.supersedesIndex)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #measurementRecord}. */
     public static final class MeasurementRecordOptions {
         private Long logIndex;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code logIndex} member. Left out: not sent. */
         public MeasurementRecordOptions logIndex(long logIndex) {
@@ -148,6 +166,12 @@ public final class PacingRedline {
         /** The {@code validFrom} member. Left out: now. */
         public MeasurementRecordOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public MeasurementRecordOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -168,7 +192,7 @@ public final class PacingRedline {
                 .put("subjectOfMeasurement", subjectOfMeasurement)
                 .put("logIndex", o.logIndex)
                 .put("validFrom", LimitRules.time(now))
-                .signed(evaluator, now);
+                .signed(evaluator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #checkRedlineOrdering}. */
@@ -180,6 +204,7 @@ public final class PacingRedline {
         private List<? extends Number> digestEntries;
         private List<String> policyHistory;
         private Boolean allowAssertedOrdering;
+        private String postQuantumJson;
 
         /** The {@code operatorPublicKeys} member. Left out: not sent. */
         public CheckRedlineOrderingOptions operatorPublicKeys(List<String> operatorPublicKeys) {
@@ -222,6 +247,15 @@ public final class PacingRedline {
             this.allowAssertedOrdering = allowAssertedOrdering;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public CheckRedlineOrderingOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Whether the policy was fixed before the measurement. */
@@ -233,6 +267,7 @@ public final class PacingRedline {
     public static String checkRedlineOrdering(String policy, String measurement, String operatorPublicKey, String evaluatorPublicKey, CheckRedlineOrderingOptions options) {
         CheckRedlineOrderingOptions o = options == null ? new CheckRedlineOrderingOptions() : options;
         return new PacingCall("redline.checkOrdering")
+                .proofs(o.postQuantumJson)
                 .json("policy", policy)
                 .json("measurement", measurement)
                 .put("operatorPublicKey", operatorPublicKey)
@@ -252,6 +287,7 @@ public final class PacingRedline {
         private String log;
         private String evidence;
         private Boolean allowAssertedOrdering;
+        private String postQuantumJson;
 
         /** The {@code log} member. Left out: not sent. */
         public VerifyPolicyAmendmentsOptions log(String log) {
@@ -270,6 +306,15 @@ public final class PacingRedline {
             this.allowAssertedOrdering = allowAssertedOrdering;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public VerifyPolicyAmendmentsOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Check the versions of a policy, oldest first. */
@@ -281,6 +326,7 @@ public final class PacingRedline {
     public static String verifyPolicyAmendments(List<String> credentials, String operatorPublicKey, VerifyPolicyAmendmentsOptions options) {
         VerifyPolicyAmendmentsOptions o = options == null ? new VerifyPolicyAmendmentsOptions() : options;
         return new PacingCall("redline.verifyAmendmentChain")
+                .proofs(o.postQuantumJson)
                 .jsonList("credentials", credentials)
                 .put("operatorPublicKey", operatorPublicKey)
                 .json("log", o.log)

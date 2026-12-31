@@ -770,12 +770,13 @@ def _locked_save(args: argparse.Namespace, did: str, save: Any, out=None) -> Opt
     rerun = rerun_command(list(getattr(args, "argv_given", None) or sys.argv[1:]))
     try:
         return save(None, bool(getattr(args, "no_passphrase", False)))
-    except NoVaultError:
+    except NoVaultError as e:
         if not _asks_for_passphrase(args):
-            print(f"❌ Error: {no_vault_refusal(rerun)}", file=sys.stderr)
+            print(f"❌ Error: {no_vault_refusal(rerun, e.reason)}", file=sys.stderr)
             return None
+        said = f" that it can use ({e.reason})" if e.reason else ""
     print(
-        "\nThis computer has no OS vault to keep the identity's lock in, so it is locked "
+        f"\nThis computer has no OS vault to keep the identity's lock in{said}, so it is locked "
         "with a passphrase.",
         file=out,
     )
@@ -6710,7 +6711,8 @@ def cmd_trifecta(args) -> int:
     """Check an agent's capability set for the lethal trifecta.
 
     Flags a set that combines private-data access, untrusted-input exposure,
-    and an exfiltration vector. Exits non-zero when the trifecta is present.
+    and an exfiltration vector. Exits with 1 when the trifecta is present, and
+    with 2 when the credential cannot be read in full or names nothing.
     A key typed in by mistake is shown as ``[hidden]``.
     """
     with _keys_hidden_on_stdout(args.path, args.scopes):
@@ -6719,6 +6721,7 @@ def cmd_trifecta(args) -> int:
 
 def _trifecta(args) -> int:
     import json as _json
+    from vouch.keys import _unique_members
     from vouch.tools import trifecta
 
     if args.scopes:
@@ -6726,11 +6729,17 @@ def _trifecta(args) -> int:
         result = trifecta.analyze(caps)
     elif args.path:
         try:
-            credential = _json.loads(Path(args.path).read_text(encoding="utf-8"))
+            credential = _json.loads(
+                Path(args.path).read_text(encoding="utf-8"), object_pairs_hook=_unique_members
+            )
         except Exception as exc:
             print(f"Could not read credential: {exc}", file=sys.stderr)
             return 2
-        result = trifecta.analyze_credential(credential)
+        try:
+            result = trifecta.analyze_credential(credential)
+        except (TypeError, ValueError) as exc:
+            print(f"No answer: {exc}", file=sys.stderr)
+            return 2
     else:
         print("Provide a credential file path or --scopes a,b,c", file=sys.stderr)
         return 2

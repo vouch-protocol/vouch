@@ -244,7 +244,6 @@ fn a_member_list_without_a_trusted_set_is_no_quarantine_quorum() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "std"), ignore = "needs transcendental math (std)")]
 fn a_member_list_without_a_trusted_set_gives_no_standing() {
     let node = "did:web:node.example";
     let ms = members();

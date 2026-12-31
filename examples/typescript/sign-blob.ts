@@ -52,7 +52,7 @@ async function signFileInNode(sidecar: SidecarClient) {
 }
 
 // ============================================================================
-// A Blob or File (browser, or Node.js 18+)
+// A Blob or File (browser, or Node.js 20 or newer)
 // ============================================================================
 
 async function signBlob(sidecar: SidecarClient, blob: Blob, name: string) {

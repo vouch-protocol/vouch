@@ -655,7 +655,11 @@ def test_aat02_bridge_20_workers_share_one_pool_and_instant_stop():
     sample_cred = allowed[0].vouch_credential
     ok, passport = Verifier.verify(
         json.dumps(sample_cred),
-        trusted_roots=[bridge.owner.did],
+        trusted_root=[bridge.owner.did],
+        # The worker's record carries Ed25519 alone; the owner's card above it
+        # carries both proofs and is checked with the owner's ML-DSA key.
+        require_post_quantum=False,
+        mldsa_key_resolver={bridge.owner.did: bridge.owner.signer.public_key_mldsa_multikey()}.get,
         allow_did_resolution=False,
         check_status=False,
     )
@@ -782,7 +786,11 @@ def test_aat02_bridge_long_lived_job_past_300s_and_edge_refusals(tmp_path):
     assert res1.vouch_credential is not None
     ok, _ = Verifier.verify(
         json.dumps(res1.vouch_credential),
-        trusted_roots=[bridge.owner.did],
+        trusted_root=[bridge.owner.did],
+        # The worker's record carries Ed25519 alone; the owner's card above it
+        # carries both proofs and is checked with the owner's ML-DSA key.
+        require_post_quantum=False,
+        mldsa_key_resolver={bridge.owner.did: bridge.owner.signer.public_key_mldsa_multikey()}.get,
         allow_did_resolution=False,
         check_status=False,
         now=datetime.fromtimestamp(t1, tz=timezone.utc),

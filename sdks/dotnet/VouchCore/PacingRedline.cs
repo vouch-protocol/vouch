@@ -61,9 +61,10 @@ public static partial class Pacing
     }
 
     /// <summary>Why an opened threshold is not in the policy; empty when it is.</summary>
-    public static IReadOnlyList<string> VerifyOpenedThreshold(string reveal, string policy, string operatorPublicKey)
+    public static IReadOnlyList<string> VerifyOpenedThreshold(string reveal, string policy, string operatorPublicKey,
+        string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.redline.verifyOpen",
+        JsonObject answer = Check("pacing.redline.verifyOpen", postQuantumJson,
             ("reveal", LimitRules.Value(reveal, "reveal")),
             ("policy", LimitRules.Value(policy, "policy")),
             ("operatorPublicKey", operatorPublicKey));
@@ -73,7 +74,7 @@ public static partial class Pacing
     /// <summary>The policy commitment, which shows no threshold, signed by the operator.</summary>
     public static string PublishRedlinePolicy(AgentIdentity operatorIdentity, string policy, long? logIndex = null,
         string? supersedes = null, long? supersedesIndex = null, DateTimeOffset? validFrom = null,
-        string? credentialId = null)
+        string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.redline.publishPolicy",
@@ -84,13 +85,13 @@ public static partial class Pacing
             ("supersedesIndex", supersedesIndex),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>A measurement, signed by the evaluator.</summary>
     public static string MeasurementRecord(AgentIdentity evaluator, string measurement, double value,
         string subjectOfMeasurement, long? logIndex = null, DateTimeOffset? validFrom = null,
-        string? credentialId = null)
+        string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.redline.measurementRecord",
@@ -101,16 +102,16 @@ public static partial class Pacing
             ("logIndex", logIndex),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(evaluator, Member(answer, "credential"), when);
+        return Signed(evaluator, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>Whether a threshold was fixed before the measurement.</summary>
     public static string CheckRedlineOrdering(string policy, string measurement, string evaluatorPublicKey,
         string? operatorPublicKey = null, IEnumerable<string>? operatorPublicKeys = null, string? operatorDid = null,
         string? log = null, IEnumerable<string>? logEntries = null, IEnumerable<long>? digestEntries = null,
-        IEnumerable<string>? policyHistory = null, bool? allowAssertedOrdering = null)
+        IEnumerable<string>? policyHistory = null, bool? allowAssertedOrdering = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.redline.checkOrdering",
+        JsonObject answer = Check("pacing.redline.checkOrdering", postQuantumJson,
             ("policy", LimitRules.Value(policy, "policy")),
             ("measurement", LimitRules.Value(measurement, "measurement")),
             ("operatorPublicKey", operatorPublicKey),
@@ -127,9 +128,9 @@ public static partial class Pacing
 
     /// <summary>Check the versions of a policy, oldest first.</summary>
     public static string VerifyPolicyAmendments(IEnumerable<string> credentials, string operatorPublicKey,
-        string? log = null, string? evidence = null, bool? allowAssertedOrdering = null)
+        string? log = null, string? evidence = null, bool? allowAssertedOrdering = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.redline.verifyAmendmentChain",
+        JsonObject answer = Check("pacing.redline.verifyAmendmentChain", postQuantumJson,
             ("credentials", Records(credentials, "credentials")),
             ("operatorPublicKey", operatorPublicKey),
             ("log", Maybe(log, "log")),

@@ -65,7 +65,7 @@
                                 <a class="variable" href="#KeyFile.ed25519_seed">ed25519_seed</a>
                         </li>
                         <li>
-                                <a class="variable" href="#KeyFile.mldsa44">mldsa44</a>
+                                <a class="variable" href="#KeyFile.mldsa">mldsa</a>
                         </li>
                         <li>
                                 <a class="variable" href="#KeyFile.slhdsa128">slhdsa128</a>
@@ -170,14 +170,15 @@ half in <code>secretKeyMultibase</code>::</p>
 }
 </code></pre>
 
-<p>The Ed25519 key (<code>#key-1</code>) is required; the ML-DSA-44 key (<code>#key-2</code>) is
-optional and makes the post-quantum proof set possible. An SLH-DSA-SHA2-128s
+<p>The Ed25519 key (<code>#key-1</code>) is required; the ML-DSA key (<code>#key-2</code>, of any
+level) is optional and makes the post-quantum proof set possible. An SLH-DSA-SHA2-128s
 key (<code>#key-3</code>) is optional too, and adds its proof to the set. Public keys
 use the same Multikey encoding the protocol already uses in DID documents;
-secret keys use the <code>ed25519-priv</code> (0x1300), <code>mldsa-44-priv</code> (0x1317) and
-<code>slhdsa-sha2-128s-priv</code> (0x131d) multicodecs. The Ed25519 and ML-DSA-44
-keys are base58btc (<code>z</code>); the SLH-DSA key is base64url (<code>u</code>), as the W3C
-Quantum-Resistant Cryptosuites draft writes it. The sidecar's <code>--key</code> reads
+secret keys use the <code>ed25519-priv</code> (0x1300), <code>mldsa-44-priv</code> (0x1317),
+<code>mldsa-65-priv</code> (0x1318), <code>mldsa-87-priv</code> (0x1319) and
+<code>slhdsa-sha2-128s-priv</code> (0x131d) multicodecs. The Ed25519 key is base58btc
+(<code>z</code>); the ML-DSA and SLH-DSA keys are base64url (<code>u</code>), as the W3C
+Quantum-Resistant Cryptosuites draft writes them. The sidecar's <code>--key</code> reads
 this file.</p>
 
 <p>Older key files (a private Ed25519 JWK, or an identity file copied out of the
@@ -282,7 +283,7 @@ once and on purpose.</p>
                             <div id="KeyFile.__init__" class="classattr">
                                 <div class="attr function">
             
-        <span class="name">KeyFile</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">ed25519_seed</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">mldsa44</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
+        <span class="name">KeyFile</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">did</span><span class="p">:</span> <span class="nb">str</span>,</span><span class="param">	<span class="n">ed25519_seed</span><span class="p">:</span> <span class="nb">bytes</span>,</span><span class="param">	<span class="n">mldsa</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">slhdsa128</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span></span>)</span>
 
         
     </div>
@@ -313,14 +314,14 @@ once and on purpose.</p>
     
 
                             </div>
-                            <div id="KeyFile.mldsa44" class="classattr">
+                            <div id="KeyFile.mldsa" class="classattr">
                                 <div class="attr variable">
-            <span class="name">mldsa44</span><span class="annotation">: Optional[Tuple[bytes, bytes]]</span>        =
+            <span class="name">mldsa</span><span class="annotation">: Optional[Tuple[bytes, bytes]]</span>        =
 <span class="default_value">None</span>
 
         
     </div>
-    <a class="headerlink" href="#KeyFile.mldsa44"></a>
+    <a class="headerlink" href="#KeyFile.mldsa"></a>
     
     
 

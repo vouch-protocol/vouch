@@ -1,6 +1,10 @@
 package signer
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // The operator's device census (new in sidecar 1.0.0), as
 // vouch.profiles.pacing.census does it in Python. The rules, and every
@@ -38,6 +42,9 @@ type EnrollCensusDeviceOptions struct {
 	HardwareAttestation map[string]any
 	// DeviceClass is "accelerator" when empty.
 	DeviceClass string
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool
 }
 
 // EnrollCensusDevice is the operator's signed record that a device joins its
@@ -48,7 +55,8 @@ func EnrollCensusDevice(operator *Signer, opts EnrollCensusDeviceOptions) (map[s
 		"hardwareAttestation": opts.HardwareAttestation,
 	}
 	optional(request, "deviceClass", opts.DeviceClass)
-	return pacingSigned(operator, "census.enrollDevice", "operator", request)
+	return pacingSigned(operator, "census.enrollDevice", "operator",
+		request, PacingSigning{PostQuantum: opts.PostQuantum})
 }
 
 // DecommissionCensusDeviceOptions are the members of a decommission.
@@ -59,6 +67,9 @@ type DecommissionCensusDeviceOptions struct {
 	// CensusCommitment is the digest of the census it takes the device from,
 	// or empty.
 	CensusCommitment string
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool
 }
 
 // DecommissionCensusDevice is the operator's signed record of why a device
@@ -68,7 +79,8 @@ func DecommissionCensusDevice(operator *Signer, opts DecommissionCensusDeviceOpt
 		"deviceDid": opts.DeviceDID, "period": opts.Period, "reason": opts.Reason,
 	}
 	optional(request, "censusCommitment", opts.CensusCommitment)
-	return pacingSigned(operator, "census.decommissionDevice", "operator", request)
+	return pacingSigned(operator, "census.decommissionDevice", "operator",
+		request, PacingSigning{PostQuantum: opts.PostQuantum})
 }
 
 func censusAnswer(name string, request map[string]any) (*Census, []string, error) {
@@ -89,9 +101,14 @@ func censusAnswer(name string, request map[string]any) (*Census, []string, error
 // BuildCensus is the census over enrollments the operator signed. publicKeys
 // maps the operator's DID to its key. With any reason there is no census.
 func BuildCensus(operator string, enrollments []map[string]any, publicKeys map[string]any) (*Census, []string, error) {
-	return censusAnswer("census.buildCensus", map[string]any{
+	return BuildCensusWith(operator, enrollments, publicKeys, PacingProofs{})
+}
+
+// BuildCensusWith is BuildCensus, with the proofs read as how says. New in 1.1.0.
+func BuildCensusWith(operator string, enrollments []map[string]any, publicKeys map[string]any, how PacingProofs) (*Census, []string, error) {
+	return censusAnswer("census.buildCensus", how.members(map[string]any{
 		"operator": operator, "enrollments": listOf(enrollments), "publicKeys": holderKeys(publicKeys),
-	})
+	}))
 }
 
 // ChainCensusOptions are the signed changes since the last census.
@@ -102,19 +119,27 @@ type ChainCensusOptions struct {
 	// PriorEnrollments are the records behind the last census.
 	PriorEnrollments []map[string]any
 	PublicKeys       map[string]any
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool
 }
 
 // ChainCensus is the next period's census, from the last one and the signed
 // changes.
 func ChainCensus(prior Census, opts ChainCensusOptions) (*Census, []string, error) {
 	prior.DeviceDIDs = listOf(prior.DeviceDIDs)
-	return censusAnswer("census.chainCensus", map[string]any{
+	return censusAnswer("census.chainCensus", PacingProofs{MLDSAKeys: opts.MLDSAKeys, RequirePostQuantum: opts.RequirePostQuantum}.members(map[string]any{
 		"prior": prior, "period": opts.Period,
 		"enrollments":      listOf(opts.Enrollments),
 		"decommissions":    listOf(opts.Decommissions),
 		"priorEnrollments": listOf(opts.PriorEnrollments),
 		"publicKeys":       holderKeys(opts.PublicKeys),
-	})
+	}))
 }
 
 // CensusDeviceDIDs are the devices a set of enrollments names, in order.

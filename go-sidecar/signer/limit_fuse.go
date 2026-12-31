@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // A delay that has to be worked through before a system grows (new in
 // sidecar 1.0.0), as vouch.profiles.pacing.fuse does it in Python. The rules,
@@ -68,6 +72,9 @@ type AdvancementCredentialOptions struct {
 	ID                 string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // AdvancementCredential: run the required delay and sign the advancement
@@ -85,6 +92,14 @@ type CheckAdvancementOptions struct {
 	Parameters            map[string]any `json:"parameters,omitempty"`
 	ExpectedIncrement     *float64       `json:"expectedIncrement,omitempty"`
 	MaxCheckpointInterval *int64         `json:"maxCheckpointInterval,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // CheckAdvancement: the reasons an advancement may not go ahead. None means

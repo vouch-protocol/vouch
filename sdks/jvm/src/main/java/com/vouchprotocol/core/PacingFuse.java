@@ -85,6 +85,7 @@ public final class PacingFuse {
         private Long checkpointInterval;
         private String deploymentClass;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code parameters} member. Left out: not sent. */
         public AdvancementCredentialOptions parameters(String parameters) {
@@ -107,6 +108,12 @@ public final class PacingFuse {
         /** The {@code validFrom} member. Left out: now. */
         public AdvancementCredentialOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public AdvancementCredentialOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -132,7 +139,7 @@ public final class PacingFuse {
                 .put("checkpointInterval", o.checkpointInterval)
                 .put("deploymentClass", o.deploymentClass)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #checkAdvancement}. */
@@ -140,6 +147,7 @@ public final class PacingFuse {
         private String parameters;
         private Number expectedIncrement;
         private Number maxCheckpointInterval;
+        private String postQuantumJson;
 
         /** The {@code parameters} member. Left out: not sent. */
         public CheckAdvancementOptions parameters(String parameters) {
@@ -158,6 +166,15 @@ public final class PacingFuse {
             this.maxCheckpointInterval = maxCheckpointInterval;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public CheckAdvancementOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Why an advancement may not go ahead; empty when it may. */
@@ -169,6 +186,7 @@ public final class PacingFuse {
     public static List<String> checkAdvancement(String credential, String operatorPublicKey, String logRoot, String registrationDigest, CheckAdvancementOptions options) {
         CheckAdvancementOptions o = options == null ? new CheckAdvancementOptions() : options;
         return new PacingCall("fuse.checkAdvancement")
+                .proofs(o.postQuantumJson)
                 .json("credential", credential)
                 .put("operatorPublicKey", operatorPublicKey)
                 .put("logRoot", logRoot)

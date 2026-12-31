@@ -7,7 +7,20 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyMap, keyMember, signed, timeMember, timeOrNow, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyMap,
+  keyMember,
+  proofRule,
+  signed,
+  timeMember,
+  timeOrNow,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
 /**
  * The digest that fixes a step's configuration.
@@ -51,7 +64,7 @@ export function stepRegistrationDigest(registration: unknown): string {
   return ask('prereg.registrationDigest', { registration }, 'digest', 's');
 }
 
-export interface RegisterStepOptions {
+export interface RegisterStepOptions extends PacingSigning {
   stepId: string;
   configuration: Json;
   evaluationPlan: Json;
@@ -71,7 +84,7 @@ export interface RegisterStepOptions {
  * import { registerStep, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -87,7 +100,7 @@ export function registerStep(signer: Signer, options: RegisterStepOptions): Prom
   return signed(signer, 'prereg.registerStep', 'operator', { ...options, opensAt: timeMember(options.opensAt) }, false);
 }
 
-export interface ObjectToStepOptions {
+export interface ObjectToStepOptions extends PacingSigning {
   registration: Json;
   reasonCode: string;
   statement?: string | null;
@@ -104,7 +117,7 @@ export interface ObjectToStepOptions {
  * import { registerStep, objectToStep, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -121,7 +134,7 @@ export function objectToStep(signer: Signer, options: ObjectToStepOptions): Prom
   return signed(signer, 'prereg.objectToStep', 'objector', { ...options });
 }
 
-export interface IssueExecutionOptions {
+export interface IssueExecutionOptions extends PacingSigning {
   registration: Json;
   logIndex?: number;
   logTreeSize?: number;
@@ -139,7 +152,7 @@ export interface IssueExecutionOptions {
  * import { registerStep, issueExecution, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -164,7 +177,7 @@ export function issueExecution(signer: Signer, options: IssueExecutionOptions): 
  * import { registerStep, objectionWindowClosesAt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -180,7 +193,7 @@ export function objectionWindowClosesAt(registration: Json): string | null {
   return ask('prereg.windowClosesAt', { registration }, 'closesAt', 's?');
 }
 
-export interface DecideStepAdmissionOptions {
+export interface DecideStepAdmissionOptions extends PacingProofs {
   execution: Json;
   registration: unknown;
   submittedConfiguration: Json;
@@ -205,7 +218,7 @@ export interface DecideStepAdmissionOptions {
  * import { registerStep, issueExecution, decideStepAdmission, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -226,10 +239,10 @@ export interface DecideStepAdmissionOptions {
  * ```
  */
 export function decideStepAdmission(options: DecideStepAdmissionOptions): Json {
-  return askAll('prereg.decideAdmission', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey), now: timeOrNow(options.now), objectionPublicKeys: keyMap(options.objectionPublicKeys) }, { admitted: 'b', reason: 's?', ordering: 's?', windowOpensAt: 's?', windowClosesAt: 's?' });
+  return askAll('prereg.decideAdmission', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey), now: timeOrNow(options.now), objectionPublicKeys: keyMap(options.objectionPublicKeys) }, { admitted: 'b', reason: 's?', ordering: 's?', windowOpensAt: 's?', windowClosesAt: 's?' });
 }
 
-export interface PublishStepResultsOptions {
+export interface PublishStepResultsOptions extends PacingSigning {
   registration: Json;
   results: unknown;
   id?: string | null;
@@ -245,7 +258,7 @@ export interface PublishStepResultsOptions {
  * import { registerStep, publishStepResults, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -262,7 +275,7 @@ export function publishStepResults(signer: Signer, options: PublishStepResultsOp
   return signed(signer, 'prereg.publishResults', 'operator', { ...options });
 }
 
-export interface CheckStepResultsOptions {
+export interface CheckStepResultsOptions extends PacingProofs {
   results: Json;
   registration: Json;
   operatorPublicKey: BudgetPublicKey;
@@ -277,7 +290,7 @@ export interface CheckStepResultsOptions {
  * import { registerStep, publishStepResults, checkStepResults, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const registration = await registerStep(operator, {
  *   stepId: 'step-1',
  *   configuration: { model: 'm-1' },
@@ -292,5 +305,5 @@ export interface CheckStepResultsOptions {
  * ```
  */
 export function checkStepResults(options: CheckStepResultsOptions): string[] {
-  return ask('prereg.checkResults', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey) }, 'divergences', 'ls');
+  return ask('prereg.checkResults', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey) }, 'divergences', 'ls');
 }

@@ -49,7 +49,7 @@ public enum PacingFuse {
 
     /// Run the required delay and sign the advancement.
     public static func advancementCredential(
-        _ operatorSigner: RecordSigner, stepId: String, increment: Double, referencePoint: Double, measurement: Double, logRoot: String, registrationDigest: String, parameters: String? = nil, checkpointInterval: Int? = nil, deploymentClass: String? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, stepId: String, increment: Double, referencePoint: Double, measurement: Double, logRoot: String, registrationDigest: String, parameters: String? = nil, checkpointInterval: Int? = nil, deploymentClass: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("fuse.advancementCredential", [
@@ -65,14 +65,14 @@ public enum PacingFuse {
                 ("deploymentClass", Limits.string(deploymentClass)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// Why an advancement may not go ahead; empty when it may.
     public static func checkAdvancement(
-        credential: String, operatorPublicKey: String, logRoot: String, registrationDigest: String, parameters: String? = nil, expectedIncrement: Double? = nil, maxCheckpointInterval: Double? = nil
+        credential: String, operatorPublicKey: String, logRoot: String, registrationDigest: String, parameters: String? = nil, expectedIncrement: Double? = nil, maxCheckpointInterval: Double? = nil, postQuantumJson: String? = nil
     ) throws -> [String] {
-        return try PacingCall("fuse.checkAdvancement", [
+        return try PacingCall("fuse.checkAdvancement", proofs: postQuantumJson, [
                 ("credential", try Limits.parse(credential)),
                 ("operatorPublicKey", .string(operatorPublicKey)),
                 ("logRoot", .string(logRoot)),

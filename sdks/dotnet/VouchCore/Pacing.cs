@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Text.Json.Nodes;
 
@@ -81,6 +82,11 @@ public sealed class QuorumPolicy
 /// credentials are JSON text. Anything that cannot be decided is thrown, which
 /// means refuse. <see cref="PaceKeeper"/> keeps the pace in force in an
 /// <see cref="ILimitStore"/>.
+/// <para>New in 5.1.0: a pacing record can carry two proofs, Ed25519 and ML-DSA. To sign with
+/// both, say <c>postQuantum: true</c>. A check takes <c>postQuantumJson</c>:
+/// <c>{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}</c>. A record from a DID
+/// in <c>mldsaKeys</c> needs both proofs, and <c>"requirePostQuantum": true</c> needs both of
+/// every record. With neither, a record with one proof is taken, and standard error says so.</para>
 /// </summary>
 public static partial class Pacing
 {
@@ -95,8 +101,8 @@ public static partial class Pacing
         return answer.ContainsKey(member) ? answer[member] : throw LimitRules.NoStep();
     }
 
-    internal static string Signed(AgentIdentity signer, JsonNode? credential, DateTimeOffset now)
-        => LimitRules.Json(LimitRules.WithProof(signer, LimitRules.Obj(credential), now))!;
+    internal static string Signed(AgentIdentity signer, JsonNode? credential, DateTimeOffset now, bool postQuantum)
+        => LimitRules.Json(LimitRules.WithProofs(signer, LimitRules.Obj(credential), now, postQuantum))!;
 
     /// <summary>An unsigned pace epoch record.</summary>
     public static string PaceEpoch(NewPaceEpoch epoch)
@@ -116,7 +122,8 @@ public static partial class Pacing
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a pace epoch.</summary>
-    public static string EndorseEpoch(AgentIdentity holder, string record, DateTimeOffset? validFrom = null)
+    public static string EndorseEpoch(AgentIdentity holder, string record, DateTimeOffset? validFrom = null,
+        bool postQuantum = false)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         return Signed(holder, Answer(new JsonObject
@@ -125,20 +132,20 @@ public static partial class Pacing
             ["holder"] = holder.Did,
             ["validFrom"] = LimitRules.Time(now),
             ["record"] = LimitRules.Object(record, "record"),
-        }, "credential"), now);
+        }, "credential"), now, postQuantum);
     }
 
     /// <summary>Why a record is not in force. Empty when a quorum of distinct holders signed this exact record.</summary>
     public static IReadOnlyList<string> VerifyEpoch(string record, IEnumerable<string> endorsements, QuorumPolicy policy,
-        IReadOnlyDictionary<string, string> holderPublicKeys)
-        => LimitRules.Strings(Answer(new JsonObject
+        IReadOnlyDictionary<string, string> holderPublicKeys, string? postQuantumJson = null)
+        => LimitRules.Strings(Answer(WithProofs(new JsonObject
         {
             ["fn"] = "pacing.pace.verifyEpoch",
             ["policy"] = policy.ToJson(),
             ["holderPublicKeys"] = LimitRules.Map(holderPublicKeys),
             ["record"] = LimitRules.Object(record, "record"),
             ["endorsements"] = LimitRules.Objects(endorsements, "endorsement"),
-        }, "reasons"));
+        }, postQuantumJson), "reasons"));
 
     /// <summary>The epoch in force among records you already verified, or null when none is.</summary>
     /// <param name="records">The records.</param>
@@ -251,20 +258,32 @@ public sealed class PaceKeeper
     private readonly ILimitStore _store;
     private readonly long? _floorEpoch;
     private readonly bool _newKeeper;
+    private readonly string? _postQuantumJson;
 
     /// <param name="policy">The quorum.</param>
     /// <param name="holderPublicKeys">Each holder's DID and key, as a Multikey or a JWK.</param>
     /// <param name="store">Where the pace is kept. Left out: the process's memory store.</param>
     /// <param name="floorEpoch">The epoch your earlier keeper last accepted, 1 or more.</param>
     /// <param name="newKeeper">True for a keeper that never had a pace.</param>
+    /// <param name="postQuantumJson">How the holders' proofs are read: <c>{"mldsaKeys", "requirePostQuantum"}</c>.
+    /// New in 5.1.0.</param>
     public PaceKeeper(QuorumPolicy policy, IReadOnlyDictionary<string, string> holderPublicKeys, ILimitStore? store = null,
-        long? floorEpoch = null, bool newKeeper = false)
+        long? floorEpoch = null, bool newKeeper = false, string? postQuantumJson = null)
     {
         _policy = policy;
         _keys = new Dictionary<string, string>(holderPublicKeys, StringComparer.Ordinal);
         _store = LimitRules.StoreOrShared(store);
         _floorEpoch = floorEpoch;
         _newKeeper = newKeeper;
+        _postQuantumJson = postQuantumJson;
+    }
+
+    /// <summary>A keeper, with the parameters this had in 5.0.0.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public PaceKeeper(QuorumPolicy policy, IReadOnlyDictionary<string, string> holderPublicKeys, ILimitStore? store,
+        long? floorEpoch, bool newKeeper)
+        : this(policy, holderPublicKeys, store, floorEpoch, newKeeper, postQuantumJson: null)
+    {
     }
 
     /// <summary>One candidate for <see cref="Accept"/>: the text <c>{"record", "endorsements"}</c>.</summary>
@@ -287,7 +306,7 @@ public sealed class PaceKeeper
             ("scope", scope is null ? null : LimitRules.Texts(scope)),
             ("floorEpoch", _floorEpoch is long floor ? JsonValue.Create(floor) : null),
             ("newKeeper", _newKeeper ? JsonValue.Create(true) : null));
-        return new PaceAnswer(LimitRules.Run(_store, request));
+        return new PaceAnswer(LimitRules.Run(_store, Pacing.WithProofs(request, _postQuantumJson)));
     }
 }
 
@@ -364,6 +383,10 @@ public sealed class LoadRequest
 
     /// <summary>The kind of runtime that loads.</summary>
     public string? RuntimeClass { get; init; }
+
+    /// <summary>How the holders' proofs are read: <c>{"mldsaKeys", "requirePostQuantum"}</c>.
+    /// New in 5.1.0.</summary>
+    public string? PostQuantumJson { get; init; }
 }
 
 /// <summary>The answer of <see cref="LoadAuth.CheckLoad"/>.</summary>
@@ -444,7 +467,7 @@ public static class LoadAuth
         }, "digest"));
 
     /// <summary>One holder's signed endorsement of a load authorization.</summary>
-    public static string EndorseAuthorization(AgentIdentity holder, string record)
+    public static string EndorseAuthorization(AgentIdentity holder, string record, bool postQuantum = false)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(holder, Pacing.Answer(new JsonObject
@@ -453,11 +476,22 @@ public static class LoadAuth
             ["holder"] = holder.Did,
             ["validFrom"] = LimitRules.Time(now),
             ["record"] = LimitRules.Object(record, "record"),
-        }, "credential"), now);
+        }, "credential"), now, postQuantum);
     }
 
-    /// <summary>A runtime's signed word on its own class and configuration (a JSON object).</summary>
+    /// <summary>One holder's signed endorsement, with the parameters this had in 5.0.0.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    public static string EndorseAuthorization(AgentIdentity holder, string record)
+        => EndorseAuthorization(holder, record, postQuantum: false);
+
+    /// <summary>A runtime's signed word, with the parameters this had in 5.0.0.</summary>
+    [EditorBrowsable(EditorBrowsableState.Never)]
     public static string RuntimeAttestation(AgentIdentity runtime, string runtimeClass, string configuration)
+        => RuntimeAttestation(runtime, runtimeClass, configuration, postQuantum: false);
+
+    /// <summary>A runtime's signed word on its own class and configuration (a JSON object).</summary>
+    public static string RuntimeAttestation(AgentIdentity runtime, string runtimeClass, string configuration,
+        bool postQuantum = false)
     {
         DateTimeOffset now = DateTimeOffset.UtcNow;
         return Pacing.Signed(runtime, Pacing.Answer(new JsonObject
@@ -467,7 +501,7 @@ public static class LoadAuth
             ["runtimeClass"] = runtimeClass,
             ["validFrom"] = LimitRules.Time(now),
             ["configuration"] = LimitRules.Object(configuration, "configuration"),
-        }, "credential"), now);
+        }, "credential"), now, postQuantum);
     }
 
     /// <summary>The envelope that a standing still allows.</summary>
@@ -488,14 +522,14 @@ public static class LoadAuth
 
     /// <summary>Decide whether these exact weights may be loaded now, and under what envelope.</summary>
     public static LoadDecision CheckLoad(LoadRequest load)
-        => new(LimitRules.Ask(LimitRules.Request(
+        => new(LimitRules.Ask(Pacing.WithProofs(LimitRules.Request(
             ("fn", "pacing.loadAuth.checkLoad"), ("policy", load.Policy.ToJson()),
             ("holderPublicKeys", LimitRules.Map(load.HolderPublicKeys)), ("tensors", TensorList(load.Tensors)),
             ("deploymentClass", load.DeploymentClass), ("at", LimitRules.Now(load.At)),
             ("paceLambda", LimitRules.Finite(load.PaceLambda, "paceLambda")),
             ("thresholds", load.Thresholds is null ? null : LimitRules.Numbers(load.Thresholds)),
             ("runtimeClass", load.RuntimeClass), ("record", LimitRules.Object(load.Record, "record")),
-            ("endorsements", LimitRules.Objects(load.Endorsements, "endorsement")))));
+            ("endorsements", LimitRules.Objects(load.Endorsements, "endorsement"))), load.PostQuantumJson)));
 }
 
 /// <summary>An operator's enrolled devices for one period (new in 5.0.0).</summary>
@@ -558,8 +592,9 @@ public static partial class Pacing
     /// <summary>The operator's signed record that a device joins its census.
     /// The hardware attestation (a JSON object) is carried as given. The device class is "accelerator" when left out.</summary>
     public static string EnrollCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string deviceId,
-        string hardwareAttestation, string? deviceClass = null, DateTimeOffset? validFrom = null)
-        => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
+        string hardwareAttestation, string? deviceClass = null, DateTimeOffset? validFrom = null,
+        bool postQuantum = false)
+        => CensusRecord(operatorIdentity, validFrom, postQuantum, LimitRules.Request(
             ("fn", "pacing.census.enrollDevice"), ("deviceDid", deviceDid), ("deviceId", deviceId),
             ("deviceClass", deviceClass),
             ("hardwareAttestation", LimitRules.Object(hardwareAttestation, "hardwareAttestation"))));
@@ -567,37 +602,38 @@ public static partial class Pacing
     /// <summary>The operator's signed record of why a device does no work in a period.
     /// A census commitment digest ties it to that census.</summary>
     public static string DecommissionCensusDevice(AgentIdentity operatorIdentity, string deviceDid, string period,
-        string reason, string? censusCommitment = null, DateTimeOffset? validFrom = null)
-        => CensusRecord(operatorIdentity, validFrom, LimitRules.Request(
+        string reason, string? censusCommitment = null, DateTimeOffset? validFrom = null, bool postQuantum = false)
+        => CensusRecord(operatorIdentity, validFrom, postQuantum, LimitRules.Request(
             ("fn", "pacing.census.decommissionDevice"), ("deviceDid", deviceDid), ("period", period),
             ("reason", reason), ("censusCommitment", censusCommitment)));
 
-    private static string CensusRecord(AgentIdentity operatorIdentity, DateTimeOffset? validFrom, JsonObject request)
+    private static string CensusRecord(AgentIdentity operatorIdentity, DateTimeOffset? validFrom, bool postQuantum,
+        JsonObject request)
     {
         DateTimeOffset now = validFrom ?? DateTimeOffset.UtcNow;
         request["operator"] = operatorIdentity.Did;
         request["validFrom"] = LimitRules.Time(now);
-        return Signed(operatorIdentity, Answer(request, "credential"), now);
+        return Signed(operatorIdentity, Answer(request, "credential"), now, postQuantum);
     }
 
     /// <summary>The census over enrollments the operator signed. <paramref name="publicKeys"/> maps the
     /// operator's DID to its key.</summary>
     public static CensusAnswer BuildCensus(string operatorDid, IEnumerable<string> enrollments,
-        IReadOnlyDictionary<string, string> publicKeys)
-        => new(LimitRules.Ask(new JsonObject
+        IReadOnlyDictionary<string, string> publicKeys, string? postQuantumJson = null)
+        => new(LimitRules.Ask(WithProofs(new JsonObject
         {
             ["fn"] = "pacing.census.buildCensus",
             ["operator"] = operatorDid,
             ["enrollments"] = LimitRules.Objects(enrollments, "enrollment"),
             ["publicKeys"] = LimitRules.Map(publicKeys),
-        }));
+        }, postQuantumJson)));
 
     /// <summary>The next period's census, from the last one and the signed changes.
     /// <paramref name="priorEnrollments"/> are the records behind <paramref name="prior"/>.</summary>
     public static CensusAnswer ChainCensus(Census prior, string period, IEnumerable<string> enrollments,
         IEnumerable<string> decommissions, IEnumerable<string> priorEnrollments,
-        IReadOnlyDictionary<string, string> publicKeys)
-        => new(LimitRules.Ask(new JsonObject
+        IReadOnlyDictionary<string, string> publicKeys, string? postQuantumJson = null)
+        => new(LimitRules.Ask(WithProofs(new JsonObject
         {
             ["fn"] = "pacing.census.chainCensus",
             ["prior"] = prior.ToJson(),
@@ -606,7 +642,7 @@ public static partial class Pacing
             ["decommissions"] = LimitRules.Objects(decommissions, "decommission"),
             ["priorEnrollments"] = LimitRules.Objects(priorEnrollments, "enrollment"),
             ["publicKeys"] = LimitRules.Map(publicKeys),
-        }));
+        }, postQuantumJson)));
 
     /// <summary>The devices a set of enrollments names, in order.</summary>
     public static IReadOnlyList<string> CensusDeviceDids(IEnumerable<string> enrollments)

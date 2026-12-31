@@ -83,9 +83,11 @@ class MediaTransportTest {
                 Map<String, Object> found =
                         VouchMedia.detectWatermark(data, of("sampleRate", request.get("sampleRate")));
                 assertEquals(answer.get("payloadHash"), found.get("payloadHash"), name);
+                // The very same samples on every platform.
+                assertEquals(c.get("markedDigest"), VouchMedia.computeFileDigest(data), name);
             }
         }
-        assertEquals(81, count);
+        assertEquals(100, count);
     }
 
     private static Map<String, Object> agent() {

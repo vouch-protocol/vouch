@@ -9,7 +9,7 @@ import Foundation
 public enum PacingRecursion {
     /// A signed record of who made an artifact.
     public static func authorshipCredential(
-        _ author: RecordSigner, artifactDigest: String, authorClass: String, custodyClass: String? = nil, authorizedBy: String? = nil, derivedFrom: [String]? = nil, artifactClass: String? = nil, now: Date? = nil
+        _ author: RecordSigner, artifactDigest: String, authorClass: String, custodyClass: String? = nil, authorizedBy: String? = nil, derivedFrom: [String]? = nil, artifactClass: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("recursion.authorshipCredential", [
@@ -22,12 +22,12 @@ public enum PacingRecursion {
                 ("artifactClass", Limits.string(artifactClass)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(author, now: made)
+        .signed(author, now: made, postQuantum: postQuantum)
     }
 
     /// A person's signed review of one artifact.
     public static func humanReview(
-        _ reviewer: RecordSigner, artifactDigest: String, custodyClass: String? = nil, statement: String? = nil, now: Date? = nil
+        _ reviewer: RecordSigner, artifactDigest: String, custodyClass: String? = nil, statement: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("recursion.humanReview", [
@@ -37,12 +37,12 @@ public enum PacingRecursion {
                 ("statement", Limits.string(statement)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(reviewer, now: made)
+        .signed(reviewer, now: made, postQuantum: postQuantum)
     }
 
     /// How far each artifact is from human custody.
-    public static func humanDistances(graph: [String], artifacts: [String]) throws -> String {
-        return try PacingCall("recursion.distances", [
+    public static func humanDistances(graph: [String], artifacts: [String], postQuantumJson: String? = nil) throws -> String {
+        return try PacingCall("recursion.distances", proofs: postQuantumJson, [
                 ("graph", try Limits.parseAll(graph)),
                 ("artifacts", Limits.list(artifacts)),
             ])
@@ -51,10 +51,10 @@ public enum PacingRecursion {
 
     /// A signed pipeline step, holding the distances measured from the graph.
     public static func pipelineStepCredential(
-        _ operatorSigner: RecordSigner, stepId: String, inputs: [String], graph: [String], bound: Int, classBounds: [String: Double]? = nil, policyReference: String? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, stepId: String, inputs: [String], graph: [String], bound: Int, classBounds: [String: Double]? = nil, policyReference: String? = nil, now: Date? = nil, postQuantumJson: String? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
-        return try PacingCall("recursion.stepCredential", [
+        return try PacingCall("recursion.stepCredential", proofs: postQuantumJson, [
                 ("operator", .string(operatorSigner.did)),
                 ("stepId", .string(stepId)),
                 ("inputs", Limits.list(inputs)),
@@ -64,14 +64,14 @@ public enum PacingRecursion {
                 ("policyReference", Limits.string(policyReference)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// Why a pipeline step may not run; empty when it may.
     public static func checkPipelineStep(
-        step: String, operatorPublicKey: String, graph: [String], bound: Int? = nil, classBounds: [String: Double]? = nil
+        step: String, operatorPublicKey: String, graph: [String], bound: Int? = nil, classBounds: [String: Double]? = nil, postQuantumJson: String? = nil
     ) throws -> [String] {
-        return try PacingCall("recursion.checkStep", [
+        return try PacingCall("recursion.checkStep", proofs: postQuantumJson, [
                 ("step", try Limits.parse(step)),
                 ("operatorPublicKey", .string(operatorPublicKey)),
                 ("graph", try Limits.parseAll(graph)),

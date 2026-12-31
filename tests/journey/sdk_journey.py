@@ -17,26 +17,20 @@ import time
 import vouch
 from vouch.delegation.grants import chain_links
 from vouch.guard import Guard, require
-from vouch.keys import generate_identity
+from vouch.policy import Rules
 
 logging.getLogger("vouch").setLevel(logging.ERROR)
 FAILURES = []
 
 
 def new_agent():
-    identity = generate_identity()
-    return vouch.Signer(private_key=identity.private_key_jwk, did=identity.did)
+    return vouch.AgentIdentity(persist=False)
 
 
-def payments_service(lead_did):
-    guard = Guard(
-        {
-            "version": 1,
-            "target": "payments",
-            "trust": {"issuers": [lead_did], "roots": [lead_did]},
-            "rules": [{"did": "*", "allow": [{"action": "*", "resource": "vendors/**"}]}],
-        }
-    )
+def payments_service(lead, helper):
+    # A did:key names only its Ed25519 key, so the service pins each ML-DSA key too.
+    rules = Rules(target="payments", roots=[lead.did]).trust_key(lead).trust_key(helper)
+    guard = Guard(rules.allow("*", resource="vendors/**"))
 
     @require(guard, resource=lambda args: f"vendors/{args['vendor']}")
     def pay_invoice(vendor: str, amount: int) -> str:
@@ -65,7 +59,7 @@ def expect(label, allowed, run):
 def main() -> int:
     print(f"vouch-protocol {vouch.__version__} from {vouch.__file__}")
     lead, helper = new_agent(), new_agent()
-    service_pay, service_close = payments_service(lead.did)
+    service_pay, service_close = payments_service(lead, helper)
 
     def signed(signer, action, vendor, parent=None):
         intent = {"action": action, "target": "payments", "resource": f"vendors/{vendor}"}
@@ -86,7 +80,7 @@ def main() -> int:
         target="payments",
         resource="vendors/acme",
         to=helper.did,
-        signer=lead,
+        signer=lead.signer,
         valid_seconds=3,
     )
     expect(
@@ -107,7 +101,7 @@ def main() -> int:
         lambda: signed(helper, "pay_invoice", "globex", grant),
     )
     intent = {"action": "close_account", "target": "payments", "resource": "vendors/acme"}
-    rogue = helper.sign(intent, delegation_chain=chain_links([grant], intent))
+    rogue = helper.signer.sign(intent, delegation_chain=chain_links([grant], intent))
     expect(
         "service refuses a call outside the grant",
         False,

@@ -38,6 +38,7 @@ public final class PacingPrereg {
         private Instant opensAt;
         private String supersedes;
         private String logReference;
+        private boolean postQuantum;
 
         /** The {@code opensAt} member. Left out: now. */
         public RegisterStepOptions opensAt(Instant opensAt) {
@@ -54,6 +55,12 @@ public final class PacingPrereg {
         /** The {@code logReference} member. Left out: not sent. */
         public RegisterStepOptions logReference(String logReference) {
             this.logReference = logReference;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public RegisterStepOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -77,13 +84,14 @@ public final class PacingPrereg {
                 .put("opensAt", LimitRules.time(PacingCall.now(o.opensAt)))
                 .put("supersedes", o.supersedes)
                 .json("logReference", o.logReference)
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #objectToStep}. */
     public static final class ObjectToStepOptions {
         private String statement;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code statement} member. Left out: not sent. */
         public ObjectToStepOptions statement(String statement) {
@@ -94,6 +102,12 @@ public final class PacingPrereg {
         /** The {@code validFrom} member. Left out: now. */
         public ObjectToStepOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public ObjectToStepOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -113,7 +127,7 @@ public final class PacingPrereg {
                 .put("reasonCode", reasonCode)
                 .put("statement", o.statement)
                 .put("validFrom", LimitRules.time(now))
-                .signed(objector, now);
+                .signed(objector, now, o.postQuantum);
     }
 
     /** The optional members of {@link #issueExecution}. */
@@ -122,6 +136,7 @@ public final class PacingPrereg {
         private Number logTreeSize;
         private List<String> inclusionProof;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code logIndex} member. Left out: not sent. */
         public IssueExecutionOptions logIndex(long logIndex) {
@@ -146,6 +161,12 @@ public final class PacingPrereg {
             this.validFrom = validFrom;
             return this;
         }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public IssueExecutionOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** The signed execution record, once the window has closed. */
@@ -164,7 +185,7 @@ public final class PacingPrereg {
                 .put("logTreeSize", o.logTreeSize)
                 .put("inclusionProof", o.inclusionProof)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** When the window closes by the registration's own dates. */
@@ -185,6 +206,7 @@ public final class PacingPrereg {
         private Instant firstSeen;
         private Long minWindowSeconds;
         private Boolean allowAssertedOrdering;
+        private String postQuantumJson;
 
         /** The {@code objections} member. Left out: not sent. */
         public DecideStepAdmissionOptions objections(List<String> objections) {
@@ -239,6 +261,15 @@ public final class PacingPrereg {
             this.allowAssertedOrdering = allowAssertedOrdering;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public DecideStepAdmissionOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Whether a step may run, and on what basis. */
@@ -250,6 +281,7 @@ public final class PacingPrereg {
     public static String decideStepAdmission(String execution, String registration, String submittedConfiguration, String operatorPublicKey, DecideStepAdmissionOptions options) {
         DecideStepAdmissionOptions o = options == null ? new DecideStepAdmissionOptions() : options;
         return new PacingCall("prereg.decideAdmission")
+                .proofs(o.postQuantumJson)
                 .json("execution", execution)
                 .json("registration", registration)
                 .json("submittedConfiguration", submittedConfiguration)
@@ -273,18 +305,37 @@ public final class PacingPrereg {
 
     /** {@link #publishStepResults} valid from a given time; null is now. */
     public static String publishStepResults(AgentIdentity operator, String registration, String results, Instant validFrom) {
+        return publishStepResults(operator, registration, results, validFrom, false);
+    }
+
+    /**
+     * {@link #publishStepResults(AgentIdentity, String, String, Instant)},
+     * and whether to add the signer's ML-DSA proof.
+     * New in 5.1.0.
+     */
+    public static String publishStepResults(AgentIdentity operator, String registration, String results, Instant validFrom, boolean postQuantum) {
         Instant now = PacingCall.now(validFrom);
         return new PacingCall("prereg.publishResults")
                 .put("operator", operator.did())
                 .json("registration", registration)
                 .json("results", results)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, postQuantum);
     }
 
     /** Where results part from the committed plan; empty when they do not. */
     public static List<String> checkStepResults(String results, String registration, String operatorPublicKey) {
+        return checkStepResults(results, registration, operatorPublicKey, null);
+    }
+
+    /**
+     * {@link #checkStepResults(String, String, String)},
+     * and how the signers' proofs are read, as {@code {"mldsaKeys", "requirePostQuantum"}}.
+     * New in 5.1.0.
+     */
+    public static List<String> checkStepResults(String results, String registration, String operatorPublicKey, String postQuantumJson) {
         return new PacingCall("prereg.checkResults")
+                .proofs(postQuantumJson)
                 .json("results", results)
                 .json("registration", registration)
                 .put("operatorPublicKey", operatorPublicKey)

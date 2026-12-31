@@ -4,6 +4,10 @@ package signer
 // as vouch.profiles.pacing.ordering does it in Python. The rules, and every
 // reason, are the Rust core's. Records are JSON objects. An error is a
 // refusal.
+//
+// A log is {"publicKey", "logId", "head"}. Give it "mldsaPublicKey", the log's
+// ML-DSA key, and its heads need both signatures. "requirePostQuantum" is read
+// as PacingProofs.RequirePostQuantum is. Both are new in 1.1.0.
 
 // LogHeadFailure: why the verifier holds no usable head of its own for this
 // log, or null when it does.

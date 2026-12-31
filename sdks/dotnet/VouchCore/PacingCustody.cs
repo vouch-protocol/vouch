@@ -12,7 +12,7 @@ public static partial class Pacing
     /// <summary>A mandate for how much compute may be used, signed by its issuer.</summary>
     public static string ComputeMandate(AgentIdentity issuer, string operatorDid, string period, long envelope,
         long? perWorkloadCeiling = null, string? providerEnvelopes = null, DateTimeOffset? validFrom = null,
-        string? credentialId = null)
+        string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.custody.computeMandate",
@@ -24,7 +24,7 @@ public static partial class Pacing
             ("providerEnvelopes", Maybe(providerEnvelopes, "providerEnvelopes")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(issuer, Member(answer, "credential"), when);
+        return Signed(issuer, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>The id of a mandate.</summary>
@@ -38,7 +38,7 @@ public static partial class Pacing
     /// <summary>A receipt for compute given to a workload, signed by the provider.</summary>
     public static string AllocationReceipt(AgentIdentity signerIdentity, string mandate, string workloadId, string period,
         long magnitude, string? magnitudeCommitment = null, DateTimeOffset? validFrom = null,
-        string? credentialId = null)
+        string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.custody.allocationReceipt",
@@ -50,14 +50,14 @@ public static partial class Pacing
             ("magnitudeCommitment", magnitudeCommitment),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(signerIdentity, Member(answer, "credential"), when);
+        return Signed(signerIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>How much a provider may still admit.</summary>
     public static string AdmissionLimit(string mandate, string mandatePublicKey, string providerDid,
-        long? tally = null, string? admitted = null)
+        long? tally = null, string? admitted = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.custody.admissionLimit",
+        JsonObject answer = Check("pacing.custody.admissionLimit", postQuantumJson,
             ("mandate", LimitRules.Value(mandate, "mandate")),
             ("mandatePublicKey", mandatePublicKey),
             ("providerDid", providerDid),
@@ -69,10 +69,11 @@ public static partial class Pacing
     /// <summary>Admit a workload and sign its receipt, or say why not. Keep the new totals.</summary>
     public static string AdmitWorkload(AgentIdentity signerIdentity, string mandate, string mandatePublicKey,
         string providerDid, string workloadId, string period, long magnitude, long? tally = null,
-        string? admitted = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        string? admitted = null, DateTimeOffset? validFrom = null, string? credentialId = null,
+        string? postQuantumJson = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
-        JsonObject answer = Rule("pacing.custody.admit",
+        JsonObject answer = Check("pacing.custody.admit", postQuantumJson,
             ("signerDid", signerIdentity.Did),
             ("mandate", LimitRules.Value(mandate, "mandate")),
             ("mandatePublicKey", mandatePublicKey),
@@ -84,12 +85,12 @@ public static partial class Pacing
             ("admitted", Maybe(admitted, "admitted")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return SignedWithin(signerIdentity, answer, when, "receipt", "receipt", "reason", "tally", "admitted");
+        return SignedWithin(signerIdentity, answer, when, postQuantum, "receipt", "receipt", "reason", "tally", "admitted");
     }
 
     /// <summary>The operator's own ledger for a period, signed by the operator.</summary>
     public static string DeclaredComputeLedger(AgentIdentity operatorIdentity, string period, IEnumerable<string> entries,
-        string? mandate = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        string? mandate = null, DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.custody.declaredLedger",
@@ -99,15 +100,15 @@ public static partial class Pacing
             ("mandate", Maybe(mandate, "mandate")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>Where the operator's ledger and the providers' receipts differ.</summary>
     public static string ReconcileCompute(string ledger, IEnumerable<string> receipts, string operatorPublicKey,
         IReadOnlyDictionary<string, string> providerPublicKeys, string? mandate = null,
-        string? mandatePublicKey = null, long? tolerance = null)
+        string? mandatePublicKey = null, long? tolerance = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.custody.reconcile",
+        JsonObject answer = Check("pacing.custody.reconcile", postQuantumJson,
             ("ledger", LimitRules.Value(ledger, "ledger")),
             ("receipts", Records(receipts, "receipts")),
             ("operatorPublicKey", operatorPublicKey),
@@ -120,7 +121,8 @@ public static partial class Pacing
 
     /// <summary>A provider's total for one party, signed by the provider.</summary>
     public static string ProviderAggregate(AgentIdentity signerIdentity, string counterparty, string period,
-        long totalMagnitude, long? workloadCount = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        long totalMagnitude, long? workloadCount = null, DateTimeOffset? validFrom = null, string? credentialId = null,
+        bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.custody.providerAggregate",
@@ -131,6 +133,6 @@ public static partial class Pacing
             ("workloadCount", workloadCount),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(signerIdentity, Member(answer, "credential"), when);
+        return Signed(signerIdentity, Member(answer, "credential"), when, postQuantum);
     }
 }

@@ -165,8 +165,9 @@ static std::optional<Json> call_recursion_humanReview(Read& in) {
 static std::optional<Json> call_recursion_distances(Read& in) {
   const auto a0 = in.records("graph");
   const auto a1 = in.texts("artifacts");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return Json::parse(vouch::pacing::human_distances(a0, a1));
+  return Json::parse(vouch::pacing::human_distances(a0, a1, proofs));
 }
 
 static std::optional<Json> call_recursion_stepCredential(Read& in) {
@@ -184,6 +185,7 @@ static std::optional<Json> call_recursion_stepCredential(Read& in) {
   options.policy_reference = a5;
   options.valid_from = a6;
   options.credential_id = a7;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return as_record(vouch::pacing::pipeline_step_credential(signer, a0, a1, a2, a3, options));
 }
@@ -194,8 +196,9 @@ static std::optional<Json> call_recursion_checkStep(Read& in) {
   const auto a2 = in.records("graph");
   const auto a3 = in.maybe_whole("bound");
   const auto a4 = in.maybe_json("classBounds");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return as_texts("reasons", vouch::pacing::check_pipeline_step(a0, a1, a2, a3, a4));
+  return as_texts("reasons", vouch::pacing::check_pipeline_step(a0, a1, a2, a3, a4, proofs));
 }
 
 static std::optional<Json> call_fuse_requiredSteps(Read& in) {
@@ -263,6 +266,7 @@ static std::optional<Json> call_fuse_checkAdvancement(Read& in) {
   options.parameters_json = a4;
   options.expected_increment = a5;
   options.max_checkpoint_interval = a6;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return as_texts("reasons", vouch::pacing::check_advancement(a0, a1, a2, a3, options));
 }
@@ -497,6 +501,7 @@ static std::optional<Json> call_prereg_decideAdmission(Read& in) {
   options.first_seen = a10;
   options.min_window_seconds = a11;
   options.allow_asserted_ordering = a12;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::decide_step_admission(a0, a1, a2, a3, options));
 }
@@ -515,8 +520,9 @@ static std::optional<Json> call_prereg_checkResults(Read& in) {
   const auto a0 = in.json("results");
   const auto a1 = in.json("registration");
   const auto a2 = in.text("operatorPublicKey");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return as_texts("divergences", vouch::pacing::check_step_results(a0, a1, a2));
+  return as_texts("divergences", vouch::pacing::check_step_results(a0, a1, a2, proofs));
 }
 
 static std::optional<Json> call_redline_threshold(Read& in) {
@@ -562,8 +568,9 @@ static std::optional<Json> call_redline_verifyOpen(Read& in) {
   const auto a0 = in.json("reveal");
   const auto a1 = in.json("policy");
   const auto a2 = in.text("operatorPublicKey");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return as_texts("reasons", vouch::pacing::verify_opened_threshold(a0, a1, a2));
+  return as_texts("reasons", vouch::pacing::verify_opened_threshold(a0, a1, a2, proofs));
 }
 
 static std::optional<Json> call_redline_publishPolicy(Read& in) {
@@ -621,6 +628,7 @@ static std::optional<Json> call_redline_checkOrdering(Read& in) {
   options.digest_entries = a8;
   options.policy_history_json = a9;
   options.allow_asserted_ordering = a10;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::check_redline_ordering(a0, a1, a3, options));
 }
@@ -635,6 +643,7 @@ static std::optional<Json> call_redline_verifyAmendmentChain(Read& in) {
   options.log_json = a2;
   options.evidence_json = a3;
   options.allow_asserted_ordering = a4;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::verify_policy_amendments(a0, a1, options));
 }
@@ -729,6 +738,7 @@ static std::optional<Json> call_disclosure_collectRound(Read& in) {
   options.log_json = a6;
   options.evidence_json = a7;
   options.allow_asserted_ordering = a8;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::collect_disclosure_round(a0, a1, a2, a3, a4, options));
 }
@@ -822,6 +832,7 @@ static std::optional<Json> call_oversight_accumulate(Read& in) {
   options.ledger_json = a4;
   options.class_weights_json = a5;
   options.independence_weights_json = a6;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::accumulate_oversight(a0, a1, a2, a3, options));
 }
@@ -859,8 +870,10 @@ static std::optional<Json> call_oversight_verifyAuthorization(Read& in) {
   const auto a0 = in.json("authorization");
   const auto a1 = in.text("publicKey");
   const auto a2 = in.maybe_number("expectedRatio");
+  const auto a3 = in.maybe_text("expectedStep");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return as_texts("reasons", vouch::pacing::verify_oversight_authorization(a0, a1, a2));
+  return as_texts("reasons", vouch::pacing::verify_oversight_authorization(a0, a1, a2, a3, proofs));
 }
 
 static std::optional<Json> call_oversight_receiptNonces(Read& in) {
@@ -916,8 +929,9 @@ static std::optional<Json> call_custody_admissionLimit(Read& in) {
   const auto a2 = in.text("providerDid");
   const auto a3 = in.maybe_whole("tally");
   const auto a4 = in.maybe_json("admitted");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return Json::parse(vouch::pacing::admission_limit(a0, a1, a2, a3, a4));
+  return Json::parse(vouch::pacing::admission_limit(a0, a1, a2, a3, a4, proofs));
 }
 
 static std::optional<Json> call_custody_admit(Read& in) {
@@ -937,6 +951,7 @@ static std::optional<Json> call_custody_admit(Read& in) {
   options.admitted_json = a7;
   options.valid_from = a8;
   options.credential_id = a9;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return unsigned_within(vouch::pacing::admit_workload(signer, a0, a1, a2, a3, a4, a5, options), "receipt");
 }
@@ -968,6 +983,7 @@ static std::optional<Json> call_custody_reconcile(Read& in) {
   options.mandate_json = a4;
   options.mandate_public_key = a5;
   options.tolerance = a6;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return as_json("divergences", vouch::pacing::reconcile_compute(a0, a1, a2, a3, options));
 }
@@ -1036,6 +1052,7 @@ static std::optional<Json> call_restraint_periodAccounting(Read& in) {
   options.digest_entries = a7;
   options.device_public_keys_json = a8;
   options.operator_public_key = a9;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::period_accounting(a0, a1, options));
 }
@@ -1062,8 +1079,9 @@ static std::optional<Json> call_restraint_seedReveal(Read& in) {
   const auto a0 = in.text("seed");
   const auto a1 = in.text("period");
   const auto a2 = in.maybe_json("accounting");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return as_json("entry", vouch::pacing::sample_seed_reveal(a0, a1, a2));
+  return as_json("entry", vouch::pacing::sample_seed_reveal(a0, a1, a2, proofs));
 }
 
 static std::optional<Json> call_restraint_sampleSeedFor(Read& in) {
@@ -1092,8 +1110,9 @@ static std::optional<Json> call_restraint_requiredSampleSize(Read& in) {
 static std::optional<Json> call_restraint_buildOpenings(Read& in) {
   const auto a0 = in.json("accounting");
   const auto a1 = in.json("perRecord");
+  const auto proofs = in.post_quantum();
   if (!in.fits()) return std::nullopt;
-  return as_json("openings", vouch::pacing::build_restraint_openings(a0, a1));
+  return as_json("openings", vouch::pacing::build_restraint_openings(a0, a1, proofs));
 }
 
 static std::optional<Json> call_restraint_attestRestraint(Read& in) {
@@ -1118,6 +1137,7 @@ static std::optional<Json> call_restraint_attestRestraint(Read& in) {
   options.total_opening_json = a8;
   options.valid_from = a9;
   options.credential_id = a10;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return as_record(vouch::pacing::attest_restraint(signer, a0, a1, a2, options));
 }
@@ -1141,6 +1161,7 @@ static std::optional<Json> call_restraint_verifyRestraint(Read& in) {
   options.digest_entries = a7;
   options.device_public_keys_json = a8;
   options.proof_results_json = a9;
+  options.post_quantum_json = in.post_quantum();
   if (!in.fits()) return std::nullopt;
   return Json::parse(vouch::pacing::verify_restraint(a0, a1, a2, options));
 }

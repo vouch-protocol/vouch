@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // Steps registered before they begin (new in sidecar 1.0.0), as
 // vouch.profiles.pacing.prereg does it in Python. The rules, and every
@@ -34,6 +38,9 @@ type RegisterStepOptions struct {
 	Supersedes           string         `json:"supersedes,omitempty"`
 	LogReference         map[string]any `json:"logReference,omitempty"`
 	ID                   string         `json:"id,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // RegisterStep: the operator's signed registration of a step before it
@@ -50,6 +57,9 @@ type ObjectToStepOptions struct {
 	ID           string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // ObjectToStep: an authority's signed objection to a registered step.
@@ -66,6 +76,9 @@ type IssueExecutionOptions struct {
 	ID             string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // IssueExecution: the operator's signed execution record, for after the
@@ -96,6 +109,14 @@ type DecideStepAdmissionOptions struct {
 	FirstSeen             string           `json:"firstSeen,omitempty"`
 	MinWindowSeconds      *float64         `json:"minWindowSeconds,omitempty"`
 	AllowAssertedOrdering *bool            `json:"allowAssertedOrdering,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // DecideStepAdmission: the scheduler's decision on a registered step, with
@@ -111,6 +132,9 @@ type PublishStepResultsOptions struct {
 	ID           string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // PublishStepResults: the operator's signed results, bound to the committed
@@ -124,6 +148,14 @@ type CheckStepResultsOptions struct {
 	Results           map[string]any `json:"results"`
 	Registration      map[string]any `json:"registration"`
 	OperatorPublicKey any            `json:"operatorPublicKey" key:"true"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // CheckStepResults: how published results depart from the committed plan.

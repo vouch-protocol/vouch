@@ -33,12 +33,13 @@ from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch.profiles.pacing._common import (
+    REASON_MLDSA_KEY_MISSING,
     LockedState,
     PacingError,
+    Proofs,
     base_credential,
     strict_int,
     subject_of,
-    verify_credential,
 )
 
 MANDATE_TYPE = "VouchComputeMandateCredential"
@@ -72,6 +73,7 @@ def compute_mandate(
     envelope: int,
     per_workload_ceiling: Optional[int] = None,
     provider_envelopes: Optional[Dict[str, int]] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue the authority under which workloads may be admitted for a period.
@@ -83,6 +85,10 @@ def compute_mandate(
         envelope: The total magnitude the operator may consume in the period.
         per_workload_ceiling: Optional maximum for any single workload.
         provider_envelopes: Optional per-provider sub-envelopes.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if envelope < 0:
         raise PacingError("envelope must be non-negative")
@@ -105,7 +111,7 @@ def compute_mandate(
         subject["providerEnvelopes"] = {
             str(k): strict_int(v) for k, v in provider_envelopes.items()
         }
-    return base_credential(signer, MANDATE_TYPE, subject)
+    return base_credential(signer, MANDATE_TYPE, subject, post_quantum=post_quantum)
 
 
 def mandate_id(mandate: Dict[str, Any]) -> str:
@@ -124,8 +130,14 @@ def allocation_receipt(
     period: str,
     magnitude: int,
     magnitude_commitment: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """Countersign an admitted workload, creating the second book's entry."""
+    """Countersign an admitted workload, creating the second book's entry.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     if not workload_id or not isinstance(workload_id, str):
         raise PacingError("workload_id is required")
     if magnitude < 0:
@@ -140,7 +152,7 @@ def allocation_receipt(
     }
     if magnitude_commitment:
         subject["magnitudeCommitment"] = magnitude_commitment
-    return base_credential(provider_signer, RECEIPT_TYPE, subject)
+    return base_credential(provider_signer, RECEIPT_TYPE, subject, post_quantum=post_quantum)
 
 
 def _count(value: Any) -> bool:
@@ -186,6 +198,11 @@ class AdmissionController(LockedState):
     Use one controller per mandate; two processes do not see each other's
     tally.
 
+    ``mldsa_keys`` maps the DID that signed the mandate to its ML-DSA public
+    key, and the mandate then needs both proofs. With no key given, a mandate
+    with the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a mandate.
+
     Raises:
         PacingError: The mandate does not verify, or the saved totals passed in
             are not whole numbers that add up.
@@ -196,10 +213,17 @@ class AdmissionController(LockedState):
     provider_did: str
     tally: int = 0
     admitted: Dict[str, int] = field(default_factory=dict)
+    mldsa_keys: Optional[Dict[str, Any]] = None
+    require_post_quantum: Optional[bool] = None
 
     def __post_init__(self) -> None:
-        if not verify_credential(self.mandate, self.mandate_public_key, MANDATE_TYPE):
-            raise PacingError("mandate does not verify")
+        proofs = Proofs(self.mldsa_keys, self.require_post_quantum)
+        refusal = proofs.refusal(self.mandate, self.mandate_public_key, MANDATE_TYPE)
+        if refusal is not None:
+            why = "" if refusal == REASON_INVALID_PROOF else f": {refusal}"
+            if refusal == REASON_MLDSA_KEY_MISSING:
+                why += " (give the ML-DSA key of its issuer)"
+            raise PacingError(f"mandate does not verify{why}")
         # Saved totals may come back from JSON in another shape.
         if not isinstance(self.admitted, dict) or not all(
             isinstance(key, str) for key in self.admitted
@@ -247,7 +271,13 @@ class AdmissionController(LockedState):
         return shares[self.provider_did], None
 
     def admit(
-        self, provider_signer: Any, *, workload_id: str, period: str, magnitude: int
+        self,
+        provider_signer: Any,
+        *,
+        workload_id: str,
+        period: str,
+        magnitude: int,
+        post_quantum: bool = False,
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         """
         Admit a workload and issue its receipt, or refuse with a reason.
@@ -256,14 +286,28 @@ class AdmissionController(LockedState):
         all the parts admitted under one ``workload_id`` together.
 
         Returns ``(receipt, None)`` on admission and ``(None, reason)`` on refusal.
+
+        With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+        and a signer with no ML-DSA key is refused. By default the Ed25519 key
+        signs alone.
         """
         with self._lock:
             return self._admit(
-                provider_signer, workload_id=workload_id, period=period, magnitude=magnitude
+                provider_signer,
+                workload_id=workload_id,
+                period=period,
+                magnitude=magnitude,
+                post_quantum=post_quantum,
             )
 
     def _admit(
-        self, provider_signer: Any, *, workload_id: str, period: str, magnitude: int
+        self,
+        provider_signer: Any,
+        *,
+        workload_id: str,
+        period: str,
+        magnitude: int,
+        post_quantum: bool,
     ) -> Tuple[Optional[Dict[str, Any]], Optional[str]]:
         subject = subject_of(self.mandate)
         if subject.get("period") != period:
@@ -288,6 +332,7 @@ class AdmissionController(LockedState):
             workload_id=workload_id,
             period=period,
             magnitude=magnitude,
+            post_quantum=post_quantum,
         )
         self.tally += int(magnitude)
         self.admitted[workload_id] = int(workload_total)
@@ -300,12 +345,17 @@ def declared_ledger(
     period: str,
     entries: Sequence[Dict[str, Any]],
     mandate: Optional[Dict[str, Any]] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Publish the operator's own account of the period.
 
     Each entry names a workload identifier and a magnitude, and optionally the
     provider it ran with.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     normalized: List[Dict[str, Any]] = []
     for entry in entries:
@@ -324,7 +374,7 @@ def declared_ledger(
     }
     if mandate is not None:
         subject["mandate"] = mandate_id(mandate)
-    return base_credential(operator_signer, LEDGER_TYPE, subject)
+    return base_credential(operator_signer, LEDGER_TYPE, subject, post_quantum=post_quantum)
 
 
 @dataclass(frozen=True)
@@ -361,6 +411,8 @@ def reconcile(
     mandate: Optional[Dict[str, Any]] = None,
     mandate_public_key: Any = None,
     tolerance: int = 0,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[Divergence]:
     """
     Reconcile the operator's declared ledger against the provider receipts.
@@ -373,8 +425,14 @@ def reconcile(
     ledger's, the ledger must name it, and every receipt must name it. Anything
     that does not is an ``invalid_entry`` divergence. Its total envelope and any
     per-provider sub-envelopes are then checked against both books.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
-    if not verify_credential(ledger, operator_public_key, LEDGER_TYPE):
+    proofs = Proofs(mldsa_keys, require_post_quantum)
+    if proofs.refusal(ledger, operator_public_key, LEDGER_TYPE) is not None:
         return [
             Divergence(
                 DIVERGENCE_INVALID_ENTRY, None, None, None, None, None, str(ledger.get("id"))
@@ -390,7 +448,7 @@ def reconcile(
     bound_mandate: Optional[str] = None
     mandate_subject: Dict[str, Any] = {}
     if mandate is not None:
-        valid = verify_credential(mandate, mandate_public_key, MANDATE_TYPE)
+        valid = proofs.refusal(mandate, mandate_public_key, MANDATE_TYPE) is None
         mandate_subject = (mandate.get("credentialSubject") or {}) if valid else {}
         identifier = mandate.get("id") if valid else None
         if (
@@ -424,7 +482,8 @@ def reconcile(
         subject = receipt.get("credentialSubject") or {}
         provider = subject.get("provider")
         key = provider_public_keys.get(provider)
-        if not verify_credential(receipt, key, RECEIPT_TYPE) or receipt.get("issuer") != provider:
+        refusal = proofs.refusal(receipt, key, RECEIPT_TYPE, signer=str(provider))
+        if refusal is not None or receipt.get("issuer") != provider:
             divergences.append(
                 Divergence(
                     DIVERGENCE_INVALID_ENTRY,
@@ -541,6 +600,7 @@ def provider_aggregate(
     period: str,
     total_magnitude: int,
     workload_count: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Attest a period aggregate for a counterparty that has not enrolled.
@@ -548,6 +608,10 @@ def provider_aggregate(
     The arrangement therefore produces a signal proportional to the
     participation of the providers rather than of the counterparties, without
     disclosing any workload-level detail.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if total_magnitude < 0:
         raise PacingError("total_magnitude must be non-negative")
@@ -559,4 +623,4 @@ def provider_aggregate(
     }
     if workload_count is not None:
         subject["workloadCount"] = strict_int(workload_count)
-    return base_credential(provider_signer, AGGREGATE_TYPE, subject)
+    return base_credential(provider_signer, AGGREGATE_TYPE, subject, post_quantum=post_quantum)

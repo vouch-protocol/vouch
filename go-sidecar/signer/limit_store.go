@@ -1,8 +1,10 @@
 package signer
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log"
 	"math/rand/v2"
 	"path/filepath"
 	"strings"
@@ -190,9 +192,28 @@ func limitsCall(request map[string]any, out any) error {
 	if err := core.CheckExactJSON(request); err != nil {
 		return err
 	}
+	name, _ := request["fn"].(string)
+	noted := strings.HasPrefix(name, "pacing.")
+	if noted {
+		// The answer then says what a check left open, for the log.
+		request["fn"] = "noted." + name
+	}
 	answer, err := core.LimitsRules(request)
+	if noted {
+		request["fn"] = name
+	}
 	if err != nil {
 		return coreError(err)
+	}
+	if noted && bytes.Contains(answer, []byte(`"notes":`)) {
+		var said struct {
+			Notes []string `json:"notes"`
+		}
+		if core.IntoNumbers(answer, &said) == nil {
+			for _, line := range said.Notes {
+				log.Print(line)
+			}
+		}
 	}
 	return core.IntoNumbers(answer, out)
 }

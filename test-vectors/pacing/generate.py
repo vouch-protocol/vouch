@@ -50,6 +50,33 @@ OTHER_DIGITS = (
 STRANGER = "did:web:stranger.example"
 
 
+#: The rules that check a signed record.
+CHECKS = {
+    "pacing.census.buildCensus",
+    "pacing.census.chainCensus",
+    "pacing.custody.admissionLimit",
+    "pacing.custody.admit",
+    "pacing.custody.reconcile",
+    "pacing.disclosure.collectRound",
+    "pacing.fuse.checkAdvancement",
+    "pacing.oversight.accumulate",
+    "pacing.oversight.verifyAuthorization",
+    "pacing.prereg.decideAdmission",
+    "pacing.prereg.checkResults",
+    "pacing.recursion.distances",
+    "pacing.recursion.stepCredential",
+    "pacing.recursion.checkStep",
+    "pacing.redline.verifyOpen",
+    "pacing.redline.checkOrdering",
+    "pacing.redline.verifyAmendmentChain",
+    "pacing.restraint.periodAccounting",
+    "pacing.restraint.seedReveal",
+    "pacing.restraint.buildOpenings",
+    "pacing.restraint.attestRestraint",
+    "pacing.restraint.verifyRestraint",
+}
+
+
 def _b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode("ascii")
 
@@ -70,6 +97,16 @@ class _Signer:
         return f"{self.did}#key-1"
 
 
+def _eddsa(credential: dict, signer: _Signer) -> dict:
+    return data_integrity.build_proof(
+        credential, signer._raw_priv, signer.verification_method_id(), created=SIGNED_AT
+    )
+
+
+#: What :func:`_sign` puts on a record, the last one. gen_post_quantum.py adds its own.
+PROOF = [_eddsa]
+
+
 def _sign(signer: _Signer, kind: str, subject: dict, number: int) -> dict:
     """``base_credential`` with a fixed id, time and proof time, so the file repeats."""
     credential = {
@@ -80,9 +117,7 @@ def _sign(signer: _Signer, kind: str, subject: dict, number: int) -> dict:
         "validFrom": _common.iso(SIGNED_AT),
         "credentialSubject": subject,
     }
-    credential["proof"] = data_integrity.build_proof(
-        credential, signer._raw_priv, signer.verification_method_id(), created=SIGNED_AT
-    )
+    credential["proof"] = PROOF[-1](credential, signer)
     return credential
 
 

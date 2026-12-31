@@ -10,8 +10,8 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use super::{
-    ask, ask_secret, given, object_of, protocol_time, texts, whole, whole_secret, with_proof, yes,
-    RecordSigner,
+    ask, ask_secret, given, object_of, protocol_time, texts, whole, whole_secret, with_proofs, yes,
+    PostQuantumCheck, RecordSigner,
 };
 use crate::error::Result;
 
@@ -78,12 +78,28 @@ pub fn verify_opened_threshold(
     policy: &Value,
     operator_public_key: &Value,
 ) -> Result<Vec<String>> {
-    let params = json!({
-        "reveal": reveal,
-        "policy": policy,
-        "operatorPublicKey": operator_public_key,
-    });
-    texts(&ask_secret("redline.verifyOpen", params, "reasons")?)
+    PostQuantumCheck::default().verify_opened_threshold(reveal, policy, operator_public_key)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`verify_opened_threshold`] under this rule.
+    pub fn verify_opened_threshold(
+        &self,
+        reveal: &Value,
+        policy: &Value,
+        operator_public_key: &Value,
+    ) -> Result<Vec<String>> {
+        let params = json!({
+            "reveal": reveal,
+            "policy": policy,
+            "operatorPublicKey": operator_public_key,
+        });
+        texts(&ask_secret(
+            "redline.verifyOpen",
+            self.on(params),
+            "reasons",
+        )?)
+    }
 }
 
 /// What [`publish_redline_policy`] may also be given.
@@ -113,7 +129,7 @@ pub fn publish_redline_policy(
         "id": options.id,
     });
     let unsigned = ask_secret("redline.publishPolicy", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// An evaluator's signed measurement.
@@ -137,7 +153,7 @@ pub fn measurement_record(
         "id": id,
     });
     let unsigned = ask("redline.measurementRecord", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What [`check_redline_ordering`] may also be given.
@@ -161,24 +177,42 @@ pub fn check_redline_ordering(
     evaluator_public_key: &Value,
     options: &CheckRedlineOrderingOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "policy": policy,
-        "measurement": measurement,
-        "evaluatorPublicKey": evaluator_public_key,
-        "operatorPublicKey": options.operator_public_key,
-        "operatorPublicKeys": options.operator_public_keys,
-        "operatorDid": options.operator_did.clone(),
-        "log": options.log,
-        "logEntries": options.log_entries,
-        "digestEntries": options.digest_entries,
-        "policyHistory": options.policy_history,
-        "allowAssertedOrdering": options.allow_asserted_ordering,
-    });
-    whole(
-        "redline.checkOrdering",
-        given(params),
-        &["reasons", "ordering"],
+    PostQuantumCheck::default().check_redline_ordering(
+        policy,
+        measurement,
+        evaluator_public_key,
+        options,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`check_redline_ordering`] under this rule.
+    pub fn check_redline_ordering(
+        &self,
+        policy: &Value,
+        measurement: &Value,
+        evaluator_public_key: &Value,
+        options: &CheckRedlineOrderingOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "policy": policy,
+            "measurement": measurement,
+            "evaluatorPublicKey": evaluator_public_key,
+            "operatorPublicKey": options.operator_public_key,
+            "operatorPublicKeys": options.operator_public_keys,
+            "operatorDid": options.operator_did.clone(),
+            "log": options.log,
+            "logEntries": options.log_entries,
+            "digestEntries": options.digest_entries,
+            "policyHistory": options.policy_history,
+            "allowAssertedOrdering": options.allow_asserted_ordering,
+        });
+        whole(
+            "redline.checkOrdering",
+            self.on(given(params)),
+            &["reasons", "ordering"],
+        )
+    }
 }
 
 /// What [`verify_policy_amendments`] may also be given.
@@ -195,16 +229,28 @@ pub fn verify_policy_amendments(
     operator_public_key: &Value,
     options: &VerifyPolicyAmendmentsOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "credentials": credentials,
-        "operatorPublicKey": operator_public_key,
-        "log": options.log,
-        "evidence": options.evidence,
-        "allowAssertedOrdering": options.allow_asserted_ordering,
-    });
-    whole(
-        "redline.verifyAmendmentChain",
-        given(params),
-        &["reasons", "ordering"],
-    )
+    PostQuantumCheck::default().verify_policy_amendments(credentials, operator_public_key, options)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`verify_policy_amendments`] under this rule.
+    pub fn verify_policy_amendments(
+        &self,
+        credentials: &[Value],
+        operator_public_key: &Value,
+        options: &VerifyPolicyAmendmentsOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "credentials": credentials,
+            "operatorPublicKey": operator_public_key,
+            "log": options.log,
+            "evidence": options.evidence,
+            "allowAssertedOrdering": options.allow_asserted_ordering,
+        });
+        whole(
+            "redline.verifyAmendmentChain",
+            self.on(given(params)),
+            &["reasons", "ordering"],
+        )
+    }
 }

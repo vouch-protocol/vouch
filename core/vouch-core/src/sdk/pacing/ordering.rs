@@ -1,7 +1,10 @@
 //! Which record came first, shown by a public log.
 //!
 //! A `log` is `{"publicKey", "logId", "head"?}`: the log you trust, and your
-//! own current signed tree head of it.
+//! own current signed tree head of it. Give it `"mldsaPublicKey"`, the log's
+//! ML-DSA key as a "u" Multikey, and its heads need both signatures.
+//! `"requirePostQuantum"` is read as [`super::PostQuantumCheck`] reads it. Both
+//! are new in 5.1.0.
 //!
 //! The rules are those of `vouch.profiles.pacing.ordering` in Python. Records
 //! are JSON values. An error is a refusal.

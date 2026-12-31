@@ -45,37 +45,6 @@ per-ABI Android `.so` files into `src/main/jniLibs/`.
 The host native library is bundled under `src/main/resources/<jna-platform>/`
 (e.g. `linux-x86-64/`), so JNA loads it from the jar with no extra setup.
 
-## Use (Java)
-
-```java
-import com.vouchprotocol.core.Vouch;
-
-public class SignAndVerify {
-    // reads one text value; use your JSON library in real code
-    static String field(String json, String name) {
-        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
-    }
-
-    public static void main(String[] args) {
-        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
-        String did = field(kp, "did_key");
-        String publicB64 = field(kp, "public_b64");
-
-        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
-            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
-            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
-            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
-        // attachProof is new in 5.0.0; in 4.4.0 it is Vouch.sign
-        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
-        boolean ok = Vouch.verifyProof(signed, publicB64);
-        String result = Vouch.verify(signed, publicB64, "2026-04-26T10:00:00Z", 30);  // JSON {proofValid, timeValid, valid}
-        System.out.println(ok + " " + result);
-    }
-}
-```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-
 ## Sign, verify and delegate (new in 5.0.0)
 
 ```java
@@ -103,6 +72,38 @@ public class Delegate {
     }
 }
 ```
+
+## Sign with your own Ed25519 key
+
+This is the low-level call, with one signature. `AgentIdentity` above signs with
+both keys, which is what a guard asks for.
+
+```java
+import com.vouchprotocol.core.Vouch;
+
+public class SignAndVerify {
+    // reads one text value; use your JSON library in real code
+    static String field(String json, String name) {
+        return json.replaceAll(".*\"" + name + "\":\"([^\"]*)\".*", "$1");
+    }
+
+    public static void main(String[] args) {
+        String kp = Vouch.generateEd25519();   // JSON {seed_b64, public_b64, multikey, did_key}
+        String did = field(kp, "did_key");
+        String publicB64 = field(kp, "public_b64");
+
+        String credentialJson = "{\"@context\":[\"https://www.w3.org/ns/credentials/v2\",\"https://vouch-protocol.com/contexts/v1\"],\"type\":[\"VerifiableCredential\",\"VouchCredential\"],"
+            + "\"issuer\":\"" + did + "\",\"validFrom\":\"2026-04-26T09:00:00Z\",\"validUntil\":\"2026-04-26T12:00:00Z\","
+            + "\"credentialSubject\":{\"vouchVersion\":\"1.0\",\"id\":\"" + did + "\","
+            + "\"intent\":{\"action\":\"read\",\"target\":\"crm\",\"resource\":\"customers/7\"}}}";
+        String signed = Vouch.attachProof(credentialJson, field(kp, "seed_b64"), did + "#key-1", "2026-04-26T10:00:00Z");
+        boolean ok = Vouch.verifyProof(signed, publicB64);
+        System.out.println(ok);   // true
+    }
+}
+```
+
+Binary values are base64 strings; credentials and proofs are JSON strings.
 
 ## Guard a call (Java, new in 5.0.0)
 
@@ -466,7 +467,9 @@ import java.time.Instant;
 import java.util.*;
 
 AgentIdentity boss = AgentIdentity.create((String) null);   // the caller
-Rules rules = new Rules().target("crm").issuers(boss.did()).allow("read_customer", "customers/**");
+Rules rules = new Rules().target("crm").issuers(boss.did())
+    .trustKey(boss)                                        // both public keys of the caller
+    .allow("read_customer", "customers/**");
 RevocationRegistry registry = new RevocationRegistry();    // DIDs you revoked
 registry.revoke("did:web:gone.example");
 
@@ -496,7 +499,7 @@ System.out.println(policy.checkRules(boss.did(), "read_customer", "crm", "custom
 System.out.println(Vouch.helpFor(GuardReason.ALREADY_USED, null));
 
 // only accept a call that comes from the workload the agent is bound to (`vouch bind` writes the file)
-Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).allow("read_customer", "customers/**"),
+Guard meshGate = new Guard(new Rules().target("crm").issuers(bound.did()).trustKey(bound).allow("read_customer", "customers/**"),
     new Guard.Options().spiffe(SpiffeBindings.fromFile(bindingsFile).trustDomains("example.org")));
 Decision fromMesh = meshGate.check(boundCredential, new Call("read_customer", "customers/7")
     .peerSpiffeId("spiffe://example.org/ns/prod/sa/agent"));     // from your mTLS connection
@@ -764,6 +767,7 @@ AgentIdentity helper = AgentIdentity.create((String) null);
 
 Rules limited = new Rules().target("crm").trustedRoot(boss.did())
     .section("credential", Map.of("maxGrantLifetime", "1h"))
+    .trustKey(boss).trustKey(helper)
     .allow("read", "customers/**", new Rules.Allow().except("customers/vip/**"));
 Guard door = new Guard(limited);
 
@@ -862,3 +866,5 @@ Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`,
 Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 
 Also new in 5.0.0: the other pacing rules, one class for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.
+
+New in 5.1.0: a pacing record can carry two signatures, Ed25519 and ML-DSA (made to hold up against quantum computers). To add the second one when you sign, pass `true` for `postQuantum`. To check both, give the signers' ML-DSA keys as JSON in `postQuantumJson`, such as `{"mldsaKeys": {"did:web:lab.example": "u..."}}`, and a record from one of them needs both signatures. With no key, a record with one signature is still accepted, as in 5.0.0, and the log says so once for each signer. A record with two is refused with `mldsa_key_missing`, because one of them can't be checked. To ask for both signatures on every record, pass `{"requirePostQuantum": true}`.

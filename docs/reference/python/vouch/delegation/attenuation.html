@@ -466,9 +466,10 @@ dimension, or None. A malformed dimension on the root is reported too.</p>
                 </section>
                 <section id="validate_chain">
                     <div class="attr function">
-            
+                    <div class="decorator decorator-renamed">@renamed(trusted_roots=&#39;trusted_root&#39;)</div>
+
         <span class="def">def</span>
-        <span class="name">validate_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span>,</span><span class="param">	<span class="n">trusted_roots</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revoked_indices</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">budget</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now_iso</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
+        <span class="name">validate_chain</span><span class="signature pdoc-code multiline">(<span class="param">	<span class="n">chain</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">dict</span><span class="p">]</span>,</span><span class="param">	<span class="n">trusted_root</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">revoked_indices</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">budget</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span>,</span><span class="param">	<span class="n">now_iso</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s1">''</span>,</span><span class="param">	<span class="n">clock_skew_seconds</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span></span><span class="return-annotation">) -> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]</span>:</span></span>
 
         
     </div>
@@ -488,7 +489,7 @@ and the cumulative TTL must fit the budget.</p>
 
 <ul>
 <li><strong>chain:</strong>  The links, root first.</li>
-<li><strong>trusted_roots:</strong>  None skips the root check (the caller anchors trust
+<li><strong>trusted_root:</strong>  None skips the root check (the caller anchors trust
 elsewhere). A list names the trusted roots; an empty list trusts
 nobody.</li>
 <li><strong>revoked_indices:</strong>  Link indexes the caller resolved as revoked.</li>
@@ -513,7 +514,7 @@ There is no default depth limit.</li>
     
             <div class="docstring"><p>JSON boundary matching the core: request in, verdict JSON out. Infallible.</p>
 
-<p>Request: ``{"chain": [...], "trustedRoots"?: [str], "revokedIndices"?: [int],
+<p>Request: ``{"chain": [...], "trustedRoot"?: [str], "revokedIndices"?: [int],
 "budget"?: {"maxDepth"?: int, "maxCumulativeTtlSeconds"?: int},
 "nowIso": str, "clockSkewSeconds"?: int}``. An option that is present must
 be well formed (<code>null</code> included). NaN, Infinity, a number too large to

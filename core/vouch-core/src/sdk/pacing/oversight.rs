@@ -10,8 +10,8 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use super::{
-    ask, given, list, object_of, protocol_time, sign_member, text, texts, whole, with_proof,
-    RecordSigner,
+    ask, given, list, object_of, protocol_time, sign_member, text, texts, whole, with_proofs,
+    PostQuantumCheck, RecordSigner,
 };
 use crate::error::Result;
 
@@ -58,7 +58,7 @@ pub fn oversight_receipt(
         "id": options.id,
     });
     let unsigned = ask("oversight.oversightReceipt", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// The ledger with a receipt's measure made available in it.
@@ -119,20 +119,40 @@ pub fn accumulate_oversight(
     public_keys: &Value,
     options: &AccumulateOversightOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "receipts": receipts,
-        "stepArtifacts": step_artifacts,
-        "period": period,
-        "publicKeys": public_keys,
-        "ledger": options.ledger,
-        "classWeights": options.class_weights,
-        "independenceWeights": options.independence_weights,
-    });
-    whole(
-        "oversight.accumulate",
-        given(params),
-        &["accumulation", "ledger"],
+    PostQuantumCheck::default().accumulate_oversight(
+        receipts,
+        step_artifacts,
+        period,
+        public_keys,
+        options,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`accumulate_oversight`] under this rule.
+    pub fn accumulate_oversight(
+        &self,
+        receipts: &[Value],
+        step_artifacts: &[Value],
+        period: &str,
+        public_keys: &Value,
+        options: &AccumulateOversightOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "receipts": receipts,
+            "stepArtifacts": step_artifacts,
+            "period": period,
+            "publicKeys": public_keys,
+            "ledger": options.ledger,
+            "classWeights": options.class_weights,
+            "independenceWeights": options.independence_weights,
+        });
+        whole(
+            "oversight.accumulate",
+            self.on(given(params)),
+            &["accumulation", "ledger"],
+        )
+    }
 }
 
 /// Why a step has too little oversight. Empty: it has enough.
@@ -203,16 +223,36 @@ pub fn verify_oversight_authorization(
     public_key: &Value,
     expected_ratio: Option<Value>,
 ) -> Result<Vec<String>> {
-    let params = json!({
-        "authorization": authorization,
-        "publicKey": public_key,
-        "expectedRatio": expected_ratio,
-    });
-    texts(&ask(
-        "oversight.verifyAuthorization",
-        given(params),
-        "reasons",
-    )?)
+    PostQuantumCheck::default().verify_oversight_authorization(
+        authorization,
+        public_key,
+        expected_ratio,
+        None,
+    )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`verify_oversight_authorization`] under this rule.
+    /// With `expected_step`, an authorization for any other step is refused.
+    pub fn verify_oversight_authorization(
+        &self,
+        authorization: &Value,
+        public_key: &Value,
+        expected_ratio: Option<Value>,
+        expected_step: Option<&str>,
+    ) -> Result<Vec<String>> {
+        let params = json!({
+            "authorization": authorization,
+            "publicKey": public_key,
+            "expectedRatio": expected_ratio,
+            "expectedStep": expected_step,
+        });
+        texts(&ask(
+            "oversight.verifyAuthorization",
+            self.on(given(params)),
+            "reasons",
+        )?)
+    }
 }
 
 /// The nonces the receipts carry, in order.

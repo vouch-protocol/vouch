@@ -7,9 +7,20 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyMap, keyMember, signed, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyMap,
+  keyMember,
+  proofRule,
+  signed,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
-export interface OpenDisclosureRoundOptions {
+export interface OpenDisclosureRoundOptions extends PacingSigning {
   roundId: string;
   participants: readonly string[];
   schema: unknown;
@@ -32,7 +43,7 @@ export interface OpenDisclosureRoundOptions {
  * import { openDisclosureRound, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],
@@ -83,7 +94,7 @@ export function measurementCommitmentPayload(options: MeasurementCommitmentPaylo
   return ask('disclosure.commitmentPayload', { ...options }, 'payload', 'o');
 }
 
-export interface CommitMeasurementOptions {
+export interface CommitMeasurementOptions extends PacingSigning {
   descriptor: Json;
   value: number;
   blinding: string;
@@ -101,7 +112,7 @@ export interface CommitMeasurementOptions {
  * import { openDisclosureRound, commitMeasurement, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],
@@ -118,7 +129,7 @@ export function commitMeasurement(signer: Signer, options: CommitMeasurementOpti
   return signed(signer, 'disclosure.commitMeasurement', 'participant', { ...options });
 }
 
-export interface RevealMeasurementOptions {
+export interface RevealMeasurementOptions extends PacingSigning {
   descriptor: Json;
   value: number;
   blinding: string;
@@ -136,7 +147,7 @@ export interface RevealMeasurementOptions {
  * import { openDisclosureRound, revealMeasurement, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],
@@ -166,7 +177,7 @@ export interface DisclosureRoundClosedOptions {
  * import { openDisclosureRound, disclosureRoundClosed, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],
@@ -182,7 +193,7 @@ export function disclosureRoundClosed(options: DisclosureRoundClosedOptions): bo
   return ask('disclosure.isClosed', { ...options }, 'closed', 'b');
 }
 
-export interface CollectDisclosureRoundOptions {
+export interface CollectDisclosureRoundOptions extends PacingProofs {
   descriptor: Json;
   commitments: readonly unknown[];
   reveals: readonly unknown[];
@@ -202,7 +213,7 @@ export interface CollectDisclosureRoundOptions {
  * import { openDisclosureRound, collectDisclosureRound, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],
@@ -225,10 +236,10 @@ export interface CollectDisclosureRoundOptions {
  * ```
  */
 export function collectDisclosureRound(options: CollectDisclosureRoundOptions): Json {
-  return askAll('disclosure.collectRound', { ...options, participantPublicKeys: keyMap(options.participantPublicKeys), convenorPublicKey: keyMember(options.convenorPublicKey) }, { roundId: 's', committed: 'o', revealed: 'o', states: 'o', reasons: 'ls', ordering: 's?', nonCommitters: 'ls', unrevealed: 'ls', disqualified: 'ls' });
+  return askAll('disclosure.collectRound', { ...options, ...proofRule(options), participantPublicKeys: keyMap(options.participantPublicKeys), convenorPublicKey: keyMember(options.convenorPublicKey) }, { roundId: 's', committed: 'o', revealed: 'o', states: 'o', reasons: 'ls', ordering: 's?', nonCommitters: 'ls', unrevealed: 'ls', disqualified: 'ls' });
 }
 
-export interface DisclosureClosureRecordOptions {
+export interface DisclosureClosureRecordOptions extends PacingSigning {
   descriptor: Json;
   state: Json;
   logSize: number;
@@ -245,7 +256,7 @@ export interface DisclosureClosureRecordOptions {
  * import { openDisclosureRound, collectDisclosureRound, disclosureClosureRecord, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],
@@ -286,7 +297,7 @@ export interface EvaluateDisclosurePredicateOptions {
  * import { openDisclosureRound, collectDisclosureRound, evaluateDisclosurePredicate, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const convenor = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const convenor = Signer.fromKeypair(id);
  * const descriptor = await openDisclosureRound(convenor, {
  *   roundId: 'round-1',
  *   participants: [convenor.getDid(), 'did:web:other.example'],

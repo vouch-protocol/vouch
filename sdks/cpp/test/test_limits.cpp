@@ -72,6 +72,24 @@ struct Down : vouch::LimitStore {
 
 static std::string multikey_of(const std::string& did) { return did.substr(std::string("did:key:").size()); }
 
+static std::vector<std::string> dumps_of(const Json& list) {
+  std::vector<std::string> out;
+  for (const Json& one : list.as_list()) out.push_back(one.dump());
+  return out;
+}
+
+static std::string mldsa_multikey_of(const vouch::AgentIdentity& agent) {
+  return vouch::detail::json_member_string(
+      vouch::detail::json_call(vouch_proof_rules, "{\"op\":\"multikeyEncode\",\"algorithm\":\"ML-DSA-44\",\"publicKey\":\"" +
+                                                      agent.mldsa_public_key_b64() + "\"}"),
+      "multikey");
+}
+static std::string keys_member(const Json& keys) {
+  Json out = Json::object();
+  out.set("mldsaKeys", keys);
+  return out.dump();
+}
+
 // -- budgets -----------------------------------------------------------------------
 
 static void the_shared_budget_vectors_hold() {
@@ -304,19 +322,23 @@ struct Holders {
   std::vector<vouch::AgentIdentity> all;
   std::vector<std::string> dids;
   std::string keys;
+  std::string proofs;  // the holders' ML-DSA keys, as a check takes them
 
   Holders() {
     Json by = Json::object();
+    Json post_quantum = Json::object();
     for (int n = 0; n < 3; n++) {
       all.push_back(vouch::AgentIdentity::create());
       dids.push_back(all.back().did());
       by.set(dids.back(), Json::text(multikey_of(dids.back())));
+      post_quantum.set(dids.back(), Json::text(mldsa_multikey_of(all.back())));
     }
     keys = by.dump();
+    proofs = keys_member(post_quantum);
   }
 
   // A candidate that the first two holders endorse.
-  std::string candidate(int epoch, double rate) const {
+  std::string candidate(int epoch, double rate, bool post_quantum = false) const {
     Json params = Json::object();
     params.set("epoch", Json::integer(epoch));
     params.set("paceLambda", Json::number(rate));
@@ -326,7 +348,7 @@ struct Holders {
     out.set("record", Json::parse(record));
     Json& endorsements = out.set("endorsements", Json::array());
     for (int n = 0; n < 2; n++) {
-      endorsements.push(Json::parse(vouch::pacing::endorse_epoch(all[n], record)));
+      endorsements.push(Json::parse(vouch::pacing::endorse_epoch(all[n], record, std::nullopt, post_quantum)));
     }
     return out.dump();
   }
@@ -336,23 +358,43 @@ static void a_stricter_pace_stays_after_a_restart() {
   const Holders holders;
   const vouch::pacing::QuorumPolicy policy(holders.dids, 2);
   const std::string path = (scratch / "pace.json").string();
-  const std::string older = holders.candidate(1, 0.001);
-  const std::string stricter = holders.candidate(2, 0.5);
+  const std::string older = holders.candidate(1, 0.001, true);
+  const std::string stricter = holders.candidate(2, 0.5, true);
   const auto keeper = [&] {
     vouch::pacing::PaceKeeper out(policy, holders.keys);
-    out.store(std::make_shared<vouch::FileLimitStore>(path));
+    out.store(std::make_shared<vouch::FileLimitStore>(path)).post_quantum(holders.proofs);
     return out;
   };
   const auto first = keeper().new_keeper().accept({stricter});
   CHECK(first.allowed);
   CHECK(first.changed);
 
+  // Without the holders' ML-DSA keys the endorsements do not count.
+  CHECK(!keeper().post_quantum("").accept({holders.candidate(4, 0.7, true)}).changed);
+  const vouch::pacing::QuorumPolicy both(holders.dids, 2);
+  const Json signed_one = Json::parse(stricter);
+  const std::vector<std::string> endorsed = dumps_of(signed_one.at("endorsements"));
+  CHECK(vouch::pacing::verify_epoch(signed_one.at("record").dump(), endorsed, both, holders.keys, holders.proofs)
+            .empty());
+  std::ostringstream said;
+  std::streambuf* const before = std::cerr.rdbuf(said.rdbuf());
+  const bool keyless = !vouch::pacing::verify_epoch(signed_one.at("record").dump(), endorsed, both, holders.keys).empty();
+  std::cerr.rdbuf(before);
+  CHECK(keyless);
+  CHECK(said.str().find("has two signatures, and no ML-DSA key was given") != std::string::npos);
+
+  // An endorsement with one proof counts when no ML-DSA key is given.
+  const Json single = Json::parse(holders.candidate(5, 0.5));
+  CHECK(single.at("endorsements").as_list()[0].at("proof").at("cryptosuite").as_text() == "eddsa-jcs-2022");
+  CHECK(vouch::pacing::verify_epoch(single.at("record").dump(), dumps_of(single.at("endorsements")), both, holders.keys)
+            .empty());
+
   const auto replayed = keeper().accept({older});
   CHECK(!replayed.changed);
   CHECK(replayed.stored_pace_json.find("\"paceLambda\":0.5") != std::string::npos);
 
   // A newer, slower epoch with one endorsement copied over the other.
-  Json forged = Json::parse(holders.candidate(3, 0.0001));
+  Json forged = Json::parse(holders.candidate(3, 0.0001, true));
   Json copied = forged.at("endorsements").as_list()[1];
   copied.set("proof", forged.at("endorsements").as_list()[0].at("proof"));
   Json endorsements = Json::array();
@@ -364,7 +406,7 @@ static void a_stricter_pace_stays_after_a_restart() {
   CHECK(refused.stored_pace_json.find("\"paceLambda\":0.5") != std::string::npos);
 
   vouch::pacing::PaceKeeper down(policy, holders.keys);
-  down.store(std::make_shared<Down>());
+  down.store(std::make_shared<Down>()).post_quantum(holders.proofs);
   CHECK(!down.accept({stricter}).allowed);
 }
 
@@ -882,11 +924,6 @@ static void the_decision_record_is_the_shared_one() {
 static std::vector<std::string> texts_of(const Json& list) {
   std::vector<std::string> out;
   for (const Json& one : list.as_list()) out.push_back(one.as_text());
-  return out;
-}
-static std::vector<std::string> dumps_of(const Json& list) {
-  std::vector<std::string> out;
-  for (const Json& one : list.as_list()) out.push_back(one.dump());
   return out;
 }
 static uint64_t uint_of(const Json& value) { return std::stoull(value.dump()); }

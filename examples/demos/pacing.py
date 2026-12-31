@@ -9,10 +9,15 @@ from vouch import Signer, generate_identity
 from vouch.profiles.pacing import fuse, oversight, redline
 
 
+mldsa_keys = {}  # everyone's second public key (ML-DSA), by DID
+
+
 def throwaway(name):
     """A throwaway identity, kept in memory."""
     pair = generate_identity(f"{name}.example.com")
-    return Signer(private_key=pair.private_key_jwk, did=pair.did), pair.public_key_jwk
+    signer = Signer.from_keypair(pair)
+    mldsa_keys[pair.did] = signer.public_key_mldsa_multikey()
+    return signer, pair.public_key_jwk
 
 
 operator, operator_key = throwaway("lab")
@@ -39,12 +44,12 @@ lines = [
     redline.Threshold("copies", "self-copies-made", redline.OP_ABOVE, 0, "halt"),
 ]
 commitment = redline.commit_policy(lines)
-policy = redline.publish_policy(operator, commitment)
+policy = redline.publish_policy(operator, commitment, post_quantum=True)
 opened = redline.open_threshold(commitment, "bio")
-assert redline.verify_open(opened, policy, operator_key) == []
+assert redline.verify_open(opened, policy, operator_key, mldsa_keys=mldsa_keys) == []
 moved = copy.deepcopy(opened)
 moved["threshold"]["value"] = 0.4  # moved after the results came in
-assert redline.verify_open(moved, policy, operator_key) != []
+assert redline.verify_open(moved, policy, operator_key, mldsa_keys=mldsa_keys) != []
 print("opened line 'bio': matches the signed commitment; moved to 0.4: refused")
 
 # 3. Human review behind machine work. Two reviewers sign 6 and 4 hours on the
@@ -63,13 +68,19 @@ for name, hours in (("alice", 6), ("bo", 4)):
             period="2026-12",
             artifact_digests=[artifact],
             nonce=f"{name}-1",
+            post_quantum=True,
         )
     )
 
 
 def ask(step_id):
     found = oversight.accumulate(
-        receipts, step_artifacts=[artifact], period="2026-12", public_keys=keys, ledger=book
+        receipts,
+        step_artifacts=[artifact],
+        period="2026-12",
+        public_keys=keys,
+        ledger=book,
+        mldsa_keys=mldsa_keys,
     )
     return oversight.authorize_step(
         operator,
@@ -78,11 +89,21 @@ def ask(step_id):
         accumulation=found,
         ratio=0.25,
         ledger=book,
+        post_quantum=True,
     )
 
 
 authorization = ask("step-1")
-assert oversight.verify_authorization(authorization, operator_key, expected_ratio=0.25) == []
+assert (
+    oversight.verify_authorization(
+        authorization,
+        operator_key,
+        expected_ratio=0.25,
+        expected_step="step-1",
+        mldsa_keys=mldsa_keys,
+    )
+    == []
+)
 try:
     ask("step-2")  # the same review hours again
     raise AssertionError("the same review hours were counted twice")

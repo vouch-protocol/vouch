@@ -19,6 +19,7 @@ public final class PaceKeeper {
     private final LimitStore store;
     private final Long floorEpoch;
     private final boolean newKeeper;
+    private final Map<String, Object> proofs;
 
     /** A keeper with the process's memory store that says nothing about where it starts. */
     public PaceKeeper(QuorumPolicy policy, Map<String, String> holderPublicKeys) {
@@ -36,11 +37,21 @@ public final class PaceKeeper {
      */
     public PaceKeeper(QuorumPolicy policy, Map<String, String> holderPublicKeys, LimitStore store,
             Long floorEpoch, boolean newKeeper) {
+        this(policy, holderPublicKeys, store, floorEpoch, newKeeper, null);
+    }
+
+    /**
+     * {@link #PaceKeeper(QuorumPolicy, Map, LimitStore, Long, boolean)}, and how the holders' proofs are read, as
+     * {@code {"mldsaKeys", "requirePostQuantum"}}. New in 5.1.0.
+     */
+    public PaceKeeper(QuorumPolicy policy, Map<String, String> holderPublicKeys, LimitStore store,
+            Long floorEpoch, boolean newKeeper, String postQuantumJson) {
         this.policy = policy;
         this.holderPublicKeys = new LinkedHashMap<>(holderPublicKeys);
         this.store = LimitRules.storeOrShared(store);
         this.floorEpoch = floorEpoch;
         this.newKeeper = newKeeper;
+        this.proofs = PacingCall.proofMembers(postQuantumJson);
     }
 
     /**
@@ -69,12 +80,13 @@ public final class PaceKeeper {
      * @return what was found
      */
     public PaceAnswer accept(List<String> candidates, Instant at, List<String> scope) {
-        Map<String, Object> request = map("fn", "pacing.pace.accept", "policy", policy.toMap(),
+        Map<String, Object> request = map("fn", "noted.pacing.pace.accept", "policy", policy.toMap(),
                 "holderPublicKeys", holderPublicKeys, "candidates", candidates,
                 "at", LimitRules.time(at == null ? Instant.now() : at));
         if (scope != null) request.put("scope", scope);
         if (floorEpoch != null) request.put("floorEpoch", floorEpoch);
         if (newKeeper) request.put("newKeeper", true);
+        request.putAll(proofs);
         return new PaceAnswer(LimitRules.run(store, request));
     }
 }

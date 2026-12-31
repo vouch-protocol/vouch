@@ -17,6 +17,7 @@ public final class PacingCustody {
         private Long perWorkloadCeiling;
         private Map<String, Long> providerEnvelopes;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code perWorkloadCeiling} member. Left out: not sent. */
         public ComputeMandateOptions perWorkloadCeiling(long perWorkloadCeiling) {
@@ -33,6 +34,12 @@ public final class PacingCustody {
         /** The {@code validFrom} member. Left out: now. */
         public ComputeMandateOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public ComputeMandateOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -54,7 +61,7 @@ public final class PacingCustody {
                 .put("perWorkloadCeiling", o.perWorkloadCeiling)
                 .put("providerEnvelopes", o.providerEnvelopes)
                 .put("validFrom", LimitRules.time(now))
-                .signed(issuer, now);
+                .signed(issuer, now, o.postQuantum);
     }
 
     /** The mandate's identifier. */
@@ -68,6 +75,7 @@ public final class PacingCustody {
     public static final class AllocationReceiptOptions {
         private String magnitudeCommitment;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code magnitudeCommitment} member. Left out: not sent. */
         public AllocationReceiptOptions magnitudeCommitment(String magnitudeCommitment) {
@@ -78,6 +86,12 @@ public final class PacingCustody {
         /** The {@code validFrom} member. Left out: now. */
         public AllocationReceiptOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public AllocationReceiptOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -99,13 +113,14 @@ public final class PacingCustody {
                 .put("magnitude", magnitude)
                 .put("magnitudeCommitment", o.magnitudeCommitment)
                 .put("validFrom", LimitRules.time(now))
-                .signed(signerDid, now);
+                .signed(signerDid, now, o.postQuantum);
     }
 
     /** The optional members of {@link #admissionLimit}. */
     public static final class AdmissionLimitOptions {
         private Long tally;
         private Map<String, Long> admitted;
+        private String postQuantumJson;
 
         /** The {@code tally} member. Left out: not sent. */
         public AdmissionLimitOptions tally(long tally) {
@@ -116,6 +131,15 @@ public final class PacingCustody {
         /** The {@code admitted} member. Left out: not sent. */
         public AdmissionLimitOptions admitted(Map<String, Long> admitted) {
             this.admitted = admitted;
+            return this;
+        }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public AdmissionLimitOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
             return this;
         }
     }
@@ -129,6 +153,7 @@ public final class PacingCustody {
     public static String admissionLimit(String mandate, String mandatePublicKey, String providerDid, AdmissionLimitOptions options) {
         AdmissionLimitOptions o = options == null ? new AdmissionLimitOptions() : options;
         return new PacingCall("custody.admissionLimit")
+                .proofs(o.postQuantumJson)
                 .json("mandate", mandate)
                 .put("mandatePublicKey", mandatePublicKey)
                 .put("providerDid", providerDid)
@@ -142,6 +167,8 @@ public final class PacingCustody {
         private Long tally;
         private Map<String, Long> admitted;
         private Instant validFrom;
+        private String postQuantumJson;
+        private boolean postQuantum;
 
         /** The {@code tally} member. Left out: not sent. */
         public AdmitWorkloadOptions tally(long tally) {
@@ -160,6 +187,21 @@ public final class PacingCustody {
             this.validFrom = validFrom;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public AdmitWorkloadOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public AdmitWorkloadOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** Admit work and sign its receipt, or say why not. Keep the new tally and admitted. */
@@ -172,6 +214,7 @@ public final class PacingCustody {
         AdmitWorkloadOptions o = options == null ? new AdmitWorkloadOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("custody.admit")
+                .proofs(o.postQuantumJson)
                 .put("signerDid", signerDid.did())
                 .json("mandate", mandate)
                 .put("mandatePublicKey", mandatePublicKey)
@@ -182,13 +225,14 @@ public final class PacingCustody {
                 .put("tally", o.tally)
                 .put("admitted", o.admitted)
                 .put("validFrom", LimitRules.time(now))
-                .signedMember(signerDid, now, "receipt", true, "receipt", "reason", "tally", "admitted");
+                .signedMember(signerDid, now, o.postQuantum, "receipt", true, "receipt", "reason", "tally", "admitted");
     }
 
     /** The optional members of {@link #declaredComputeLedger}. */
     public static final class DeclaredComputeLedgerOptions {
         private String mandate;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code mandate} member. Left out: not sent. */
         public DeclaredComputeLedgerOptions mandate(String mandate) {
@@ -199,6 +243,12 @@ public final class PacingCustody {
         /** The {@code validFrom} member. Left out: now. */
         public DeclaredComputeLedgerOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public DeclaredComputeLedgerOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -218,7 +268,7 @@ public final class PacingCustody {
                 .jsonList("entries", entries)
                 .json("mandate", o.mandate)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #reconcileCompute}. */
@@ -226,6 +276,7 @@ public final class PacingCustody {
         private String mandate;
         private String mandatePublicKey;
         private Long tolerance;
+        private String postQuantumJson;
 
         /** The {@code mandate} member. Left out: not sent. */
         public ReconcileComputeOptions mandate(String mandate) {
@@ -244,6 +295,15 @@ public final class PacingCustody {
             this.tolerance = tolerance;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public ReconcileComputeOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Where the operator's ledger and the receipts part, as a JSON list. */
@@ -255,6 +315,7 @@ public final class PacingCustody {
     public static String reconcileCompute(String ledger, List<String> receipts, String operatorPublicKey, Map<String, String> providerPublicKeys, ReconcileComputeOptions options) {
         ReconcileComputeOptions o = options == null ? new ReconcileComputeOptions() : options;
         return new PacingCall("custody.reconcile")
+                .proofs(o.postQuantumJson)
                 .json("ledger", ledger)
                 .jsonList("receipts", receipts)
                 .put("operatorPublicKey", operatorPublicKey)
@@ -269,6 +330,7 @@ public final class PacingCustody {
     public static final class ProviderAggregateOptions {
         private Long workloadCount;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code workloadCount} member. Left out: not sent. */
         public ProviderAggregateOptions workloadCount(long workloadCount) {
@@ -279,6 +341,12 @@ public final class PacingCustody {
         /** The {@code validFrom} member. Left out: now. */
         public ProviderAggregateOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public ProviderAggregateOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -299,6 +367,6 @@ public final class PacingCustody {
                 .put("totalMagnitude", totalMagnitude)
                 .put("workloadCount", o.workloadCount)
                 .put("validFrom", LimitRules.time(now))
-                .signed(signerDid, now);
+                .signed(signerDid, now, o.postQuantum);
     }
 }

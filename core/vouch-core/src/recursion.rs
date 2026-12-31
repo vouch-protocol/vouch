@@ -15,7 +15,8 @@ use serde_json::{json, Map, Value};
 
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, truthy};
-use crate::pace::{unsigned_credential, verify_credential};
+use crate::pace::{unsigned_credential, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::rule_request::{object, present, refuse, refused, text_member, unknown_rule};
 use crate::rule_text::{py_int, py_str, whole_number};
 
@@ -29,6 +30,8 @@ const REASON_WITNESS_MISMATCH: &str = "witness_mismatch";
 pub(crate) const REASONS: &[&str] = &[
     REASON_BOUND_EXCEEDED,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_NO_HUMAN_PATH,
     REASON_UNKNOWN_ARTIFACT,
     REASON_WITNESS_MISMATCH,
@@ -154,11 +157,20 @@ fn human_review_json(request: &Value) -> Result<Value> {
     Ok(json!({ "credential": credential }))
 }
 
-/// `{"graph", "artifacts"}` to `{"admitted", "reasons", "distances",
+/// `{"graph", "artifacts", "mldsaKeys"?, "requirePostQuantum"?}` to `{"admitted", "reasons", "distances",
 /// "reviewed", "maxHumanDistance"}`. A distance with no path to a person is
 /// null.
 fn distances_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "graph", "artifacts"])?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "graph",
+            "artifacts",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
+    )?;
     let graph = Graph::from_request(members)?;
     let artifacts = texts(members, "artifacts")?;
     let mut distances = Map::new();
@@ -187,7 +199,8 @@ fn distances_json(request: &Value) -> Result<Value> {
 }
 
 /// `{"operator", "stepId", "inputs", "graph", "bound", "classBounds"?,
-/// "policyReference"?, "validFrom", "id"?}` to `{"credential"}`: a pipeline
+/// "policyReference"?, "validFrom", "id"?, "mldsaKeys"?,
+/// "requirePostQuantum"?}` to `{"credential"}`: a pipeline
 /// step with no proof yet, holding the distances measured from the graph.
 fn step_credential_json(request: &Value) -> Result<Value> {
     let members = object(
@@ -203,6 +216,8 @@ fn step_credential_json(request: &Value) -> Result<Value> {
             "policyReference",
             "validFrom",
             "id",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let step_id = required_text(members, "stepId")?;
@@ -253,7 +268,8 @@ fn step_credential_json(request: &Value) -> Result<Value> {
     Ok(json!({ "credential": credential }))
 }
 
-/// `{"step", "operatorPublicKey", "graph", "bound"?, "classBounds"?}` to
+/// `{"step", "operatorPublicKey", "graph", "bound"?, "classBounds"?,
+/// "mldsaKeys"?, "requirePostQuantum"?}` to
 /// `{"reasons"}`. No reasons means the step may run.
 fn check_step_json(request: &Value) -> Result<Value> {
     let members = object(
@@ -265,6 +281,8 @@ fn check_step_json(request: &Value) -> Result<Value> {
             "graph",
             "bound",
             "classBounds",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let graph = Graph::from_request(members)?;
@@ -273,8 +291,8 @@ fn check_step_json(request: &Value) -> Result<Value> {
         step,
         members.get("operatorPublicKey"),
         &graph,
-        present(members, "bound"),
-        present(members, "classBounds"),
+        &Proofs::of(members)?,
+        [present(members, "bound"), present(members, "classBounds")],
     )?;
     Ok(json!({ "reasons": reasons }))
 }
@@ -283,11 +301,11 @@ fn check_step(
     step: &Value,
     key: Option<&Value>,
     graph: &Graph,
-    bound: Option<&Value>,
-    class_bounds: Option<&Value>,
+    proofs: &Proofs,
+    [bound, class_bounds]: [Option<&Value>; 2],
 ) -> Result<Vec<&'static str>> {
-    if !verify_credential(step, key, STEP_TYPE)? {
-        return Ok(vec![REASON_INVALID_PROOF]);
+    if let Some(why) = proofs.refusal(step, By::Issuer, key, STEP_TYPE)? {
+        return Ok(vec![why]);
     }
     let subject = subject_of(step)?;
     let inputs = match subject.get("inputs") {
@@ -392,6 +410,7 @@ impl<'a> Graph<'a> {
             .get("graph")
             .and_then(Value::as_array)
             .ok_or_else(|| refused("graph must be a list"))?;
+        let proofs = Proofs::of(members)?;
         let mut graph = Graph {
             authorships: BTreeMap::new(),
             reviews: BTreeMap::new(),
@@ -406,7 +425,8 @@ impl<'a> Graph<'a> {
                 _ => return refuse("add must be \"authorship\" or \"review\""),
             };
             let credential = record.get("credential").unwrap_or(&Value::Null);
-            let refusal = graph.admit(credential, record.get("publicKey"), kind, signer)?;
+            let refusal =
+                graph.admit(credential, record.get("publicKey"), &proofs, (kind, signer))?;
             graph.admitted.push(refusal.is_none());
             graph.reasons.extend(refusal);
         }
@@ -418,11 +438,11 @@ impl<'a> Graph<'a> {
         &mut self,
         credential: &'a Value,
         key: Option<&Value>,
-        kind: &str,
-        signer: &str,
+        proofs: &Proofs,
+        (kind, signer): (&str, &str),
     ) -> Result<Option<&'static str>> {
-        if !verify_credential(credential, key, kind)? {
-            return Ok(Some(REASON_INVALID_PROOF));
+        if let Some(why) = proofs.refusal(credential, By::Issuer, key, kind)? {
+            return Ok(Some(why));
         }
         let subject = subject_of(credential)?;
         let artifact = match subject.get("id") {

@@ -53,7 +53,7 @@ rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
 ## Use (Swift Package Manager)
 
 ```swift
-.package(path: "../vouch-protocol/sdks/swift")   // or a tagged URL once published
+.package(url: "https://github.com/vouch-protocol/vouch-swift.git", from: "5.0.0")
 ```
 
 ```swift
@@ -76,8 +76,7 @@ exported directly if you prefer them over the `Vouch` namespace.
 
 ## Start here (new in 5.0.0)
 
-Build the package as shown above, add it to your app, and put this in
-`main.swift`. It signs an action, checks it, gives a helper a permission, and
+Add the package to your app as shown above, and put this in `main.swift`. It signs an action, checks it, gives a helper a permission, and
 guards a call.
 
 ```swift
@@ -396,6 +395,7 @@ let canonical = try Vouch.canonicalize(#"{"b":1,"a":2}"#)  // {"a":2,"b":1}
 ```swift
 let agent = try AgentIdentity.create()
 let policy = try Rules(target: "crm", trustedRoot: agent.did)
+    .trustKey(agent)  // both public keys of the caller
     .allow("read_customer", resource: "customers/**")
     .policy()
 
@@ -897,7 +897,14 @@ let asked = try helper.sign(
     action: "read", target: "crm", resource: "reports/q1",
     options: SignOptions(parentCredential: grant))
 
-let decision = try Guard(policy).check(asked, Call("read", "reports/q1"))
+// The guard needs both public keys of the two who signed.
+let pinned = try Rules(
+    target: "crm", trustedRoot: boss.did,
+    sections: #"{"credential":{"maxGrantLifetime":"30d"}}"#)
+    .trustKey(boss).trustKey(helper)
+    .allow("read", resource: "reports/**", except: ["reports/pay/**"])
+
+let decision = try Guard(pinned).check(asked, Call("read", "reports/q1"))
 print(decision.allowed, decision.detail ?? "")
 ```
 
@@ -977,3 +984,5 @@ Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`,
 Also new in 5.0.0: a signed list of an operator's devices. Start with `Pacing.enrollCensusDevice` and `Pacing.buildCensus`.
 
 Also new in 5.0.0: the other pacing rules, one type for each part, such as `PacingOrdering.provePosition`, `PacingPrereg.decideStepAdmission`, `PacingCustody.admitWorkload` and `PacingRestraint.attestRestraint`. Records go in and come out as JSON text.
+
+New in 5.1.0: a pacing record can carry two signatures, Ed25519 and ML-DSA (made to hold up against quantum computers). To add the second one when you sign, pass `postQuantum: true`. To check both, give the signers' ML-DSA keys as JSON in `postQuantumJson`, such as `{"mldsaKeys": {"did:web:lab.example": "u..."}}`, and a record from one of them needs both signatures. With no key, a record with one signature is still accepted, as in 5.0.0, and the log says so once for each signer. A record with two is refused with `mldsa_key_missing`, because one of them can't be checked. To ask for both signatures on every record, pass `{"requirePostQuantum": true}`.

@@ -1,22 +1,37 @@
 'use client';
 
-import { iso, type Core, type Json } from '../_shared/wasm';
+import { iso, mldsaKeysOf, signBoth, type Core, type Identity, type Json } from '../_shared/wasm';
 
-/** A throwaway identity made in this browser, with its public key as a Multikey. */
-export type Keyholder = { seed_b64: string; public_b64: string; multikey: string; did_key: string };
-
-export const keyholder = (core: Core): Keyholder => JSON.parse(core.generateEd25519());
+/** The calls the demos that sign make. */
+export const NEEDS = ['limitsRules', 'generateEd25519', 'generateMldsa', 'encodeMldsaMultikey', 'signDual'] as const;
 
 /** One pacing rule of the core, such as `pacing.fuse.verify`. A refusal throws. */
 export function rule(core: Core, fn: string, params: Record<string, unknown>): Json {
   return JSON.parse(core.limitsRules(JSON.stringify({ fn, ...params })));
 }
 
-/** A record the core made, signed by `by` with an eddsa-jcs-2022 proof. */
-export function signAs(core: Core, by: Keyholder, record: Json): Json {
-  const method = `${by.did_key}#${by.did_key.slice('did:key:'.length)}`;
-  return JSON.parse(core.sign(JSON.stringify(record), by.seed_b64, method, iso(new Date())));
+/** True when this copy of the core reads both proofs of a pacing record, as it does from 5.1.0. */
+function readsBoth(core: Core): boolean {
+  try {
+    rule(core, 'pacing.oversight.verifyAuthorization', { authorization: {}, publicKey: '', mldsaKeys: {} });
+    return true;
+  } catch {
+    return false; // the rule does not know the member
+  }
 }
+
+/**
+ * A record the core made, signed by `by` with both of its keys. An older core reads
+ * only the Ed25519 proof, so there the record carries that one alone.
+ */
+export function signAs(core: Core, by: Identity, record: Json): Json {
+  const signed = signBoth(core, record, by, iso(new Date()));
+  return readsBoth(core) ? signed : { ...signed, proof: signed.proof[0] };
+}
+
+/** What a check needs to read both proofs: each signer's ML-DSA key, by DID. */
+export const checkedWith = (core: Core, ...signers: Identity[]) =>
+  readsBoth(core) ? { mldsaKeys: mldsaKeysOf(...signers) } : {};
 
 /** 32 random bytes in multibase base64url, as the pacing records write digests. */
 export function randomDigest(): string {

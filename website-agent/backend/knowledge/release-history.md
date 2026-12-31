@@ -30,8 +30,12 @@ Go sidecar 1.0.0. Every other package shipped as 5.0.0. 4.4.1 shipped as Python
 TypeScript SDK 5.4.0 and sidecar 0.8.0.
 
 What 5.0.0 changed: post-quantum signatures are now the default. Every new
-identity has two keys, Ed25519 and ML-DSA. So every credential and every grant
-carries two signatures, and the checks ask for both. It also added job cards, an
+identity has two keys, Ed25519 and ML-DSA. So tool calls, grants, job cards,
+reasoned actions and robot credentials carry two signatures by default, and the
+checks ask for both. These still carry one Ed25519 signature: calls made under a
+job card, budgets, pacing and reputation records, audit exports, outcome records,
+capabilities, authority states, and media records outside C2PA. The credential
+inside a C2PA file carries two. It also added job cards, an
 audit trail by default and every feature in every language. Each thing now has
 one name.
 
@@ -75,7 +79,7 @@ post-quantum signature, the status list needs `post_quantum=True`.
 This version covers Vouch Protocol 4.4.
 
 - Rules for a server in one command: `vouch policy init --root yourcompany.com`
-  writes a policy that works as it is. `vouch policy init --signer --action
+  writes a starting policy. `vouch policy init --signer --action
   ACTION` writes what this machine may sign.
 - An agent gets its permission from a file: `VOUCH_GRANT=grant.json python3
   agent.py`. Every call it signs is then signed under that grant, and a call the

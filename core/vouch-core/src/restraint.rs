@@ -23,7 +23,8 @@ use crate::error::{CoreError, Result};
 use crate::grant_chain::truthy;
 use crate::group_commit::{self, Blinding, Commitment, MAX_MAGNITUDE};
 use crate::log_order::{self, LogScan, TrustedLog};
-use crate::pace::{unsigned_credential, verify_credential};
+use crate::pace::{ed25519_signed, unsigned_credential, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::robotics::mb64;
 use crate::rule_request::{
     has_type, object, optional_text, present, refuse, refused, required, text_member, too_deep,
@@ -74,6 +75,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_DUPLICATE_RECORD,
     REASON_INCOMPLETE_CENSUS,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_NO_PROOF_BACKEND,
     REASON_PERIOD_ROOT_MISMATCH,
     REASON_PROOF_REJECTED,
@@ -272,6 +275,7 @@ struct View<'a> {
     absences: Entries,
     reasons: Vec<&'static str>,
     scan: Option<LogScan<'a>>,
+    proofs: Proofs,
 }
 
 /// The sealed amounts of the records, by blinded workload handle.
@@ -300,7 +304,7 @@ impl Buckets {
 }
 
 impl<'a> View<'a> {
-    fn new(census: Census, period: &str, scan: Option<LogScan<'a>>) -> View<'a> {
+    fn new(census: Census, period: &str, scan: Option<LogScan<'a>>, proofs: Proofs) -> View<'a> {
         View {
             digest: census.commitment_digest(),
             census,
@@ -309,6 +313,7 @@ impl<'a> View<'a> {
             absences: Entries::default(),
             reasons: Vec::new(),
             scan,
+            proofs,
         }
     }
 
@@ -319,8 +324,9 @@ impl<'a> View<'a> {
 
     /// Verify and admit one device work record.
     fn add_record(&mut self, record: &Value, key: Option<&Value>) -> Result<bool> {
-        if !verify_credential(record, key, WORK_RECORD_TYPE)? {
-            return Ok(self.refused(REASON_INVALID_PROOF));
+        let by = By::Issuer;
+        if let Some(why) = self.proofs.refusal(record, by, key, WORK_RECORD_TYPE)? {
+            return Ok(self.refused(why));
         }
         let subject = subject_of(record)?;
         let device = subject.get("id").and_then(Value::as_str);
@@ -341,8 +347,9 @@ impl<'a> View<'a> {
 
     /// Verify and admit a decommission record for the period.
     fn add_absence(&mut self, record: &Value, key: Option<&Value>) -> Result<bool> {
-        if !verify_credential(record, key, DECOMMISSION_TYPE)? {
-            return Ok(self.refused(REASON_INVALID_PROOF));
+        let by = By::Issuer;
+        if let Some(why) = self.proofs.refusal(record, by, key, DECOMMISSION_TYPE)? {
+            return Ok(self.refused(why));
         }
         let subject = subject_of(record)?;
         let operator = Some(self.census.operator.as_str());
@@ -393,13 +400,15 @@ impl<'a> View<'a> {
                 |name: &str| has_type(&record, name) || kind.and_then(|t| t.get(name)).is_some();
             if is(WORK_RECORD_TYPE) {
                 let key = device_keys.get(device);
+                // A record its device signed is never passed over: without its
+                // second proof, the period is refused.
                 if record.get("issuer").and_then(Value::as_str) == Some(device)
-                    && verify_credential(&record, key, WORK_RECORD_TYPE)?
+                    && ed25519_signed(&record, key, WORK_RECORD_TYPE)?
                 {
                     self.add_record(&record, key)?;
                 }
             } else if is(DECOMMISSION_TYPE)
-                && verify_credential(&record, operator_key, DECOMMISSION_TYPE)?
+                && ed25519_signed(&record, operator_key, DECOMMISSION_TYPE)?
             {
                 self.add_absence(&record, operator_key)?;
             }
@@ -503,13 +512,15 @@ fn admit_all(view: &mut View<'_>, members: &Map<String, Value>) -> Result<Vec<bo
 
 /// The view an `accounting` object stands for: `{"census", "period",
 /// "records"?, "absences"?}`.
-fn given_view<'a>(accounting: Option<&'a Value>) -> Result<View<'a>> {
+/// `request` holds the accounting, and how the proofs of its records are read.
+fn given_view(request: &Map<String, Value>) -> Result<View<'_>> {
+    let accounting = request.get("accounting");
     let members = object(
         accounting.ok_or_else(|| refused("accounting is required"))?,
         &["census", "period", "records", "absences"],
     )?;
     let (census, period) = view_head(members)?;
-    let mut view = View::new(census, period, None);
+    let mut view = View::new(census, period, None, Proofs::of(request)?);
     admit_all(&mut view, members)?;
     Ok(view)
 }
@@ -541,7 +552,7 @@ fn scanned_view<'a>(
         .get("devicePublicKeys")
         .and_then(Value::as_object)
         .ok_or_else(|| refused("reading the period from the log needs device_public_keys"))?;
-    let mut view = View::new(census, period, Some(scan));
+    let mut view = View::new(census, period, Some(scan), Proofs::of(members)?);
     view.read_scan(device_keys, members.get("operatorPublicKey"))?;
     Ok(view)
 }
@@ -564,6 +575,8 @@ fn period_accounting_json(request: &Value) -> Result<Value> {
             "digestEntries",
             "devicePublicKeys",
             "operatorPublicKey",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let (census, period) = view_head(members)?;
@@ -575,7 +588,7 @@ fn period_accounting_json(request: &Value) -> Result<Value> {
         Some(Err(reason)) => return refuse(reason),
         Some(Ok(scan)) => scanned_view(census, period, scan, members)?,
         None => {
-            let mut view = View::new(census, period, None);
+            let mut view = View::new(census, period, None, Proofs::of(members)?);
             admitted = admit_all(&mut view, members)?;
             view
         }
@@ -799,11 +812,21 @@ fn seed_commitment_json(request: &Value) -> Result<Value> {
 /// `{"seed", "period", "accounting"?}` to `{"entry"}`: the log entry that
 /// reveals a seed. With `accounting`, the period must be complete.
 fn seed_reveal_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "seed", "period", "accounting"])?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "seed",
+            "period",
+            "accounting",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
+    )?;
     let seed = check_seed(members.get("seed"))?;
     let period = full_text(members, "period", "period must be a non-empty string")?;
     if present(members, "accounting").is_some() {
-        let view = given_view(members.get("accounting"))?;
+        let view = given_view(members)?;
         if view.period != period {
             return refuse("the view is for another period than the seed reveal");
         }
@@ -1087,8 +1110,17 @@ fn sum_openings<'a>(openings: impl Iterator<Item = &'a Opening> + Clone) -> Resu
 /// `{"accounting", "perRecord": {device: {"magnitude", "blinding"}}}` to
 /// `{"openings"}`: one opening per workload.
 fn build_openings_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "accounting", "perRecord"])?;
-    let view = given_view(members.get("accounting"))?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "accounting",
+            "perRecord",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
+    )?;
+    let view = given_view(members)?;
     let per_record = members
         .get("perRecord")
         .and_then(Value::as_object)
@@ -1136,10 +1168,12 @@ fn attest_restraint_json(request: &Value) -> Result<Value> {
             "totalOpening",
             "validFrom",
             "id",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let operator = text_member(members, "operator")?;
-    let view = given_view(members.get("accounting"))?;
+    let view = given_view(members)?;
     let mode = match members.get("mode") {
         None => MODE_AGGREGATE_TOTAL,
         Some(mode) => match mode.as_str().filter(|m| KNOWN_MODES.contains(m)) {
@@ -1412,6 +1446,8 @@ fn verify_restraint_json(request: &Value) -> Result<Value> {
             "digestEntries",
             "devicePublicKeys",
             "proofResults",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let terms = Policy::read(members.get("policy"))?;
@@ -1427,17 +1463,18 @@ fn verify_restraint_json(request: &Value) -> Result<Value> {
         }
     }
     let attestation = members.get("attestation").unwrap_or(&Value::Null);
-    if !verify_credential(
+    if let Some(why) = Proofs::of(members)?.refusal(
         attestation,
+        By::Issuer,
         members.get("operatorPublicKey"),
         RESTRAINT_TYPE,
     )? {
-        return Ok(verdict(vec![REASON_INVALID_PROOF], None));
+        return Ok(verdict(vec![why], None));
     }
     let subject = subject_of(attestation)?;
 
     let view = match scan_of(members)? {
-        None => given_view(members.get("accounting"))?,
+        None => given_view(members)?,
         Some(scan) => {
             let accounting = object(
                 required(members, "accounting")?,

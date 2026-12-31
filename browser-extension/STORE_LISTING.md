@@ -4,54 +4,64 @@
 **Vouch Protocol - Sign & Verify Text**
 
 ## Short Description (132 chars max)
-Sign any text with cryptographic proof. Trust-On-First-Use identity verification for your posts, comments, and messages.
+Sign text on any web page and check signed text. You choose which keys to trust.
 
 ## Detailed Description
 
 Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots. See which agent did what, and who allowed it. An open standard with one core and SDKs for Python, TypeScript, Go, Rust, C++, .NET, Java and Swift.
 
-### 🔐 Prove Your Words Are Yours
+### 🔐 Sign your words
 
-Vouch Protocol lets you cryptographically sign any text on the web. Select text, right-click, and create a verifiable signature that proves:
+Select text on a web page, right-click, and sign it. The signature shows:
 
-✅ **You wrote it** - Ed25519 digital signature
-✅ **It hasn't been modified** - Tamper-evident
-✅ **Your identity** - Linked to your Google account
+- The text has not changed since it was signed
+- Which key signed it
+- The email address the signer's browser gave (anyone can claim any address, so trust a key only when you know whose it is)
 
-### 🎯 Perfect For
+To sign, your browser must be signed in to an account with an email address.
 
-• **LinkedIn posts** - Sign your thought leadership
-• **Dev.to articles** - Prove authorship
-• **Hacker News comments** - Stand behind your opinions  
-• **Blog posts** - Author authenticity
-• **Any text on any website**
+### 🎯 Good for
 
-### 🛡️ How It Works
+- LinkedIn posts
+- Dev.to articles
+- Forum comments
+- Blog posts
 
-1. **Sign**: Select text → Right-click → "Sign with Vouch"
-2. **Share**: Paste the signed block anywhere
-3. **Verify**: Anyone with Vouch sees ✅ verified badges automatically
+### 🛡️ How it works
 
-### 🔑 Trust-On-First-Use (TOFU)
+1. Sign: select text, right-click, "Sign with Vouch".
+2. Share: paste the signed block anywhere.
+3. Check: the extension checks signed blocks on the pages you open. On Gmail and some banking and sign-in pages it runs only after you sign text there.
 
-Like SSH fingerprints, Vouch remembers who you've seen before:
-• 🔵 New Identity - First time seeing this signer
-• ✅ Verified Contact - Matches known contact
-• ⚠️ Warning - Key changed (possible impersonation!)
+### 🔑 Who you trust
 
-### 🔒 Privacy-First
+You choose. Nobody is trusted until you press "Trust this key".
 
-• Keys generated locally - never leave your device
-• No account required
-• No data collection
-• Open source: github.com/vouch-protocol/vouch
+- 🔵 Not verified: a good signature from a key you have not trusted
+- ✅ Verified: a key you trusted
+- ⚠️ Warning in the extension's toolbar window: a different key from the one you trusted for that email address
+- ❌ Invalid: the text or signature does not match
+- ❔ Could not check: the signed record could not be read just now
 
-### 💻 Technical Details
+### 🔒 Privacy
 
-• Ed25519 elliptic curve cryptography
-• Base64-encoded signatures (compact)
-• Works on any website
-• Lightweight (~50KB)
+- Your private key is made on your computer and stays there.
+- When you sign, four things are sent to https://api.vouch-protocol.com: the text you selected, the email address of the account your browser is signed in to, your public key and the signature.
+- They are stored for 365 days. Anyone who has the short link (vch.sh/...) can read the text and your email address. So sign only text you are happy to share.
+- To ask for one to be deleted sooner, email privacy@vouch-protocol.com.
+- The block copied to your clipboard holds your display name and the short link. If you have not set a display name, your email address is used. If the service does not answer, the block holds the text, your email address, public key and signature instead.
+- On web pages, the extension looks for signed blocks. This happens on your computer. When a block has a Vouch Protocol link (such as vch.sh/...), the extension asks api.vouch-protocol.com for that signature by its ID, without a click from you. It does not send the page's address or the page's text.
+- The service runs on Cloudflare and sees your IP address, as any website does. To limit abuse, it keeps a scrambled (hashed) form of the address for about 2 hours after you sign.
+- Kept in your browser: your keys, your display name, and the people you trust (email address, public key, the site where you trusted them, and when). Until you close the browser, it also keeps key warnings for your open tabs.
+- The badge shows the signed text and the signer's email address inside the web page, so that website can see them.
+- The extension has no ads and no analytics.
+
+Open source: github.com/vouch-protocol/vouch
+
+### 💻 Technical details
+
+- Ed25519 signatures, written in Base64
+- Keys made with the browser's WebCrypto, kept in the browser
 
 ---
 

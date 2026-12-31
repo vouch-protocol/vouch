@@ -321,7 +321,7 @@ static Json play_case(const Json& c) {
 
 static void play_every_shared_case() {
   const auto& cases = g_vector.at("cases").as_list();
-  check(cases.size() == 52, "the vector holds 52 cases");
+  check(cases.size() == 54, "the vector holds 54 cases");
   int differ = 0;
   for (const Json& c : cases) {
     Json want = Json::array();

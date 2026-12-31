@@ -6,6 +6,9 @@ import java.util.List;
  * Which record came first, shown by a public log. A trusted log is JSON {@code {"publicKey", "logId", "head"?}}.
  * Records and lists of records are JSON text; anything that cannot be decided
  * is thrown, which means refuse. New in 5.0.0.
+ *
+ * <p>Give a log {@code "mldsaPublicKey"}, its ML-DSA key as a "u" Multikey, and its heads need
+ * both signatures. {@code "requirePostQuantum"} is read as for a check. Both are new in 5.1.0.
  */
 public final class PacingOrdering {
     private PacingOrdering() {}

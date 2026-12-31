@@ -4,9 +4,9 @@ import React, { useState } from 'react';
 
 import CoreStatus from '../_shared/CoreStatus';
 import styles from '../_shared/demo.module.css';
-import { iso, useCore, type Json } from '../_shared/wasm';
+import { iso, newIdentity, useCore, type Identity, type Json } from '../_shared/wasm';
 import own from './PacingDemos.module.css';
-import { keyholder, randomDigest, refusal, rule, signAs } from './pacing';
+import { checkedWith, NEEDS, randomDigest, refusal, rule, signAs } from './pacing';
 
 /**
  * Human review behind machine work: each reviewer signs the hours spent on
@@ -19,10 +19,10 @@ const RATIO = 0.25;
 const PERIOD = '2026-12';
 
 type Asked = { step: number; allowed: boolean; words: string };
-type World = { ledger: Json; accumulation: Json; operator: ReturnType<typeof keyholder> };
+type World = { ledger: Json; accumulation: Json; operator: Identity };
 
 export default function Review() {
-  const state = useCore(['limitsRules', 'generateEd25519', 'sign']);
+  const state = useCore([...NEEDS]);
   const { core } = state;
   const [hours, setHours] = useState<[number, number]>([6, 4]);
   const [world, setWorld] = useState<World | null>(null);
@@ -49,6 +49,7 @@ export default function Review() {
         authorization: signed,
         publicKey: current.operator.multikey,
         expectedRatio: RATIO,
+        ...checkedWith(core, current.operator),
       });
       setWorld({ ...current, ledger: answer.ledger });
       setAsked({
@@ -67,13 +68,15 @@ export default function Review() {
   const start = () => {
     if (!core) return;
     try {
-      const operator = keyholder(core);
+      const operator = newIdentity(core);
       const model = randomDigest();
       const now = iso(new Date());
       const receipts: Json[] = [];
       const publicKeys: Record<string, string> = {};
+      const reviewers: Identity[] = [];
       hours.forEach((spent, i) => {
-        const reviewer = keyholder(core);
+        const reviewer = newIdentity(core);
+        reviewers.push(reviewer);
         publicKeys[reviewer.did_key] = reviewer.multikey;
         const { credential } = rule(core, 'pacing.oversight.oversightReceipt', {
           performer: reviewer.did_key,
@@ -91,6 +94,7 @@ export default function Review() {
         stepArtifacts: [model],
         period: PERIOD,
         publicKeys,
+        ...checkedWith(core, ...reviewers),
       });
       const fresh = { ledger: found.ledger, accumulation: found.accumulation, operator };
       setError('');

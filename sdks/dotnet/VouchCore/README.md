@@ -14,43 +14,50 @@ the exact same bytes as every other Vouch SDK. Apache-2.0.
 - BitstringStatusList revocation checks
 - `AgentIdentity` holds an identity, signs and verifies.
 
-## Build
+## Install
 
 ```
-./build-native.sh     # builds the host native lib into runtimes/<rid>/native
-dotnet test           # builds the library and runs the xUnit suite
+dotnet add package VouchProtocol.Core
 ```
 
-Run `build-native.sh` on each platform you target (Linux, macOS, Windows) so all
-runtime identifiers are populated. The native library is bundled in the NuGet
-package under `runtimes/<rid>/native`, so consumers need no extra setup.
-
-## Use
+## Sign, verify and delegate
 
 ```csharp
+using System;
 using VouchProtocol.Core;
-using System.Text.Json;
 
-using var kp = JsonDocument.Parse(Vouch.GenerateEd25519());
-var seed = kp.RootElement.GetProperty("seed_b64").GetString()!;
-var pub  = kp.RootElement.GetProperty("public_b64").GetString()!;
-var did  = kp.RootElement.GetProperty("did_key").GetString()!;
+var boss = AgentIdentity.Create();     // you
+var helper = AgentIdentity.Create();   // the agent you give work to
 
-var signed = Vouch.AttachProof(credentialJson, seed, did + "#key-1", "2026-04-26T10:00:00Z");
-bool ok = Vouch.VerifyProof(signed, pub);
-var result = Vouch.Verify(signed, pub, nowIso);  // JSON {proofValid, timeValid, valid}
+// sign one action, then verify it
+string signed = boss.Sign("read", "crm", "customers/7");
+Console.WriteLine(boss.Verify(signed));   // True
+
+// give the helper part of your permission; the helper signs under it
+string grant = boss.Delegate(helper.Did, "read", "crm", "customers");
+string underGrant = helper.Sign("read", "crm", "customers/7",
+    new SignOptions { ParentCredential = grant });
+
+// check it, naming who may start the chain; the helper's ML-DSA key is pinned first
+boss.Trust(helper.Did, helper.PublicKeyB64, helper.MldsaPublicKeyB64);
+VerifyOutcome outcome = boss.VerifyWithOptions(underGrant,
+    new AgentVerifyOptions { TrustedRoot = new[] { boss.Did }, ExpectedResource = "customers/7" });
+Console.WriteLine(outcome.Valid ? "yes" : outcome.Reason);
 ```
-
-Binary values are base64 strings; credentials and proofs are JSON strings.
-Methods throw `VouchException` on error.
 
 ## Guard a call
 
 A `Guard` decides whether a call may run. The credential must verify, come from someone your policy trusts, name exactly this call, be allowed by a rule, and not have been used before. Anything that goes wrong is a no.
 
 ```csharp
+using System;
+using VouchProtocol.Core;
+
 var agent = AgentIdentity.Create();   // the caller
+// The caller signs with two proofs, Ed25519 and ML-DSA. A did:key names only
+// the Ed25519 key, so the rules pin the caller's ML-DSA key with TrustKey.
 var gate = new Guard(new Rules(target: "crm", issuers: agent.Did)
+    .TrustKey(agent)
     .Allow("read_customer", resource: "customers/**"));
 
 string credential = agent.Sign("read_customer", "crm", "customers/7");   // the caller signs this one call
@@ -61,7 +68,7 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 - To keep the rules in a file, use `new Guard(Policy.Load())`. It reads `vouch-policy.json`.
 - `gate.Run(credential, call, () => ReadCustomer(7))` runs your function only on a yes, and throws `RefusedException` otherwise. `RunAsync` does the same for an async function.
 - `gate.CheckToolCall(paramsJson, resource: "customers/{id}")` checks an MCP `tools/call`. Run the tool with the `Arguments` it gives back: those are what was checked. Hand over the tool's schema as `inputSchema` when it has defaults.
-- To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`.
+- To accept callers who hold a grant from you, name yourself as the root: `new Rules(target: "crm", trustedRoot: boss.Did)`, and pin your ML-DSA key and theirs with `TrustKey`.
 - Used credentials are remembered in this process. When several servers take the same calls, give them one shared `IReplayStore` in `GuardOptions`.
 
 ## Heartbeats and live passes (new in 5.0.0)
@@ -197,6 +204,17 @@ if (!outcome.Valid) Console.WriteLine(outcome.Reason);
 Fetch a list over https, and only from the website of an issuer you trust. `Verify` then checks that the issuer signed the list and that it has not ended. A cancelled credential is refused with `revoked` or `suspended`. When a grant is the one that was cancelled, the reason starts with `delegation_`. A grant can name its own status list. Hand that one over too: its URL is in the grant's `credentialStatus.statusListCredential`.
 
 `AgentIdentity.Load(did, seedB64, publicKeyB64)` brings back a saved identity. The public key must be the seed's, and a did:key must be that key's own. If they are not, it throws a `VouchException`. Only a did:key is compared with the key. For any other DID, such as a did:web, it checks only that the public key is the seed's. The public key is the text the seed's key gives in base64 or base64url, with or without the "=" at the end.
+
+## Build
+
+```
+./build-native.sh     # builds the host native lib into runtimes/<rid>/native
+dotnet test           # builds the library and runs the xUnit suite
+```
+
+Run `build-native.sh` on each platform you target (Linux, macOS, Windows) so all
+runtime identifiers are populated. The native library is bundled in the NuGet
+package under `runtimes/<rid>/native`, so consumers need no extra setup.
 
 ## Interop
 

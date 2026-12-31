@@ -120,10 +120,12 @@ static void vectors() {
         ask.set("sampleRate", request.at("sampleRate"));
         CHECK(media::detect_watermark(data, ask).at("payloadHash").as_text() ==
               answer.at("payloadHash").as_text());
+        // The very same samples on every platform.
+        CHECK(media::compute_file_digest(data) == c.at("markedDigest").as_text());
       }
     }
   }
-  CHECK(count == 81);
+  CHECK(count == 100);
 }
 
 struct Fixed : transport::Transport {

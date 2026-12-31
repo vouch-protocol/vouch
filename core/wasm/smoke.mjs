@@ -640,7 +640,8 @@ for (const c of edge.cases) {
       : fn(params, CLASSIC)); // signed with the Ed25519 key alone: the opt-out
   } catch (e) { got = { threw: String(e) }; }
   const verdictOnly = c.fn === 'validate_safety_summary' || c.fn === 'verify_chain_against_head';
-  ok(`edge: ${c.name}`, verdictOnly ? got && got.ok === c.expect.ok : sameJ(got, c.expect, edge.floatTolerance));
+  // An `exact` case's number decides something: it must match to the last bit.
+  ok(`edge: ${c.name}`, verdictOnly ? got && got.ok === c.expect.ok : sameJ(got, c.expect, c.exact ? 0 : edge.floatTolerance));
 }
 
 // The verifier decision, against the shared Python-generated vector.
@@ -1155,7 +1156,7 @@ ok('WASM refuses limits above its ceiling and says why', wasmCeiling.includes('W
     return ka.length === kb.length && ka.every((k) => Object.hasOwn(b, k) && same(a[k], b[k]));
   };
   const parts = ['ordering', 'restraint', 'custody', 'oversight', 'prereg', 'redline',
-    'recursion', 'disclosure', 'dissent', 'fuse'];
+    'recursion', 'disclosure', 'dissent', 'fuse', 'post_quantum', 'released_5_0_0'];
   for (const part of parts) {
     const text = readFileSync(new URL(`../../test-vectors/pacing/${part}.json`, import.meta.url), 'utf8');
     const file = JSON.parse(text);
