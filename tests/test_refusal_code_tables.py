@@ -81,3 +81,24 @@ def test_every_markdown_copy_says_what_the_table_says(name):
     table = [(code, meaning.replace("`", "")) for code, meaning in MEANINGS]
     copy = [(code, meaning.replace("`", "")) for code, meaning in _markdown(name)]
     assert copy == table
+
+
+#: Pages that say how many codes there are, and the words that say it.
+COUNTED = [
+    ("website/src/app/concepts/concepts-data.ts", r"There are (\d+), spelled the same"),
+    ("website/src/app/capabilities/features.ts", r"one of (\d+) fixed codes"),
+    ("claude-skill/skills/vouch-protocol/SKILL.md", r"The (\d+) codes are in"),
+    ("vouch/refusals.py", r"print\(len\(REFUSAL_CODES\)\)  # (\d+)"),
+]
+
+
+@pytest.mark.parametrize("name,words", COUNTED)
+def test_every_page_that_counts_the_codes_counts_them_all(name, words):
+    from vouch.refusals import REFUSAL_CODES
+
+    path = REPO / name
+    if not path.exists():
+        pytest.skip(f"{name} is not part of this checkout")
+    found = re.findall(words, path.read_text("utf-8"))
+    assert found, f"{name} no longer says how many codes there are: update COUNTED"
+    assert {int(n) for n in found} == {len(REFUSAL_CODES)} == {len(CODES)}

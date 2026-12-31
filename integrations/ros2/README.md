@@ -514,11 +514,15 @@ Two smaller model-agnostic examples live alongside the bridge in `examples/`:
   `geometry_msgs/msg/Twist` velocity commands on `/cmd_vel` against a signed
   grant's work area, `maxSpeedMps`, `maxSpeedNearHumansMps`, angular rate cap,
   emergency stops, and status list revocation, writing every decision to a
-  hash-chained trail.
+  hash-chained trail. It reads the robot's pose (`nav_msgs/Odometry` on `odom`
+  by default, set by `poseTopic` and `poseType`) and refuses every command
+  until a pose arrives, and while the last one is older than
+  `maxPoseAgeSeconds` (0.5 by default).
 - [`examples/signed_peer_topic.py`](examples/signed_peer_topic.py): signs and
   verifies ROS 2 topic messages (`std_msgs/msg/String`) by publisher
   cryptographic key rather than ROS node name, with persistent replay
-  protection via `FileReplayStore`.
+  protection via `FileReplayStore` (by default a file under
+  `$ROS_HOME/vouch_ros2/`, or `~/.ros/vouch_ros2/`).
 
 ## Checking a black box afterwards
 

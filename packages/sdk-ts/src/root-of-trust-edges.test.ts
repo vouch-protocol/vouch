@@ -6,15 +6,15 @@
  * and a revocation answer read by its truth.
  */
 
-import * as crypto from 'crypto';
 import { describe, expect, it } from 'vitest';
 
 import { encodeEd25519Public } from './multikey';
 import { buildAgentIdentityCredential, buildRecognizedIssuer, buildRootOfTrust, verifyIdentityChain } from './root-of-trust';
 import { Signer } from './signer';
+import { newEd25519KeyPair } from './ed25519-key';
 
 function newSigner(): Signer {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = 'did:key:' + encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')));
   return new Signer({ privateKey: JSON.stringify(jwk), did });

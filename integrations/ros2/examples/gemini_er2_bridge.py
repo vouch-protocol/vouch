@@ -49,7 +49,9 @@ Emergency stops come in on ``vouch/emergency_stop`` and signed status lists on
 ``vouch/status_list`` (each as JSON text). A stop from a stop authority halts
 every call and every motor command, including those of an order that was
 already signed. A revoked grant does the same, and so does a grant whose
-status list has not arrived.
+status list has not arrived. Each stop is kept once, while it is in date. A
+status list is kept only when a trusted issuer signed it, and an older list
+never replaces a newer one.
 
 A line ``{"peerMessage": {...}}`` on stdin is a signed message from another
 robot (``robot_peer_message``). Its text is printed as ``{"peerText": ...}``
@@ -94,8 +96,8 @@ from vouch.integrations.gemini_robotics import (
     guard_robot_tools,
     robot_tool,
 )
-from vouch.profiles.robotics.blackbox import verify_killswitch_credential
 from vouch_ros2.replaystore import FileReplayStore
+from vouch_ros2.standing import StatusListBook, StopBook
 
 GOAL_SECONDS = 60.0
 APPROVAL_SECONDS = 120.0
@@ -123,8 +125,8 @@ class Er2Bridge(Node):
         self.trust = trust
         self.stop_authorities = stop_authorities
         self.fleet = fleet
-        self.stops = []
-        self.status_lists = {}
+        self.stops = StopBook(authorities=stop_authorities, targets=[robot_did, *fleet])
+        self.status_lists = StatusListBook(trust=trust)
         self.nav = ActionClient(self, NavigateToPose, 'navigate_to_pose')
         self.gripper = ActionClient(self, GripperCommand, 'gripper_cmd')
         self.requests = self.create_publisher(String, 'vouch/approval_request', 10)
@@ -182,12 +184,12 @@ class Er2Bridge(Node):
         return [navigate, grip, run_instruction]
 
     def read_stops(self):
-        """Return the stops seen so far (the guard and the motor check read them)."""
-        return list(self.stops)
+        """Return the stops in force (the guard and the motor check read them)."""
+        return self.stops.active()
 
     def read_status_list(self, url):
         """Return the signed status list for url (a KeyError refuses the call)."""
-        return self.status_lists[url]
+        return self.status_lists.get(url)
 
     def standing(self):
         """Return the stop and revocation options both checks share."""
@@ -201,34 +203,26 @@ class Er2Bridge(Node):
         }
 
     def _on_stop(self, msg):
-        """Keep a stop signed by a stop authority; anything else is dropped."""
+        """Keep a stop for this robot signed by a stop authority, once, while in date."""
         try:
             stop = json.loads(msg.data)
-            # A stop fails safe: one signed by a stop authority's Ed25519 key
-            # is honored, with or without its ML-DSA proof.
-            ed25519 = {
-                did: key['ed25519'] if isinstance(key, dict) and 'ed25519' in key else key
-                for did, key in self.stop_authorities.items()
-            }
-            ok, _ = verify_killswitch_credential(
-                stop,
-                ed25519,
-                trusted_authorities=set(ed25519),
-                require_post_quantum=False,
-            )
-        except Exception:  # noqa: BLE001 - a stop that cannot be read is dropped
-            ok = False
-        if ok:
-            self.stops.append(stop)
+        except (ValueError, TypeError):
+            return
+        # A stop fails safe: one signed by a stop authority's Ed25519 key is
+        # honored, with or without its ML-DSA proof.
+        if self.stops.add(stop):
             self.get_logger().warning('emergency stop: every call and motor command is refused')
 
     def _on_status_list(self, msg):
-        """Keep the latest status list for its URL. The checks verify its signature."""
+        """Keep a status list only when a trusted issuer signed it and it is newer."""
         try:
             status_list = json.loads(msg.data)
-            self.status_lists[status_list['id']] = status_list
-        except (ValueError, KeyError, TypeError):
-            self.get_logger().warning('dropped a status list that could not be read')
+        except (ValueError, TypeError):
+            status_list = None
+        if not self.status_lists.offer(status_list):
+            self.get_logger().warning(
+                'dropped a status list that is unsigned, untrusted, or older'
+            )
 
     def _on_motor_command(self, msg):
         """Check one motor command from the controller against the signed order."""

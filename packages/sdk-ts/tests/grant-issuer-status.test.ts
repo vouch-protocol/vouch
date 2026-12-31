@@ -4,7 +4,6 @@
  * the verifier still reads its DID document for the status check.
  */
 
-import * as crypto from 'crypto';
 
 import {
   Signer,
@@ -16,6 +15,7 @@ import {
   encodeEd25519Public,
   generateMLDSAKeyPair,
 } from '../src';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -23,10 +23,10 @@ const URL = 'https://root.example/status/1';
 const ROOT = 'did:web:root.example';
 
 async function setup() {
-  const rootKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const rootKey = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
   const ml = generateMLDSAKeyPair();
   const root = new Signer({ privateKey: rootKey as never, did: ROOT, mldsaKey: ml });
-  const agentKey = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+  const agentKey = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
   const agentDid = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(agentKey.x, 'base64url')))}`;
   const agent = new Signer({ privateKey: agentKey as never, did: agentDid });
   const document = {
@@ -92,7 +92,7 @@ describe('a status with no list to read', () => {
 
   it.each(unreadable)('is refused, on a call and on a grant: %s', async (_name, status) => {
     const party = () => {
-      const key = crypto.generateKeyPairSync('ed25519').privateKey.export({ format: 'jwk' }) as { x: string };
+      const key = newEd25519KeyPair().privateKey.export({ format: 'jwk' }) as { x: string };
       const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(key.x, 'base64url')))}`;
       return { did, signer: new Signer({ privateKey: key as never, did }) };
     };

@@ -30,6 +30,11 @@ and a persistent replay store (``FileReplayStore``):
   * messages replayed later (including after a restart) are dropped;
   * every accepted or dropped message is written to the audit trail.
 
+The replay store is a file, so it lasts across restarts. It is
+``peerReplayStore`` when the config sets it, and otherwise
+``$ROS_HOME/vouch_ros2/peer-replay-<hash of the robot DID>.jsonl``
+(``~/.ros`` when ``ROS_HOME`` is not set).
+
 This pattern works on signed JSON topic payloads (``std_msgs/msg/String``).
 For unmodified raw sensor topics, pair it with SROS2 DDS access control.
 
@@ -39,7 +44,9 @@ For unmodified raw sensor topics, pair it with SROS2 DDS access control.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 from typing import Any, Dict, List, Optional
 
 from vouch import generate_identity, Signer
@@ -53,6 +60,25 @@ from vouch_ros2.replaystore import FileReplayStore
 
 DEFAULT_INBOUND_TOPIC = 'peer/signed_message'
 DEFAULT_VERIFIED_TOPIC = 'peer/verified_message'
+
+
+def peer_replay_store_path(config: Dict[str, Any]) -> str:
+    """
+    Return the file that remembers accepted peer messages across restarts.
+
+    ``peerReplayStore`` wins when set. Otherwise the file sits under the ROS
+    home directory (``$ROS_HOME``, or ``~/.ros``) as
+    ``vouch_ros2/peer-replay-<hash of robotDid>.jsonl``.
+    """
+    explicit = config.get('peerReplayStore')
+    if isinstance(explicit, str) and explicit:
+        return explicit
+    did = config.get('robotDid')
+    if not isinstance(did, str) or not did:
+        raise ValueError('robotDid must be set to place the peer replay store')
+    home = os.environ.get('ROS_HOME') or os.path.join(os.path.expanduser('~'), '.ros')
+    digest = hashlib.sha256(did.encode('utf-8')).hexdigest()[:16]
+    return os.path.join(home, 'vouch_ros2', f'peer-replay-{digest}.jsonl')
 
 
 def sign_topic_message(
@@ -150,7 +176,7 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
     guard, replay_store = build_peer_topic_verifier(
         robot=robot,
         peers=config['peers'],
-        replay_store_path=config.get('peerReplayStore', ''),
+        replay_store_path=peer_replay_store_path(config),
         trail=config.get('trail'),
     )
 

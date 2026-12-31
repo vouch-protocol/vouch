@@ -91,7 +91,7 @@ export const FEATURES: Feature[] = [
   {
     num: 'xv.',
     title: 'Refusals That Say What To Do',
-    body: 'Every no carries a short reason, and most carry a help line in plain words, such as "Sign a new one for this call". A refused chain of grants, or a credential used twice, also carries one of 12 fixed codes, spelled the same in every language. An expired request names the time it was signed with. The help is fixed text, so it never repeats what the caller sent. The help and the codes are new in 5.0.0.',
+    body: 'Every no carries a short reason, and most carry a help line in plain words, such as "Sign a new one for this call". A refused chain of grants, a credential used twice, or a call a job card refuses, also carries one of 29 fixed codes, spelled the same in every language. An expired request names the time it was signed with. The help is fixed text, so it never repeats what the caller sent. The help and the codes are new in 5.0.0.',
     spec: 'Refusals',
     href: '/concepts/refusals/',
   },

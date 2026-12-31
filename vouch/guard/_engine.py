@@ -43,6 +43,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import functools
 import ipaddress
 import json
 import logging
@@ -976,9 +977,17 @@ class Guard:
             return decision
         return _deny(REASON_AUDIT_NOT_WRITTEN, issuer=decision.issuer, note="audit_not_written")
 
-    async def acheck(self, credential: Any, call: Call) -> Decision:
+    async def acheck(
+        self,
+        credential: Any,
+        call: Call,
+        *,
+        then: Optional[Callable[[Decision, Optional[str]], Optional[Decision]]] = None,
+    ) -> Decision:
         """:meth:`check` on this guard's own bounded worker pool, after the
-        busy limits."""
+        busy limits. ``then`` is as for :meth:`_checked`: it runs on the
+        would-be ALLOW, before the credential is marked used or anything is
+        counted, and a decision it returns is the answer instead."""
         parsed = _peek(credential, self._policy.credential.max_bytes)
         hosts: Tuple[str, ...] = ()
         trusted = False
@@ -1002,8 +1011,14 @@ class Guard:
             # With the caller's context variables: a revocation store may read
             # the tenant of the current request from one.
             context = contextvars.copy_context()
+            if then is None:
+                return await loop.run_in_executor(
+                    self._pool(), context.run, self.check, credential, call
+                )
             return await loop.run_in_executor(
-                self._pool(), context.run, self.check, credential, call
+                self._pool(),
+                context.run,
+                functools.partial(self._checked, credential, call, then=then),
             )
         finally:
             self._slots.give_back(hosts)

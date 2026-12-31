@@ -14,6 +14,10 @@ Forthcoming
 * On Windows, only one gate can use a replay store file at a time, the same as on Linux
 * On Windows, only the user who runs the gate can change its replay store file. A store file that other users can change is refused, and the message says how to fix it
 * The gate now checks the replay store's folder before it uses it. It does not start if other users can create or delete files there, and the message says how to fix it. A folder the gate creates is for its user alone
+* Add ``vouch_ros2.standing``: a robot's pose that counts only while it is fresh, emergency stops kept once each while in date, and the newest signed status list for each id
+* The ``/cmd_vel`` example reads the robot's pose and refuses every command until a fresh one arrives
+* The ``/cmd_vel`` example and the Gemini Robotics-ER 2 bridge keep each stop once, and never let an older status list replace a newer one
+* The signed peer topic example keeps its replay store in a file under the ROS home folder by default
 * Build and test on arm64 and Windows, as well as amd64
 * Say in the README how versions and deprecation work
 * The quality declaration now claims Quality Level 3

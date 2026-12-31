@@ -19,6 +19,7 @@ import {
   proofAppliesTo,
   verifyEquivocationProof,
 } from '../src/lineage';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 const vector = JSON.parse(
   fs.readFileSync(path.join(__dirname, '../../../test-vectors/heartbeat-equivocation/vector.json'), 'utf8')
@@ -59,7 +60,7 @@ describe('adversarial proofs', () => {
   const reason = (p: unknown, k: crypto.KeyObject | Uint8Array | string = did) => verifyEquivocationProof(p, k).reason;
   it('refuses other keys and tampering', () => {
     expect(reason(fresh())).toBe('equivocation_proven');
-    const other = crypto.generateKeyPairSync('ed25519').publicKey;
+    const other = newEd25519KeyPair().publicKey;
     expect(reason(fresh(), other)).toBe('proof_signature_invalid');
     expect(reason(fresh(), new Uint8Array([1, 2, 3]))).toBe('proof_key_unusable');
     expect(reason(fresh(), 'not a key')).toBe('proof_key_unusable');

@@ -112,11 +112,11 @@ deterministic path, then show lower-level APIs only if they ask:
   (too large). Over HTTP the credential travels in the `Vouch-Credential`
   header.
 - A refusal has a fixed `reason`, and often a `help` sentence that says what to
-  do next. When a chain of grants is the problem, or a credential was already
-  used, it also has a fixed `code`, such as `scope_exceeds_parent` or
-  `nonce_replay`. The code is spelled the same in every language. In a program,
+  do next. When a chain of grants is the problem, a credential was already
+  used, or a job card refuses it, it also has a fixed `code`, such as
+  `scope_exceeds_parent`, `nonce_replay` or `job_full`. The code is spelled the same in every language. In a program,
   match on the `code` when there is one, else on the `reason` (`code` and `help` are new in 5.0.0; not in 4.4.1), and show the
-  `help` to the user. The 12 codes are in `reference/troubleshooting.md`.
+  `help` to the user. The 29 codes are in `reference/troubleshooting.md`.
 - A server can cap how long a grant may last with `credential.maxGrantLifetime`
   (such as `30d`), and keep part of a rule closed with `except` (both are new in 5.0.0; not in 4.4.1). A credential that
   ends while it is being checked is refused. `vouch scan` never prints a key.

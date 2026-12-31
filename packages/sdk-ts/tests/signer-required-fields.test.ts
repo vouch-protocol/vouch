@@ -6,10 +6,10 @@
  * A depth budget refusal is verifier_budget_exceeded.
  */
 
-import * as crypto from 'crypto';
 
 import { Signer, buildVouchCredential, encodeEd25519Public, verify } from '../src';
 import { generateMLDSAKeyPair } from '../src/data-integrity-hybrid';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -17,7 +17,7 @@ const VOUCH_CONTEXT = 'https://vouch-protocol.com/contexts/v1';
 const INTENT = { action: 'read', target: 'api.example', resource: 'https://api.example/x' };
 
 function party(): { did: string; signer: Signer } {
-  const { privateKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey } = newEd25519KeyPair();
   const jwk = privateKey.export({ format: 'jwk' }) as { x: string };
   const did = `did:key:${encodeEd25519Public(new Uint8Array(Buffer.from(jwk.x, 'base64url')))}`;
   return { did, signer: new Signer({ mldsaKey: generateMLDSAKeyPair(), privateKey: jwk as never, did }) };

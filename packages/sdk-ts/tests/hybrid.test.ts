@@ -26,6 +26,7 @@ import {
 import type { Intent } from '../src';
 import * as sdk from '../src';
 import { COMPOSITE_CRYPTOSUITE, REFUSAL_REASON, buildCompositeProof } from './composite-helper';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -266,7 +267,7 @@ describe('hybridVerificationMethodPair', () => {
 
 describe('the composite proof is refused', () => {
   test('a valid composite credential is refused by every verifier', async () => {
-    const { privateKey: edSecret, publicKey: edPub } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey: edSecret, publicKey: edPub } = newEd25519KeyPair();
     const mld = generateMLDSAKeyPair();
     const did = 'did:web:test.example.com';
 
@@ -303,7 +304,7 @@ describe('the composite proof is refused', () => {
     // A composite proof with two valid signatures, placed next to a valid
     // dual pair, makes the array something other than a proof set. The set
     // primitives refuse it; they do not leave the member out.
-    const { privateKey: edSecret, publicKey: edPub } = crypto.generateKeyPairSync('ed25519');
+    const { privateKey: edSecret, publicKey: edPub } = newEd25519KeyPair();
     const mld = generateMLDSAKeyPair();
     const did = 'did:web:test.example.com';
     const cred = buildVouchCredential({ issuerDid: did, intent: intent() }) as unknown as Record<

@@ -39,6 +39,7 @@ import {
   verify,
   verifyDelegationChain,
 } from '../src/verifier';
+import { newEd25519KeyPair } from '../src/ed25519-key';
 
 type Obj = Record<string, unknown>;
 
@@ -63,7 +64,7 @@ interface Key {
 }
 
 function newKey(): Key {
-  const { privateKey, publicKey } = crypto.generateKeyPairSync('ed25519');
+  const { privateKey, publicKey } = newEd25519KeyPair();
   const jwk = publicKey.export({ format: 'jwk' }) as { x: string };
   const raw = new Uint8Array(Buffer.from(jwk.x, 'base64url'));
   const multikey = encodeEd25519Public(raw);
@@ -765,7 +766,7 @@ describe('did:web URLs', () => {
 
 describe('AgentIdentity.load checks the DID and key belong together', () => {
   it('refuses a did:key of another key and a public key of another private key', () => {
-    const a = crypto.generateKeyPairSync('ed25519');
+    const a = newEd25519KeyPair();
     const b = newKey();
     const aJwk = JSON.stringify(a.privateKey.export({ format: 'jwk' }));
     const aPub = a.publicKey.export({ format: 'jwk' }) as { x: string };
