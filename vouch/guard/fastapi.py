@@ -302,8 +302,8 @@ class RouteGuard:
         of that name, or else a member of the JSON body, or of the query for a
         method that carries no body, such as GET. To say the place
         yourself, write ``"path:total"``, ``"body:total"`` or ``"query:total"``.
-        The guard logs once for each route when it reads a plain name outside
-        the path, with the line to write.
+        On such a route, the guard logs once for each action and place when it
+        reads a plain name outside the path, with the line to write.
         A route that reads the query of a POST by hand needs the last one.
         Beside an amount in the URL, a body the guard cannot look into, such as
         an upload, is refused, as it could say another one. Write
@@ -533,8 +533,8 @@ class RouteGuard:
             )
 
     def _say_found(self, name: str, amount: str, found: str) -> None:
-        """Tell the owner, once for each route, where the guard read a plain
-        name, and how to say the place."""
+        """Tell the owner, once for each action and place, where the guard read a
+        plain name that the route does not declare, and how to say the place."""
         if (name, amount, found) in self._advised or len(self._advised) >= 1000:
             return
         self._advised.add((name, amount, found))

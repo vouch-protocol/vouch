@@ -174,6 +174,8 @@ class Place:
     unseen: bool = False
     #: An argument of the endpoint itself holds the amount.
     own: bool = False
+    #: The route declares an argument, or a member of one, of that name.
+    declared: bool = False
     #: The owner gave a plain name, and the route does not say where it reads
     #: it: the JSON body, or the query of a request that carries no body.
     plain: bool = False
@@ -279,7 +281,7 @@ def find_place(request: Request, amount: str, tool: str) -> Place:
             )
         names = in_body if where == _BODY else set(said)
         own = any(part is endpoint for part, _ in readers)
-        return Place(where, names, readers, whole, unseen=unseen, own=own)
+        return Place(where, names, readers, whole, unseen=unseen, own=own, declared=True)
 
     # Not declared. A body that is a plain dict may hold any name, and so may
     # the request of a route that declares nothing and reads it by hand.
@@ -438,9 +440,10 @@ class Reading:
         self.unsaid: Optional[str] = None
         #: Where the guard looked for a plain name, when it did not find it.
         self.looked: Optional[str] = None
-        #: Where the guard read a plain name, when that is not the path.
+        #: Where the guard read a plain name, when that is not the path and the
+        #: route does not declare it.
         self.found: Optional[str] = None
-        self._bare = amount == self._amount
+        self._open = amount == self._amount and not place.declared and place.where != "path"
 
     @property
     def elsewhere(self) -> Optional[str]:
@@ -486,7 +489,7 @@ class Reading:
         if self._place.plain and math.isnan(spends):
             held = ", ".join(self._request.path_params) or "none came"
             self.looked = f"the route's path parameters ({held}), then in the {self._place.where}"
-        elif self._bare and self._place.where != "path" and not math.isnan(spends):
+        elif self._open and not math.isnan(spends):
             self.found = self._place.where
         return spends
 

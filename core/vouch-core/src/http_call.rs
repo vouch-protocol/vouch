@@ -355,6 +355,28 @@ impl Request {
         said.starts_with("multipart/form-data") && !said.contains("charset") && !self.packed()
     }
 
+    /// The boundary of a multipart form, or nothing when the header does not say
+    /// it once and plainly.
+    fn boundary(&self) -> String {
+        let said = self.joined("content-type").unwrap_or_default();
+        let low = said.to_ascii_lowercase();
+        if low.matches("boundary").count() != 1 {
+            return String::new();
+        }
+        let Some((before, _)) = low.split_once("boundary=") else {
+            return String::new();
+        };
+        let after = &said[before.len() + "boundary=".len()..];
+        let name = match after.strip_prefix('"') {
+            Some(quoted) => quoted.split('"').next().unwrap_or_default(),
+            None => after.split([';', ' ', '\t']).next().unwrap_or_default(),
+        };
+        match name.contains(['\\', '"', '\'', '%']) {
+            true => String::new(),
+            false => name.to_string(),
+        }
+    }
+
     /// Whether the body is packed, with gzip say.
     fn packed(&self) -> bool {
         self.joined("content-encoding").is_some_and(|v| {
@@ -833,8 +855,8 @@ fn form_fields<'a>(request: &Request, body: &'a [u8]) -> Option<Fields<'a>> {
     match kind_of(request) {
         Kind::Form => Some(pairs_of(&String::from_utf8_lossy(body))),
         Kind::Other if request.is_plain_multipart() => match String::from_utf8_lossy(body) {
-            Cow::Borrowed(text) => multipart_fields(text),
-            Cow::Owned(text) => multipart_fields(&text).map(owned),
+            Cow::Borrowed(text) => multipart_fields(text, &request.boundary()),
+            Cow::Owned(text) => multipart_fields(&text, &request.boundary()).map(owned),
         },
         _ => None,
     }
@@ -852,8 +874,10 @@ fn pairs_of(text: &str) -> Fields<'static> {
 }
 
 /// The fields of a multipart form. Every `Content-Disposition` line counts,
-/// wherever it is, so that no other reading of the body finds one more.
-fn multipart_fields(text: &str) -> Option<Fields<'_>> {
+/// wherever it is, so that no other reading of the body finds one more. The value
+/// of a part in letters other than UTF-8 is `\u{fffd}`: a server that decodes it
+/// reads something else than the guard.
+fn multipart_fields<'a>(text: &'a str, boundary: &str) -> Option<Fields<'a>> {
     // Letters keep their places: only ASCII ones change.
     let low = text.to_ascii_lowercase();
     let (mut out, mut at) = (Vec::new(), 0);
@@ -869,6 +893,23 @@ fn multipart_fields(text: &str) -> Option<Fields<'_>> {
             .min()?;
         let head = &text[at..end];
         let value = text[end + blank..].split("\r\n--").next()?;
+        // The other headers of the part may come before this one, so all that
+        // follows the line that starts the part counts, or when that line is
+        // not clear, all that follows the last empty line.
+        let before = &text[..at];
+        let blank_line = before.rfind("\r\n\r\n");
+        let line = format!("\r\n--{boundary}\r\n");
+        let first = (!boundary.is_empty())
+            .then(|| before.rfind(&line))
+            .flatten();
+        let part = &low[first.max(blank_line).unwrap_or(0)..end];
+        let value = match letters_of(part) {
+            // Many servers end the headers at `\r\n\r\n` alone.
+            _ if blank == "\n\n".len() => "\u{fffd}",
+            Letters::Utf8 => value,
+            Letters::Ascii if value.is_ascii() => value,
+            _ => "\u{fffd}",
+        };
         for (from, _) in low[at..end].match_indices("name") {
             let before = head[..from].chars().next_back();
             if before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '-') {
@@ -894,6 +935,29 @@ fn multipart_fields(text: &str) -> Option<Fields<'_>> {
         at = end;
     }
     None
+}
+
+#[derive(PartialEq)]
+enum Letters {
+    Utf8,
+    Ascii,
+    Other,
+}
+
+/// The letters that the headers of a part, in lower case, say its value is in.
+fn letters_of(headers: &str) -> Letters {
+    let mut found = Letters::Utf8;
+    for said in headers.split("charset").skip(1) {
+        let said = said.trim_start().strip_prefix('=').map(str::trim_start);
+        let said = said.map(|t| t.strip_prefix('"').unwrap_or(t));
+        let name = said.and_then(|t| t.split(['"', ';', ' ', '\t', '\r', '\n']).next());
+        match name {
+            Some("utf-8" | "utf8") => {}
+            Some("us-ascii") => found = Letters::Ascii,
+            _ => return Letters::Other,
+        }
+    }
+    found
 }
 
 /// Whether a field may take the place of a path parameter that `names` lists,
@@ -1664,7 +1728,7 @@ mod tests {
             serde_json::from_str(include_str!("../../../test-vectors/http-call/vector.json"))
                 .unwrap();
         let cases = vector["overPath"].as_array().unwrap();
-        assert!(cases.len() >= 31);
+        assert!(cases.len() >= 45);
         for case in cases {
             let (name, over) = (&case["name"], &case["reads"]);
             let body = match case["request"]["bodyB64"].as_str() {

@@ -830,10 +830,10 @@ def test_the_owner_hears_where_a_plain_name_was_looked_for(caplog):
 
 
 def test_the_owner_hears_where_a_plain_name_is_read(caplog):
-    """Once for each route, with the line to write. A name with its place, and a
-    path parameter, say nothing."""
+    """Once for each action and place, with the line to write. Nothing is said for
+    a name with its place, a path parameter, or an argument the route declares."""
     pytest.importorskip("fastapi")
-    from fastapi import Depends, FastAPI
+    from fastapi import Body, Depends, FastAPI
     from fastapi.testclient import TestClient
     from starlette.requests import Request
 
@@ -866,6 +866,14 @@ def test_the_owner_hears_where_a_plain_name_is_read(caplog):
     async def declared(total: int = 1000):
         return total
 
+    @api.post("/declared", dependencies=rule("declared"))
+    async def declared_too(total: Annotated[int, Body(embed=True)] = 1000):
+        return total
+
+    @api.post("/any", dependencies=rule("any"))
+    async def any_body(order: dict):
+        return order.get("total", 1000)
+
     @api.post("/exact", dependencies=rule("exact", "body:total"))
     async def exact(request: Request):
         return (await request.json()).get("total", 1000)
@@ -893,6 +901,8 @@ def test_the_owner_hears_where_a_plain_name_is_read(caplog):
         send("GET", "hand", "/hand?total=5")
         send("POST", "hand", "/hand", **body)
         send("GET", "declared", "/declared?total=5")
+        send("POST", "declared", "/declared", **body)
+        send("POST", "any", "/any", **body)
         send("POST", "exact", "/exact", **body)
         send("POST", "path", "/path/5")
         send("POST", "page", "/page", **body)
@@ -905,7 +915,7 @@ def test_the_owner_hears_where_a_plain_name_is_read(caplog):
     for text in (
         f"the guard reads total for hand from the query, {in_query}",
         f"the guard reads total for hand from the JSON body, {in_body}",
-        f"the guard reads total for declared from the query, {in_query}",
+        f"the guard reads total for any from the JSON body, {in_body}",
         f"page declares no argument called total, {guess}",
         f"depends declares no argument called total, {guess}",
     ):

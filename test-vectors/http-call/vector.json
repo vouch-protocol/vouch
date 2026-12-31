@@ -13084,6 +13084,610 @@
       }
     },
     {
+      "name": "a part in UTF-16 with the path's name",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PXV0Zi0xNg0KDQoxDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a part in UTF-16 with the path's name, its letters said first",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTE2DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KDQoxDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a part in quoted UTF-7 with the path's name",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9IklEIg0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PSJ1dGYtNyINCg0KMQ0KLS1iLS0NCg=="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a part in UTF-16 with a name that is no text",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Imn/Ig0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PXV0Zi0xNg0KDQoxDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a part in UTF-16 with another name",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9Im5vdGUiDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTE2DQoNCngADQotLWINCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaWQiDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW4NCg0KMQ0KLS1iLS0NCg=="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a part in UTF-8 with the path's name",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KQ29udGVudC1UeXBlOiBUZXh0L1BsYWluOyBDaGFyc2V0PSJVVEYtOCINCg0KMQ0KLS1iLS0NCg=="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a part in US-ASCII with the path's name",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PXVzLWFzY2lpDQoNCjENCi0tYi0tDQo="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a page in other letters before the path's name",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9InBhZ2UiDQpDb250ZW50LVR5cGU6IHRleHQvaHRtbA0KDQo8bWV0YSBjaGFyc2V0PWlzby04ODU5LTE+DQotLWINCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaWQiDQoNCjENCi0tYi0tDQo="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": true
+      }
+    },
+    {
+      "name": "a part in US-ASCII whose value is not",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/%C3%A9",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KQ29udGVudC1UeXBlOiB0ZXh0L3BsYWluOyBjaGFyc2V0PXVzLWFzY2lpDQoNCsOpDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/\u00e9",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "\u00e9"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a line like the boundary in capitals among the headers",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=B"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1CDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTE2DQotLWINCkNvbnRlbnQtRGlzcG9zaXRpb246IGZvcm0tZGF0YTsgbmFtZT0iaWQiDQoNCjENCi0tQi0tDQo="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a longer line than the boundary among the headers",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTE2DQotLWJ4OiAxDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KDQoxDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "two bare line ends after the headers that say the letters",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTE2DQpYOiBhCgpiDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KDQoxDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "two bare line ends among the headers",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=b"
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KWDogYQoKMQ0KLS14DQoNCjINCi0tYi0tDQo="
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
+      "name": "a part in UTF-16 under a boundary in quotes",
+      "request": {
+        "method": "POST",
+        "scheme": "https",
+        "target": "/invoices/1",
+        "headers": [
+          [
+            "Host",
+            "api.example"
+          ],
+          [
+            "Content-Type",
+            "multipart/form-data; boundary=\"b\""
+          ]
+        ],
+        "body": null,
+        "server": {
+          "host": "api.example",
+          "port": 443
+        },
+        "bodyB64": "LS1iDQpDb250ZW50LVR5cGU6IHRleHQvcGxhaW47IGNoYXJzZXQ9dXRmLTE2DQpDb250ZW50LURpc3Bvc2l0aW9uOiBmb3JtLWRhdGE7IG5hbWU9ImlkIg0KDQoxDQotLWItLQ0K"
+      },
+      "credential": "header",
+      "peer": null,
+      "sign": "invoices/1",
+      "allow": [
+        "**"
+      ],
+      "route": {
+        "resource": "invoices/{id}",
+        "params": {
+          "id": "1"
+        },
+        "bindBody": true
+      },
+      "reads": "form",
+      "expect": {
+        "allowed": false,
+        "reason": "invalid resource",
+        "detail": "a query or form field of the request may change what its path names",
+        "status": 403
+      }
+    },
+    {
       "name": "a form with a value that is no text",
       "request": {
         "method": "POST",

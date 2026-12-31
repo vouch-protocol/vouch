@@ -801,6 +801,13 @@ def upload(*parts):
     return b"".join(parts) + b"--b--\r\n"
 
 
+def in_letters(name, value, charset, first=False):
+    """A part that says which letters its value is in."""
+    lines = [f'Content-Disposition: form-data; name="{name}"', f"Content-Type: {charset}"]
+    head = "\r\n".join(reversed(lines) if first else lines)
+    return f"--b\r\n{head}\r\n\r\n".encode("latin-1") + value + b"\r\n"
+
+
 #: The first bytes of a JPEG and of a PNG, which are no UTF-8, with an empty
 #: line among them.
 PHOTO = (
@@ -884,6 +891,106 @@ OVER_PATH = [
         "a photo whose file name is no text",
         body=upload(PHOTO.replace(b"a.jpg", b"caf\xe9.jpg")),
         kind=UPLOAD,
+    ),
+    acting(
+        "a part in UTF-16 with the path's name",
+        body=upload(in_letters("id", b"1", "text/plain; charset=utf-16")),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a part in UTF-16 with the path's name, its letters said first",
+        body=upload(in_letters("id", b"1", "text/plain; charset=utf-16", first=True)),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a part in quoted UTF-7 with the path's name",
+        body=upload(in_letters("ID", b"1", 'text/plain; charset="utf-7"')),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a part in UTF-16 with a name that is no text",
+        body=upload(in_letters("i\u00ff", b"1", "text/plain; charset=utf-16")),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a part in UTF-16 with another name",
+        body=upload(
+            in_letters("note", "x".encode("utf-16-le"), "text/plain; charset=utf-16"),
+            in_letters("id", b"1", "text/plain"),
+        ),
+        kind=UPLOAD,
+    ),
+    acting(
+        "a part in UTF-8 with the path's name",
+        body=upload(in_letters("id", b"1", 'Text/Plain; Charset="UTF-8"')),
+        kind=UPLOAD,
+    ),
+    acting(
+        "a part in US-ASCII with the path's name",
+        body=upload(in_letters("id", b"1", "text/plain; charset=us-ascii")),
+        kind=UPLOAD,
+    ),
+    acting(
+        "a page in other letters before the path's name",
+        body=upload(
+            in_letters("page", b"<meta charset=iso-8859-1>", "text/html"), part("id", "1").encode()
+        ),
+        kind=UPLOAD,
+    ),
+    acting(
+        "a part in US-ASCII whose value is not",
+        body=upload(in_letters("id", "\u00e9".encode(), "text/plain; charset=us-ascii")),
+        kind=UPLOAD,
+        params={"id": "\u00e9"},
+        target="/invoices/%C3%A9",
+        sign="invoices/\u00e9",
+        allowed=False,
+    ),
+    acting(
+        "a line like the boundary in capitals among the headers",
+        body=(
+            b"--B\r\nContent-Type: text/plain; charset=utf-16\r\n--b\r\n"
+            b'Content-Disposition: form-data; name="id"\r\n\r\n1\r\n--B--\r\n'
+        ),
+        kind=["multipart/form-data; boundary=B"],
+        allowed=False,
+    ),
+    acting(
+        "a longer line than the boundary among the headers",
+        body=(
+            b"--b\r\nContent-Type: text/plain; charset=utf-16\r\n--bx: 1\r\n"
+            b'Content-Disposition: form-data; name="id"\r\n\r\n1\r\n--b--\r\n'
+        ),
+        kind=["multipart/form-data; boundary=b"],
+        allowed=False,
+    ),
+    acting(
+        "two bare line ends after the headers that say the letters",
+        body=(
+            b"--b\r\nContent-Type: text/plain; charset=utf-16\r\nX: a\n\nb\r\n"
+            b'Content-Disposition: form-data; name="id"\r\n\r\n1\r\n--b--\r\n'
+        ),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "two bare line ends among the headers",
+        body=(
+            b'--b\r\nContent-Disposition: form-data; name="id"\r\nX: a\n\n1\r\n--x\r\n\r\n'
+            b"2\r\n--b--\r\n"
+        ),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a part in UTF-16 under a boundary in quotes",
+        body=upload(in_letters("id", b"1", "text/plain; charset=utf-16", first=True)),
+        kind=['multipart/form-data; boundary="b"'],
+        allowed=False,
     ),
     acting(
         "a form with a value that is no text",
