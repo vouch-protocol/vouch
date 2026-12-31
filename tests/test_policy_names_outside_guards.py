@@ -327,6 +327,7 @@ def test_the_producer_or_robot_you_name_is_a_name(people, tmp_path, monkeypatch)
 
 
 def test_the_revocation_tool_reads_the_keys_a_chain_names(people, monkeypatch):
+    pytest.importorskip("mcp", reason="the MCP server needs the mcp package (Python 3.10+)")
     from vouch.servers import mcp_signer as notary
 
     owner, lead, helper, _last, _other = people
@@ -347,6 +348,7 @@ def test_the_revocation_tool_reads_the_keys_a_chain_names(people, monkeypatch):
 @pytest.fixture
 def notary(monkeypatch):
     """The MCP server's checking tools, under a policy a test picks."""
+    pytest.importorskip("mcp", reason="the MCP server needs the mcp package (Python 3.10+)")
     from vouch.servers import mcp_signer
 
     def under(policy: Policy, own: Any = None) -> Any:
