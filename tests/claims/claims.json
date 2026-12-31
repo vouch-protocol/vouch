@@ -468,6 +468,17 @@
       ]
     },
     {
+      "id": "cl-an-orbit-with-no-answer-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "**An orbit that cannot be worked out is always refused with `RoboticsError` in Python.** For a very fast escape path, `propagate_two_body` could raise `OverflowError` or `ValueError` instead.",
+      "tests": [
+        "tests/test_steady_math.py::test_an_orbit_with_no_answer_is_refused"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-174-c-net-and-java-text-that-holds-a-zero-character",
       "source": "CHANGELOG.md",
       "text": "**C++, .NET and Java: text that holds a zero character is refused.** Every call that sends text to the core stops with a clear error when the text holds a zero character, so the core always reads the whole text you pass.",
@@ -4743,6 +4754,18 @@
         "packages/sdk-ts/tests/policy-except.test.ts::the root's fence holds for a helper whose own rules are broader",
         "go-sidecar/signer::TestGuardHoldsTheRootsFenceForItsHelper",
         "go-sidecar/policy::TestTheSharedRuleCases"
+      ]
+    },
+    {
+      "id": "cl-a-robot-speed-gets-one-answer-on-every-python",
+      "source": "CHANGELOG.md",
+      "text": "For example, a robot moving at 1.36, 1.83 and 0.48 m/s in three directions, with a limit of 2.33 m/s, was allowed on Python 3.12 and refused on 3.11.",
+      "tests": [
+        "tests/test_steady_math.py::test_a_velocity_is_added_part_by_part",
+        "tests/test_gemini_robotics_vectors.py::test_the_guard_plays_the_shared_vector"
+      ],
+      "languages": [
+        "python"
       ]
     },
     {

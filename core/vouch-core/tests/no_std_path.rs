@@ -4,9 +4,9 @@
 //! `--no-default-features --features alloc`, where the library is compiled
 //! `no_std` (the same code the Pico and ESP32-C3 builds compile). Everything
 //! here takes its key seed and its time from the caller, as firmware would.
-//! The last tests check what only the `no_std` build does: it refuses, with a
-//! clear message, anything that would need an OS random source, the system
-//! clock or a gzip reader.
+//! Near the end, one test checks what only the `no_std` build does: it
+//! refuses, with a clear message, anything that would need an OS random
+//! source, the system clock or a gzip reader.
 
 use serde_json::{json, Value};
 
@@ -209,14 +209,69 @@ fn no_std_build_refuses_what_needs_std() {
         .now_ns()
         .expect_err("no clock");
     assert!(e.to_string().contains("no system clock"), "{e}");
+}
 
-    let e = vouch_core::robotics_dtn::decay_weight(1, 10.0, "exponential").expect_err("no powf");
-    assert!(e.to_string().contains("std feature"), "{e}");
-    // The linear form is plain arithmetic and works in both builds.
-    assert_eq!(
-        vouch_core::robotics_dtn::decay_weight(10, 10.0, "linear").unwrap(),
-        0.5
-    );
+/// A fading trust weight is worked out with plain arithmetic, so both builds
+/// give the same bits, and the same yes or no at a threshold. The bits are
+/// the nearest double to the true value (Python's `decimal`, 80 digits).
+#[test]
+fn decay_is_the_same_in_both_builds() {
+    use vouch_core::robotics_dtn::{decay_permits, decay_weight};
+    for (elapsed, half_life, bits) in [
+        (1, 10.0, 0x3fed_db68_0117_ab12_u64),
+        (3, 4.0, 0x3fe3_06fe_0a31_b715),
+        (7, 3.0, 0x3fc9_65fe_a53d_6e3c),
+        (1000, 37.5, 0x3e44_28a2_f98d_7286),
+        (10, 10.0, 0x3fe0_0000_0000_0000),
+    ] {
+        let w = decay_weight(elapsed, half_life, "exponential").unwrap();
+        assert_eq!(w.to_bits(), bits, "decay_weight({elapsed}, {half_life})");
+    }
+    // A weight exactly on the critical threshold (0.9), and one step below.
+    assert!(decay_permits(1, 6.578813478960582, "critical", "exponential", None).unwrap());
+    assert!(!decay_permits(1, 6.578813478960575, "critical", "exponential", None).unwrap());
+    // The linear form is plain arithmetic too.
+    assert_eq!(decay_weight(10, 10.0, "linear").unwrap(), 0.5);
+}
+
+/// An orbit and a narrow beam are worked out with plain arithmetic too (an
+/// exact sin, cos, sinh, cosh and acos), so both builds give the bits
+/// Python's reference gives (test-vectors/robotics/edge_vector.json).
+#[test]
+fn orbits_and_beams_are_the_same_in_both_builds() {
+    use vouch_core::robotics_dtn::{propagate_two_body, within_beam, MU_EARTH};
+    for (v0, dt, want) in [
+        // A quarter turn: the angle is close to pi/2.
+        (
+            [0.0, 7546.053290107542, 0.0],
+            1457.1291594215038,
+            [0x3e1a_b3f0_0000_0000_u64, 0x415a_b3f0_0000_0002, 0],
+        ),
+        // A thousand turns: an angle of thousands of radians.
+        (
+            [0.0, 7923.35595461292, 0.0],
+            5828516.637686015,
+            [0xc13f_88f1_0fd7_f519, 0x415d_33da_2c2c_b709, 0],
+        ),
+        // An escape path: sinh and cosh.
+        (
+            [0.0, 12000.0, 1500.0],
+            86400.0,
+            [
+                0xc1b3_6d28_c85e_1ca8,
+                0x41b8_a787_a7b9_5c24,
+                0x4188_a787_a7b9_5c24,
+            ],
+        ),
+    ] {
+        let (r, _) = propagate_two_body([7.0e6, 0.0, 0.0], v0, dt, MU_EARTH).unwrap();
+        assert_eq!(r.map(f64::to_bits), want, "dt {dt}");
+    }
+    // A peer just past a right angle, right on the beam's edge, then one
+    // step of the last digit inside it.
+    let (pointing, peer) = ([0.0, 0.0, 1.0], [0.3, -0.4, -1e-12]);
+    assert!(within_beam(pointing, peer, 3.141592653593793));
+    assert!(!within_beam(pointing, peer, 3.1415926535937926));
 }
 
 /// JSON nested past the no_std limit is refused before serde_json or any
