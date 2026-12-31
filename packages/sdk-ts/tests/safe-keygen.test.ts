@@ -71,6 +71,25 @@ describe('keys the SDK makes', () => {
     expect(found).toEqual([]);
   });
 
+  test('no example tells a reader to make a key the freezing way', () => {
+    // The examples in the shipped files, the README and the website help.
+    const root = join(__dirname, '..');
+    const files = [join(root, 'README.md'), join(root, '..', '..', 'website', 'src', 'app', 'help', 'help-data.ts')];
+    for (const name of readdirSync(join(root, 'src'), { recursive: true }) as string[]) {
+      if (name.endsWith('.ts') && !name.endsWith('.test.ts') && name !== 'ed25519-key.ts') {
+        files.push(join(root, 'src', name));
+      }
+    }
+    const found = files.filter((file) => {
+      try {
+        return /generateKeyPair(Sync)?\s*\(/.test(readFileSync(file, 'utf8'));
+      } catch {
+        return false; // the website is not part of every checkout
+      }
+    });
+    expect(found).toEqual([]);
+  });
+
   test('40,000 keys are made and exported without freezing', async () => {
     // The shipped file, built as it ships, runs in a child process: a frozen
     // process cannot time itself out.

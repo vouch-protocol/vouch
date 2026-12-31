@@ -177,17 +177,28 @@ class _NS:
         self.__dict__.update(kw)
 
 
-def _pose_msg(x, y, z, *, stamped=False):
+def _pose_msg(x, y, z, *, stamp=100.0, frame="odom", stamped=False):
+    sec = int(stamp)
+    header = _NS(stamp=_NS(sec=sec, nanosec=int(round((stamp - sec) * 1e9))), frame_id=frame)
     pose = _NS(position=_NS(x=x, y=y, z=z))
-    return _NS(pose=pose) if stamped else _NS(pose=_NS(pose=pose))
+    if stamped:
+        return _NS(header=header, pose=pose)
+    return _NS(header=header, pose=_NS(pose=pose))
+
+
+def _standing():
+    from vouch_ros2 import standing
+
+    return standing
 
 
 class TestTwistGatePose(unittest.TestCase):
-    """The gate refuses every motion until a fresh pose has arrived."""
+    """The gate refuses every motion until a fresh pose, by its own stamp, has arrived."""
 
     @classmethod
     def setUpClass(cls):
         cls.mod = _load_example("cmd_vel_twist_gate.py")
+        cls.st = _standing()
 
     def _guard(self, where):
         operator, op_kp = _new_signer()
@@ -211,16 +222,19 @@ class TestTwistGatePose(unittest.TestCase):
         )
         return guarded, published
 
+    def _tracker(self, clock, frame="odom"):
+        return self.st.PoseTracker(0.5, frame=frame, clock=clock)
+
     def test_no_pose_fresh_pose_and_stale_pose(self):
         clock = _Clock()
-        pose = self.mod.PoseTracker(0.5, clock=clock)
+        pose = self._tracker(clock)
         guarded, published = self._guard(pose.current)
 
         resp = guarded.call("drive", {"vx": 0.1}, call_id="p1")
         self.assertIn("error", resp)
         self.assertEqual(published, [])
 
-        self.assertTrue(pose.update(*self.mod.position_of(_pose_msg(0.5, 0.5, 0.0))))
+        self.assertTrue(self.st.update_from(pose, _pose_msg(0.5, 0.5, 0.0, stamp=100.0)))
         resp = guarded.call("drive", {"vx": 0.1}, call_id="p2")
         self.assertIn("output", resp)
         self.assertEqual(published, [(0.1, 0.0, 0.0)])
@@ -231,37 +245,79 @@ class TestTwistGatePose(unittest.TestCase):
         self.assertEqual(len(published), 1)
 
         # A fresh pose outside the work area is refused too.
-        self.assertTrue(pose.update(5.0, 0.5, 0.0))
+        self.assertTrue(pose.update(5.0, 0.5, 0.0, stamp=clock.t, frame="odom"))
         resp = guarded.call("drive", {"vx": 0.1}, call_id="p4")
         self.assertIn("error", resp)
         self.assertEqual(len(published), 1)
 
-    def test_bad_poses_are_not_kept_and_clock_going_back_is_stale(self):
+    def test_a_late_or_replayed_pose_counts_by_its_stamp(self):
         clock = _Clock()
-        pose = self.mod.PoseTracker(0.5, clock=clock)
-        for bad in ((math.nan, 0, 0), (0, math.inf, 0), (True, 0, 0), ("1", 0, 0)):
-            self.assertFalse(pose.update(*bad))
+        pose = self._tracker(clock)
+        guarded, published = self._guard(pose.current)
+        # Arrives now, but was measured 2 s ago: never fresh.
+        self.assertFalse(self.st.update_from(pose, _pose_msg(0.5, 0.5, 0, stamp=98.0)))
+        resp = guarded.call("drive", {"vx": 0.1}, call_id="late")
+        self.assertIn("error", resp)
+        self.assertEqual(published, [])
+
+        self.assertTrue(pose.update(0.5, 0.5, 0, stamp=100.0, frame="odom"))
+        # An older pose sent again never replaces the newer one.
+        self.assertFalse(pose.update(1.5, 1.5, 0, stamp=99.9, frame="odom"))
+        self.assertEqual(pose.current(), [0.5, 0.5, 0.0])
+        # Replaying the held pose itself does not renew it.
+        clock.t = 100.6
+        self.assertFalse(pose.update(0.5, 0.5, 0, stamp=100.0, frame="odom"))
         with self.assertRaises(LookupError):
             pose.current()
-        pose.update(1, 1, 0)
+
+    def test_a_pose_stamped_ahead_or_in_another_frame_is_dropped(self):
+        clock = _Clock()
+        pose = self._tracker(clock)
+        self.assertFalse(pose.update(0.5, 0.5, 0, stamp=105.0, frame="odom"))
+        self.assertFalse(pose.update(0.5, 0.5, 0, stamp=100.0, frame="base_link"))
+        self.assertFalse(pose.update(0.5, 0.5, 0, stamp=100.0, frame=None))
+        with self.assertRaises(LookupError):
+            pose.current()
+        # Inside the clock skew is fine.
+        self.assertTrue(pose.update(0.5, 0.5, 0, stamp=100.2, frame="odom"))
+
+    def test_bad_poses_are_not_kept_and_clock_going_back_is_stale(self):
+        clock = _Clock()
+        pose = self._tracker(clock)
+        for bad in ((math.nan, 0, 0), (0, math.inf, 0), (True, 0, 0), ("1", 0, 0)):
+            self.assertFalse(pose.update(*bad, stamp=100.0, frame="odom"))
+        self.assertFalse(pose.update(1, 1, 0, stamp=math.nan, frame="odom"))
+        with self.assertRaises(LookupError):
+            pose.current()
+        pose.update(1, 1, 0, stamp=100.0, frame="odom")
         clock.t -= 1.0
         with self.assertRaises(LookupError):
             pose.current()
         with self.assertRaises(ValueError):
-            self.mod.PoseTracker(0)
+            self.st.PoseTracker(0, frame="odom")
         with self.assertRaises(ValueError):
-            self.mod.PoseTracker(math.nan)
+            self.st.PoseTracker(math.nan, frame="odom")
+        with self.assertRaises(ValueError):
+            self.st.PoseTracker(0.5, frame="")
+        self.assertFalse(self.st.update_from(pose, _NS()))
 
     def test_position_of_reads_each_pose_type(self):
-        self.assertEqual(self.mod.position_of(_pose_msg(1, 2, 3)), (1, 2, 3))
+        want = {"x": 1, "y": 2, "z": 3, "stamp": 100.25, "frame": "map"}
+        self.assertEqual(self.st.position_of(_pose_msg(1, 2, 3, stamp=100.25, frame="map")), want)
         self.assertEqual(
-            self.mod.position_of(_pose_msg(1, 2, 3), "pose_with_covariance_stamped"), (1, 2, 3)
+            self.st.position_of(
+                _pose_msg(1, 2, 3, stamp=100.25, frame="map"), "pose_with_covariance_stamped"
+            ),
+            want,
         )
         self.assertEqual(
-            self.mod.position_of(_pose_msg(1, 2, 3, stamped=True), "pose_stamped"), (1, 2, 3)
+            self.st.position_of(
+                _pose_msg(1, 2, 3, stamp=100.25, frame="map", stamped=True), "pose_stamped"
+            ),
+            want,
         )
         with self.assertRaises(ValueError):
-            self.mod.position_of(_pose_msg(1, 2, 3), "tf")
+            self.st.position_of(_pose_msg(1, 2, 3), "tf")
 
 
 class TestTwistGateStops(unittest.TestCase):
@@ -300,6 +356,41 @@ class TestTwistGateStops(unittest.TestCase):
             self.assertTrue(book.add(json.loads(json.dumps(stop))))
         self.assertEqual(len(book), 1)
         self.assertEqual(len(book.active()), 1)
+
+    def test_a_stop_under_the_same_id_never_ends_an_earlier_one_sooner(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest import mock
+
+        st = _standing()
+        moment = [datetime.now(timezone.utc)]
+        book = st.StopBook(
+            authorities=self.authorities,
+            targets=[self.robot.get_did()],
+            clock=lambda: moment[0],
+        )
+
+        def stop(until):
+            return {
+                "id": "urn:stop:1",
+                "validUntil": until,
+                "credentialSubject": {"id": self.robot.get_did(), "command": "emergency_stop"},
+            }
+
+        later = (moment[0] + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        soon = (moment[0] + timedelta(seconds=5)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ok = lambda credential, *a, **k: (True, credential["credentialSubject"])  # noqa: E731
+        with mock.patch.object(st, "verify_killswitch_credential", ok):
+            self.assertTrue(book.add(stop(later)))
+            self.assertTrue(book.add(stop(soon)))  # still in force
+            moment[0] = moment[0] + timedelta(minutes=1)
+            self.assertEqual([s["validUntil"] for s in book.active()], [later])
+            # A longer one under the same id does extend it.
+            forever = stop(None)
+            del forever["validUntil"]
+            self.assertTrue(book.add(forever))
+            self.assertTrue(book.add(stop(soon)))
+            moment[0] = moment[0] + timedelta(hours=2)
+            self.assertEqual(book.active(), [forever])
 
     def test_expired_stops_are_dropped(self):
         from datetime import datetime, timedelta, timezone
@@ -379,6 +470,7 @@ class TestTwistGateStatusLists(unittest.TestCase):
         self.operator, kp = _new_signer()
         self.trust = {self.operator.get_did(): kp.public_key_jwk}
         self.url = "https://status.example.com/lists/1"
+        self.owners = {self.url: self.operator.get_did()}
 
     def _signed(self, revoked, valid_from, signer=None):
         from vouch import StatusList
@@ -395,7 +487,7 @@ class TestTwistGateStatusLists(unittest.TestCase):
         now = datetime.now(timezone.utc).replace(microsecond=0)
         old_clear = self._signed(False, now - timedelta(minutes=10))
         new_revoked = self._signed(True, now - timedelta(minutes=1))
-        book = self.mod.StatusListBook(trust=self.trust)
+        book = self.mod.StatusListBook(trust=self.trust, owners=self.owners)
 
         self.assertTrue(book.offer(old_clear))
         self.assertTrue(book.offer(new_revoked))
@@ -417,7 +509,9 @@ class TestTwistGateStatusLists(unittest.TestCase):
             "ed25519": operator.get_public_key_multikey(),
             "mldsa": operator.public_key_mldsa_multikey(),
         }
-        book = self.mod.StatusListBook(trust={operator.get_did(): pin})
+        book = self.mod.StatusListBook(
+            trust={operator.get_did(): pin}, owners={self.url: operator.get_did()}
+        )
         both = self._signed(False, None, signer=operator)
         ed_only = dict(both)
         ed_only["proof"] = [
@@ -428,11 +522,69 @@ class TestTwistGateStatusLists(unittest.TestCase):
         self.assertFalse(book.offer(ed_only))
         self.assertTrue(book.offer(both))
 
+    def test_a_list_dated_ahead_cannot_hold_the_place_of_the_real_one(self):
+        from datetime import datetime, timedelta, timezone
+
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        book = self.mod.StatusListBook(trust=self.trust, owners=self.owners)
+        ahead = self._signed(False, now + timedelta(days=1))
+        self.assertFalse(book.offer(ahead))
+        real = self._signed(True, now - timedelta(seconds=5))
+        self.assertTrue(book.offer(real))
+        self.assertEqual(book.get(self.url), real)
+        # Inside the clock skew is fine.
+        self.assertTrue(book.offer(self._signed(True, now + timedelta(seconds=10))))
+
+    def test_another_trusted_issuer_cannot_replace_a_list_it_does_not_own(self):
+        from datetime import datetime, timedelta, timezone
+
+        other, other_kp = _new_signer()
+        trust = {**self.trust, other.get_did(): other_kp.public_key_jwk}
+        book = self.mod.StatusListBook(trust=trust, owners=self.owners)
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        mine = self._signed(True, now - timedelta(minutes=5))
+        self.assertTrue(book.offer(mine))
+        theirs = self._signed(False, now - timedelta(minutes=1), signer=other)
+        self.assertFalse(book.offer(theirs))
+        self.assertEqual(book.get(self.url), mine)
+        # A list id the grant never names is not kept at all.
+        from vouch import StatusList
+
+        stray = self.operator.sign_status_list(StatusList("https://status.example.com/x"))
+        self.assertFalse(book.offer(stray))
+
+    def test_owners_come_from_the_grant_and_two_owners_answer_nothing(self):
+        st = _standing()
+        grant = {
+            "toolGrant": {
+                "issuer": "did:example:a",
+                "credentialStatus": {"statusListCredential": "https://s/1"},
+            },
+            "areaGrant": {
+                "issuer": {"id": "did:example:a"},
+                "credentialStatus": [{"statusListCredential": "https://s/2"}],
+            },
+            "chain": [
+                {
+                    "issuer": "did:example:b",
+                    "credentialStatus": {"statusListCredential": "https://s/2"},
+                }
+            ],
+        }
+        owners = st.status_list_owners(grant)
+        self.assertEqual(
+            owners,
+            {"https://s/1": {"did:example:a"}, "https://s/2": {"did:example:a", "did:example:b"}},
+        )
+        book = st.StatusListBook(trust=self.trust, owners=owners)
+        with self.assertRaises(KeyError):
+            book.get("https://s/2")
+
     def test_unsigned_untrusted_or_unreadable_lists_are_dropped(self):
         from datetime import datetime, timezone
 
         stranger, _ = _new_signer()
-        book = self.mod.StatusListBook(trust=self.trust)
+        book = self.mod.StatusListBook(trust=self.trust, owners=self.owners)
         now = datetime.now(timezone.utc).replace(microsecond=0)
         forged = self._signed(False, now, signer=stranger)
         self.assertFalse(book.offer(forged))

@@ -32,13 +32,15 @@ against the robot's signed grant:
 If a call is refused, no ``Twist`` message is published on ``/cmd_vel``.
 
 Until the first pose arrives, and whenever the last one is older than
-``maxPoseAgeSeconds``, every drive call is refused. The pose must be in the
-same frame as the signed work area.
+``maxPoseAgeSeconds`` by its own ``header.stamp``, every drive call is
+refused. A pose stamped ahead of this node's clock, or in a frame other than
+``poseFrame`` (the frame the signed work area is drawn in), is dropped.
 
 Emergency stops on ``vouch/emergency_stop`` are kept once each, only while
 they apply to this robot and are in date, and at most ``maxStops`` of them.
-Status lists on ``vouch/status_list`` are kept only when a trusted issuer
-signed them, and a list never replaces one with a later ``validFrom``.
+Status lists on ``vouch/status_list`` are kept only when the issuer whose
+grant points at that list signed them, and only when they are not dated ahead
+of this node's clock. A list never replaces one with a later ``validFrom``.
 
 Vouch Protocol is the permission and record layer. It is not collision
 avoidance and not a safety-rated velocity controller: keep the robot's own
@@ -52,7 +54,9 @@ also hold ``stopAuthorities``, ``fleet``, ``trail``, ``cmdVelTopic`` (default
 ``cmd_vel``), ``maxAngularRadPerSec`` (default ``2.0``), ``poseTopic``
 (default ``odom``), ``poseType`` (``odometry``, ``pose_stamped`` or
 ``pose_with_covariance_stamped``; default ``odometry``),
-``maxPoseAgeSeconds`` (default ``0.5``), and ``maxStops`` (default ``64``).
+``poseFrame`` (default ``odom``, the frame an ``odom`` Odometry reports in:
+set it to the frame of the work area), ``maxPoseAgeSeconds`` (default
+``0.5``), and ``maxStops`` (default ``64``).
 """
 
 from __future__ import annotations
@@ -72,14 +76,16 @@ from vouch_ros2.standing import (
     DEFAULT_POSE_TYPE,
     POSE_TYPES,
     PoseTracker,
-    position_of,
+    status_list_owners,
     StatusListBook,
     StopBook,
+    update_from,
 )
 
 DEFAULT_CMD_VEL_TOPIC = 'cmd_vel'
 DEFAULT_MAX_ANGULAR_RAD_PER_SEC = 2.0
 DEFAULT_POSE_TOPIC = 'odom'
+DEFAULT_POSE_FRAME = 'odom'
 
 
 def build_twist_guard(
@@ -185,9 +191,14 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
                 targets=[config['robotDid']] + list(config.get('fleet') or []),
                 max_stops=int(config.get('maxStops', DEFAULT_MAX_STOPS)),
             )
-            self.status_lists = StatusListBook(trust=config['trust'])
+            self.status_lists = StatusListBook(
+                trust=config['trust'], owners=status_list_owners(config['grant'])
+            )
+            # The node's own clock, so a robot on simulated time works too.
             self.pose = PoseTracker(
-                float(config.get('maxPoseAgeSeconds', DEFAULT_MAX_POSE_AGE_SECONDS))
+                float(config.get('maxPoseAgeSeconds', DEFAULT_MAX_POSE_AGE_SECONDS)),
+                frame=config.get('poseFrame', DEFAULT_POSE_FRAME),
+                clock=lambda: self.get_clock().now().nanoseconds / 1e9,
             )
             self.pose_type = config.get('poseType', DEFAULT_POSE_TYPE)
             if self.pose_type not in POSE_TYPES:
@@ -217,12 +228,10 @@ def _run_ros_node(config: Dict[str, Any]) -> None:  # pragma: no cover - require
             return self.pose.current()
 
         def _on_pose(self, msg: Any) -> None:
-            try:
-                ok = self.pose.update(*position_of(msg, self.pose_type))
-            except AttributeError:
-                ok = False
-            if not ok:
-                self.get_logger().warning('dropped a pose that is not three finite numbers')
+            if not update_from(self.pose, msg, self.pose_type):
+                self.get_logger().warning(
+                    'dropped a pose that is stale, stamped ahead, in another frame, or unreadable'
+                )
 
         def current_near_humans(self) -> Optional[bool]:
             """Return whether a person is nearby (None fails safe to near-human cap)."""

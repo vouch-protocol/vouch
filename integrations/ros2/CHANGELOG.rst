@@ -17,6 +17,9 @@ Forthcoming
 * Add ``vouch_ros2.standing``: a robot's pose that counts only while it is fresh, emergency stops kept once each while in date, and the newest signed status list for each id
 * The ``/cmd_vel`` example reads the robot's pose and refuses every command until a fresh one arrives
 * The ``/cmd_vel`` example and the Gemini Robotics-ER 2 bridge keep each stop once, and never let an older status list replace a newer one
+* The Gemini Robotics-ER 2 bridge takes the robot's position from its live pose, and refuses every call that moves the robot until a fresh pose arrives
+* A pose counts by its own time stamp, and only in the work area's frame (``poseFrame``)
+* A status list is kept only from the issuer whose grant points at it, and never when it is dated ahead of the robot's clock
 * The signed peer topic example keeps its replay store in a file under the ROS home folder by default
 * Build and test on arm64 and Windows, as well as amd64
 * Say in the README how versions and deprecation work

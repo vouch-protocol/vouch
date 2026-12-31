@@ -19,14 +19,14 @@ Anything on the ROS graph can publish to an open topic, so a gate must not
 trust what it hears there just because it arrived. These helpers keep only
 what is safe to act on:
 
-  * ``PoseTracker`` holds the robot's latest pose and says where it is only
-    while the pose is fresh. With no pose, or a stale one, every motion is
-    refused.
+  * ``PoseTracker`` holds the robot's latest pose, in the work area's frame,
+    and says where it is only while the pose is fresh by its own stamp. With
+    no pose, or a stale one, every motion is refused.
   * ``StopBook`` keeps verified emergency stops for this robot, once each,
     while they are in date, up to a cap. Any one kept stop stops the robot.
-  * ``StatusListBook`` keeps the newest signed status list for each list id.
-    An older list never replaces a newer one, so replaying an old list
-    cannot hide a revocation.
+  * ``StatusListBook`` keeps the newest signed status list for each list,
+    from the issuer that list belongs to. An older list never replaces a
+    newer one, so replaying an old list cannot hide a revocation.
 
 None of them import ``rclpy``, so they can be tested without ROS 2.
 """
@@ -46,6 +46,10 @@ from vouch.status.list import verify_status_list_signature
 DEFAULT_POSE_TYPE = 'odometry'
 POSE_TYPES = ('odometry', 'pose_stamped', 'pose_with_covariance_stamped')
 DEFAULT_MAX_POSE_AGE_SECONDS = 0.5
+# How far ahead of this computer's clock a pose's stamp may be.
+DEFAULT_POSE_CLOCK_SKEW_SECONDS = 0.25
+# How far ahead of this computer's clock a status list's validFrom may be.
+DEFAULT_LIST_CLOCK_SKEW_SECONDS = 30.0
 DEFAULT_MAX_STOPS = 64
 
 
@@ -57,6 +61,17 @@ def _positive_number(value: Any, name: str) -> float:
         or float(value) <= 0.0
     ):
         raise ValueError(f'{name} must be a finite number > 0')
+    return float(value)
+
+
+def _non_negative_number(value: Any, name: str) -> float:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, (int, float))
+        or not math.isfinite(float(value))
+        or float(value) < 0.0
+    ):
+        raise ValueError(f'{name} must be a finite number >= 0')
     return float(value)
 
 
@@ -90,35 +105,70 @@ class PoseTracker:
     """
     Hold the robot's latest pose and say where it is only while it is fresh.
 
+    A pose counts by the time it was measured (its ``header.stamp``), never
+    by when it arrived, so a pose that was delayed or sent again counts as
+    old. It must also be in ``frame``, the frame the signed work area is
+    drawn in.
+
     ``current`` raises until a pose has arrived, and again once the last pose
-    is older than ``max_age_seconds``. The guard reads a raise as "no
-    position", so every motion command is refused. Age is measured on this
-    computer's monotonic clock from when the pose was received.
+    is older than ``max_age_seconds``. A pose stamped more than
+    ``clock_skew_seconds`` ahead of ``clock`` is refused too. The guard reads
+    a raise as "no position", so every motion command is refused.
+
+    ``clock`` gives the time now in seconds, on the clock the stamps use (a
+    ROS node passes its own clock, so simulated time works too).
     """
 
     def __init__(
         self,
         max_age_seconds: float = DEFAULT_MAX_POSE_AGE_SECONDS,
-        clock: Callable[[], float] = time.monotonic,
+        *,
+        frame: str,
+        clock: Callable[[], float] = time.time,
+        clock_skew_seconds: float = DEFAULT_POSE_CLOCK_SKEW_SECONDS,
     ) -> None:
         self._max_age = _positive_number(max_age_seconds, 'max_age_seconds')
+        self._skew = _non_negative_number(clock_skew_seconds, 'clock_skew_seconds')
+        if not isinstance(frame, str) or not frame:
+            raise ValueError('frame must name the frame the work area is drawn in')
+        self.frame = frame
         self._clock = clock
         self._lock = threading.Lock()
         self._position: Optional[List[float]] = None
-        self._received = 0.0
+        self._stamp = 0.0
 
-    def update(self, x: Any, y: Any, z: Any) -> bool:
-        """Record a new position. Returns False (and keeps nothing) for a bad one."""
+    def _problem(self, stamp: float, now: float) -> Optional[str]:
+        if stamp > now + self._skew:
+            return f'the pose is stamped {stamp - now:.3f} s in the future'
+        if now - stamp > self._max_age:
+            return f'the pose is stale ({now - stamp:.3f} s old)'
+        return None
+
+    def update(self, x: Any, y: Any, z: Any, *, stamp: Any, frame: Any) -> bool:
+        """
+        Record a pose measured at ``stamp`` (seconds) in ``frame``.
+
+        Returns False, and keeps nothing, for a pose that is not three finite
+        numbers, is in another frame, is stale or stamped in the future, or
+        is not newer than the pose already held.
+        """
         point = []
-        for value in (x, y, z):
+        for value in (x, y, z, stamp):
             if isinstance(value, bool) or not isinstance(value, (int, float)):
                 return False
             if not math.isfinite(float(value)):
                 return False
             point.append(float(value))
+        when = point.pop()
+        if frame != self.frame:
+            return False
         with self._lock:
+            if self._problem(when, self._clock()) is not None:
+                return False
+            if self._position is not None and when <= self._stamp:
+                return False
             self._position = point
-            self._received = self._clock()
+            self._stamp = when
         return True
 
     def current(self) -> List[float]:
@@ -126,18 +176,41 @@ class PoseTracker:
         with self._lock:
             if self._position is None:
                 raise LookupError('no pose has arrived yet')
-            age = self._clock() - self._received
-            if age < 0.0 or age > self._max_age:
-                raise LookupError(f'the last pose is stale ({age:.3f} s old)')
+            problem = self._problem(self._stamp, self._clock())
+            if problem is not None:
+                raise LookupError(problem)
             return list(self._position)
 
 
-def position_of(msg: Any, pose_type: str = DEFAULT_POSE_TYPE) -> Tuple[Any, Any, Any]:
-    """Read ``(x, y, z)`` from an Odometry, PoseStamped or PoseWithCovarianceStamped."""
+def position_of(msg: Any, pose_type: str = DEFAULT_POSE_TYPE) -> Dict[str, Any]:
+    """
+    Read a pose message: ``{"x", "y", "z", "stamp", "frame"}``.
+
+    Takes an Odometry, PoseStamped or PoseWithCovarianceStamped. ``stamp`` is
+    the header's time in seconds and ``frame`` its ``frame_id``, ready for
+    :meth:`PoseTracker.update`.
+    """
     if pose_type not in POSE_TYPES:
         raise ValueError(f'pose_type must be one of {", ".join(POSE_TYPES)}')
     pose = msg.pose if pose_type == 'pose_stamped' else msg.pose.pose
-    return pose.position.x, pose.position.y, pose.position.z
+    stamp = msg.header.stamp
+    return {
+        'x': pose.position.x,
+        'y': pose.position.y,
+        'z': pose.position.z,
+        'stamp': stamp.sec + stamp.nanosec / 1e9,
+        'frame': msg.header.frame_id,
+    }
+
+
+def update_from(tracker: PoseTracker, msg: Any, pose_type: str = DEFAULT_POSE_TYPE) -> bool:
+    """Read ``msg`` and hand it to ``tracker``. False for a message it cannot read."""
+    try:
+        read = position_of(msg, pose_type)
+    except (AttributeError, TypeError):
+        return False
+    stamp, frame = read.pop('stamp'), read.pop('frame')
+    return tracker.update(read['x'], read['y'], read['z'], stamp=stamp, frame=frame)
 
 
 class StopBook:
@@ -208,7 +281,11 @@ class StopBook:
         key = stop['id'] if isinstance(stop.get('id'), str) else json.dumps(stop, sort_keys=True)
         with self._lock:
             self._prune()
-            self._stops[key] = (stop, until)
+            held = self._stops.get(key)
+            # A stop under the same id never ends an earlier one sooner: the
+            # one that lasts longer is kept (no validUntil lasts longest).
+            if held is None or (held[1] is not None and (until is None or until > held[1])):
+                self._stops[key] = (stop, until)
             while len(self._stops) > self._max:
                 soonest = min(
                     self._stops,
@@ -228,23 +305,85 @@ class StopBook:
             return len(self._stops)
 
 
+def status_list_owners(*credentials: Any) -> Dict[str, Set[str]]:
+    """
+    Map each status list id named in ``credentials`` to the issuers it belongs to.
+
+    Every object found in ``credentials`` (a grant and everything inside it)
+    that has an ``issuer`` and a ``credentialStatus`` adds its issuer for each
+    ``statusListCredential`` it names. A list is that issuer's: a status list
+    that says another issuer is never the one checked.
+    """
+    owners: Dict[str, Set[str]] = {}
+
+    def walk(value: Any, depth: int) -> None:
+        if depth > 32:
+            return
+        if isinstance(value, list):
+            for item in value:
+                walk(item, depth + 1)
+            return
+        if not isinstance(value, dict):
+            return
+        issuer = _issuer_of(value)
+        entries = value.get('credentialStatus')
+        if issuer is not None and entries is not None:
+            for entry in entries if isinstance(entries, list) else [entries]:
+                url = entry.get('statusListCredential') if isinstance(entry, dict) else None
+                if isinstance(url, str) and url:
+                    owners.setdefault(url, set()).add(issuer)
+        for item in value.values():
+            walk(item, depth + 1)
+
+    for credential in credentials:
+        walk(credential, 0)
+    return owners
+
+
+def _issuer_of(value: Dict[str, Any]) -> Optional[str]:
+    issuer = value.get('issuer')
+    issuer = issuer.get('id') if isinstance(issuer, dict) else issuer
+    return issuer if isinstance(issuer, str) and issuer else None
+
+
 class StatusListBook:
     """
-    Keep the newest signed status list for each list id.
+    Keep the newest signed status list for each list, by issuer and list id.
 
-    A list is kept only when it is signed by a DID in ``trust`` (the grant
-    issuers), and only when its ``validFrom`` is later than the list already
-    held for that id. An older or same-age list never replaces a newer one,
-    so replaying an old list cannot hide a revocation.
+    A list is kept only when:
+
+      * its id is one ``owners`` names, and its issuer is that list's owner
+        (the issuer of the credential that points at it). A trusted issuer
+        can never publish under another issuer's list id;
+      * that issuer is in ``trust`` and signed it;
+      * its ``validFrom`` is no later than now plus ``clock_skew_seconds``, so
+        a list dated ahead cannot hold the place of the real one;
+      * its ``validFrom`` is later than the list already held for that issuer
+        and id. An older or same-age list never replaces a newer one, so
+        replaying an old list cannot hide a revocation.
     """
 
     def __init__(
-        self, *, trust: Mapping[str, Any], clock: Optional[Callable[[], Any]] = None
+        self,
+        *,
+        trust: Mapping[str, Any],
+        owners: Mapping[str, Any],
+        clock: Optional[Callable[[], Any]] = None,
+        clock_skew_seconds: float = DEFAULT_LIST_CLOCK_SKEW_SECONDS,
     ) -> None:
         self._trust, self._trust_mldsa = _split_keys(trust)
+        self._owners: Dict[str, Set[str]] = {
+            url: ({who} if isinstance(who, str) else set(who)) for url, who in owners.items()
+        }
+        self._skew_ns = int(
+            _non_negative_number(clock_skew_seconds, 'clock_skew_seconds') * 1_000_000_000
+        )
         self._clock = clock
         self._lock = threading.Lock()
-        self._lists: Dict[str, Tuple[int, Dict[str, Any]]] = {}
+        self._lists: Dict[Tuple[str, str], Tuple[int, Dict[str, Any]]] = {}
+
+    def _now(self) -> Any:
+        return self._clock() if self._clock is not None else None
 
     def _key_of(self, did: str, _vm: Any = None) -> Any:
         key = self._trust.get(did)
@@ -256,7 +395,7 @@ class StatusListBook:
         return key
 
     def offer(self, status_list: Any) -> bool:
-        """Keep ``status_list`` when it is signed by a trusted issuer and newer."""
+        """Keep ``status_list`` when its owner signed it, it is in date, and it is newer."""
         if not isinstance(status_list, dict):
             return False
         list_id = status_list.get('id')
@@ -265,15 +404,19 @@ class StatusListBook:
         issued = _time_ns(status_list.get('validFrom'))
         if issued is None:
             return False
-        issuer = status_list.get('issuer')
-        issuer = issuer.get('id') if isinstance(issuer, dict) else issuer
-        if not isinstance(issuer, str) or issuer not in self._trust:
+        issuer = _issuer_of(status_list)
+        if issuer is None or issuer not in self._owners.get(list_id, ()):
+            return False
+        if issuer not in self._trust:
+            return False
+        now = self._now()
+        if issued > timefmt.datetime_to_ns(timefmt.resolve_now(now)) + self._skew_ns:
             return False
         try:
             signed = verify_status_list_signature(
                 status_list,
                 key_resolver=self._key_of,
-                now=self._clock() if self._clock is not None else None,
+                now=now,
                 mldsa_keys=self._trust_mldsa,
             )
         except Exception:  # noqa: BLE001 - a list that cannot be checked is dropped
@@ -281,20 +424,28 @@ class StatusListBook:
         if not signed:
             return False
         with self._lock:
-            held = self._lists.get(list_id)
+            held = self._lists.get((issuer, list_id))
             if held is not None and issued <= held[0]:
                 return False
-            self._lists[list_id] = (issued, status_list)
+            self._lists[(issuer, list_id)] = (issued, status_list)
         return True
 
     def get(self, url: str) -> Dict[str, Any]:
-        """Return the held status list for ``url`` or raise KeyError."""
+        """Return the newest held list for ``url`` from its owner, or raise KeyError."""
+        owners = self._owners.get(url, set())
         with self._lock:
-            return self._lists[url][1]
+            held = [self._lists[(who, url)] for who in owners if (who, url) in self._lists]
+        if len(owners) != 1 or not held:
+            # No list yet, or a list id two issuers point at: no answer, so
+            # the check fails closed.
+            raise KeyError(url)
+        return held[0][1]
 
 
 __all__ = [
+    'DEFAULT_LIST_CLOCK_SKEW_SECONDS',
     'DEFAULT_MAX_POSE_AGE_SECONDS',
+    'DEFAULT_POSE_CLOCK_SKEW_SECONDS',
     'DEFAULT_MAX_STOPS',
     'DEFAULT_POSE_TYPE',
     'POSE_TYPES',
@@ -302,4 +453,6 @@ __all__ = [
     'StatusListBook',
     'StopBook',
     'position_of',
+    'status_list_owners',
+    'update_from',
 ]

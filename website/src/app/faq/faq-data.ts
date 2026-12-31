@@ -1628,7 +1628,9 @@ Built-in profiles map clauses of ISO 10218, ISO/TS 15066, the EU Machinery Regul
         q: 'What does Vouch Protocol check before a Gemini Robotics robot moves?',
         a: `Gemini Robotics-ER 2 plans a task and asks for your robot's tools by function calling. Vouch Protocol checks each call before the tool runs.
 
-The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call.
+The tool has to be in the robot's signed grant, from an operator the robot trusts. The point has to be inside the signed work area, and the force and speed inside the signed limits. A trusted emergency stop, a revoked grant, a stale heartbeat (when you give one) or a used-up call rate also refuses the call. A risky tool waits for a person's signed approval of that exact call. When a tool needs a person's yes, a step handed to the robot's own controller can only do what the tools that run without a person may do, so a grip that needs a person's yes is refused when it is asked for as a plain instruction.
+
+New in the next release: the operator can list the risky tools in the grant itself, for example \`needs_approval=["grip"]\` in \`issue_robot_grant\`. Then every guard under that grant asks a person before a grip, and we recommend doing it.
 
 A refused call never reaches the hardware. The model is told why in plain words, so it can plan another step, and every decision goes into a record.
 
@@ -1643,7 +1645,7 @@ This is the permission and record layer. It works alongside the robot's own stop
 pip install "vouch-protocol[gemini-robotics]"
 \`\`\`
 
-In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too.
+In Python, \`issue_robot_grant\` makes the grant and \`guard_robot_tools\` wraps the tools. Their names, arguments and docstrings stay the same, so the model sees the same function declarations. In TypeScript the same guard is \`guardRobotTools\`. Rust, Go, C++, .NET, Java and Swift have it too. List the tools that need a person in the grant with \`needs_approval\` (\`needsApproval\` in TypeScript).
 
 For plain calls, hand \`robot_tools.tools\` to the model. For the Live API, send back what \`robot_tools.respond_async(message.tool_call)\` returns.`,
         helpLinks: [{ label: 'Gemini Robotics-ER 2', href: '/help/#robotics-gemini' }],

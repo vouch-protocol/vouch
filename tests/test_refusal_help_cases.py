@@ -728,6 +728,49 @@ async def test_a_refused_hidden_tool_spends_nothing():
         assert "remove the tool's argument" in answer["detail"]
 
 
+def test_the_guards_late_refusal_marks_nothing_used():
+    from vouch.guard._engine import DETAIL_OWN_CREDENTIAL, REASON_NOT_PROTECTED, Decision
+
+    # A guard whose replay store records every credential it is asked to mark.
+    class Spy:
+        def __init__(self) -> None:
+            self.seen: Dict[str, float] = {}
+
+        def check_and_mark_sync(self, key: str, expires_at: float, now: float = 0.0) -> bool:
+            if key in self.seen:
+                return False
+            self.seen[key] = expires_at
+            return True
+
+    agent = AgentIdentity(persist=False)
+    policy = Policy.from_dict(
+        {
+            "version": 1,
+            "target": "files",
+            "trust": {"issuers": [agent.did]},
+            "rules": [{"did": agent.did, "allow": [{"action": "login", "resource": "**"}]}],
+        }
+    )
+    spy = Spy()
+    guard = Guard(policy, replay_store=spy)
+    credential = agent.sign(action="login", target="files", resource="r")
+    call = Call("login", "r")
+
+    def instead(_allowed: Any, _listed: Any) -> Any:
+        return Decision(False, REASON_NOT_PROTECTED, DETAIL_OWN_CREDENTIAL)
+
+    import asyncio
+
+    for _ in range(3):
+        refused = asyncio.run(guard.acheck(credential, call, then=instead))
+        assert refused.reason == "tool is not protected"
+    # Nothing was marked used: the credential still works once, and only once.
+    assert spy.seen == {}
+    assert guard.check(credential, call).allowed
+    assert len(spy.seen) == 1
+    assert guard.check(credential, call).reason == "credential already used"
+
+
 async def test_the_tools_own_arguments_count_not_the_list():
     pytest.importorskip("mcp")
     import mcp.types as types

@@ -1461,6 +1461,15 @@
       ]
     },
     {
+      "id": "cl-robot-hand-off-command-must-say-its-values",
+      "source": "CHANGELOG.md",
+      "text": "A command that leaves one out is refused, with `hand_off_limits: field_missing: force_n` for a missing force.",
+      "tests": [
+        "tests/test_gemini_robotics_hand_off.py::test_motor_values_that_are_not_plain_numbers_are_refused",
+        "packages/sdk-ts/tests/gemini-robotics-hand-off.test.ts::motor values that are not plain numbers are refused"
+      ]
+    },
+    {
       "id": "cl-robot-condition-needs-max-or-min-name",
       "source": "CHANGELOG.md",
       "text": "A condition named any other way, such as `minutesAloft`, is now refused as badly formed instead of being read as a lower bound.",
@@ -3485,6 +3494,17 @@
       ]
     },
     {
+      "id": "cl-ros2-same-id-stop-keeps-longer",
+      "source": "CHANGELOG.md",
+      "text": "A stop sent again under the same id never ends the earlier one sooner: the one that lasts longer is kept.",
+      "tests": [
+        "tests/test_ros2_examples.py::TestTwistGateStops::test_a_stop_under_the_same_id_never_ends_an_earlier_one_sooner"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-44-a-store-that-answers-with-anything-but-true",
       "source": "CHANGELOG.md",
       "text": "A store that answers with anything but `True` or `False` is a refusal.",
@@ -4991,6 +5011,16 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-robot-hand-off-grip-refused",
+      "source": "CHANGELOG.md",
+      "text": "For example, with `grip` waiting for a person and `move_arm` and `release` using no force, a grip asked for through `run_instruction` is refused on the robot.",
+      "tests": [
+        "tests/test_gemini_robotics_hand_off.py::test_a_grip_a_person_refused_is_refused_when_asked_for_through_the_hand_off",
+        "packages/sdk-ts/tests/gemini-robotics-hand-off.test.ts::a grip a person refused is refused when asked for through the hand-off",
+        "tests/test_gemini_er2_demo.py::test_a_grip_the_person_refused_is_refused_when_handed_off"
       ]
     },
     {
@@ -8052,6 +8082,15 @@
       ]
     },
     {
+      "id": "cl-robot-hand-off-order-missing-grant-limits-refused",
+      "source": "CHANGELOG.md",
+      "text": "The controller refuses a hand-off order under such a grant that carries no hand-off limits, as `order_not_verified`.",
+      "tests": [
+        "tests/test_gemini_robotics_hand_off.py::test_a_hand_off_order_without_the_limits_its_grant_asks_for_is_refused",
+        "packages/sdk-ts/tests/gemini-robotics-hand-off.test.ts::a hand-off order without the limits its grant asks for is refused"
+      ]
+    },
+    {
       "id": "cl-44-the-core-has-no-such-default-any-more-either",
       "source": "CHANGELOG.md",
       "text": "The core has no such default any more either.",
@@ -9342,6 +9381,19 @@
       "text": "Under such a policy, a credential that does not say its action, target and resource is refused too.",
       "tests": [
         "tests/test_verify_applies_rules.py::test_a_credential_with_no_intent_is_refused_under_rules"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
+      "id": "cl-er2-bridge-refuses-without-fresh-pose",
+      "source": "CHANGELOG.md",
+      "text": "Until a fresh pose arrives, and whenever the last one is stale, every call that moves the robot is refused.",
+      "tests": [
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_no_motion_until_a_fresh_pose_arrives",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_stale_pose_stops_motion",
+        "tests/test_ros2_er2_bridge.py::TestEr2BridgePose::test_a_late_or_other_frame_pose_never_counts"
       ],
       "languages": [
         "python"

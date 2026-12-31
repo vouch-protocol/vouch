@@ -490,6 +490,21 @@ limits) and passes it on to `vouch/motor_command` only when it fits. Send
 `{"supersede": true}` on stdin when the app gives ER 2 new text or speech, or
 reconnects: a call still waiting for approval is then dropped.
 
+Because `grip` needs a person's approval, the signed order also limits a
+hand-off step to what `navigate` may do: no force, and at most `navigate`'s
+speed. So a grip asked for through `run_instruction` is refused. Each motor
+command must carry `force_n` and `speed_mps`, and a command that leaves one out
+is dropped. Issue the bridge's grant with `needs_approval=["grip"]`, so the
+operator's signed grant itself says that a grip needs a person.
+
+The bridge knows where the robot is from its live pose: `amcl_pose`
+(`geometry_msgs/PoseWithCovarianceStamped`) in the `map` frame by default, set
+by `poseTopic`, `poseType` and `poseFrame` in the config. A pose counts by its
+own time stamp, so one that arrives late counts as old, and a pose in another
+frame is dropped. Until a fresh pose arrives, and whenever the last one is
+older than `maxPoseAgeSeconds` (0.5 by default), every call that moves the
+robot is refused.
+
 Emergency stops arrive on `vouch/emergency_stop` and signed status lists on
 `vouch/status_list`. A stop from one of the `stopAuthorities` in the config
 halts every call and every motor command, including the commands of an order
@@ -515,9 +530,9 @@ Two smaller model-agnostic examples live alongside the bridge in `examples/`:
   grant's work area, `maxSpeedMps`, `maxSpeedNearHumansMps`, angular rate cap,
   emergency stops, and status list revocation, writing every decision to a
   hash-chained trail. It reads the robot's pose (`nav_msgs/Odometry` on `odom`
-  by default, set by `poseTopic` and `poseType`) and refuses every command
-  until a pose arrives, and while the last one is older than
-  `maxPoseAgeSeconds` (0.5 by default).
+  by default, set by `poseTopic`, `poseType` and `poseFrame`) and refuses
+  every command until a pose arrives, and while the last one is older than
+  `maxPoseAgeSeconds` (0.5 by default) by its own time stamp.
 - [`examples/signed_peer_topic.py`](examples/signed_peer_topic.py): signs and
   verifies ROS 2 topic messages (`std_msgs/msg/String`) by publisher
   cryptographic key rather than ROS node name, with persistent replay
