@@ -1288,10 +1288,17 @@ class Guard:
             # bound itself to (vouch.identity.spiffe).
             pinned = p.trust.keys.get(passport.issuer)
             # Any suite other than Ed25519, required here or on the call, is a
-            # post-quantum one: an Ed25519-only binding is refused then too.
-            suites = [*p.credential.require_suites, *proof_suites(credential)]
+            # post-quantum one: an Ed25519-only binding is refused then too. An
+            # ML-DSA proof on the call counts only when it was checked: under a
+            # job card one with no known key is not.
+            checked_suites = [
+                suite
+                for suite in proof_suites(credential)
+                if verified_mldsa is not None or not suite.startswith("mldsa")
+            ]
+            suites = [*p.credential.require_suites, *checked_suites]
             post_quantum = bool(
-                p.credential.require_post_quantum
+                _asks_post_quantum(p, card_pinned)
                 or any(suite != CRYPTOSUITE_EDDSA for suite in suites)
                 or (pinned is not None and (pinned.mldsa or pinned.slhdsa128))
             )
@@ -1712,7 +1719,7 @@ class Guard:
             card_pinned = _card_owner_pinned(credential, pinned)
         # Only a call under a card from a pinned owner may carry the Ed25519
         # proof alone; every other call follows the policy.
-        post_quantum = p.credential.require_post_quantum and not card_pinned
+        post_quantum = _asks_post_quantum(p, card_pinned)
         ml_keys = {did: key.mldsa for did, key in pinned.items() if key.mldsa}
         slh_keys = {did: key.slhdsa128 for did, key in pinned.items() if key.slhdsa128}
         documents = self._documents
@@ -2155,6 +2162,14 @@ def _no_pin_note(did: str) -> str:
         f'ML-DSA key in trust.keys: "{did}": {{"ed25519": "{ed25519}", '
         f'"mldsa": "<its ML-DSA public key, starting with u>"}}'
     )
+
+
+def _asks_post_quantum(policy: Policy, card_pinned: bool) -> bool:
+    """Whether ``policy`` asks this caller for a post-quantum proof, on its call
+    and on its workload binding. Only under a card from a pinned owner may the
+    Ed25519 proof decide alone; every other call follows the policy. A caller
+    whose ML-DSA key is known needs both proofs whatever this says."""
+    return policy.credential.require_post_quantum and not card_pinned
 
 
 def _carries_mldsa(credential: Any) -> bool:

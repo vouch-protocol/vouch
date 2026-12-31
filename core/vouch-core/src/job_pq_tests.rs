@@ -1296,3 +1296,116 @@ fn an_unknown_mldsa_key_below_a_pinned_card_is_said_and_never_counted_as_checked
     bad["proof"][0]["proofValue"] = card["proof"][0]["proofValue"].clone();
     assert!(!valid(&with_grant(&under, 1, bad, &helper), json!({})));
 }
+
+/// A guard that checks the caller's workload asks of its binding the proofs
+/// it asks of the call. Under a card from a pinned owner, that is the Ed25519
+/// one alone for a lead or a helper whose ML-DSA key is not known.
+#[test]
+fn a_binding_goes_by_the_proofs_of_the_call_that_were_checked() {
+    const PEER: &str = "spiffe://example.org/lead";
+    const UNSIGNED: &str = "the SPIFFE binding did not verify";
+    let (o, lead) = (owner(1), owner(2));
+    let card = dual_card(&o, &lead.who, CARD_ID);
+    let args = json!({"customer_id": "C1"});
+    let resource = crate::job::call_resource(CARD_ID, &args).unwrap();
+    let req = IssueRequest {
+        issuer_did: lead.who.did.clone(),
+        intent: json!({"action": "crm_lookup", "target": "acme-dev", "resource": resource}),
+        now: NOW.into(),
+        valid_seconds: Some(300),
+        parent_credential: Some(Value::Array(vec![card])),
+        ..Default::default()
+    };
+    let both = issue_credential_dual(&req, &lead.who.seed, &lead.ml).unwrap();
+    let unsigned = json!({
+        "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+        "type": ["VerifiableCredential", "VouchSpiffeBinding"],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": lead.who.did,
+        "validFrom": NOW,
+        "validUntil": "2026-12-28T11:00:00Z",
+        "credentialSubject": {"id": lead.who.did, "spiffeId": PEER, "trustDomain": "example.org"},
+    });
+    let binding = |by: &Who| {
+        let opts = crate::data_integrity::BuildProofOptions::new(
+            crate::verification_method::ed25519_method(&lead.who.did),
+            NOW,
+        );
+        crate::data_integrity::sign(&unsigned, &by.seed, &opts).unwrap()
+    };
+    let pin = |w: &Owner| {
+        let pair = crate::keys::Ed25519KeyPair::from_seed_slice(&w.who.seed).unwrap();
+        json!({"ed25519": crate::multikey::encode_ed25519_public(&pair.public_key()).unwrap(),
+               "mldsa": w.key})
+    };
+    let owner_only = json!({o.who.did.clone(): pin(&o)});
+    let lead_too = json!({o.who.did.clone(): pin(&o), lead.who.did.clone(): pin(&lead)});
+    let ask = |settings: &Value, pins: &Value, call: &Value, binding: Value, peer: &str| {
+        let policy = json!({
+            "version": 1, "target": "acme-dev", "trust": {"roots": [o.who.did], "keys": pins},
+            "credential": settings,
+            "rules": [{"did": "*", "allow": [{"action": "*", "resource": "job:*/*"}]}],
+        });
+        crate::guard::rules_json(&json!({
+            "fn": "step", "policy": policy.to_string(), "credential": call.to_string(),
+            "call": {"action": "crm_lookup", "resource": resource, "target": "acme-dev",
+                     "peerSpiffeId": peer},
+            "now": NOW, "revokedList": null, "can": [], "answers": {},
+            "workspace": {"bindings": [binding]},
+            "job": {"storeId": STORE_ID, "arguments": args},
+        }))
+        .unwrap()
+    };
+    let refused = |answer: Value, detail: &str| {
+        assert_eq!(answer["decision"]["allowed"], false, "{answer}");
+        assert_eq!(answer["decision"]["detail"], detail, "{answer}");
+    };
+    let own = || binding(&lead.who);
+    for settings in [json!({}), json!({"requirePostQuantum": false})] {
+        for call in [&both, &stripped(&both)] {
+            let answer = ask(&settings, &owner_only, call, own(), PEER);
+            let took = answer["next"] == "mark" || answer["next"] == "take";
+            assert!(took, "{answer}");
+        }
+        // The lead's ML-DSA key is known: its binding needs both proofs.
+        refused(ask(&settings, &lead_too, &both, own(), PEER), UNSIGNED);
+        // Another agent's signature, or another workload.
+        refused(
+            ask(&settings, &owner_only, &both, binding(&o.who), PEER),
+            "no SPIFFE binding for this issuer",
+        );
+        refused(
+            ask(
+                &settings,
+                &owner_only,
+                &both,
+                own(),
+                "spiffe://example.org/other",
+            ),
+            "the mTLS peer SPIFFE ID does not match the binding",
+        );
+    }
+    // A guard that asks for ML-DSA by name takes no such call at all.
+    let by_name = json!({"requireSuites": ["mldsa44-jcs-2024"]});
+    refused(
+        ask(&by_name, &owner_only, &both, own(), PEER),
+        crate::guard::DETAIL_FAILED,
+    );
+}
+
+/// A verify span names the proofs that were checked.
+#[test]
+fn a_span_leaves_out_an_ml_dsa_proof_that_was_not_checked() {
+    let (o, lead) = (owner(1), owner(2));
+    let card = dual_card(&o, &lead.who, CARD_ID);
+    let passport = json!({"issuer": o.who.did});
+    let span = |not_checked: Value| {
+        let decision = json!({"valid": true, "passport": passport, "mldsaNotChecked": not_checked});
+        let request = json!({"kind": "verify", "decision": decision, "credential": card});
+        crate::span::span_json(&request).unwrap()["attributes"]["vouch.proof"].clone()
+    };
+    let both = span(json!([]));
+    assert!(both.as_str().unwrap().contains("+mldsa"), "{both}");
+    assert_eq!(span(json!([o.who.did])), "eddsa-jcs-2022");
+    assert_eq!(span(json!([lead.who.did])), both);
+}

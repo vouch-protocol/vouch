@@ -1189,6 +1189,105 @@ static void says(const std::string& said, const std::string& why, const std::str
   check(said.find(why) != std::string::npos, name + ": " + said);
 }
 
+// What a guard that pins the card's owner and checks the caller's workload says
+// to a lead's call. `known` is how it knows the lead's ML-DSA key: "no",
+// "pinned" or "published". The binding and the call each carry both proofs, or
+// the Ed25519 one alone.
+static std::string at_workload(const std::string& known, bool both_on_binding, bool both_on_call,
+                               const std::string& workload) {
+  const vouch::AgentIdentity owner = new_agent();
+  const vouch::AgentIdentity lead = vouch::AgentIdentity::create(known == "published" ? "lead.example.com" : "");
+  const auto store = std::make_shared<vouch::job::MemoryJobStore>();
+  vouch::JobCardOptions made;
+  made.to = lead.did();
+  made.tools_json = kTools;
+  made.target = "files";
+  made.store = store;
+  made.approve = [](const std::string&, const std::string&) { return true; };
+  const std::string card = owner.job_card(kPrompt, made);
+
+  const std::string args = customer("C1");
+  vouch::SignToolsOptions under;
+  under.parent_credential = card;
+  const std::string honest = run_tool(lead, "crm_lookup", args, under);
+  const Json proofs = Json::parse(honest).at("proof");
+  check(proofs.as_list().size() == 2, "the lead signs with both keys");
+  Json call = Json::parse(honest);
+  if (!both_on_call) call.set("proof", proofs.as_list().at(0));
+
+  Json bare = Json::parse(R"({"@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+    "type": ["VerifiableCredential", "VouchSpiffeBinding"], "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42"})");
+  bare.set("issuer", Json::text(lead.did()));
+  for (const char* name : {"validFrom", "validUntil"}) bare.set(name, Json::parse(honest).at(name));
+  Json subject = Json::parse(R"({"spiffeId": "spiffe://example.org/lead", "trustDomain": "example.org"})");
+  subject.set("id", Json::text(lead.did()));
+  bare.set("credentialSubject", subject);
+  Json binding = Json::parse(signed_again(honest, bare, lead));
+  if (!both_on_binding) binding.set("proof", Json(binding.at("proof").as_list().at(0)));
+
+  Json policy = Json::parse(R"({"version": 1, "target": "files", "audit": false, "checks": {"revocation": false},
+    "rules": [{"did": "*", "allow": [{"action": "*", "target": "*", "resource": "**"}]}]})");
+  Json trust = Json::object();
+  Json roots = Json::array();
+  roots.push(Json::text(owner.did()));
+  trust.set("roots", roots);
+  trust.set("keys", Json::parse(known == "pinned" ? pinned_keys({&owner, &lead}) : pinned_keys({&owner})));
+  policy.set("trust", trust);
+  vouch::GuardOptions options;
+  options.replay_store = std::make_shared<vouch::MemoryReplayStore>();
+  options.job_store = store;
+  options.spiffe = vouch::SpiffeBindings({binding.dump()});
+  if (known == "published") {
+    Json methods = Json::array(), ids = Json::array();
+    const auto multikey = [](const std::string& algorithm, const std::string& key) {
+      return vouch::detail::json_member_string(
+          vouch::detail::json_call(vouch_proof_rules, "{\"op\":\"multikeyEncode\",\"algorithm\":\"" + algorithm +
+                                                          "\",\"publicKey\":\"" + key + "\"}"),
+          "multikey");
+    };
+    const std::string keys[] = {multikey("Ed25519", lead.public_key_b64()),
+                                multikey("ML-DSA-44", lead.mldsa_public_key_b64())};
+    for (size_t i = 0; i < 2; ++i) {
+      const Json id = proofs.as_list().at(i).at("verificationMethod");
+      Json method = Json::object();
+      method.set("id", id);
+      method.set("type", Json::text("Multikey"));
+      method.set("controller", Json::text(lead.did()));
+      method.set("publicKeyMultibase", Json::text(keys[i]));
+      methods.push(method);
+      ids.push(id);
+    }
+    Json document = Json::object();
+    document.set("id", Json::text(lead.did()));
+    document.set("verificationMethod", methods);
+    document.set("assertionMethod", ids);
+    const std::string text = document.dump();
+    options.fetch_document = [text](const std::string&) { return text; };
+  }
+  const vouch::Guard guard(vouch::Policy::from_json(policy.dump()), options);
+  vouch::CheckCallOptions from;
+  from.peer_spiffe_id = "spiffe://example.org/" + workload;
+  return ToolJob::code(guard.check_call(
+      "{\"action\":\"crm_lookup\",\"arguments\":" + args + ",\"credential\":" + call.dump() + "}", from));
+}
+
+// The binding is held to the rule the call was checked under: both proofs once
+// the lead's ML-DSA key is pinned, or published in its DID document.
+static void a_call_under_a_pinned_card_is_checked_against_its_workload() {
+  check(at_workload("no", true, true, "lead") == "allowed", "key not known");
+  check(at_workload("no", false, true, "lead") == "allowed", "key not known, one proof on the binding");
+  check(at_workload("no", true, false, "lead") == "allowed", "key not known, one proof on the call");
+  check(at_workload("no", true, true, "other") == "the mTLS peer SPIFFE ID does not match the binding",
+        "another workload");
+  for (const std::string known : {"pinned", "published"}) {
+    check(at_workload(known, true, true, "lead") == "allowed", "key " + known);
+    check(at_workload(known, false, true, "lead") == "the SPIFFE binding did not verify",
+          "key " + known + ", one proof on the binding");
+    check(at_workload(known, true, false, "lead") == "signature, issuer binding, or validity window failed",
+          "key " + known + ", one proof on the call");
+  }
+}
+
 static void wrapped_tools_work_under_a_job_card() {
   const ToolJob f;
   vouch::SignToolsOptions under;
@@ -1498,6 +1597,7 @@ int main(int argc, char** argv) {
   check_call_takes_the_live_pass();
   the_lead_keeps_the_card();
   wrapped_tools_work_under_a_job_card();
+  a_call_under_a_pinned_card_is_checked_against_its_workload();
   the_grant_held_comes_before_the_one_vouch_grant_names(folder);
   a_helpers_mcp_and_openai_calls_are_counted();
   a_wrapped_tool_signs_what_it_runs();

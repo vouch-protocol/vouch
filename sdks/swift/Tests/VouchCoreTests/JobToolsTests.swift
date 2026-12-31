@@ -118,6 +118,82 @@ final class JobToolsTests: XCTestCase {
                       SignToolsOptions(target: "prod"))
     }
 
+    /// At a guard that pins the card's owner and checks the caller's workload,
+    /// the binding is held to the rule the call was checked under: both proofs
+    /// once the lead's ML-DSA key is pinned, or published in its DID document.
+    func testACallUnderAPinnedCardIsCheckedAgainstItsWorkload() throws {
+        let binding = "the SPIFFE binding did not verify"
+        let call = "signature, issuer binding, or validity window failed"
+        for (known, bothOnBinding, bothOnCall, workload, detail) in [
+            ("no", true, true, "lead", nil), ("no", false, true, "lead", nil), ("no", true, false, "lead", nil),
+            ("no", true, true, "other", "the mTLS peer SPIFFE ID does not match the binding"),
+            ("pinned", true, true, "lead", nil), ("pinned", false, true, "lead", binding),
+            ("pinned", true, false, "lead", call), ("published", true, true, "lead", nil),
+            ("published", false, true, "lead", binding), ("published", true, false, "lead", call),
+        ] as [(String, Bool, Bool, String, String?)] {
+            let decision = try atWorkload(known, bothOnBinding, bothOnCall, workload)
+            XCTAssertEqual(decision.allowed, detail == nil, known)
+            XCTAssertEqual(decision.detail, detail, known)
+        }
+    }
+
+    /// What the guard says. `known` is how it knows the lead's ML-DSA key. The
+    /// binding and the call each carry both proofs, or the Ed25519 one alone.
+    private func atWorkload(
+        _ known: String, _ bothOnBinding: Bool, _ bothOnCall: Bool, _ workload: String
+    ) throws -> Decision {
+        let store = try MemoryJobStore()
+        let owner = try AgentIdentity.create()
+        let lead = try AgentIdentity.create(domain: known == "published" ? "lead.example.com" : nil)
+        let did = lead.did
+        let card = try JobGuardTests.issue(owner, did, JobToolsTests.body, storeId: store.storeId)
+        let call = try run(lead, "crm_lookup", customer("C1"), SignToolsOptions(parentCredential: card))
+        XCTAssertEqual(try proofs(call), 2)
+
+        let now = Guard.protocolTime(Date())
+        let until = Guard.protocolTime(Date().addingTimeInterval(3600))
+        let own = try XCTUnwrap(lead.mldsaKeys)
+        let binding = try VouchRobotics.signRobotPostQuantum(
+            """
+            {"@context":["https://www.w3.org/ns/credentials/v2","https://vouch-protocol.com/contexts/v1"],\
+            "type":["VerifiableCredential","VouchSpiffeBinding"],"id":"urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",\
+            "issuer":"\(did)","validFrom":"\(now)","validUntil":"\(until)",\
+            "credentialSubject":{"id":"\(did)","spiffeId":"spiffe://example.org/lead","trustDomain":"example.org"}}
+            """,
+            ed25519Seed: lead.seedData, mldsaSecret: XCTUnwrap(Data(base64Encoded: own.secret)),
+            mldsaPublic: XCTUnwrap(Data(base64Encoded: own.publicKey)), created: now)
+
+        let keys = [
+            try Multikey.encodeEd25519Public(lead.publicKey), try Multikey.encodeMldsaPublic(XCTUnwrap(lead.mldsaPublicKey)),
+        ]
+        let methods = keys.enumerated().map {
+            "{\"id\":\"\(did)#key-\($0.offset + 1)\",\"type\":\"Multikey\",\"controller\":\"\(did)\",\"publicKeyMultibase\":\"\($0.element)\"}"
+        }
+        let document = """
+            {"id":"\(did)","verificationMethod":[\(methods.joined(separator: ","))],\
+            "assertionMethod":["\(did)#key-1","\(did)#key-2"]}
+            """
+        let pins = known == "pinned" ? try PinnedKeys.text(owner, lead) : try PinnedKeys.text(owner)
+        let policy = """
+            {"version":1,"target":"acme-dev","trust":{"roots":["\(owner.did)"],"keys":\(pins)},\
+            "checks":{"revocation":false},"rules":[{"did":"*","allow":[{"action":"*","resource":"**"}]}]}
+            """
+        let gate = try Guard(
+            Policy.parse(policy), replayStore: MemoryReplayStore(),
+            fetchDocument: known == "published" ? { _ in document } : nil,
+            spiffe: SpiffeBindings(bindings: [bothOnBinding ? binding : firstProofAlone(binding)]),
+            log: { _ in }, audit: .off, jobStore: store)
+        let sent = bothOnCall ? call : try firstProofAlone(call)
+        return gate.checkCall(
+            "{\"action\":\"crm_lookup\",\"arguments\":\(customer("C1")),\"credential\":\(sent)}",
+            peerSpiffeId: "spiffe://example.org/\(workload)")
+    }
+
+    private func firstProofAlone(_ signed: String) throws -> String {
+        guard case .object(let members) = try JsonReader.read(signed) else { throw VouchError.Core(message: "no object") }
+        return Json.object(members.map { $0.name == "proof" ? Json.Member("proof", $0.value.array[0]) : $0 }).text
+    }
+
     func testAChangedArgumentIsRefused() throws {
         let job = try family()
         let call = try run(job.helper("crm_lookup"), "crm_lookup", customer("C1"))

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
 using VouchProtocol.Core;
@@ -535,5 +536,78 @@ public sealed class JobToolsTests : IDisposable
         var refused = await Assert.ThrowsAsync<SigningRefusedException>(() => look(Customer("C1")));
         Assert.Contains("job limit reached", refused.Message);
         Assert.Equal(2, signed.Count);
+    }
+
+    // At a guard that pins the card's owner and checks the caller's workload, the binding is held
+    // to the rule the call was checked under: both proofs once the lead's ML-DSA key is pinned, or
+    // published in its DID document.
+    [Theory]
+    [InlineData("no", true, true, "lead", null)]
+    [InlineData("no", false, true, "lead", null)]
+    [InlineData("no", true, false, "lead", null)]
+    [InlineData("no", true, true, "other", "the mTLS peer SPIFFE ID does not match the binding")]
+    [InlineData("pinned", true, true, "lead", null)]
+    [InlineData("pinned", false, true, "lead", "the SPIFFE binding did not verify")]
+    [InlineData("pinned", true, false, "lead", "signature, issuer binding, or validity window failed")]
+    [InlineData("published", true, true, "lead", null)]
+    [InlineData("published", false, true, "lead", "the SPIFFE binding did not verify")]
+    [InlineData("published", true, false, "lead", "signature, issuer binding, or validity window failed")]
+    public async Task ACallUnderAPinnedCardIsCheckedAgainstItsWorkload(string known, bool bothOnBinding, bool bothOnCall, string workload, string? detail)
+    {
+        AgentIdentity lead = known == "published" ? AgentIdentity.Create("lead.example.com") : _lead;
+        string card = JobGuardTests.IssueCard(_owner, lead.Did, Body, _store.StoreId);
+        JsonNode call = await Run(lead, "crm_lookup", Customer("C1"), new SignToolsOptions { ParentCredential = card });
+        Assert.Equal(2, Proofs(call));
+        string[] methods = call["proof"]!.AsArray().Select(p => p!["verificationMethod"]!.GetValue<string>()).ToArray();
+        if (!bothOnCall) call["proof"] = call["proof"]![0]!.DeepClone();
+
+        DateTimeOffset now = DateTimeOffset.UtcNow;
+        var bare = new JsonObject
+        {
+            ["@context"] = new JsonArray("https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"),
+            ["type"] = new JsonArray("VerifiableCredential", "VouchSpiffeBinding"),
+            ["id"] = "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+            ["issuer"] = lead.Did,
+            ["validFrom"] = AgentIdentity.Iso(now),
+            ["validUntil"] = AgentIdentity.Iso(now.AddHours(1)),
+            ["credentialSubject"] = new JsonObject
+            {
+                ["id"] = lead.Did, ["spiffeId"] = "spiffe://example.org/lead", ["trustDomain"] = "example.org",
+            },
+        };
+        JsonObject binding = JobTesting.Obj(Vouch.SignDual(bare.ToJsonString(), lead.SeedB64, lead.MldsaSecretKeyB64!,
+            lead.MldsaPublicKeyB64!, methods[0], methods[1], AgentIdentity.Iso(now)));
+        if (!bothOnBinding) binding["proof"] = binding["proof"]![0]!.DeepClone();
+
+        string[] keys =
+        {
+            Multikey.EncodeEd25519Public(Convert.FromBase64String(lead.PublicKeyB64)),
+            Multikey.EncodeMldsaPublic(Convert.FromBase64String(lead.MldsaPublicKeyB64!)),
+        };
+        string document = new JsonObject
+        {
+            ["id"] = lead.Did,
+            ["verificationMethod"] = new JsonArray(methods.Select((id, i) => (JsonNode)new JsonObject
+            {
+                ["id"] = id, ["type"] = "Multikey", ["controller"] = lead.Did, ["publicKeyMultibase"] = keys[i],
+            }).ToArray()),
+            ["assertionMethod"] = new JsonArray(methods.Select(id => (JsonNode)JsonValue.Create(id)!).ToArray()),
+        }.ToJsonString();
+        string pins = known == "pinned" ? PinnedKeys.Text(_owner, lead) : PinnedKeys.Text(_owner);
+        var guard = new Guard(
+            Policy.FromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + _owner.Did + "\"],\"keys\":" + pins
+                + "},\"checks\":{\"revocation\":false},\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}"),
+            new GuardOptions
+            {
+                ReplayStore = new MemoryReplayStore(), Audit = Audit.Off, Log = _ => { }, JobStore = _store,
+                Spiffe = new SpiffeBindings(binding.ToJsonString()),
+                FetchDocument = known == "published" ? _ => document : null,
+            });
+
+        Decision decision = guard.CheckCall(
+            "{\"action\":\"crm_lookup\",\"arguments\":" + Customer("C1") + ",\"credential\":" + call.ToJsonString() + "}",
+            new CheckCallOptions { PeerSpiffeId = "spiffe://example.org/" + workload });
+        Assert.Equal(detail, decision.Detail);
+        Assert.Equal(detail is null, decision.Allowed);
     }
 }

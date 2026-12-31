@@ -6166,7 +6166,7 @@ Things to know:
 - A refused call doesn't use the credential up.
 - \`SpiffeBindings\` checks every binding when you load it, and doesn't start with a forged one. For an agent at a domain (a did:web), the signature is checked when that agent calls, and a forged one is refused then. The log names it.
 - To let callers send their binding with the call, set \`accept_presented=True\` and pass \`Call(spiffe_binding=...)\`. Each binding sent this way is fully checked on that call.
-- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or its call carried that proof, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
+- A binding carries two signatures, Ed25519 and ML-DSA, by default. When post-quantum is asked of the agent (the default, or that proof on its call was checked, or you pinned its ML-DSA key), a binding counts only with both, loaded or sent with the call. Under a job card whose owner you pinned with both keys, an agent whose ML-DSA key the guard does not know is checked on Ed25519, its call and its binding alike. Pin a did:key's ML-DSA key in \`trust.keys\`. For the Ed25519 signature alone, sign with \`post_quantum=False\` or \`vouch bind --no-post-quantum\`.
 
 TLS still does its job: it checks the peer's certificate against the SPIFFE trust bundle. The bridge reads the SPIFFE ID from that certificate and adds the agent check on top.
 

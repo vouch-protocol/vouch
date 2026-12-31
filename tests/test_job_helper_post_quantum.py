@@ -28,7 +28,7 @@ from vouch.guard._engine import (
     REASON_DID_NOT_VERIFY,
 )
 from vouch.job import MemoryJobStore
-from vouch.policy import Rules
+from vouch.policy import Policy, Rules
 
 pytestmark = pytest.mark.post_quantum_default
 
@@ -269,6 +269,55 @@ def test_an_unpinned_lead_that_signs_both_proofs_is_taken_and_the_answer_says_so
     made = helper.sign_call("look_up_customer", customer_id="C1", post_quantum=True)
     decision = guard.check_call(made)
     assert decision.allowed and decision.one_signature == (lead.did, helper.did)
+
+
+@pytest.mark.parametrize("both", [False, True])
+@pytest.mark.parametrize("asks", ["the default", "no post-quantum", "the suite", "the lead's pin"])
+def test_a_workload_binding_goes_by_the_proofs_that_were_checked(asks, both):
+    """The guard checks the caller's SPIFFE ID. Under a pinned owner's card the
+    Ed25519 proof decides for a lead whose ML-DSA key is not known, on its call
+    and on its binding alike."""
+    from vouch.identity import spiffe
+
+    peer = "spiffe://example.org/lead"
+    owner, lead, card, store = _job()
+    policy: Dict[str, Any] = {
+        "version": 1,
+        "target": TARGET,
+        "trust": {"roots": [owner.did], "keys": {owner.did: _pin(owner)}},
+        "rules": [{"did": "*", "allow": [{"action": "look_up_customer", "resource": "job:*/*"}]}],
+    }
+    if asks == "the lead's pin":
+        policy["trust"]["keys"][lead.did] = _pin(lead)
+    if asks == "no post-quantum":
+        policy["credential"] = {"requirePostQuantum": False}
+    elif asks == "the suite":
+        policy["credential"] = {"requireSuites": ["mldsa44-jcs-2024"]}
+
+    def ask(signer: AgentIdentity, peer_spiffe_id: str = peer, two: bool = True) -> Any:
+        binding = spiffe.issue_binding(signer.signer, peer, post_quantum=both)
+        guard = Guard(
+            Policy.from_dict(policy), job_store=store, spiffe=spiffe.SpiffeBindings([binding])
+        )
+        made = lead.sign_call(
+            "look_up_customer", parent_credential=card, customer_id="C1", post_quantum=two
+        )
+        assert len(_suites(made["credential"])) == (2 if two else 1)
+        return guard.check_call(made, peer_spiffe_id=peer_spiffe_id)
+
+    decision = ask(lead)
+    if asks == "the suite":
+        assert not decision.allowed and decision.detail == DETAIL_FAILED
+    elif asks == "the lead's pin":
+        assert decision.allowed is both
+        assert both or decision.detail == spiffe.DETAIL_BINDING_INVALID
+    else:
+        assert decision.allowed, decision
+        assert decision.one_signature == (lead.did,)
+        assert decision.note == f"{NOTE_ONLY_ED25519_CHECKED} {lead.did}"
+        assert ask(lead, two=False).allowed
+        assert not ask(lead, "spiffe://example.org/other").allowed
+        assert not ask(owner).allowed  # there is no binding of the lead
 
 
 @pytest.mark.parametrize("change", ["stripped", "swapped", "wrong key"])

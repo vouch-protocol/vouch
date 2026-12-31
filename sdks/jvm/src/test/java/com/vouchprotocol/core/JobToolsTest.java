@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.io.File;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -567,5 +569,79 @@ class JobToolsTest {
                 .getMessage();
         assertTrue(said.contains("job limit reached"), said);
         assertEquals(2, signed.size());
+    }
+
+    // At a guard that pins the card's owner and checks the caller's workload,
+    // the binding is held to the rule the call was checked under: both proofs
+    // once the lead's ML-DSA key is pinned, or published in its DID document.
+    @Test
+    void aCallUnderAPinnedCardIsCheckedAgainstItsWorkload() {
+        assertEquals("allowed", atWorkload("no", true, true, "lead"));
+        assertEquals("allowed", atWorkload("no", false, true, "lead"));
+        assertEquals("allowed", atWorkload("no", true, false, "lead"));
+        assertEquals("the mTLS peer SPIFFE ID does not match the binding", atWorkload("no", true, true, "other"));
+        for (String known : List.of("pinned", "published")) {
+            assertEquals("allowed", atWorkload(known, true, true, "lead"), known);
+            assertEquals("the SPIFFE binding did not verify", atWorkload(known, false, true, "lead"), known);
+            assertEquals("signature, issuer binding, or validity window failed",
+                    atWorkload(known, true, false, "lead"), known);
+        }
+    }
+
+    // What the guard says. known is how it knows the lead's ML-DSA key. The
+    // binding and the call each carry both proofs, or the Ed25519 one alone.
+    private String atWorkload(String known, boolean bothOnBinding, boolean bothOnCall, String workload) {
+        AgentIdentity agent = AgentIdentity.create(known.equals("published") ? "lead.example.com" : null);
+        String under = JobGuardTest.issueCard(owner, agent.did(), BODY, store.storeId());
+        String call = run(agent, "crm_lookup", customer("C1"), options().parentCredential(under));
+        assertEquals(2, proofs(call));
+        List<String> methods = new ArrayList<>();
+        for (Object proof : list(JsonReader.objectStrict(call).get("proof"))) {
+            methods.add((String) map(proof).get("verificationMethod"));
+        }
+
+        String now = Job.time(Instant.now());
+        Map<String, Object> bare = new HashMap<>();
+        bare.put("@context", List.of("https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"));
+        bare.put("type", List.of("VerifiableCredential", "VouchSpiffeBinding"));
+        bare.put("id", "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42");
+        bare.put("issuer", agent.did());
+        bare.put("validFrom", now);
+        bare.put("validUntil", Job.time(Instant.now().plusSeconds(3600)));
+        bare.put("credentialSubject", Map.of("id", agent.did(), "spiffeId", "spiffe://example.org/lead",
+                "trustDomain", "example.org"));
+        String binding = Vouch.signDual(GuardNative.write(bare), agent.seedB64(), agent.mldsaSecretKeyB64(),
+                agent.mldsaPublicKeyB64(), methods.get(0), methods.get(1), now);
+
+        String pins = known.equals("pinned") ? PinnedKeys.text(owner, agent) : PinnedKeys.text(owner);
+        Policy rules = Policy.fromJson("{\"version\":1,\"target\":\"acme-dev\",\"trust\":{\"roots\":[\"" + owner.did()
+                + "\"],\"keys\":" + pins + "},\"checks\":{\"revocation\":false},"
+                + "\"rules\":[{\"did\":\"*\",\"allow\":[{\"action\":\"*\",\"resource\":\"**\"}]}]}");
+        Guard.Options with = new Guard.Options().replayStore(new MemoryReplayStore()).audit(Audit.off())
+                .log((line, d) -> { }).jobStore(store)
+                .spiffe(SpiffeBindings.of(List.of(bothOnBinding ? binding : firstProofAlone(binding))));
+        if (known.equals("published")) {
+            Base64.Decoder raw = Base64.getDecoder();
+            List<String> keys = List.of(Multikey.encodeEd25519Public(raw.decode(agent.publicKeyB64())),
+                    Multikey.encodeMldsaPublic(raw.decode(agent.mldsaPublicKeyB64())));
+            List<Object> listed = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                listed.add(Map.of("id", methods.get(i), "type", "Multikey", "controller", agent.did(),
+                        "publicKeyMultibase", keys.get(i)));
+            }
+            String document = GuardNative.write(Map.of("id", agent.did(), "verificationMethod", listed,
+                    "assertionMethod", methods));
+            with.fetchDocument(did -> document);
+        }
+        Decision decision = new Guard(rules, with).checkCall("{\"action\":\"crm_lookup\",\"arguments\":" + customer("C1")
+                + ",\"credential\":" + (bothOnCall ? call : firstProofAlone(call)) + "}",
+                new Guard.CheckCallOptions().peerSpiffeId("spiffe://example.org/" + workload));
+        return decision.allowed() ? "allowed" : decision.detail();
+    }
+
+    private static String firstProofAlone(String signed) {
+        Map<String, Object> one = new HashMap<>(JsonReader.objectStrict(signed));
+        one.put("proof", list(one.get("proof")).get(0));
+        return GuardNative.write(one);
     }
 }

@@ -19,7 +19,7 @@ import {
   REASON_DID_NOT_VERIFY,
   type Decision,
 } from '../src/guard/engine';
-import { encodeMLDSAPublic, generateMLDSAKeyPair, type SignedCall } from '../src/index';
+import { encodeMLDSAPublic, generateMLDSAKeyPair, issueBinding, SpiffeBindings, type BindingSigner, type SignedCall } from '../src/index';
 import { POST_QUANTUM_DEFAULTS } from '../src/pq-defaults';
 import { useRealPostQuantumDefaults } from './pq-defaults-helper';
 
@@ -45,12 +45,13 @@ async function setUp() {
   });
   const lines: string[] = [];
   // The default policy: requirePostQuantum is left as it is (true).
-  const guardWith = (keys: Record<string, unknown>) =>
+  const guardWith = (keys: Record<string, unknown>, credential = {}, spiffe?: SpiffeBindings) =>
     new Guard(
       policyFromObject({
         version: 1,
         target: 'shop',
         trust: { roots: [owner.did, lead.did], keys },
+        credential,
         checks: { revocation: false },
         rules: [
           {
@@ -62,9 +63,18 @@ async function setUp() {
           },
         ],
       }),
-      { jobStore: store, audit: false, log: (line: string) => lines.push(line) },
+      { jobStore: store, audit: false, spiffe, log: (line: string) => lines.push(line) },
     );
   return { owner, lead, card, lines, guardWith, ownerPin: await pinOf(owner) };
+}
+
+/** The keys of `agent`, as `issueBinding` takes them. */
+async function bindingSigner(agent: AgentIdentity): Promise<BindingSigner> {
+  const held = agent.signer as unknown as {
+    proofSignOptions(): Promise<Omit<BindingSigner, 'did'>>;
+    mldsaSecretKey: Uint8Array;
+  };
+  return { ...(await held.proofSignOptions()), did: agent.did, mldsaSecretKey: held.mldsaSecretKey };
 }
 
 const proofCount = (document: unknown): number => {
@@ -228,6 +238,30 @@ describe("a lead's call with both proofs, under the owner's card", () => {
     const mldsa = encodeMLDSAPublic(generateMLDSAKeyPair().publicKey);
     const wrong = guardWith({ [owner.did]: ownerPin, [lead.did]: { ...(await pinOf(lead)), mldsa } });
     expect((await wrong.checkCall(two)).allowed).toBe(false);
+  });
+
+  it('needs both proofs on its workload binding only when its ML-DSA key is known', async () => {
+    const { owner, lead, card, guardWith, ownerPin } = await setUp();
+    const peer = 'spiffe://example.org/lead';
+    const keys = { [owner.did]: ownerPin };
+    const pinned = { ...keys, [lead.did]: await pinOf(lead) };
+    const ask = async (credential: object, postQuantum: boolean, pins = keys, peerSpiffeId = peer, by = lead) => {
+      const spiffe = new SpiffeBindings([issueBinding(await bindingSigner(by), peer, { postQuantum })]);
+      return guardWith(pins, credential, spiffe).checkCall(await both(lead, card, 'C1'), { peerSpiffeId });
+    };
+    for (const postQuantum of [false, true]) {
+      // The default policy, and one that asks for no post-quantum proof.
+      for (const credential of [{}, { requirePostQuantum: false }]) {
+        const decision = await ask(credential, postQuantum);
+        expect(decision.allowed, JSON.stringify(decision)).toBe(true);
+        expect(decision.oneSignature).toEqual([lead.did]);
+        expect((await ask(credential, postQuantum, pinned)).allowed).toBe(postQuantum);
+        expect((await ask(credential, postQuantum, keys, 'spiffe://example.org/other')).allowed).toBe(false);
+        expect((await ask(credential, postQuantum, keys, peer, owner)).allowed).toBe(false);
+      }
+      // A guard that asks for ML-DSA by name takes no such call at all.
+      expect((await ask({ requireSuites: ['mldsa44-jcs-2024'] }, postQuantum)).detail).toBe(DETAIL_FAILED);
+    }
   });
 
   it('is refused when the owner is not pinned with the ML-DSA key the card names', async () => {

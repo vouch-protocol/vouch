@@ -16,7 +16,7 @@ use super::calls::{
 use super::{
     protocol_time, AgentIdentity, CheckCallOptions, Decision, DelegateOptions, Guard, GuardOptions,
     HelperOptions, JobStore, MemoryJobStore, MemoryReplayStore, Policy, ReplicaOptions,
-    SignCallOptions, SignOptions, ToolOptions,
+    SignCallOptions, SignOptions, SpiffeBindings, ToolOptions,
 };
 use crate::multikey::{encode_ed25519_public, encode_mldsa_public};
 
@@ -43,28 +43,7 @@ fn job_with(more: Value) -> Job {
     let store: Arc<dyn JobStore> = Arc::new(MemoryJobStore::new().unwrap());
     let ed25519 = encode_ed25519_public(&owner.public_key()).unwrap();
     let mldsa = encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
-    let mut body = json!({"title": "Look up 2 customers", "endsIn": 3600, "lines": [
-        {"action": "look_up", "different": "customer", "max": 2},
-        {"action": "send_email", "max": 1, "where": {"to": {"value": "asha@acme.com"}}},
-    ]});
-    for (name, value) in more.as_object().unwrap() {
-        body[name] = value.clone();
-    }
-    let ids = crate::job::new_ids().unwrap();
-    let issued = crate::job::issue_signed_by(
-        &body,
-        ids["cardId"].as_str().unwrap(),
-        &store.store_id(),
-        &protocol_time(std::time::SystemTime::now()),
-        owner.did(),
-        lead.did(),
-        TARGET,
-        Some(&mldsa),
-    )
-    .unwrap();
-    let card = owner
-        .issue(issued["intent"].clone(), Some(3600), None, true)
-        .unwrap();
+    let card = issue_card(&owner, lead.did(), &store, more);
     let policy = json!({
         "version": 1, "target": TARGET,
         "trust": {"roots": [owner.did()], "keys": {owner.did(): {"ed25519": ed25519, "mldsa": mldsa}}},
@@ -79,6 +58,33 @@ fn job_with(more: Value) -> Job {
         lead,
         card,
     }
+}
+
+/// The job card `owner` signs for `lead`, counted in `store`.
+fn issue_card(owner: &AgentIdentity, lead: &str, store: &Arc<dyn JobStore>, more: Value) -> String {
+    let mldsa = encode_mldsa_public(&owner.mldsa_public_key().unwrap()).unwrap();
+    let mut body = json!({"title": "Look up 2 customers", "endsIn": 3600, "lines": [
+        {"action": "look_up", "different": "customer", "max": 2},
+        {"action": "send_email", "max": 1, "where": {"to": {"value": "asha@acme.com"}}},
+    ]});
+    for (name, value) in more.as_object().unwrap() {
+        body[name] = value.clone();
+    }
+    let ids = crate::job::new_ids().unwrap();
+    let issued = crate::job::issue_signed_by(
+        &body,
+        ids["cardId"].as_str().unwrap(),
+        &store.store_id(),
+        &protocol_time(std::time::SystemTime::now()),
+        owner.did(),
+        lead,
+        TARGET,
+        Some(&mldsa),
+    )
+    .unwrap();
+    owner
+        .issue(issued["intent"].clone(), Some(3600), None, true)
+        .unwrap()
 }
 
 /// A guard for the card, counting in `store`.
@@ -1083,4 +1089,119 @@ fn a_new_call_made_inside_a_tool_is_signed_and_counted() {
     let why = itself.get().unwrap()["look_up"].run(&one).unwrap_err();
     assert!(why.to_string().contains("job limit reached"), "{why}");
     assert_eq!(signed.borrow().len(), 2);
+}
+
+/// How the guard knows the lead's ML-DSA key.
+#[derive(Clone, Copy, PartialEq)]
+enum Known {
+    No,
+    Pinned,
+    Published,
+}
+
+/// What a guard that pins the card's owner and checks the caller's workload
+/// says to a lead's call. The binding and the call each carry both proofs, or
+/// the Ed25519 one alone.
+fn at_workload(known: Known, both_on_binding: bool, both_on_call: bool, peer: &str) -> Decision {
+    let mut family = job();
+    let made = crate::identity::rules_json(
+        &json!({"fn": "create", "postQuantumSuites": ["mldsa44-jcs-2024"]}),
+    )
+    .unwrap();
+    let mut keys = made["keys"].clone();
+    if known == Known::Published {
+        keys["did"] = json!("did:web:lead.example.com");
+    }
+    let lead = AgentIdentity::from_keys(&keys).unwrap();
+    let did = lead.did().to_string();
+    let bytes = |name: &str| crate::identity::decode_b64(keys[name].as_str().unwrap(), name);
+    let mldsa = crate::pq::MlDsaKeyPair::from_bytes(
+        &bytes("mldsaSecretKey").unwrap(),
+        &bytes("mldsaPublicKey").unwrap(),
+    )
+    .unwrap();
+    let ed25519 = encode_ed25519_public(&lead.public_key()).unwrap();
+    let mldsa_key = encode_mldsa_public(&lead.mldsa_public_key().unwrap()).unwrap();
+
+    let now = std::time::SystemTime::now();
+    let until = now + std::time::Duration::from_secs(3600);
+    let bare = json!({
+        "@context": ["https://www.w3.org/ns/credentials/v2", "https://vouch-protocol.com/contexts/v1"],
+        "type": ["VerifiableCredential", "VouchSpiffeBinding"],
+        "id": "urn:uuid:5f0c6f5e-8d2a-4f7e-9a51-0b6f2c1d7e42",
+        "issuer": did,
+        "validFrom": protocol_time(now),
+        "validUntil": protocol_time(until),
+        "credentialSubject": {"id": did, "spiffeId": "spiffe://example.org/lead", "trustDomain": "example.org"},
+    });
+    let seed = lead.seed().unwrap();
+    let mut binding = crate::robotics::sign_pq(&bare, &seed, &mldsa, &protocol_time(now)).unwrap();
+    if !both_on_binding {
+        binding["proof"] = binding["proof"][0].clone();
+    }
+
+    let mut options = GuardOptions::new()
+        .replay_store(Arc::new(MemoryReplayStore::new()))
+        .job_store(family.store.clone())
+        .spiffe(SpiffeBindings::new(vec![binding]));
+    if known == Known::Pinned {
+        family.policy["trust"]["keys"][&did] = json!({"ed25519": ed25519, "mldsa": mldsa_key});
+    }
+    if known == Known::Published {
+        let (first, second) = (format!("{did}#key-1"), format!("{did}#key-2"));
+        let method = |id: &str, key: &str| json!({"id": id, "type": "Multikey", "controller": did, "publicKeyMultibase": key});
+        let document = json!({
+            "id": did,
+            "verificationMethod": [method(&first, &ed25519), method(&second, &mldsa_key)],
+            "assertionMethod": [first, second],
+        });
+        options = options.fetch_document(move |_| Ok(document.to_string()));
+    }
+    let policy = Policy::from_json(&family.policy.to_string()).unwrap();
+    let guard = Guard::with_options(policy, options).unwrap();
+
+    let card = issue_card(&family.owner, &did, &family.store, json!({}));
+    let under = SignToolsOptions {
+        parent_credential: Some(&card),
+        ..Default::default()
+    };
+    let arguments = json!({"customer": "C1"});
+    let mut call = signed(&lead, under, "look_up", &arguments).unwrap();
+    assert_eq!(proofs(&call), 2);
+    if !both_on_call {
+        call["proof"] = call["proof"][0].clone();
+    }
+    let request = json!({"action": "look_up", "arguments": arguments, "credential": call});
+    let from = CheckCallOptions {
+        peer_spiffe_id: Some(peer.into()),
+        ..Default::default()
+    };
+    guard.check_call(&request.to_string(), from)
+}
+
+/// The binding is held to the rule the call was checked under: both proofs
+/// once the lead's ML-DSA key is pinned, or published in its DID document.
+#[test]
+fn a_call_under_a_pinned_card_is_checked_against_its_workload() {
+    use Known::{No, Pinned, Published};
+    let (lead, other) = ("spiffe://example.org/lead", "spiffe://example.org/other");
+    let binding = "the SPIFFE binding did not verify";
+    let elsewhere = "the mTLS peer SPIFFE ID does not match the binding";
+    let call = "signature, issuer binding, or validity window failed";
+    for (known, both_on_binding, both_on_call, peer, detail) in [
+        (No, true, true, lead, None),
+        (No, false, true, lead, None),
+        (No, true, false, lead, None),
+        (No, true, true, other, Some(elsewhere)),
+        (Pinned, true, true, lead, None),
+        (Pinned, false, true, lead, Some(binding)),
+        (Pinned, true, false, lead, Some(call)),
+        (Published, true, true, lead, None),
+        (Published, false, true, lead, Some(binding)),
+        (Published, true, false, lead, Some(call)),
+    ] {
+        let decision = at_workload(known, both_on_binding, both_on_call, peer);
+        assert_eq!(decision.allowed, detail.is_none(), "{decision:?}");
+        assert_eq!(decision.detail.as_deref(), detail, "{decision:?}");
+    }
 }
