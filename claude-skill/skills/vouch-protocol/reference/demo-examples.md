@@ -124,6 +124,14 @@ Demo: https://vouch-protocol.org/demos/named-keys/ . Example file: `examples/dem
 ```bash
 # Your server knows Acme and nobody else. Acme's agent makes a helper, and the
 # server checks the helper's call with keys it reads in the grants.
+set -euo pipefail
+
+# The server must refuse this call, and for this reason.
+refused() {
+  if SAID=$(vouch verify "$1" --policy vouch-policy.json); then echo "should have failed"; exit 1; fi
+  case "$SAID" in *"$2"*) ;; *) echo "refused for another reason: $SAID"; exit 1 ;; esac
+}
+
 VOUCH_DIR=acme vouch init --yes > /dev/null
 VOUCH_DIR=agent vouch init --yes > /dev/null
 VOUCH_DIR=helper vouch init --yes > /dev/null
@@ -148,13 +156,14 @@ echo "the helper reads reports/q3: accepted"
 
 # 4. A call with one signature is refused.
 VOUCH_DIR=helper vouch sign "$CALL" --json --parent chain.json --no-post-quantum > one.json
-if vouch verify one.json --policy vouch-policy.json > /dev/null; then echo "should have failed"; exit 1; fi
+refused one.json "a post-quantum proof is required"
 echo "the same call with one signature: refused"
 
 # 5. A grant for the helper's name alone tells the server no second key.
-VOUCH_DIR=agent vouch delegate --to "$(VOUCH_DIR=helper vouch whoami)" --action read --target reports-api --resource reports/q3 --valid-for 30m --parent grant.json --out bare.json > /dev/null
+HELPER=$(VOUCH_DIR=helper vouch whoami)
+VOUCH_DIR=agent vouch delegate --to "$HELPER" --action read --target reports-api --resource reports/q3 --valid-for 30m --parent grant.json --out bare.json > /dev/null
 VOUCH_DIR=helper vouch sign "$CALL" --json --parent bare.json > unnamed.json
-if vouch verify unnamed.json --policy vouch-policy.json > /dev/null; then echo "should have failed"; exit 1; fi
+refused unnamed.json "no ML-DSA key to check the post-quantum proof with"
 echo "a grant that names no keys: refused"
 ```
 

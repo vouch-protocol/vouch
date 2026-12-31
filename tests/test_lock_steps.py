@@ -30,8 +30,10 @@ from test_lock_after_a_crash import _UNSHARE, _child, _container
 
 ROOT = Path(__file__).resolve().parents[1]
 XLANG = ROOT / "tests" / "xlang"
-KEY = "fc2057e8169748ddd8272455189b7783948bfd6724e430d3379ed74b6919204c"
-STORE = "st_BuPEdV5hhjcrq5ANjSgY8a"
+# The store and the line that tests/xlang/lock_steps_runner.py and .ts count in.
+_COUNTER = json.loads((ROOT / "test-vectors" / "job" / "counter.json").read_text("utf-8"))
+STORE = _COUNTER["storeId"]
+KEY = _COUNTER["steps"][0]["check"]["takes"][0]["keyHex"]
 MISSING = "tests/test_lock_steps.py needs Linux and a C compiler"
 
 pytestmark = pytest.mark.skipif(
