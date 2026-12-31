@@ -24,6 +24,12 @@ cannot be signed is not run: the returned promise rejects with
 <code>invoice_id</code>, <code>query</code> and <code>table</code> that is not null, else the action. These
 are the defaults of Python's <code>sign_tools</code>. A number is written as Python
 writes it, except that JavaScript cannot tell <code>1.0</code> from <code>1</code>.</p>
+<p>Pass a helper made with <code>agent.helper()</code> as the <code>signer</code>, and each call is
+signed under the job card it holds, for the hash of its arguments. With
+<code>guard</code>, that guard checks and counts the call before the function runs. A
+function does not say which arguments it takes, so when the card's line goes
+by an argument, a call may only send the ones that line names. For a tool
+that takes others too, use <a href="signAiSdkTools.html" class="tsd-kind-function">signAiSdkTools</a> with an <code>inputSchema</code>.</p>
 </div>
 <section class="tsd-panel">
 <h4>Type Parameters</h4>

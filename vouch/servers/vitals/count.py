@@ -395,14 +395,14 @@ class VitalsCounter:
         of an owner pinned this way: see below. An owner with no pin has its
         reads, yeses and stops checked under the ML-DSA key its card names.
 
-    The agents' own calls and grants are counted with their Ed25519 proof
-    alone, since helpers made at run time have no ML-DSA key anyone could
+    A helper's calls are counted with their Ed25519 proof alone, since helpers made at run time have no ML-DSA key anyone could
     pin. The counter's guard keeps the post-quantum default and lets such a
     call through only under a card whose owner is pinned with both keys,
     and only when the card names that same ML-DSA key. A call under the
     card of an owner with no ML-DSA pin is refused: pin it with
-    ``vouch vitals --mldsa-key DID=KEY``. An agent that signs with both
-    keys is still refused here, because its ML-DSA key is not known.
+    ``vouch vitals --mldsa-key DID=KEY``. When an agent signs with both
+    keys and its ML-DSA key is not known, its Ed25519 proof is checked, and
+    the log names it.
     """
 
     def __init__(

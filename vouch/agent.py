@@ -144,9 +144,14 @@ class AgentIdentity:
     _key_elsewhere = False
     #: The identity was made by this process (so its history starts here).
     _minted_here = False
-    #: The grant chain this identity works under (root first), when it was
-    #: made by :meth:`helper`; None otherwise.
+    #: The grant chain this identity works under (root first): the one it was
+    #: made with (:meth:`helper`), or the job card given once; else None.
     _held: Optional[List[Dict[str, Any]]] = None
+    #: It was made with that chain, and did not only keep a card it was given.
+    _made_with_grant = False
+    #: It was made by :meth:`helper`: its calls under the card carry the Ed25519
+    #: proof alone, as :meth:`sign_call` signs them.
+    _is_helper = False
 
     def __init__(
         self,
@@ -821,6 +826,7 @@ class AgentIdentity:
             post_quantum=post_quantum,
         )
         made._held = grant if isinstance(grant, list) else grant_chain(chain, grant)
+        made._made_with_grant = made._is_helper = True
         self._keep(chain, parent_credential)
         return made
 
@@ -1436,7 +1442,7 @@ class AgentIdentity:
         *,
         target: Optional[str] = None,
         parent_credential: Optional[ParentCredential] = None,
-        post_quantum: bool = True,
+        post_quantum: Optional[bool] = None,
         **more_arguments: Any,
     ) -> Any:
         """Call a tool on a guarded MCP server: signed, then sent, in one line.
@@ -1455,6 +1461,13 @@ class AgentIdentity:
         proofs, Ed25519 and ML-DSA; ``post_quantum=False`` signs with the
         Ed25519 key alone. A tool argument named ``target``,
         ``parent_credential`` or ``post_quantum`` goes in the dict.
+
+        An agent that holds a grant signs under it. For a :meth:`helper`, the
+        call is signed under its job card as :meth:`sign_call` signs one: for
+        the hash of its arguments, with the Ed25519 proof alone unless you
+        pass ``post_quantum=True``. A lead's call under its card carries both
+        proofs. Under a card that a vitals service counts,
+        the agent's job pass and session proof go with the call.
 
         Returns what ``session.call_tool`` returns; a refusal by the server
         comes back the same way, as an error result.
@@ -1484,7 +1497,7 @@ class AgentIdentity:
             target=target,
             parent_credential=parent_credential,
             more=more_arguments,
-            post_quantum=_bool_option(post_quantum, "post_quantum"),
+            post_quantum=post_quantum,
         )
 
     # -- persistence ----------------------------------------------------------
