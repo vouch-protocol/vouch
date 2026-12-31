@@ -144,7 +144,11 @@ class Job:
         )
 
     def call(self, guard: Guard, agent: Any, action: str, arguments: Dict[str, Any]) -> Any:
-        credential = self.signed(agent, action, arguments)
+        return self.land(guard, agent, action, arguments, self.signed(agent, action, arguments))
+
+    def land(
+        self, guard: Guard, agent: Any, action: str, arguments: Dict[str, Any], credential: Any
+    ) -> Any:
         return guard.check(
             credential,
             Call(
@@ -192,11 +196,14 @@ def test_the_story_holds_with_job_passes_required(job: Any) -> None:
         job.beat(agent)
     guards = [job.guard() for _ in range(3)]
 
-    # 100 lookups of 100 customers, limit 20 different: 20 allowed.
-    lookups = [
-        job.call(guards[n % 3], job.agents[n % 21], "crm_lookup", {"customer_id": f"C{n}"})
-        for n in range(100)
-    ]
+    # 100 lookups of 100 customers, limit 20 different: 20 allowed. They are one
+    # burst, all signed before an agent hears that the line is full: a call
+    # signed seconds after that is a try, and three tries pause the agent.
+    burst = []
+    for n in range(100):
+        agent, arguments = job.agents[n % 21], {"customer_id": f"C{n}"}
+        burst.append((agent, "crm_lookup", arguments, job.signed(agent, "crm_lookup", arguments)))
+    lookups = [job.land(guards[n % 3], *call) for n, call in enumerate(burst)]
     assert sum(d.allowed for d in lookups) == 20
     assert {d.code for d in lookups if not d.allowed} == {"job_full"}
 

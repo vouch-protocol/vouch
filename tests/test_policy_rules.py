@@ -8,14 +8,8 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 
 import pytest
-
-# Coverage measuring makes Python code many times slower, so a time limit
-# that fits a plain run is stretched when coverage is on. A slow-down that
-# grows with the input (minutes, not seconds) still fails.
-_SLOW = 20 if ("coverage" in sys.modules or sys.gettrace() is not None) else 1
 
 from vouch.policy.rules import (
     RuleDecision as Decision,
@@ -731,19 +725,33 @@ def test_a_long_name_is_read_at_once():
 
 def test_the_longest_resource_is_matched_at_once():
     """A resource of up to 16384 characters, the longest that is read,
-    against a rule with a ** and 60 * parts, takes no longer than a short
-    one many times over."""
-    import time
+    against a rule with a ** and 60 * parts, takes no longer than one an
+    eighth as long, eight times over."""
+    from functools import partial
 
-    pattern = normalize_pattern("GET https://api.example/**/" + "*/" * 60 + "z")
+    from _growth import TIMES, assert_grows_in_step
+
+    heavy = normalize_pattern("GET https://api.example/**/" + "*/" * 60 + "z")
+    # Little to match, so nearly all the work is the length of the resource.
+    light = normalize_pattern("GET https://api.example/**/z")
     start = "GET https://api.example/"
-    for path, fits in (("a/" * 8170 + "z", True), ("a/" * 8180, False), ("a" * 16300, False)):
-        assert len(start + path) <= 16384
-        resource = normalize_resource(start + path)
-        assert resource is not None
-        began = time.monotonic()
-        assert resource_matches(pattern, resource) is fits
-        assert time.monotonic() - began < 2 * _SLOW, path[:20]
+    for part, count, end, fits in (
+        ("a/", 8168, "z", True),
+        ("a/", 8176, "", False),
+        ("a", 16296, "", False),
+    ):
+        assert len(start + part * count + end) <= 16384
+        small = normalize_resource(start + part * (count // TIMES) + end)
+        large = normalize_resource(start + part * count + end)
+        assert small is not None and large is not None
+        for pattern in (heavy, light):
+            assert resource_matches(pattern, small) is resource_matches(pattern, large) is fits
+            assert_grows_in_step(
+                partial(resource_matches, pattern, small),
+                partial(resource_matches, pattern, large),
+                f"{count} times {part}",
+                limit=2,
+            )
 
 
 def test_the_advice_for_a_long_address_is_written_at_once():
