@@ -51,14 +51,16 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from vouch.profiles.pacing import ordering as _ordering
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
     base_credential,
     blinded_commitment,
     constant_time_eq,
     content_digest_of,
     mb64,
+    strict_float,
+    strict_int,
     subject_of,
     unmb64,
-    verify_credential,
 )
 
 DESCRIPTOR_TYPE = "VouchDisclosureRoundDescriptor"
@@ -105,6 +107,7 @@ def open_round(
     predicate: str,
     mode: str = MODE_ABSOLUTE,
     reference_value: Optional[float] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Publish the round descriptor, fixing every term before any commitment.
@@ -119,6 +122,10 @@ def open_round(
         predicate: The comparison to be evaluated, fixed before the values exist.
         mode: Absolute values, or ordinal differences against a reference.
         reference_value: The reference the ordinal mode measures differences from.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if len(set(participants)) < 2:
         raise PacingError("a round needs at least two distinct participants")
@@ -135,14 +142,14 @@ def open_round(
         "convenor": signer.get_did(),
         "participants": sorted(participants),
         "schema": dict(schema),
-        "closingIndex": int(closing_index),
-        "revealIndex": int(reveal_index),
+        "closingIndex": strict_int(closing_index),
+        "revealIndex": strict_int(reveal_index),
         "predicate": predicate,
         "mode": mode,
     }
     if reference_value is not None:
-        subject["referenceValue"] = float(reference_value)
-    return base_credential(signer, DESCRIPTOR_TYPE, subject)
+        subject["referenceValue"] = strict_float(reference_value)
+    return base_credential(signer, DESCRIPTOR_TYPE, subject, post_quantum=post_quantum)
 
 
 def descriptor_digest(descriptor: Dict[str, Any]) -> str:
@@ -170,7 +177,7 @@ def commitment_payload(
         "round": round_id,
         "participant": participant,
         "descriptor": descriptor,
-        "value": float(value),
+        "value": strict_float(value),
     }
 
 
@@ -181,6 +188,7 @@ def commit_measurement(
     value: float,
     blinding: bytes,
     log_index: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Append a blinded commitment to a measurement before the round closes.
@@ -191,6 +199,10 @@ def commit_measurement(
     (see :func:`commitment_payload`). ``log_index`` is optional: a verifier with
     a trusted log places the commitment by its proven index, and a written index
     must then match it.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if not isinstance(blinding, (bytes, bytearray)) or len(blinding) < 16:
         raise PacingError("blinding must be at least 16 bytes")
@@ -205,8 +217,8 @@ def commit_measurement(
         "commitment": blinded_commitment(payload, blinding, new=True),
     }
     if log_index is not None:
-        body["logIndex"] = int(log_index)
-    return base_credential(signer, COMMITMENT_TYPE, body)
+        body["logIndex"] = strict_int(log_index)
+    return base_credential(signer, COMMITMENT_TYPE, body, post_quantum=post_quantum)
 
 
 def reveal_measurement(
@@ -216,25 +228,31 @@ def reveal_measurement(
     value: float,
     blinding: bytes,
     log_index: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """Publish the value and blinding after the round has closed."""
+    """Publish the value and blinding after the round has closed.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     subject_descriptor = subject_of(descriptor)
     body: Dict[str, Any] = {
         "id": f"{subject_descriptor.get('id')}#{signer.get_did()}",
         "round": subject_descriptor.get("id"),
         "descriptor": descriptor_digest(descriptor),
         "participant": signer.get_did(),
-        "value": float(value),
+        "value": strict_float(value),
         "blinding": mb64(bytes(blinding)),
     }
     if log_index is not None:
-        body["logIndex"] = int(log_index)
-    return base_credential(signer, REVEAL_TYPE, body)
+        body["logIndex"] = strict_int(log_index)
+    return base_credential(signer, REVEAL_TYPE, body, post_quantum=post_quantum)
 
 
 def is_closed(descriptor: Dict[str, Any], log_size: int) -> bool:
     """True once the log has passed the descriptor's closing index."""
-    return int(log_size) > int(subject_of(descriptor).get("closingIndex", 0))
+    return strict_int(log_size) > strict_int(subject_of(descriptor).get("closingIndex", 0))
 
 
 @dataclass
@@ -275,6 +293,8 @@ def collect_round(
     log: Optional[_ordering.TrustedLog] = None,
     evidence: Optional[Dict[str, Dict[str, Any]]] = None,
     allow_asserted_ordering: bool = False,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> RoundState:
     """
     Build the round's state from the published commitments and reveals.
@@ -328,10 +348,17 @@ def collect_round(
         allow_asserted_ordering: Without a trusted log, accept the participants'
             own ``logIndex`` values and the caller's ``log_size``. The returned
             state's ``ordering`` is then ``"asserted"``.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
-    if not verify_credential(descriptor, convenor_public_key, DESCRIPTOR_TYPE):
+    proofs = Proofs(mldsa_keys, require_post_quantum)
+    refusal = proofs.refusal(descriptor, convenor_public_key, DESCRIPTOR_TYPE)
+    if refusal is not None:
         state = RoundState(round_id="")
-        state.reasons.append(REASON_INVALID_PROOF)
+        state.reasons.append(refusal)
         return state
 
     subject = subject_of(descriptor)
@@ -387,12 +414,14 @@ def collect_round(
         if not isinstance(participant, str) or participant not in participants:
             state.reasons.append(REASON_NOT_A_PARTICIPANT)
             continue
-        if not verify_credential(
+        refusal = proofs.refusal(
             _ordering.signed_form(commitment),
             participant_public_keys.get(participant),
             COMMITMENT_TYPE,
-        ):
-            state.reasons.append(REASON_INVALID_PROOF)
+            signer=participant,
+        )
+        if refusal is not None:
+            state.reasons.append(refusal)
             continue
         if commitment.get("issuer") != participant or body.get("descriptor") != digest:
             state.reasons.append(REASON_ROUND_MISMATCH)
@@ -433,10 +462,14 @@ def collect_round(
         if not isinstance(participant, str) or participant not in state.committed:
             state.reasons.append(REASON_NOT_A_PARTICIPANT)
             continue
-        if not verify_credential(
-            _ordering.signed_form(reveal), participant_public_keys.get(participant), REVEAL_TYPE
-        ):
-            state.reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(
+            _ordering.signed_form(reveal),
+            participant_public_keys.get(participant),
+            REVEAL_TYPE,
+            signer=participant,
+        )
+        if refusal is not None:
+            state.reasons.append(refusal)
             continue
         if reveal.get("issuer") != participant or body.get("descriptor") != digest:
             state.reasons.append(REASON_ROUND_MISMATCH)
@@ -463,7 +496,7 @@ def collect_round(
         if not constant_time_eq(recomputed, str(expected)):
             state.reasons.append(REASON_REVEAL_MISMATCH)
             continue
-        state.revealed[participant] = float(value)
+        state.revealed[participant] = strict_float(value)
 
     # A shared commitment value belongs to the participant that opened it. Every
     # other holder copied it, and a copy is no commitment at all.
@@ -494,7 +527,12 @@ def collect_round(
 
 
 def closure_record(
-    signer: Any, *, descriptor: Dict[str, Any], state: RoundState, log_size: int
+    signer: Any,
+    *,
+    descriptor: Dict[str, Any],
+    state: RoundState,
+    log_size: int,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Sign the round's closure, enumerating who did not commit.
@@ -502,6 +540,10 @@ def closure_record(
     Declining to participate becomes a dated attributable event that downstream
     predicates can consume, rather than an absence indistinguishable from a
     channel failure.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if not is_closed(descriptor, log_size):
         raise PacingError("the round has not closed yet")
@@ -511,12 +553,13 @@ def closure_record(
         {
             "id": state.round_id,
             "descriptor": descriptor_digest(descriptor),
-            "logSize": int(log_size),
+            "logSize": strict_int(log_size),
             "committed": sorted(state.committed),
             "nonCommitters": state.non_committers,
             "unrevealed": state.unrevealed,
             **({"disqualified": state.disqualified} if state.disqualified else {}),
         },
+        post_quantum=post_quantum,
     )
 
 
@@ -567,9 +610,9 @@ def evaluate_predicate(
     if predicate == PREDICATE_THRESHOLD:
         if threshold is None:
             raise PacingError("threshold-crossing requires a threshold")
-        line = _place(float(threshold))
+        line = _place(strict_float(threshold))
         crossed = sorted(name for name, value in values.items() if _place(value) >= line)
-        return {"predicate": predicate, "result": crossed, "threshold": float(threshold)}
+        return {"predicate": predicate, "result": crossed, "threshold": strict_float(threshold)}
     if predicate == PREDICATE_EQUALITY:
         distinct = set(_place(value) for value in values.values())
         return {"predicate": predicate, "result": len(distinct) == 1}
@@ -594,4 +637,4 @@ def absolute_from_ordinal(descriptor: Dict[str, Any], difference: float) -> floa
     reference = subject_of(descriptor).get("referenceValue")
     if reference is None:
         raise PacingError("descriptor carries no reference value")
-    return float(reference) + float(difference)
+    return strict_float(reference) + strict_float(difference)

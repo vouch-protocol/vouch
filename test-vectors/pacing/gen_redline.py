@@ -21,7 +21,7 @@ import sys
 import uuid
 from pathlib import Path
 
-from generate import SIGNED_AT, _Signer, _sign, _sign_large_float
+from generate import OTHER_DIGITS, SIGNED_AT, _Signer, _sign, _sign_large_float
 
 from vouch.accountability import transparency
 from vouch.crypto import data_integrity
@@ -105,6 +105,7 @@ def _thresholds() -> None:
         ("a whole value", threshold("a", value=3)),
         ("a value that is true", threshold("a", value=True)),
         ("a value that is text", threshold("a", value="2.5")),
+        *((f"a value in {label}", threshold("a", value=text)) for label, text in OTHER_DIGITS),
         ("a value that is not a number", threshold("a", value="x")),
         ("no value", threshold("a", value=None)),
         ("no name", threshold("")),
@@ -480,6 +481,7 @@ def _ordering_cases() -> None:
     allow = {"allowAssertedOrdering": True}
     check("asserted", first, after, policyHistory=[first, "x"], **allow)
     check("asserted, superseded", first, after, policyHistory=[between], **allow)
+
     # A float RFC 8785 writes in full digits still gives each record its own key.
     def wide(number: int, index: int) -> dict:
         subject = {

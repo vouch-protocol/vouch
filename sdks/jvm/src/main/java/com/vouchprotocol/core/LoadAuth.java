@@ -84,6 +84,7 @@ public final class LoadAuth {
         private Double paceLambda;
         private Map<String, Double> thresholds;
         private String runtimeClass;
+        private String postQuantumJson;
 
         /**
          * May these exact weights be loaded?
@@ -120,6 +121,15 @@ public final class LoadAuth {
         /** The standing each class needs. */
         public Load thresholds(Map<String, Double> thresholds) {
             this.thresholds = thresholds;
+            return this;
+        }
+
+        /**
+         * How the holders' proofs are read: {@code {"mldsaKeys", "requirePostQuantum"}}.
+         * New in 5.1.0.
+         */
+        public Load postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
             return this;
         }
 
@@ -181,26 +191,26 @@ public final class LoadAuth {
     /** The digest of a set of named tensors. */
     public static String canonicalTensorDigest(Map<String, byte[]> tensors) {
         return LimitRules.text(ask(GuardNative.write(
-                map("fn", "pacing.loadAuth.canonicalTensorDigest", "tensors", tensorList(tensors))), "digest"));
+                map("fn", "noted.pacing.loadAuth.canonicalTensorDigest", "tensors", tensorList(tensors))), "digest"));
     }
 
     /** The identifier of the weights with this tensor digest. */
     public static String deriveWeightIdentifier(String tensorDigest) {
         return LimitRules.text(ask(GuardNative.write(
-                map("fn", "pacing.loadAuth.deriveWeightIdentifier", "tensorDigest", tensorDigest)), "identifier"));
+                map("fn", "noted.pacing.loadAuth.deriveWeightIdentifier", "tensorDigest", tensorDigest)), "identifier"));
     }
 
     /** The identifier these tensors name themselves by. */
     public static String identifierFor(Map<String, byte[]> tensors) {
         return LimitRules.text(ask(GuardNative.write(
-                map("fn", "pacing.loadAuth.identifierFor", "tensors", tensorList(tensors))), "identifier"));
+                map("fn", "noted.pacing.loadAuth.identifierFor", "tensors", tensorList(tensors))), "identifier"));
     }
 
     /** An unsigned load authorization record. */
     public static String loadAuthorization(Authorization a) {
         Instant anchored = a.anchoredAt == null ? Instant.now() : a.anchoredAt;
         return LimitRules.json(ask(LimitRules.with(
-                LimitRules.request("fn", "pacing.loadAuth.loadAuthorization",
+                LimitRules.request("fn", "noted.pacing.loadAuth.loadAuthorization",
                         "weightIdentifier", a.weightIdentifier, "decayLambda", a.decayLambda,
                         "anchoredAt", LimitRules.time(anchored), "initialStanding", a.initialStanding,
                         "conditions", a.conditions, "parentIdentifier", a.parentIdentifier,
@@ -210,39 +220,50 @@ public final class LoadAuth {
 
     /** What endorsements of a record bind to. */
     public static String authorizationDigest(String record) {
-        return LimitRules.text(ask(LimitRules.with(map("fn", "pacing.loadAuth.authorizationDigest"),
+        return LimitRules.text(ask(LimitRules.with(map("fn", "noted.pacing.loadAuth.authorizationDigest"),
                 "record", LimitRules.object(record, "record")), "digest"));
     }
 
     /** One holder's signed endorsement of a load authorization. */
     public static String endorseAuthorization(AgentIdentity holder, String record) {
+        return endorseAuthorization(holder, record, false);
+    }
+
+    /** The same, and whether to add the signer's ML-DSA proof. New in 5.1.0. */
+    public static String endorseAuthorization(AgentIdentity holder, String record, boolean postQuantum) {
         Instant now = Instant.now();
         return Pacing.sign(holder, ask(LimitRules.with(
-                map("fn", "pacing.loadAuth.endorseAuthorization", "holder", holder.did(),
+                map("fn", "noted.pacing.loadAuth.endorseAuthorization", "holder", holder.did(),
                         "validFrom", LimitRules.time(now)),
-                "record", LimitRules.object(record, "record")), "credential"), now);
+                "record", LimitRules.object(record, "record")), "credential"), now, postQuantum);
     }
 
     /** A runtime's signed word on its own class and configuration (a JSON object). */
     public static String runtimeAttestation(AgentIdentity runtime, String runtimeClass, String configuration) {
+        return runtimeAttestation(runtime, runtimeClass, configuration, false);
+    }
+
+    /** The same, and whether to add the signer's ML-DSA proof. New in 5.1.0. */
+    public static String runtimeAttestation(AgentIdentity runtime, String runtimeClass, String configuration,
+            boolean postQuantum) {
         Instant now = Instant.now();
         return Pacing.sign(runtime, ask(LimitRules.with(
-                map("fn", "pacing.loadAuth.runtimeAttestation", "runtime", runtime.did(),
+                map("fn", "noted.pacing.loadAuth.runtimeAttestation", "runtime", runtime.did(),
                         "runtimeClass", runtimeClass, "validFrom", LimitRules.time(now)),
-                "configuration", LimitRules.object(configuration, "configuration")), "credential"), now);
+                "configuration", LimitRules.object(configuration, "configuration")), "credential"), now, postQuantum);
     }
 
     /** The envelope that a standing still allows. */
     public static String attenuateEnvelope(String envelope, double standing, Map<String, Double> thresholds) {
         return LimitRules.json(ask(LimitRules.with(
-                LimitRules.request("fn", "pacing.loadAuth.attenuateEnvelope", "standing", standing,
+                LimitRules.request("fn", "noted.pacing.loadAuth.attenuateEnvelope", "standing", standing,
                         "thresholds", thresholds),
                 "envelope", LimitRules.object(envelope, "envelope")), "envelope"));
     }
 
     /** Whether {@code derived} allows nothing that {@code authorized} does not. */
     public static boolean isAttenuation(String derived, String authorized) {
-        return LimitRules.bool(ask(LimitRules.with(map("fn", "pacing.loadAuth.isAttenuation"),
+        return LimitRules.bool(ask(LimitRules.with(map("fn", "noted.pacing.loadAuth.isAttenuation"),
                 "derived", LimitRules.object(derived, "derived"),
                 "authorized", LimitRules.object(authorized, "authorized")), "attenuation"));
     }
@@ -252,13 +273,14 @@ public final class LoadAuth {
      * envelope. Pass a later time for a check of weights already loaded.
      */
     public static LoadDecision checkLoad(Load load) {
-        return new LoadDecision(LimitRules.askText(LimitRules.with(
-                LimitRules.request("fn", "pacing.loadAuth.checkLoad", "policy", load.policy.toMap(),
+        Map<String, Object> request = LimitRules.request("fn", "noted.pacing.loadAuth.checkLoad", "policy", load.policy.toMap(),
                         "holderPublicKeys", load.holderPublicKeys, "tensors", tensorList(load.tensors),
                         "deploymentClass", load.deploymentClass,
                         "at", LimitRules.time(load.at == null ? Instant.now() : load.at),
                         "paceLambda", load.paceLambda, "thresholds", load.thresholds,
-                        "runtimeClass", load.runtimeClass),
+                        "runtimeClass", load.runtimeClass);
+        request.putAll(PacingCall.proofMembers(load.postQuantumJson));
+        return new LoadDecision(LimitRules.askText(LimitRules.with(request,
                 "record", LimitRules.object(load.record, "record"),
                 "endorsements", LimitRules.objects(load.endorsements, "endorsement"))));
     }

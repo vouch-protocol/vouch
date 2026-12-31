@@ -7,7 +7,19 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyMap, keyMember, signed, signedAnswer, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyMap,
+  keyMember,
+  proofRule,
+  signed,
+  signedAnswer,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
 export interface WorkloadCommitmentOptions {
   workloadId: string;
@@ -29,7 +41,7 @@ export function workloadCommitment(options: WorkloadCommitmentOptions): string {
   return ask('restraint.workloadCommitment', { ...options }, 'workload', 's');
 }
 
-export interface WorkRecordOptions {
+export interface WorkRecordOptions extends PacingSigning {
   censusCommitment: string;
   period: string;
   workload: string;
@@ -51,7 +63,7 @@ export interface WorkRecordOptions {
  * import { workloadCommitment, workRecord, Signer, generateDidKeyIdentity, enrollCensusDevice, buildCensus } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
  * const enrolled = await enrollCensusDevice(operator, {
  *   deviceDid: operator.getDid(),
@@ -73,7 +85,7 @@ export function workRecord(signer: Signer, options: WorkRecordOptions): Promise<
   return signedAnswer(signer, 'restraint.workRecord', 'device', { ...options }, { credential: 'o', blinding: 's' }, 'credential');
 }
 
-export interface PeriodAccountingOptions {
+export interface PeriodAccountingOptions extends PacingProofs {
   census: Json;
   period: string;
   records?: readonly Json[];
@@ -95,7 +107,7 @@ export interface PeriodAccountingOptions {
  * import { workloadCommitment, workRecord, periodAccounting, Signer, generateDidKeyIdentity, enrollCensusDevice, buildCensus } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
  * const enrolled = await enrollCensusDevice(operator, {
  *   deviceDid: operator.getDid(),
@@ -115,11 +127,11 @@ export interface PeriodAccountingOptions {
  *   period: '2027-01',
  *   records: [{ record: work.credential, publicKey: keys[operator.getDid()] }],
  * };
- * console.log(periodAccounting(accounting).periodRoot);
+ * console.log(periodAccounting({ ...accounting }).periodRoot);
  * ```
  */
 export function periodAccounting(options: PeriodAccountingOptions): Json {
-  return askAll('restraint.periodAccounting', { ...options, devicePublicKeys: keyMap(options.devicePublicKeys), operatorPublicKey: keyMember(options.operatorPublicKey) }, { admitted: 'la', records: 'o', absences: 'o', reasons: 'ls', completenessReasons: 'ls', brokenContinuity: 'la', periodRoot: 's', workloadAggregates: 'o', workloadRecordCounts: 'o', totalCommitment: 's', totalRecordCount: 'i', firstRecordIndex: 'i?', lastRecordIndex: 'i?' });
+  return askAll('restraint.periodAccounting', { ...options, ...proofRule(options), devicePublicKeys: keyMap(options.devicePublicKeys), operatorPublicKey: keyMember(options.operatorPublicKey) }, { admitted: 'la', records: 'o', absences: 'o', reasons: 'ls', completenessReasons: 'ls', brokenContinuity: 'la', periodRoot: 's', workloadAggregates: 'o', workloadRecordCounts: 'o', totalCommitment: 's', totalRecordCount: 'i', firstRecordIndex: 'i?', lastRecordIndex: 'i?' });
 }
 
 /**
@@ -171,7 +183,7 @@ export function sampleSeedCommitment(options: SampleSeedCommitmentOptions): Json
   return ask('restraint.seedCommitment', { ...options }, 'entry', 'o');
 }
 
-export interface SampleSeedRevealOptions {
+export interface SampleSeedRevealOptions extends PacingProofs {
   seed: string;
   period: string;
   accounting?: Json | null;
@@ -189,7 +201,7 @@ export interface SampleSeedRevealOptions {
  * ```
  */
 export function sampleSeedReveal(options: SampleSeedRevealOptions): Json {
-  return ask('restraint.seedReveal', { ...options }, 'entry', 'o');
+  return ask('restraint.seedReveal', { ...options, ...proofRule(options) }, 'entry', 'o');
 }
 
 export interface SampleSeedForOptions {
@@ -252,7 +264,7 @@ export function requiredSampleSize(options: RequiredSampleSizeOptions): number {
   return ask('restraint.requiredSampleSize', { ...options }, 'sampleSize', 'i');
 }
 
-export interface BuildRestraintOpeningsOptions {
+export interface BuildRestraintOpeningsOptions extends PacingProofs {
   accounting: Json;
   perRecord: Json;
 }
@@ -266,7 +278,7 @@ export interface BuildRestraintOpeningsOptions {
  * import { workloadCommitment, workRecord, buildRestraintOpenings, Signer, generateDidKeyIdentity, enrollCensusDevice, buildCensus } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
  * const enrolled = await enrollCensusDevice(operator, {
  *   deviceDid: operator.getDid(),
@@ -294,10 +306,10 @@ export interface BuildRestraintOpeningsOptions {
  * ```
  */
 export function buildRestraintOpenings(options: BuildRestraintOpeningsOptions): unknown[] {
-  return ask('restraint.buildOpenings', { ...options }, 'openings', 'la');
+  return ask('restraint.buildOpenings', { ...options, ...proofRule(options) }, 'openings', 'la');
 }
 
-export interface AttestRestraintOptions {
+export interface AttestRestraintOptions extends PacingSigning, PacingProofs {
   accounting: Json;
   ceiling: number;
   quota: number;
@@ -321,7 +333,7 @@ export interface AttestRestraintOptions {
  * import { workloadCommitment, workRecord, buildRestraintOpenings, attestRestraint, Signer, generateDidKeyIdentity, enrollCensusDevice, buildCensus } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
  * const enrolled = await enrollCensusDevice(operator, {
  *   deviceDid: operator.getDid(),
@@ -350,10 +362,10 @@ export interface AttestRestraintOptions {
  * ```
  */
 export function attestRestraint(signer: Signer, options: AttestRestraintOptions): Promise<Json> {
-  return signed(signer, 'restraint.attestRestraint', 'operator', { ...options });
+  return signed(signer, 'restraint.attestRestraint', 'operator', { ...options, ...proofRule(options) });
 }
 
-export interface VerifyRestraintOptions {
+export interface VerifyRestraintOptions extends PacingProofs {
   attestation: Json;
   operatorPublicKey: BudgetPublicKey;
   accounting: Json;
@@ -383,7 +395,7 @@ export interface VerifyRestraintOptions {
  * import { workloadCommitment, workRecord, buildRestraintOpenings, attestRestraint, verifyRestraint, Signer, generateDidKeyIdentity, enrollCensusDevice, buildCensus } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const keys = { [operator.getDid()]: await operator.getPublicKeyMultikey() };
  * const enrolled = await enrollCensusDevice(operator, {
  *   deviceDid: operator.getDid(),
@@ -413,5 +425,5 @@ export interface VerifyRestraintOptions {
  * ```
  */
 export function verifyRestraint(options: VerifyRestraintOptions): Json {
-  return askAll('restraint.verifyRestraint', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey), devicePublicKeys: keyMap(options.devicePublicKeys) }, { reasons: 'ls', seedBasis: 's?', proofCheck: 'o?' });
+  return askAll('restraint.verifyRestraint', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey), devicePublicKeys: keyMap(options.devicePublicKeys) }, { reasons: 'ls', seedBasis: 's?', proofCheck: 'o?' });
 }

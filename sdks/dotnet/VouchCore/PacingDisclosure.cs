@@ -12,7 +12,7 @@ public static partial class Pacing
     /// <summary>The descriptor of a disclosure round, signed by the convenor.</summary>
     public static string OpenDisclosureRound(AgentIdentity convenor, string roundId, IEnumerable<string> participants,
         string schema, long closingIndex, long revealIndex, string predicate, string? mode = null,
-        double? referenceValue = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        double? referenceValue = null, DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.disclosure.openRound",
@@ -27,7 +27,7 @@ public static partial class Pacing
             ("referenceValue", LimitRules.Finite(referenceValue, "referenceValue")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(convenor, Member(answer, "credential"), when);
+        return Signed(convenor, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>The digest of a round's descriptor.</summary>
@@ -51,7 +51,7 @@ public static partial class Pacing
 
     /// <summary>A commitment to a measurement, signed by the participant.</summary>
     public static string CommitMeasurement(AgentIdentity participant, string descriptor, double value, string blinding,
-        long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.disclosure.commitMeasurement",
@@ -62,12 +62,12 @@ public static partial class Pacing
             ("logIndex", logIndex),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(participant, Member(answer, "credential"), when);
+        return Signed(participant, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>The reveal that opens a commitment, signed by the participant.</summary>
     public static string RevealMeasurement(AgentIdentity participant, string descriptor, double value, string blinding,
-        long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        long? logIndex = null, DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.disclosure.revealMeasurement",
@@ -78,7 +78,7 @@ public static partial class Pacing
             ("logIndex", logIndex),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(participant, Member(answer, "credential"), when);
+        return Signed(participant, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>Whether a round has closed at a log size.</summary>
@@ -94,9 +94,9 @@ public static partial class Pacing
     public static string CollectDisclosureRound(string descriptor, IEnumerable<string> commitments,
         IEnumerable<string> reveals, IReadOnlyDictionary<string, string> participantPublicKeys,
         string convenorPublicKey, long? logSize = null, string? log = null, string? evidence = null,
-        bool? allowAssertedOrdering = null)
+        bool? allowAssertedOrdering = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.disclosure.collectRound",
+        JsonObject answer = Check("pacing.disclosure.collectRound", postQuantumJson,
             ("descriptor", LimitRules.Value(descriptor, "descriptor")),
             ("commitments", Records(commitments, "commitments")),
             ("reveals", Records(reveals, "reveals")),
@@ -111,7 +111,7 @@ public static partial class Pacing
 
     /// <summary>The signed closure of a round, naming who did not commit.</summary>
     public static string DisclosureClosureRecord(AgentIdentity signer, string descriptor, string state, long logSize,
-        DateTimeOffset? validFrom = null, string? credentialId = null)
+        DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.disclosure.closureRecord",
@@ -121,7 +121,7 @@ public static partial class Pacing
             ("logSize", logSize),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(signer, Member(answer, "credential"), when);
+        return Signed(signer, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>The comparison the descriptor fixed, over the revealed values.</summary>

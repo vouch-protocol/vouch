@@ -30,6 +30,8 @@ struct WorkRecordOptions {
   std::optional<std::string> chain_reveal;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // One device's signed work record, and the blinding the operator keeps.
@@ -53,7 +55,7 @@ inline std::string work_record(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.secret("pacing.restraint.workRecord");
-  return pacing_detail::signed_within(device, answer, "credential", {"credential", "blinding"}, when);
+  return pacing_detail::signed_within(device, answer, "credential", {"credential", "blinding"}, when, options.post_quantum);
 }
 
 // The optional inputs of period_accounting.
@@ -66,6 +68,8 @@ struct PeriodAccountingOptions {
   std::optional<std::vector<int64_t>> digest_entries;
   std::string device_public_keys_json;
   std::optional<std::string> operator_public_key;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // Admit a period's records and add them up.
@@ -84,6 +88,7 @@ inline std::string period_accounting(
   request.maybe_wholes("digestEntries", options.digest_entries);
   request.maybe_json("devicePublicKeys", options.device_public_keys_json);
   request.maybe_text("operatorPublicKey", options.operator_public_key);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.restraint.periodAccounting");
   return pacing_detail::whole_answer(answer, {"admitted", "records", "absences", "reasons", "completenessReasons", "brokenContinuity", "periodRoot", "workloadAggregates", "workloadRecordCounts", "totalCommitment", "totalRecordCount", "firstRecordIndex", "lastRecordIndex"});
 }
@@ -116,11 +121,13 @@ inline std::string sample_seed_commitment(const std::string& seed, const std::st
 inline std::string sample_seed_reveal(
     const std::string& seed,
     const std::string& period,
-    const std::string& accounting_json = "") {
+    const std::string& accounting_json = "",
+    const std::string& post_quantum_json = "") {
   pacing_detail::Request request;
   request.text("seed", seed);
   request.text("period", period);
   request.maybe_json("accounting", accounting_json);
+  request.proofs(post_quantum_json);
   const auto answer = request.secret("pacing.restraint.seedReveal");
   return pacing_detail::json_member(answer, "entry");
 }
@@ -163,10 +170,12 @@ inline uint64_t required_sample_size(int64_t workload_count, const std::string& 
 // One opening for each workload.
 inline std::string build_restraint_openings(
     const std::string& accounting_json,
-    const std::string& per_record_json) {
+    const std::string& per_record_json,
+    const std::string& post_quantum_json = "") {
   pacing_detail::Request request;
   request.json("accounting", accounting_json);
   request.json("perRecord", per_record_json);
+  request.proofs(post_quantum_json);
   const auto answer = request.secret("pacing.restraint.buildOpenings");
   return pacing_detail::json_member(answer, "openings");
 }
@@ -181,6 +190,10 @@ struct AttestRestraintOptions {
   std::string total_opening_json;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // The attestation that a period stayed within its limits, signed by the operator.
@@ -204,8 +217,9 @@ inline std::string attest_restraint(
   request.maybe_json("totalOpening", options.total_opening_json);
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.secret("pacing.restraint.attestRestraint");
-  return pacing_detail::signed_record(operator_signer, answer, when);
+  return pacing_detail::signed_record(operator_signer, answer, when, options.post_quantum);
 }
 
 // The optional inputs of verify_restraint.
@@ -217,6 +231,8 @@ struct VerifyRestraintOptions {
   std::optional<std::vector<int64_t>> digest_entries;
   std::string device_public_keys_json;
   std::string proof_results_json;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // Check a restraint attestation. In external-proof mode the answer's
@@ -239,6 +255,7 @@ inline std::string verify_restraint(
   request.maybe_wholes("digestEntries", options.digest_entries);
   request.maybe_json("devicePublicKeys", options.device_public_keys_json);
   request.maybe_json("proofResults", options.proof_results_json);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.secret("pacing.restraint.verifyRestraint");
   return pacing_detail::whole_answer(answer, {"reasons", "seedBasis", "proofCheck"});
 }

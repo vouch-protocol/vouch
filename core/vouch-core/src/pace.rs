@@ -29,6 +29,8 @@ use crate::credentials::{VC_CONTEXT_V2, VOUCH_CONTEXT_V1};
 use crate::error::{CoreError, Result};
 use crate::limit_record::{self, Stored, Swap};
 use crate::robotics::mb64;
+
+use crate::root_of_trust::post_quantum_in;
 use crate::rule_request::object;
 use crate::steady_math;
 
@@ -50,6 +52,8 @@ const DEFAULT_THRESHOLDS: [(&str, f64); 4] = [
     ("irreversible", 0.90),
 ];
 
+/// Why a pacing record whose signature does not hold is refused.
+pub(crate) const INVALID_PROOF: &str = "invalid_proof";
 const INVALID_ENDORSEMENT: &str = "invalid_endorsement";
 const QUORUM_NOT_MET: &str = "quorum_not_met";
 const DUPLICATE_HOLDER: &str = "duplicate_holder";
@@ -104,6 +108,8 @@ pub(crate) const REASONS: &[&str] = &[
     SCOPE_MISMATCH,
     MALFORMED_CANDIDATE,
     FLOOR_NEEDED,
+    REASON_POST_QUANTUM_REQUIRED,
+    REASON_MLDSA_KEY_MISSING,
 ];
 
 const PACE_RULES: &[&str] = &[
@@ -522,33 +528,162 @@ fn proof_carries_context(credential: &Map<String, Value>) -> bool {
     })
 }
 
-/// Python's `verify_credential`: the proof and the declared type of one
-/// pacing credential. False on anything malformed. An error only where
-/// Python raises. Shared by every pacing rule that checks one.
-pub(crate) fn verify_credential(
-    credential: &Value,
-    key: Option<&Value>,
-    kind: &str,
-) -> Result<bool> {
-    let Some(members) = credential.as_object() else {
+/// The record has the Ed25519 proof alone, and both are asked for.
+pub(crate) const REASON_POST_QUANTUM_REQUIRED: &str = "post_quantum_required";
+/// No ML-DSA key was given for the signer, so the second proof cannot be
+/// checked.
+pub(crate) const REASON_MLDSA_KEY_MISSING: &str = "mldsa_key_missing";
+
+/// How the proofs of pacing records are read: the `mldsaKeys` and
+/// `requirePostQuantum` of a request. A record from a signer with an ML-DSA key
+/// needs both proofs. For any other signer `requirePostQuantum` decides: true
+/// refuses the record; false lets the Ed25519 proof decide; left out, a record
+/// with the Ed25519 proof alone is checked by it, with a note, and a record
+/// with two proofs is refused.
+pub(crate) struct Proofs {
+    mldsa_keys: BTreeMap<String, Vec<u8>>,
+    require: Option<bool>,
+}
+
+/// Whose record it is: a DID the caller named, or the record's own issuer.
+#[derive(Clone, Copy)]
+pub(crate) enum By<'a> {
+    Named(&'a str),
+    Issuer,
+}
+
+impl Proofs {
+    /// From the `mldsaKeys`? and `requirePostQuantum`? of a request.
+    pub(crate) fn of(members: &Map<String, Value>) -> Result<Proofs> {
+        Ok(Proofs {
+            mldsa_keys: post_quantum_in(members)?.mldsa_keys,
+            require: members.get("requirePostQuantum").and_then(Value::as_bool),
+        })
+    }
+
+    /// Python's `credential_refusal`: why one pacing credential does not
+    /// verify, or `None` when its proofs, its type and its key all hold.
+    /// An error only where Python raises.
+    pub(crate) fn refusal(
+        &self,
+        credential: &Value,
+        by: By<'_>,
+        key: Option<&Value>,
+        kind: &str,
+    ) -> Result<Option<&'static str>> {
+        let Some(raw) = checkable(credential, key, kind)? else {
+            return Ok(Some(INVALID_PROOF));
+        };
+        let signer = match by {
+            By::Named(did) => Some(did),
+            By::Issuer => credential.get("issuer").and_then(Value::as_str),
+        };
+        let mldsa = signer.and_then(|did| self.mldsa_keys.get(did));
+        // The record says who issued it, so with keys pinned an issuer that
+        // has none is not taken at its word.
+        let unpinned = matches!(by, By::Issuer) && !self.mldsa_keys.is_empty();
+        let mldsa = mldsa.map(Vec::as_slice);
+        Ok(self.signature_refusal(credential, signer, &raw, mldsa, unpinned))
+    }
+
+    /// [`Proofs::refusal`] once the keys of `signer` are known. `unpinned`
+    /// refuses a signer whose ML-DSA key is not known.
+    pub(crate) fn signature_refusal(
+        &self,
+        credential: &Value,
+        signer: Option<&str>,
+        raw: &[u8],
+        mldsa: Option<&[u8]>,
+        unpinned: bool,
+    ) -> Option<&'static str> {
+        let held = match (credential.get("proof"), mldsa) {
+            (Some(Value::Array(items)), mldsa) => {
+                let Some(set) = crate::hybrid::set_members(items) else {
+                    return Some(INVALID_PROOF);
+                };
+                match mldsa {
+                    Some(mldsa) => {
+                        crate::hybrid::verify_dual(credential, raw, mldsa).unwrap_or(false)
+                    }
+                    None if self.require != Some(false) || unpinned => {
+                        crate::pacing_notes::mldsa_key_missing(signer);
+                        return Some(REASON_MLDSA_KEY_MISSING);
+                    }
+                    None => eddsa_holds(credential, set.eddsa, raw),
+                }
+            }
+            (_, Some(_)) => return Some(REASON_POST_QUANTUM_REQUIRED),
+            _ if self.require == Some(true) => return Some(REASON_POST_QUANTUM_REQUIRED),
+            _ if unpinned => return Some(REASON_MLDSA_KEY_MISSING),
+            _ => {
+                let held = crate::proof_json::verify_eddsa(credential, raw).unwrap_or(false);
+                if held && self.require.is_none() {
+                    crate::pacing_notes::one_signature(signer);
+                }
+                held
+            }
+        };
+        (!held).then_some(INVALID_PROOF)
+    }
+
+    /// True when [`Proofs::refusal`] finds nothing.
+    pub(crate) fn hold(
+        &self,
+        credential: &Value,
+        by: By<'_>,
+        key: Option<&Value>,
+        kind: &str,
+    ) -> Result<bool> {
+        Ok(self.refusal(credential, by, key, kind)?.is_none())
+    }
+}
+
+/// Python's `ed25519_signed`: whether the holder of `key` signed this record
+/// with it, whatever its other proofs are. For a record that can only count
+/// against something (an objection, a newer policy, a second work record), so
+/// that a missing second proof never makes it go unseen.
+pub(crate) fn ed25519_signed(credential: &Value, key: Option<&Value>, kind: &str) -> Result<bool> {
+    let Some(raw) = checkable(credential, key, kind)? else {
         return Ok(false);
+    };
+    Ok(match credential.get("proof") {
+        Some(Value::Array(items)) => items.iter().any(|p| eddsa_holds(credential, p, &raw)),
+        _ => crate::proof_json::verify_eddsa(credential, &raw).unwrap_or(false),
+    })
+}
+
+/// Whether `proof` alone is a good Ed25519 proof of `credential`.
+fn eddsa_holds(credential: &Value, proof: &Value, key: &[u8]) -> bool {
+    let mut alone = credential.clone();
+    if let Some(members) = alone.as_object_mut() {
+        members.insert("proof".into(), proof.clone());
+    }
+    crate::proof_json::verify_eddsa(&alone, key).unwrap_or(false)
+}
+
+/// The Ed25519 key to check a pacing credential with, once its shape and its
+/// declared type hold. `None` on anything malformed. An error only where
+/// Python raises.
+fn checkable(credential: &Value, key: Option<&Value>, kind: &str) -> Result<Option<Vec<u8>>> {
+    let Some(members) = credential.as_object() else {
+        return Ok(None);
     };
     if crate::attenuation::json_nesting_exceeds(credential, MAX_NESTING) {
-        return Ok(false);
+        return Ok(None);
     }
     if !type_list(members)?.iter().any(|t| t.as_str() == Some(kind)) {
-        return Ok(false);
+        return Ok(None);
     }
     if proof_carries_context(members) {
-        return Ok(false);
+        return Ok(None);
     }
     let Some(key) = key.filter(|k| !k.is_null()) else {
-        return Ok(false);
+        return Ok(None);
     };
-    let crate::decision::KeyEntry::Ed25519(raw) = crate::decision::key_entry_from_json(key) else {
-        return Ok(false);
-    };
-    Ok(crate::proof_json::verify_eddsa(credential, &raw).unwrap_or(false))
+    match crate::decision::key_entry_from_json(key) {
+        crate::decision::KeyEntry::Ed25519(raw) => Ok(Some(raw)),
+        _ => Ok(None),
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -729,13 +864,14 @@ fn verify_epoch(
     endorsements: &[Value],
     policy: &Quorum,
     keys: &Map<String, Value>,
+    proofs: &Proofs,
     each_alone: bool,
 ) -> Result<Vec<&'static str>> {
     let mut reasons = Vec::new();
     let digest = content_digest(record)?;
     let mut seen: BTreeSet<String> = BTreeSet::new();
     for endorsement in endorsements {
-        match endorsement_reason(endorsement, &digest, policy, keys, &mut seen) {
+        match endorsement_reason(endorsement, &digest, policy, keys, proofs, &mut seen) {
             Ok(None) => {}
             Ok(Some(reason)) => reasons.push(reason),
             Err(_) if each_alone => reasons.push(INVALID_ENDORSEMENT),
@@ -755,14 +891,16 @@ fn endorsement_reason(
     digest: &str,
     policy: &Quorum,
     keys: &Map<String, Value>,
+    proofs: &Proofs,
     seen: &mut BTreeSet<String>,
 ) -> Result<Option<&'static str>> {
     let (subject, holder) = endorsement_subject(endorsement)?;
     let Some(holder) = policy.holds(&holder) else {
         return Ok(Some(NOT_A_HOLDER));
     };
-    if !verify_credential(endorsement, keys.get(&holder), ENDORSEMENT_TYPE)? {
-        return Ok(Some(INVALID_ENDORSEMENT));
+    let by = By::Named(&holder);
+    if let Some(why) = proofs.refusal(endorsement, by, keys.get(&holder), ENDORSEMENT_TYPE)? {
+        return Ok(Some(endorsement_words(why)));
     }
     if endorsement.get("issuer").and_then(Value::as_str) != Some(holder.as_str()) {
         return Ok(Some(INVALID_ENDORSEMENT));
@@ -776,19 +914,42 @@ fn endorsement_reason(
     Ok(None)
 }
 
-/// `{"record", "endorsements", "policy", "holderPublicKeys"}` to
-/// `{"reasons"}`. No reasons means a quorum of distinct named holders
+/// Why an endorsement whose proofs do not hold is not counted.
+fn endorsement_words(why: &'static str) -> &'static str {
+    match why {
+        INVALID_PROOF => INVALID_ENDORSEMENT,
+        words => words,
+    }
+}
+
+/// `{"record", "endorsements", "policy", "holderPublicKeys", "mldsaKeys"?,
+/// "requirePostQuantum"?}` to `{"reasons"}`. No reasons means a quorum of distinct named holders
 /// signed this exact record.
 fn verify_epoch_json(request: &Value) -> Result<Value> {
     let req = object(
         request,
-        &["fn", "record", "endorsements", "policy", "holderPublicKeys"],
+        &[
+            "fn",
+            "record",
+            "endorsements",
+            "policy",
+            "holderPublicKeys",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
     )?;
     let policy = quorum(req.get("policy").unwrap_or(&Value::Null))?;
     let keys = object_member(req, "holderPublicKeys")?;
     let endorsements = array_member(req, "endorsements")?;
     let record = req.get("record").unwrap_or(&Value::Null);
-    let reasons = verify_epoch(record, endorsements, &policy, keys, false)?;
+    let reasons = verify_epoch(
+        record,
+        endorsements,
+        &policy,
+        keys,
+        &Proofs::of(req)?,
+        false,
+    )?;
     Ok(json!({ "reasons": reasons }))
 }
 
@@ -1323,6 +1484,7 @@ fn judge_candidate(
     candidate: &Value,
     policy: &Quorum,
     keys: &Map<String, Value>,
+    proofs: &Proofs,
     keeper: &BTreeSet<String>,
     key: &str,
 ) -> (Vec<&'static str>, Option<Value>) {
@@ -1355,7 +1517,7 @@ fn judge_candidate(
     }
     let covered = covers(&fields, keeper);
     let record = Value::Object(fields);
-    let Ok(mut reasons) = verify_epoch(&record, endorsements, policy, keys, true) else {
+    let Ok(mut reasons) = verify_epoch(&record, endorsements, policy, keys, proofs, true) else {
         return malformed();
     };
     if !covered {
@@ -1384,7 +1546,8 @@ fn rates_readable(record: &Map<String, Value>) -> bool {
 }
 
 /// `{"policy", "holderPublicKeys", "candidates", "at", "scope"?,
-/// "floorEpoch"?, "newKeeper"?, "stored"?}`: check each candidate epoch,
+/// "floorEpoch"?, "newKeeper"?, "stored"?, "mldsaKeys"?,
+/// "requirePostQuantum"?}`: check each candidate epoch,
 /// choose the one in force against the stored one, and store it when it
 /// changed.
 ///
@@ -1435,10 +1598,13 @@ fn accept_json(request: &Value) -> Result<Value> {
             "floorEpoch",
             "newKeeper",
             "stored",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let policy = quorum(req.get("policy").unwrap_or(&Value::Null))?;
     let keys = object_member(req, "holderPublicKeys")?;
+    let proofs = Proofs::of(req)?;
     let moment = time_member(req, "at")?;
     let start = accept_floor(req)?;
     let scope: BTreeSet<String> = strings_member(req, "scope")?.into_iter().collect();
@@ -1450,7 +1616,7 @@ fn accept_json(request: &Value) -> Result<Value> {
     let mut verified = Vec::new();
     let mut candidates = Vec::new();
     for candidate in array_member(req, "candidates")? {
-        let (reasons, record) = judge_candidate(candidate, &policy, keys, &scope, &key);
+        let (reasons, record) = judge_candidate(candidate, &policy, keys, &proofs, &scope, &key);
         verified.extend(record);
         candidates.push(reasons);
     }
@@ -1847,7 +2013,8 @@ fn non_negative_finite(v: Option<&Value>) -> Option<f64> {
 }
 
 /// `{"record", "endorsements", "policy", "holderPublicKeys", "tensors",
-/// "deploymentClass", "at", "paceLambda"?, "thresholds"?, "runtimeClass"?}`
+/// "deploymentClass", "at", "paceLambda"?, "thresholds"?, "runtimeClass"?,
+/// "mldsaKeys"?, "requirePostQuantum"?}`
 /// to `{"admitted", "standing", "envelope", "reasons"}`: whether these
 /// exact parameters may be loaded now, and under what envelope.
 fn check_load_json(request: &Value) -> Result<Value> {
@@ -1865,11 +2032,14 @@ fn check_load_json(request: &Value) -> Result<Value> {
             "paceLambda",
             "thresholds",
             "runtimeClass",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let policy = quorum(req.get("policy").unwrap_or(&Value::Null))?;
     let keys = object_member(req, "holderPublicKeys")?;
     let endorsements = array_member(req, "endorsements")?;
+    let proofs = Proofs::of(req)?;
     let deployment = text_member(req, "deploymentClass")?;
     let at = time_member(req, "at")?;
     let table = thresholds(req)?;
@@ -1894,12 +2064,13 @@ fn check_load_json(request: &Value) -> Result<Value> {
         let Some(holder) = policy.holds(&holder) else {
             continue;
         };
-        if !verify_credential(
+        if let Some(why) = proofs.refusal(
             endorsement,
+            By::Named(&holder),
             keys.get(&holder),
             AUTHORIZATION_ENDORSEMENT_TYPE,
         )? {
-            reasons.push(INVALID_ENDORSEMENT);
+            reasons.push(endorsement_words(why));
             continue;
         }
         if endorsement.get("issuer").and_then(Value::as_str) != Some(holder.as_str())

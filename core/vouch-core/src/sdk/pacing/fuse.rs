@@ -11,7 +11,8 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use super::{
-    ask, given, object_of, protocol_time, text, texts, uint, with_proof, yes, RecordSigner,
+    ask, given, object_of, protocol_time, text, texts, uint, with_proofs, yes, PostQuantumCheck,
+    RecordSigner,
 };
 use crate::error::Result;
 
@@ -98,7 +99,7 @@ pub fn advancement_credential(
         "id": options.id,
     });
     let unsigned = ask("fuse.advancementCredential", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What [`check_advancement`] may also be given.
@@ -117,16 +118,40 @@ pub fn check_advancement(
     registration_digest: &str,
     options: &CheckAdvancementOptions<'_>,
 ) -> Result<Vec<String>> {
-    let params = json!({
-        "credential": credential,
-        "operatorPublicKey": operator_public_key,
-        "logRoot": log_root,
-        "registrationDigest": registration_digest,
-        "parameters": options.parameters,
-        "expectedIncrement": options.expected_increment.clone(),
-        "maxCheckpointInterval": options.max_checkpoint_interval.clone(),
-    });
-    texts(&ask("fuse.checkAdvancement", given(params), "reasons")?)
+    PostQuantumCheck::default().check_advancement(
+        credential,
+        operator_public_key,
+        log_root,
+        registration_digest,
+        options,
+    )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`check_advancement`] under this rule.
+    pub fn check_advancement(
+        &self,
+        credential: &Value,
+        operator_public_key: &Value,
+        log_root: &str,
+        registration_digest: &str,
+        options: &CheckAdvancementOptions<'_>,
+    ) -> Result<Vec<String>> {
+        let params = json!({
+            "credential": credential,
+            "operatorPublicKey": operator_public_key,
+            "logRoot": log_root,
+            "registrationDigest": registration_digest,
+            "parameters": options.parameters,
+            "expectedIncrement": options.expected_increment.clone(),
+            "maxCheckpointInterval": options.max_checkpoint_interval.clone(),
+        });
+        texts(&ask(
+            "fuse.checkAdvancement",
+            self.on(given(params)),
+            "reasons",
+        )?)
+    }
 }
 
 /// The classes of action unlocked after this many delay steps.

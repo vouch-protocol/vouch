@@ -33,7 +33,7 @@ public enum PacingPrereg {
 
     /// A signed registration of a step before it begins. The window opens at opensAt, or now.
     public static func registerStep(
-        _ operatorSigner: RecordSigner, stepId: String, configuration: String, evaluationPlan: String, minSeconds: Int, objectionAuthorities: [String], opensAt: Date? = nil, supersedes: String? = nil, logReference: String? = nil
+        _ operatorSigner: RecordSigner, stepId: String, configuration: String, evaluationPlan: String, minSeconds: Int, objectionAuthorities: [String], opensAt: Date? = nil, supersedes: String? = nil, logReference: String? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = Date()
         return try PacingCall("prereg.registerStep", [
@@ -47,12 +47,12 @@ public enum PacingPrereg {
                 ("supersedes", Limits.string(supersedes)),
                 ("logReference", try Limits.parse(logReference)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// A signed objection to a registered step.
     public static func objectToStep(
-        _ objector: RecordSigner, registration: String, reasonCode: String, statement: String? = nil, now: Date? = nil
+        _ objector: RecordSigner, registration: String, reasonCode: String, statement: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("prereg.objectToStep", [
@@ -62,12 +62,12 @@ public enum PacingPrereg {
                 ("statement", Limits.string(statement)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(objector, now: made)
+        .signed(objector, now: made, postQuantum: postQuantum)
     }
 
     /// The signed execution record, once the window has closed.
     public static func issueExecution(
-        _ operatorSigner: RecordSigner, registration: String, logIndex: Int? = nil, logTreeSize: Double? = nil, inclusionProof: [String]? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, registration: String, logIndex: Int? = nil, logTreeSize: Double? = nil, inclusionProof: [String]? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("prereg.issueExecution", [
@@ -78,7 +78,7 @@ public enum PacingPrereg {
                 ("inclusionProof", Limits.list(inclusionProof)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// When the window closes by the registration's own dates.
@@ -91,9 +91,9 @@ public enum PacingPrereg {
 
     /// Whether a step may run, and on what basis.
     public static func decideStepAdmission(
-        execution: String, registration: String, submittedConfiguration: String, operatorPublicKey: String?, objections: [String]? = nil, objectionPublicKeys: [String: String]? = nil, now: Date? = nil, supersededBy: String? = nil, log: String? = nil, registrationEvidence: String? = nil, firstSeen: Date? = nil, minWindowSeconds: Int? = nil, allowAssertedOrdering: Bool? = nil
+        execution: String, registration: String, submittedConfiguration: String, operatorPublicKey: String?, objections: [String]? = nil, objectionPublicKeys: [String: String]? = nil, now: Date? = nil, supersededBy: String? = nil, log: String? = nil, registrationEvidence: String? = nil, firstSeen: Date? = nil, minWindowSeconds: Int? = nil, allowAssertedOrdering: Bool? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("prereg.decideAdmission", [
+        return try PacingCall("prereg.decideAdmission", proofs: postQuantumJson, [
                 ("execution", try Limits.parse(execution)),
                 ("registration", try Limits.parse(registration)),
                 ("submittedConfiguration", try Limits.parse(submittedConfiguration)),
@@ -113,7 +113,7 @@ public enum PacingPrereg {
 
     /// A step's signed results, bound to its evaluation plan.
     public static func publishStepResults(
-        _ operatorSigner: RecordSigner, registration: String, results: String, now: Date? = nil
+        _ operatorSigner: RecordSigner, registration: String, results: String, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("prereg.publishResults", [
@@ -122,14 +122,14 @@ public enum PacingPrereg {
                 ("results", try Limits.parse(results)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// Where results part from the committed plan; empty when they do not.
     public static func checkStepResults(
-        results: String, registration: String, operatorPublicKey: String
+        results: String, registration: String, operatorPublicKey: String, postQuantumJson: String? = nil
     ) throws -> [String] {
-        return try PacingCall("prereg.checkResults", [
+        return try PacingCall("prereg.checkResults", proofs: postQuantumJson, [
                 ("results", try Limits.parse(results)),
                 ("registration", try Limits.parse(registration)),
                 ("operatorPublicKey", .string(operatorPublicKey)),

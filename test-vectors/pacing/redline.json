@@ -89,6 +89,76 @@
    }
   },
   {
+   "name": "threshold: a value in Arabic-Indic digits",
+   "request": {
+    "fn": "pacing.redline.threshold",
+    "threshold": {
+     "name": "a",
+     "measurement": "m-a",
+     "comparison": ">=",
+     "value": "\u0660.\u0665",
+     "consequence": "halt"
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "threshold: a value in full-width digits",
+   "request": {
+    "fn": "pacing.redline.threshold",
+    "threshold": {
+     "name": "a",
+     "measurement": "m-a",
+     "comparison": ">=",
+     "value": "\uff11\uff10",
+     "consequence": "halt"
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "threshold: a value in a mathematical bold digit",
+   "request": {
+    "fn": "pacing.redline.threshold",
+    "threshold": {
+     "name": "a",
+     "measurement": "m-a",
+     "comparison": ">=",
+     "value": "\ud835\udfd3",
+     "consequence": "halt"
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "threshold: a value in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "fn": "pacing.redline.threshold",
+    "threshold": {
+     "name": "a",
+     "measurement": "m-a",
+     "comparison": ">=",
+     "value": "1\u0665",
+     "consequence": "halt"
+    }
+   },
+   "error": ""
+  },
+  {
+   "name": "threshold: a value in digits from two scripts",
+   "request": {
+    "fn": "pacing.redline.threshold",
+    "threshold": {
+     "name": "a",
+     "measurement": "m-a",
+     "comparison": ">=",
+     "value": "+\uff11_\u0665",
+     "consequence": "halt"
+    }
+   },
+   "error": ""
+  },
+  {
    "name": "threshold: a value that is not a number",
    "request": {
     "fn": "pacing.redline.threshold",

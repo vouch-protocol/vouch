@@ -108,7 +108,7 @@ public static class Reputation
         request["fn"] = fn;
         request["issuer"] = issuer.Did;
         request["now"] = LimitRules.Time(now);
-        return Pacing.Signed(issuer, LimitRules.Ask(request)["credential"], now);
+        return Pacing.Signed(issuer, LimitRules.Ask(request)["credential"], now, false);
     }
 
     private static JsonNode? Whole(long? number) => number is long n ? JsonValue.Create(n) : null;

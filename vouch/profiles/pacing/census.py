@@ -29,13 +29,13 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
     base_credential,
     content_digest_bytes,
     digest_bytes,
     mb64,
     merkle_root,
     subject_of,
-    verify_credential,
 )
 
 ENROLLMENT_TYPE = "VouchDeviceEnrollmentCredential"
@@ -56,6 +56,7 @@ def enroll_device(
     device_id: str,
     hardware_attestation: Dict[str, Any],
     device_class: str = "accelerator",
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue an enrollment credential binding a device key to the operator.
@@ -67,6 +68,10 @@ def enroll_device(
         hardware_attestation: The device's hardware attestation evidence, carried
             opaquely and bound by the credential's canonical digest.
         device_class: The class of device being enrolled.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if not device_did or not isinstance(device_did, str):
         raise PacingError("device_did is required")
@@ -84,6 +89,7 @@ def enroll_device(
             "operator": operator_signer.get_did(),
             "hardwareAttestation": dict(hardware_attestation),
         },
+        post_quantum=post_quantum,
     )
 
 
@@ -94,6 +100,7 @@ def decommission_device(
     period: str,
     reason: str,
     census_commitment: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Issue a decommission or maintenance record explaining a device's absence.
@@ -101,6 +108,10 @@ def decommission_device(
     A device that contributes no work record for a period must be covered by one
     of these, otherwise the period accounting is incomplete and the restraint
     attestation over it does not verify.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if not device_did or not isinstance(device_did, str):
         raise PacingError("device_did is required")
@@ -116,7 +127,7 @@ def decommission_device(
     }
     if census_commitment:
         subject["censusCommitment"] = census_commitment
-    return base_credential(operator_signer, DECOMMISSION_TYPE, subject)
+    return base_credential(operator_signer, DECOMMISSION_TYPE, subject, post_quantum=post_quantum)
 
 
 def _enrollment_leaf(credential: Dict[str, Any]) -> bytes:
@@ -157,6 +168,9 @@ def build_census(
     operator_did: str,
     enrollments: Sequence[Dict[str, Any]],
     device_public_keys: Dict[str, Any],
+    *,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> Tuple[Optional[Census], List[str]]:
     """
     Build a census from verified enrollment credentials.
@@ -171,13 +185,20 @@ def build_census(
         enrollments: Enrollment credentials.
         device_public_keys: Map of operator DID to public key, used to verify the
             issuer proof on each enrollment.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     reasons: List[str] = []
     seen: Dict[str, Dict[str, Any]] = {}
     operator_key = device_public_keys.get(operator_did)
     for credential in enrollments:
-        if not verify_credential(credential, operator_key, ENROLLMENT_TYPE):
-            reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(credential, operator_key, ENROLLMENT_TYPE, signer=operator_did)
+        if refusal is not None:
+            reasons.append(refusal)
             continue
         subject = subject_of(credential)
         if subject.get("operator") != operator_did or credential.get("issuer") != operator_did:
@@ -220,6 +241,8 @@ def chain_census(
     decommissions: Sequence[Dict[str, Any]],
     prior_enrollments: Sequence[Dict[str, Any]],
     public_keys: Dict[str, Any],
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> Tuple[Optional[Census], List[str]]:
     """
     Derive the next period's census from the prior one plus signed changes.
@@ -237,7 +260,13 @@ def chain_census(
         prior_enrollments: The enrollments behind ``prior``. Their root and count
             are recomputed and must match ``prior``.
         public_keys: Map of operator DID to public key.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     if not period or not isinstance(period, str):
         raise PacingError("period is required")
     reasons: List[str] = []
@@ -250,8 +279,9 @@ def chain_census(
         return credential.get("issuer") == operator and subject.get("operator") == operator
 
     for credential in prior_enrollments:
-        if not verify_credential(credential, operator_key, ENROLLMENT_TYPE):
-            reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(credential, operator_key, ENROLLMENT_TYPE, signer=operator)
+        if refusal is not None:
+            reasons.append(refusal)
             continue
         if not from_operator(credential):
             reasons.append(REASON_OPERATOR_MISMATCH)
@@ -273,8 +303,9 @@ def chain_census(
         reasons.append(REASON_CENSUS_MISMATCH)
 
     for credential in decommissions:
-        if not verify_credential(credential, operator_key, DECOMMISSION_TYPE):
-            reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(credential, operator_key, DECOMMISSION_TYPE, signer=operator)
+        if refusal is not None:
+            reasons.append(refusal)
             continue
         if not from_operator(credential):
             reasons.append(REASON_OPERATOR_MISMATCH)
@@ -294,8 +325,9 @@ def chain_census(
         del surviving[device_did]
 
     for credential in enrollments:
-        if not verify_credential(credential, operator_key, ENROLLMENT_TYPE):
-            reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(credential, operator_key, ENROLLMENT_TYPE, signer=operator)
+        if refusal is not None:
+            reasons.append(refusal)
             continue
         if not from_operator(credential):
             reasons.append(REASON_OPERATOR_MISMATCH)

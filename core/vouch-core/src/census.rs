@@ -23,7 +23,8 @@ use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
 use crate::error::{CoreError, Result};
-use crate::pace::verify_credential;
+use crate::pace::{By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::robotics::mb64;
 use crate::rule_request::{object, unknown_rule};
 
@@ -47,6 +48,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_CENSUS_MISMATCH,
     REASON_DUPLICATE_DEVICE,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_OPERATOR_MISMATCH,
     REASON_UNKNOWN_DEVICE,
     REASON_WRONG_PERIOD,
@@ -192,13 +195,14 @@ pub(crate) fn build_census(
     operator: &str,
     enrollments: &[Value],
     public_keys: &Map<String, Value>,
+    proofs: &Proofs,
 ) -> Result<(Option<Census>, Reasons)> {
     let mut reasons = Reasons::new();
     let mut seen: BTreeMap<String, &Value> = BTreeMap::new();
-    let key = public_keys.get(operator);
+    let (by, key) = (By::Named(operator), public_keys.get(operator));
     for credential in enrollments {
-        if !verify_credential(credential, key, ENROLLMENT_TYPE)? {
-            reasons.push(REASON_INVALID_PROOF);
+        if let Some(why) = proofs.refusal(credential, by, key, ENROLLMENT_TYPE)? {
+            reasons.push(why);
             continue;
         }
         let subject = subject_of(credential)?;
@@ -241,18 +245,19 @@ pub(crate) fn chain_census(
     decommissions: &[Value],
     prior_enrollments: &[Value],
     public_keys: &Map<String, Value>,
+    proofs: &Proofs,
 ) -> Result<(Option<Census>, Reasons)> {
     if period.is_empty() {
         return Err(CoreError::Json("\"period\" is required".into()));
     }
     let operator = prior.operator.as_str();
-    let key = public_keys.get(operator);
+    let (by, key) = (By::Named(operator), public_keys.get(operator));
     let mut reasons = Reasons::new();
     let mut surviving: BTreeMap<String, &Value> = BTreeMap::new();
 
     for credential in prior_enrollments {
-        if !verify_credential(credential, key, ENROLLMENT_TYPE)? {
-            reasons.push(REASON_INVALID_PROOF);
+        if let Some(why) = proofs.refusal(credential, by, key, ENROLLMENT_TYPE)? {
+            reasons.push(why);
             continue;
         }
         if !from_operator(credential, operator)? {
@@ -284,8 +289,8 @@ pub(crate) fn chain_census(
 
     let prior_digest = prior.commitment_digest();
     for credential in decommissions {
-        if !verify_credential(credential, key, DECOMMISSION_TYPE)? {
-            reasons.push(REASON_INVALID_PROOF);
+        if let Some(why) = proofs.refusal(credential, by, key, DECOMMISSION_TYPE)? {
+            reasons.push(why);
             continue;
         }
         if !from_operator(credential, operator)? {
@@ -314,8 +319,8 @@ pub(crate) fn chain_census(
     }
 
     for credential in enrollments {
-        if !verify_credential(credential, key, ENROLLMENT_TYPE)? {
-            reasons.push(REASON_INVALID_PROOF);
+        if let Some(why) = proofs.refusal(credential, by, key, ENROLLMENT_TYPE)? {
+            reasons.push(why);
             continue;
         }
         if !from_operator(credential, operator)? {
@@ -466,21 +471,36 @@ fn decommission_device_json(request: &Value) -> Result<Value> {
     Ok(json!({ "credential": credential }))
 }
 
-/// `{"operator", "enrollments", "publicKeys"}` to `{"census": C | null,
-/// "reasons": [...]}`. `publicKeys` maps a DID to its key.
+/// `{"operator", "enrollments", "publicKeys", "mldsaKeys"?,
+/// "requirePostQuantum"?}` to `{"census": C | null, "reasons": [...]}`. `publicKeys` maps a DID to its key.
 fn build_census_json(request: &Value) -> Result<Value> {
-    let members = object(request, &["fn", "operator", "enrollments", "publicKeys"])?;
+    let members = object(
+        request,
+        &[
+            "fn",
+            "operator",
+            "enrollments",
+            "publicKeys",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
+    )?;
     let operator = members
         .get("operator")
         .and_then(Value::as_str)
         .ok_or_else(|| CoreError::Json("\"operator\" must be a string".into()))?;
-    let (census, reasons) = build_census(operator, list(members, "enrollments")?, keys(members)?)?;
+    let (census, reasons) = build_census(
+        operator,
+        list(members, "enrollments")?,
+        keys(members)?,
+        &Proofs::of(members)?,
+    )?;
     Ok(answer(census, reasons))
 }
 
 /// `{"prior": C, "period", "enrollments", "decommissions",
-/// "priorEnrollments", "publicKeys"}` to `{"census": C | null, "reasons":
-/// [...]}`.
+/// "priorEnrollments", "publicKeys", "mldsaKeys"?, "requirePostQuantum"?}`
+/// to `{"census": C | null, "reasons": [...]}`.
 fn chain_census_json(request: &Value) -> Result<Value> {
     let members = object(
         request,
@@ -492,6 +512,8 @@ fn chain_census_json(request: &Value) -> Result<Value> {
             "decommissions",
             "priorEnrollments",
             "publicKeys",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let prior = Census::from_json(
@@ -511,6 +533,7 @@ fn chain_census_json(request: &Value) -> Result<Value> {
         list(members, "decommissions")?,
         list(members, "priorEnrollments")?,
         keys(members)?,
+        &Proofs::of(members)?,
     )?;
     Ok(answer(census, reasons))
 }

@@ -7,7 +7,19 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyMap, keyMember, signed, signedAnswer, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyMap,
+  keyMember,
+  proofRule,
+  signed,
+  signedAnswer,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
 export interface OversightReceiptKeyOptions {
   performer: string;
@@ -28,7 +40,7 @@ export function oversightReceiptKey(options: OversightReceiptKeyOptions): string
   return ask('oversight.receiptKey', { ...options }, 'key', 's');
 }
 
-export interface OversightReceiptOptions {
+export interface OversightReceiptOptions extends PacingSigning {
   workClass: string;
   measure: number;
   period: string;
@@ -49,7 +61,7 @@ export interface OversightReceiptOptions {
  * import { oversightReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const performer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const performer = Signer.fromKeypair(id);
  * const receipt = await oversightReceipt(performer, {
  *   workClass: 'human-review',
  *   measure: 8,
@@ -125,7 +137,7 @@ export function spendOversight(options: SpendOversightOptions): Json {
   return ask('oversight.spend', { ...options }, 'ledger', 'o');
 }
 
-export interface AccumulateOversightOptions {
+export interface AccumulateOversightOptions extends PacingProofs {
   receipts: readonly Json[];
   stepArtifacts: readonly string[];
   period: string;
@@ -143,7 +155,7 @@ export interface AccumulateOversightOptions {
  * import { oversightReceipt, accumulateOversight, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const performer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const performer = Signer.fromKeypair(id);
  * const receipt = await oversightReceipt(performer, {
  *   workClass: 'human-review',
  *   measure: 8,
@@ -162,7 +174,7 @@ export interface AccumulateOversightOptions {
  * ```
  */
 export function accumulateOversight(options: AccumulateOversightOptions): Json {
-  return askAll('oversight.accumulate', { ...options, publicKeys: keyMap(options.publicKeys) }, { accumulation: 'o', ledger: 'o' });
+  return askAll('oversight.accumulate', { ...options, ...proofRule(options), publicKeys: keyMap(options.publicKeys) }, { accumulation: 'o', ledger: 'o' });
 }
 
 export interface CheckOversightRatioOptions {
@@ -181,7 +193,7 @@ export interface CheckOversightRatioOptions {
  * import { oversightReceipt, accumulateOversight, checkOversightRatio, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const performer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const performer = Signer.fromKeypair(id);
  * const receipt = await oversightReceipt(performer, {
  *   workClass: 'human-review',
  *   measure: 8,
@@ -203,7 +215,7 @@ export function checkOversightRatio(options: CheckOversightRatioOptions): string
   return ask('oversight.checkRatio', { ...options }, 'reasons', 'ls');
 }
 
-export interface AuthorizeOversightStepOptions {
+export interface AuthorizeOversightStepOptions extends PacingSigning {
   stepId: string;
   computeMeasure: number;
   accumulation: Json;
@@ -225,7 +237,7 @@ export interface AuthorizeOversightStepOptions {
  * import { oversightReceipt, accumulateOversight, authorizeOversightStep, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const performer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const performer = Signer.fromKeypair(id);
  * const receipt = await oversightReceipt(performer, {
  *   workClass: 'human-review',
  *   measure: 8,
@@ -254,10 +266,12 @@ export function authorizeOversightStep(signer: Signer, options: AuthorizeOversig
   return signedAnswer(signer, 'oversight.authorizeStep', 'operator', { ...options }, { credential: 'o', ledger: 'o' }, 'credential');
 }
 
-export interface VerifyOversightAuthorizationOptions {
+export interface VerifyOversightAuthorizationOptions extends PacingProofs {
   authorization: unknown;
   publicKey: BudgetPublicKey;
   expectedRatio?: number;
+  /** Refuse an authorization for any other step. New in 6.1.0. */
+  expectedStep?: string;
 }
 
 /**
@@ -268,7 +282,7 @@ export interface VerifyOversightAuthorizationOptions {
  * import { oversightReceipt, accumulateOversight, authorizeOversightStep, verifyOversightAuthorization, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const performer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const performer = Signer.fromKeypair(id);
  * const receipt = await oversightReceipt(performer, {
  *   workClass: 'human-review',
  *   measure: 8,
@@ -295,7 +309,7 @@ export interface VerifyOversightAuthorizationOptions {
  * ```
  */
 export function verifyOversightAuthorization(options: VerifyOversightAuthorizationOptions): string[] {
-  return ask('oversight.verifyAuthorization', { ...options, publicKey: keyMember(options.publicKey) }, 'reasons', 'ls');
+  return ask('oversight.verifyAuthorization', { ...options, ...proofRule(options), publicKey: keyMember(options.publicKey) }, 'reasons', 'ls');
 }
 
 /**
@@ -306,7 +320,7 @@ export function verifyOversightAuthorization(options: VerifyOversightAuthorizati
  * import { oversightReceipt, receiptNonces, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const performer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const performer = Signer.fromKeypair(id);
  * const receipt = await oversightReceipt(performer, {
  *   workClass: 'human-review',
  *   measure: 8,

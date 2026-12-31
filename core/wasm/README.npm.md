@@ -21,6 +21,15 @@ Apache-2.0. Part of the Vouch Protocol (https://vouch-protocol.org).
   `hybrid-eddsa-mldsa44-jcs-2026` proof is refused by every verifier as of
   4.0; issue such credentials again as a proof set
 - **Revocation**: BitstringStatusList status checks
+- **Pacing**: the checks that keep AI development at an agreed pace, such as
+  a wait anyone can check before a step up in capability, safety thresholds
+  committed before testing, and enough human review behind each step. Call
+  `limitsRules` with the rule's name, for example
+  `core.limitsRules(JSON.stringify({ fn: 'pacing.fuse.verify', seed, steps, proof }))`.
+  New in 5.1.0: a pacing record can carry two signatures. Sign it with
+  `signDual`, and give the check each signer's ML-DSA key as
+  `mldsaKeys: { [did]: multikey }`. With no such key, a record with one signature
+  is checked as before. To refuse those, say `requirePostQuantum: true`
 
 ## Install
 

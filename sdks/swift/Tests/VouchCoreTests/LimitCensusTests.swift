@@ -3,6 +3,14 @@ import XCTest
 
 @testable import VouchCore
 
+/// How a check reads these signers' two proofs: their ML-DSA keys, as JSON text.
+func twoProofs(_ signers: [AgentIdentity]) throws -> String {
+    let keys = try signers.map { one in
+        Json.Member(one.did, .string(try Multikey.encodeMldsaPublic(try XCTUnwrap(one.mldsaPublicKey))))
+    }
+    return Json.object([Json.Member("mldsaKeys", .object(keys))]).text
+}
+
 final class LimitCensusTests: XCTestCase {
     private func word(_ value: Json?) throws -> String { try XCTUnwrap(value?.string) }
 

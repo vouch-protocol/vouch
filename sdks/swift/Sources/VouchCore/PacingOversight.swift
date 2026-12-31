@@ -18,7 +18,7 @@ public enum PacingOversight {
 
     /// A signed receipt for oversight work on named artifacts.
     public static func oversightReceipt(
-        _ performer: RecordSigner, workClass: String, measure: Double, period: String, artifactDigests: [String], nonce: String, independence: String? = nil, unit: String? = nil, now: Date? = nil
+        _ performer: RecordSigner, workClass: String, measure: Double, period: String, artifactDigests: [String], nonce: String, independence: String? = nil, unit: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("oversight.oversightReceipt", [
@@ -32,7 +32,7 @@ public enum PacingOversight {
                 ("unit", Limits.string(unit)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(performer, now: made)
+        .signed(performer, now: made, postQuantum: postQuantum)
     }
 
     /// A ledger with a receipt's measure made available.
@@ -71,9 +71,9 @@ public enum PacingOversight {
 
     /// The weighted oversight bound to a step's own artifacts.
     public static func accumulateOversight(
-        receipts: [String], stepArtifacts: [String], period: String, publicKeys: [String: String], ledger: String? = nil, classWeights: [String: Double]? = nil, independenceWeights: [String: Double]? = nil
+        receipts: [String], stepArtifacts: [String], period: String, publicKeys: [String: String], ledger: String? = nil, classWeights: [String: Double]? = nil, independenceWeights: [String: Double]? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("oversight.accumulate", [
+        return try PacingCall("oversight.accumulate", proofs: postQuantumJson, [
                 ("receipts", try Limits.parseAll(receipts)),
                 ("stepArtifacts", Limits.list(stepArtifacts)),
                 ("period", .string(period)),
@@ -100,7 +100,7 @@ public enum PacingOversight {
 
     /// A step's signed authorization and the ledger to keep after it.
     public static func authorizeOversightStep(
-        _ operatorSigner: RecordSigner, stepId: String, computeMeasure: Double, accumulation: String, ratio: Double, ledger: String, policyReference: String? = nil, classFloors: [String: Double]? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, stepId: String, computeMeasure: Double, accumulation: String, ratio: Double, ledger: String, policyReference: String? = nil, classFloors: [String: Double]? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("oversight.authorizeStep", [
@@ -115,17 +115,18 @@ public enum PacingOversight {
                 ("validFrom", try Limits.time(made)),
             ])
         .signedMember(
-            operatorSigner, now: made, "credential", mayBeNull: false, ["credential", "ledger"])
+            operatorSigner, now: made, postQuantum: postQuantum, "credential", mayBeNull: false, ["credential", "ledger"])
     }
 
     /// Why a published authorization does not hold; empty when it does.
     public static func verifyOversightAuthorization(
-        authorization: String, publicKey: String, expectedRatio: Double? = nil
+        authorization: String, publicKey: String, expectedRatio: Double? = nil, expectedStep: String? = nil, postQuantumJson: String? = nil
     ) throws -> [String] {
-        return try PacingCall("oversight.verifyAuthorization", [
+        return try PacingCall("oversight.verifyAuthorization", proofs: postQuantumJson, [
                 ("authorization", try Limits.parse(authorization)),
                 ("publicKey", .string(publicKey)),
                 ("expectedRatio", try PacingCall.number(expectedRatio)),
+                ("expectedStep", Limits.string(expectedStep)),
             ])
         .texts("reasons")
     }

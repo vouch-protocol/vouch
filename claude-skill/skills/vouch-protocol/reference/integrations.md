@@ -1002,7 +1002,13 @@ The server offers the full Vouch Protocol trust surface as MCP tools:
 - reputation and authorship attribution (`reputation`, `attribute`),
 - offline and disconnected-edge decisions (`evaluate_freshness`, `verify_disconnected_edge`).
 
-The server exposes 25 tools in all, including `check_action_aat`, `job_status` and four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`).
+The server exposes 28 tools in all, including `check_action_aat`, `job_status`, four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`) and three `pacing_*` checks (new in 5.1.0):
+
+- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo. It redoes at most one million steps, which takes well under a second. The person who runs the server can change that with `VOUCH_MCP_PACING_MAX_STEPS`; a caller can't. Pass `parameters` if the operator uses its own waiting rule.
+- `pacing_verify_threshold`: an opened safety threshold is one the operator committed to in a signed record.
+- `pacing_verify_oversight`: enough hours of human review stand behind a step's machine work. Give it the signed reviews (`receipts_json`), the reviewers' keys, the step's artifacts and the period. It checks each review and adds the hours again. Without them it says no, unless you pass `operator_figures_only=True`, and then the answer says that only the operator's own figures were checked. `expected_step` names the step you mean.
+
+All three check both signatures when you pass the operator's ML-DSA key too (`operator_mldsa_public_key`). Without it, a record with one signature is still checked, and the answer says that only one was.
 
 Under a job card (the one grant an owner signs for a whole job with `vouch job`), give `sign` the tool call's `arguments` as a JSON object, the ones the tool will run with, and leave `resource` out. The credential then names the call by the hash of those arguments. A call the card does not allow is refused before anything is signed, in the card's own words, with its `code` and `help`. `job_status` shows the card's counts, its helpers and the calls waiting for the owner's yes, in plain words. Saying yes and stopping the job stay with the owner (`vouch job approve N`, `vouch revoke`), because this server never holds the owner's key.
 

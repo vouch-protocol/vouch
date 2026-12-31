@@ -18,6 +18,27 @@ public static partial class Pacing
         return LimitRules.Ask(request);
     }
 
+    // A rule that reads signed records, with how to read their proofs.
+    private static JsonObject Check(string name, string? postQuantumJson, params (string Name, JsonNode? Value)[] members)
+    {
+        JsonObject request = LimitRules.Request(members);
+        request["fn"] = name;
+        return LimitRules.Ask(WithProofs(request, postQuantumJson));
+    }
+
+    // The request with the members of {"mldsaKeys", "requirePostQuantum"}.
+    internal static JsonObject WithProofs(JsonObject request, string? postQuantumJson)
+    {
+        if (postQuantumJson is null) return request;
+        foreach (var (name, value) in LimitRules.Object(postQuantumJson, "postQuantumJson"))
+        {
+            if (name is not ("mldsaKeys" or "requirePostQuantum"))
+                throw new VouchException("postQuantumJson takes mldsaKeys and requirePostQuantum");
+            request[name] = value?.DeepClone();
+        }
+        return request;
+    }
+
     // A time as a rule takes it, and as Python writes it: six digits of fraction, or none.
     internal static string RuleTime(DateTimeOffset at)
     {
@@ -74,12 +95,12 @@ public static partial class Pacing
     }
 
     // The whole answer, with its unsigned record signed. A null record stays null.
-    private static string SignedWithin(AgentIdentity signer, JsonObject answer, DateTimeOffset now, string record,
-        params string[] members)
+    private static string SignedWithin(AgentIdentity signer, JsonObject answer, DateTimeOffset now, bool postQuantum,
+        string record, params string[] members)
     {
         Complete(answer, members);
         if (answer[record] is JsonNode unsigned)
-            answer[record] = LimitRules.WithProof(signer, LimitRules.Obj(unsigned), now);
+            answer[record] = LimitRules.WithProofs(signer, LimitRules.Obj(unsigned), now, postQuantum);
         return LimitRules.Json(answer)!;
     }
 }

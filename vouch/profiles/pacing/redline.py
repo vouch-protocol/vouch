@@ -48,14 +48,17 @@ from vouch.accountability.transparency import inclusion_proof, verify_inclusion
 from vouch.profiles.pacing import ordering as _ordering
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
+    ed25519_signed,
     base_credential,
     blinded_commitment,
     constant_time_eq,
     mb64,
     merkle_root,
+    strict_float,
+    strict_int,
     subject_of,
     unmb64,
-    verify_credential,
 )
 
 POLICY_TYPE = "VouchThresholdPolicyCommitment"
@@ -106,20 +109,20 @@ class Threshold:
             "name": self.name,
             "measurement": self.measurement,
             "comparison": self.comparison,
-            "value": float(self.value),
+            "value": strict_float(self.value),
             "consequence": self.consequence,
         }
 
     def crossed(self, measured: float) -> bool:
         """True if a measurement crosses this red line."""
-        value = float(self.value)
+        value = strict_float(self.value)
         if self.comparison == OP_AT_LEAST:
-            return float(measured) >= value
+            return strict_float(measured) >= value
         if self.comparison == OP_AT_MOST:
-            return float(measured) <= value
+            return strict_float(measured) <= value
         if self.comparison == OP_ABOVE:
-            return float(measured) > value
-        return float(measured) < value
+            return strict_float(measured) > value
+        return strict_float(measured) < value
 
 
 @dataclass
@@ -195,6 +198,7 @@ def publish_policy(
     log_index: Optional[int] = None,
     supersedes: Optional[str] = None,
     supersedes_index: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Publish the policy commitment, without disclosing any threshold.
@@ -205,6 +209,10 @@ def publish_policy(
         log_index: The append-only log index this commitment occupies.
         supersedes: The root of the commitment this one replaces.
         supersedes_index: That commitment's log index.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     subject: Dict[str, Any] = {
         "id": commitment.root,
@@ -213,12 +221,12 @@ def publish_policy(
         "cardinality": commitment.cardinality,
     }
     if log_index is not None:
-        subject["logIndex"] = int(log_index)
+        subject["logIndex"] = strict_int(log_index)
     if supersedes:
         subject["supersedes"] = supersedes
         if supersedes_index is not None:
-            subject["supersedesLogIndex"] = int(supersedes_index)
-    return base_credential(signer, POLICY_TYPE, subject)
+            subject["supersedesLogIndex"] = strict_int(supersedes_index)
+    return base_credential(signer, POLICY_TYPE, subject, post_quantum=post_quantum)
 
 
 def measurement_record(
@@ -228,17 +236,23 @@ def measurement_record(
     value: float,
     subject_of_measurement: str,
     log_index: Optional[int] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
-    """An independently signed evaluation result, appended to the same log."""
+    """An independently signed evaluation result, appended to the same log.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     subject: Dict[str, Any] = {
         "id": subject_of_measurement,
         "evaluator": signer.get_did(),
         "measurement": measurement,
-        "value": float(value),
+        "value": strict_float(value),
     }
     if log_index is not None:
-        subject["logIndex"] = int(log_index)
-    return base_credential(signer, MEASUREMENT_TYPE, subject)
+        subject["logIndex"] = strict_int(log_index)
+    return base_credential(signer, MEASUREMENT_TYPE, subject, post_quantum=post_quantum)
 
 
 def open_threshold(commitment: PolicyCommitment, name: str) -> Dict[str, Any]:
@@ -267,6 +281,9 @@ def verify_open(
     reveal: Dict[str, Any],
     policy_credential: Dict[str, Any],
     operator_public_key: Any,
+    *,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """
     Check a selectively opened threshold against the published commitment.
@@ -274,9 +291,16 @@ def verify_open(
     Returns the reasons the reveal fails. An empty list means the opened
     threshold really is one of the committed set, at the position claimed, under
     the published root.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
-    if not verify_credential(policy_credential, operator_public_key, POLICY_TYPE):
-        return [REASON_INVALID_PROOF]
+    proofs = Proofs(mldsa_keys, require_post_quantum)
+    refusal = proofs.refusal(policy_credential, operator_public_key, POLICY_TYPE)
+    if refusal is not None:
+        return [refusal]
     subject = subject_of(policy_credential)
     root = subject.get("root")
     cardinality = subject.get("cardinality")
@@ -349,12 +373,14 @@ def _is_operator_policy(entry: Any, operator_keys: Sequence[Any]) -> bool:
     The entry is read in its signed form (``ordering.signed_form``), so a policy
     logged with a proof ``@context`` equal to the document's counts like the
     same policy logged without it: both give the policy its place in the log.
+    Such an entry can only show a newer policy, so the Ed25519 signature is
+    enough for it to count.
     """
     record = _ordering.as_record(entry)
     if record is None:
         return False
     record = _ordering.signed_form(record)
-    return any(verify_credential(record, key, POLICY_TYPE) for key in operator_keys)
+    return any(ed25519_signed(record, key, POLICY_TYPE) for key in operator_keys)
 
 
 def _check_asserted_history(
@@ -427,6 +453,8 @@ def check_ordering(
     operator_did: Optional[str] = None,
     operator_public_keys: Optional[Sequence[Any]] = None,
     allow_asserted_ordering: bool = False,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> _ordering.Reasons:
     """
     Confirm the policy is the one that governed the measurement.
@@ -486,14 +514,25 @@ def check_ordering(
     Raises:
         PacingError: When no operator key is given, or ``operator_public_keys``
             is not a list of keys.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     operator_keys = _operator_keys(operator_public_key, operator_public_keys)
     if not operator_keys:
         raise PacingError("check_ordering needs at least one operator key")
-    if not any(verify_credential(policy_credential, key, POLICY_TYPE) for key in operator_keys):
-        return _ordering.Reasons([REASON_INVALID_PROOF])
-    if not verify_credential(measurement, evaluator_public_key, MEASUREMENT_TYPE):
-        return _ordering.Reasons([REASON_INVALID_PROOF])
+    refusal: Optional[str] = REASON_INVALID_PROOF
+    for key in operator_keys:
+        refusal = proofs.refusal(policy_credential, key, POLICY_TYPE)
+        if refusal != REASON_INVALID_PROOF:
+            break
+    if refusal is None:
+        refusal = proofs.refusal(measurement, evaluator_public_key, MEASUREMENT_TYPE)
+    if refusal is not None:
+        return _ordering.Reasons([refusal])
     if operator_did is not None:
         if (
             not isinstance(operator_did, str)
@@ -549,6 +588,8 @@ def verify_amendment_chain(
     log: Optional[_ordering.TrustedLog] = None,
     evidence: Optional[Dict[str, Any]] = None,
     allow_asserted_ordering: bool = False,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> _ordering.Reasons:
     """
     Walk a policy's version chain from oldest to newest.
@@ -564,7 +605,13 @@ def verify_amendment_chain(
     indexes; the lowest proven index counts. Without one a chain of more than
     one version gets ``ordering_not_proven``, unless ``allow_asserted_ordering``
     is True.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     asserted = log is None
     mode = _ordering.ORDERING_ASSERTED if asserted else _ordering.ORDERING_PROVEN
     reasons = _ordering.Reasons([], mode)
@@ -580,8 +627,9 @@ def verify_amendment_chain(
     previous: Optional[Dict[str, Any]] = None
     previous_index: Optional[int] = None
     for credential in credentials:
-        if not verify_credential(credential, operator_public_key, POLICY_TYPE):
-            reasons.append(REASON_INVALID_PROOF)
+        refusal = proofs.refusal(credential, operator_public_key, POLICY_TYPE)
+        if refusal is not None:
+            reasons.append(refusal)
             continue
         subject = subject_of(credential)
         current_index: Optional[int] = None
@@ -618,7 +666,7 @@ def threshold_from_dict(value: Dict[str, Any]) -> Threshold:
             name=str(value["name"]),
             measurement=str(value["measurement"]),
             comparison=str(value["comparison"]),
-            value=float(value["value"]),
+            value=strict_float(value["value"]),
             consequence=str(value["consequence"]),
         )
     except (KeyError, TypeError, ValueError) as exc:

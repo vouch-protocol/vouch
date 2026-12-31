@@ -18,7 +18,7 @@ public enum PacingRestraint {
 
     /// A device's signed work record and the blinding to keep.
     public static func workRecord(
-        _ device: RecordSigner, censusCommitment: String, period: String, workload: String, magnitude: Int, blinding: String? = nil, chainCommitment: String? = nil, chainReveal: String? = nil, now: Date? = nil
+        _ device: RecordSigner, censusCommitment: String, period: String, workload: String, magnitude: Int, blinding: String? = nil, chainCommitment: String? = nil, chainReveal: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("restraint.workRecord", [
@@ -33,14 +33,14 @@ public enum PacingRestraint {
                 ("validFrom", try Limits.time(made)),
             ])
         .signedMember(
-            device, now: made, "credential", mayBeNull: false, ["credential", "blinding"])
+            device, now: made, postQuantum: postQuantum, "credential", mayBeNull: false, ["credential", "blinding"])
     }
 
     /// Everything a period's records show.
     public static func periodAccounting(
-        census: String, period: String, records: [String]? = nil, absences: [String]? = nil, priorCommitments: [String: String]? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, operatorPublicKey: String? = nil
+        census: String, period: String, records: [String]? = nil, absences: [String]? = nil, priorCommitments: [String: String]? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, operatorPublicKey: String? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("restraint.periodAccounting", [
+        return try PacingCall("restraint.periodAccounting", proofs: postQuantumJson, [
                 ("census", try Limits.parse(census)),
                 ("period", .string(period)),
                 ("records", try records.map(Limits.parseAll)),
@@ -80,9 +80,9 @@ public enum PacingRestraint {
 
     /// The log entry that reveals a seed.
     public static func sampleSeedReveal(
-        seed: String, period: String, accounting: String? = nil
+        seed: String, period: String, accounting: String? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("restraint.seedReveal", [
+        return try PacingCall("restraint.seedReveal", proofs: postQuantumJson, [
                 ("seed", .string(seed)),
                 ("period", .string(period)),
                 ("accounting", try Limits.parse(accounting)),
@@ -124,8 +124,8 @@ public enum PacingRestraint {
     }
 
     /// One opening for each workload, as a JSON list.
-    public static func buildRestraintOpenings(accounting: String, perRecord: String) throws -> String {
-        return try PacingCall("restraint.buildOpenings", [
+    public static func buildRestraintOpenings(accounting: String, perRecord: String, postQuantumJson: String? = nil) throws -> String {
+        return try PacingCall("restraint.buildOpenings", proofs: postQuantumJson, [
                 ("accounting", try Limits.parse(accounting)),
                 ("perRecord", try Limits.parse(perRecord)),
             ])
@@ -134,10 +134,10 @@ public enum PacingRestraint {
 
     /// The operator's signed attestation of a ceiling and a quota.
     public static func attestRestraint(
-        _ operatorSigner: RecordSigner, accounting: String, ceiling: Int, quota: Int, mode: String? = nil, openings: [String]? = nil, seedRoot: String? = nil, sampleSize: Int? = nil, externalProof: String? = nil, totalOpening: String? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, accounting: String, ceiling: Int, quota: Int, mode: String? = nil, openings: [String]? = nil, seedRoot: String? = nil, sampleSize: Int? = nil, externalProof: String? = nil, totalOpening: String? = nil, now: Date? = nil, postQuantumJson: String? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
-        return try PacingCall("restraint.attestRestraint", [
+        return try PacingCall("restraint.attestRestraint", proofs: postQuantumJson, [
                 ("operator", .string(operatorSigner.did)),
                 ("accounting", try Limits.parse(accounting)),
                 ("ceiling", Limits.number(ceiling)),
@@ -150,7 +150,7 @@ public enum PacingRestraint {
                 ("totalOpening", try Limits.parse(totalOpening)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// Why an attestation does not hold, and where its sample seed came from.
@@ -159,9 +159,9 @@ public enum PacingRestraint {
     /// then call again with `proofResults` mapping `key` to what it answered.
     /// An answer under any other key is not counted.
     public static func verifyRestraint(
-        attestation: String, operatorPublicKey: String, accounting: String, policy: String? = nil, sampleSeed: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, proofResults: String? = nil
+        attestation: String, operatorPublicKey: String, accounting: String, policy: String? = nil, sampleSeed: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, devicePublicKeys: [String: String]? = nil, proofResults: String? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("restraint.verifyRestraint", [
+        return try PacingCall("restraint.verifyRestraint", proofs: postQuantumJson, [
                 ("attestation", try Limits.parse(attestation)),
                 ("operatorPublicKey", .string(operatorPublicKey)),
                 ("accounting", try Limits.parse(accounting)),

@@ -22,6 +22,8 @@ struct AuthorshipCredentialOptions {
   std::optional<std::string> artifact_class;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // An authorship record, signed by its author.
@@ -42,7 +44,7 @@ inline std::string authorship_credential(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.recursion.authorshipCredential");
-  return pacing_detail::signed_record(author, answer, when);
+  return pacing_detail::signed_record(author, answer, when, options.post_quantum);
 }
 
 // The optional inputs of human_review.
@@ -51,6 +53,8 @@ struct HumanReviewOptions {
   std::optional<std::string> statement;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // A person's review of an artifact, signed by the reviewer.
@@ -67,16 +71,18 @@ inline std::string human_review(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.recursion.humanReview");
-  return pacing_detail::signed_record(reviewer, answer, when);
+  return pacing_detail::signed_record(reviewer, answer, when, options.post_quantum);
 }
 
 // How many steps each artifact is from a person.
 inline std::string human_distances(
     const std::vector<std::string>& graph_json,
-    const std::vector<std::string>& artifacts) {
+    const std::vector<std::string>& artifacts,
+    const std::string& post_quantum_json = "") {
   pacing_detail::Request request;
   request.records("graph", graph_json);
   request.texts("artifacts", artifacts);
+  request.proofs(post_quantum_json);
   const auto answer = request.ask("pacing.recursion.distances");
   return pacing_detail::whole_answer(answer, {"admitted", "reasons", "distances", "reviewed", "maxHumanDistance"});
 }
@@ -87,6 +93,10 @@ struct PipelineStepCredentialOptions {
   std::optional<std::string> policy_reference;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // A pipeline step holding the distances measured from the graph, signed by the operator.
@@ -108,8 +118,9 @@ inline std::string pipeline_step_credential(
   request.maybe_text("policyReference", options.policy_reference);
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.recursion.stepCredential");
-  return pacing_detail::signed_record(operator_signer, answer, when);
+  return pacing_detail::signed_record(operator_signer, answer, when, options.post_quantum);
 }
 
 // Why a pipeline step may not run; empty when it may.
@@ -118,13 +129,15 @@ inline std::vector<std::string> check_pipeline_step(
     const std::string& operator_public_key,
     const std::vector<std::string>& graph_json,
     const std::optional<int64_t>& bound = std::nullopt,
-    const std::string& class_bounds_json = "") {
+    const std::string& class_bounds_json = "",
+    const std::string& post_quantum_json = "") {
   pacing_detail::Request request;
   request.json("step", step_json);
   request.text("operatorPublicKey", operator_public_key);
   request.records("graph", graph_json);
   request.maybe_whole("bound", bound);
   request.maybe_json("classBounds", class_bounds_json);
+  request.proofs(post_quantum_json);
   const auto answer = request.ask("pacing.recursion.checkStep");
   return pacing_detail::texts_member(answer, "reasons");
 }

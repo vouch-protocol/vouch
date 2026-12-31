@@ -14,7 +14,7 @@ final class PacingCall {
     private final List<String> json = new ArrayList<>();
 
     PacingCall(String rule) {
-        this.plain = new LinkedHashMap<>(map("fn", "pacing." + rule));
+        this.plain = new LinkedHashMap<>(map("fn", "noted.pacing." + rule));
     }
 
     static Instant now(Instant at) {
@@ -47,6 +47,29 @@ final class PacingCall {
         json.add(name);
         json.add(out.append(']').toString());
         return this;
+    }
+
+    /** How the signers' proofs are read, left out when null. */
+    PacingCall proofs(String postQuantumJson) {
+        plain.putAll(proofMembers(postQuantumJson));
+        return this;
+    }
+
+    /** The members of {@code {"mldsaKeys", "requirePostQuantum"}}; none for null. */
+    static Map<String, Object> proofMembers(String postQuantumJson) {
+        if (postQuantumJson == null) return Map.of();
+        Map<String, Object> given;
+        try {
+            given = JsonReader.objectStrict(postQuantumJson);
+        } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
+            throw new IllegalArgumentException("postQuantumJson is not a JSON object");
+        }
+        for (String name : given.keySet()) {
+            if (!name.equals("mldsaKeys") && !name.equals("requirePostQuantum")) {
+                throw new IllegalArgumentException("postQuantumJson takes mldsaKeys and requirePostQuantum");
+            }
+        }
+        return given;
     }
 
     /** {@code text} as written, after checking that it is one JSON value and nothing more. */
@@ -139,16 +162,17 @@ final class PacingCall {
     }
 
     /** The unsigned credential the rule made, signed by {@code signer}. */
-    String signed(AgentIdentity signer, Instant now) {
-        return Pacing.sign(signer, one("credential"), now);
+    String signed(AgentIdentity signer, Instant now, boolean postQuantum) {
+        return Pacing.sign(signer, one("credential"), now, postQuantum);
     }
 
     /** The whole answer, with its member {@code unsigned} signed by {@code signer}. */
-    String signedMember(AgentIdentity signer, Instant now, String unsigned, boolean mayBeNull, String... members) {
+    String signedMember(AgentIdentity signer, Instant now, boolean postQuantum, String unsigned, boolean mayBeNull,
+            String... members) {
         Map<String, Object> answer = new LinkedHashMap<>(checked(answer(), members));
         Object credential = answer.get(unsigned);
         if (credential != null) {
-            answer.put(unsigned, LimitRules.withProof(signer, GuardNative.object(credential), now));
+            answer.put(unsigned, LimitRules.withProofs(signer, GuardNative.object(credential), now, postQuantum));
         } else if (!mayBeNull) {
             throw LimitRules.noStep();
         }

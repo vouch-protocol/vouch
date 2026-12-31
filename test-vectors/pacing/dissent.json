@@ -247,6 +247,56 @@
   },
   {
    "error": true,
+   "name": "a threshold in Arabic-Indic digits",
+   "request": {
+    "corroborationThreshold": "\u0660.\u0665",
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a threshold in full-width digits",
+   "request": {
+    "corroborationThreshold": "\uff11\uff10",
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a threshold in a mathematical bold digit",
+   "request": {
+    "corroborationThreshold": "\ud835\udfd3",
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a threshold in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "corroborationThreshold": "1\u0665",
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
+   "name": "a threshold in digits from two scripts",
+   "request": {
+    "corroborationThreshold": "+\uff11_\u0665",
+    "fn": "pacing.dissent.concernObject",
+    "statement": "the numbers were changed",
+    "subjectDescriptor": "model-x eval"
+   }
+  },
+  {
+   "error": true,
    "name": "a gap that is not a number",
    "request": {
     "fn": "pacing.dissent.concernObject",

@@ -62,9 +62,9 @@ public enum PacingRedline {
 
     /// Why an opened red line does not match the published policy; empty when it does.
     public static func verifyOpenedThreshold(
-        reveal: String, policy: String, operatorPublicKey: String
+        reveal: String, policy: String, operatorPublicKey: String, postQuantumJson: String? = nil
     ) throws -> [String] {
-        return try PacingCall("redline.verifyOpen", [
+        return try PacingCall("redline.verifyOpen", proofs: postQuantumJson, [
                 ("reveal", try Limits.parse(reveal)),
                 ("policy", try Limits.parse(policy)),
                 ("operatorPublicKey", .string(operatorPublicKey)),
@@ -74,7 +74,7 @@ public enum PacingRedline {
 
     /// The signed commitment to a policy, showing no red line.
     public static func publishRedlinePolicy(
-        _ operatorSigner: RecordSigner, policy: String, logIndex: Int? = nil, supersedes: String? = nil, supersedesIndex: Int? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, policy: String, logIndex: Int? = nil, supersedes: String? = nil, supersedesIndex: Int? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("redline.publishPolicy", [
@@ -85,12 +85,12 @@ public enum PacingRedline {
                 ("supersedesIndex", Limits.number(supersedesIndex)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// An evaluator's signed measurement.
     public static func measurementRecord(
-        _ evaluator: RecordSigner, measurement: String, value: Double, subjectOfMeasurement: String, logIndex: Int? = nil, now: Date? = nil
+        _ evaluator: RecordSigner, measurement: String, value: Double, subjectOfMeasurement: String, logIndex: Int? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("redline.measurementRecord", [
@@ -101,14 +101,14 @@ public enum PacingRedline {
                 ("logIndex", Limits.number(logIndex)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(evaluator, now: made)
+        .signed(evaluator, now: made, postQuantum: postQuantum)
     }
 
     /// Whether the policy was fixed before the measurement.
     public static func checkRedlineOrdering(
-        policy: String, measurement: String, operatorPublicKey: String?, evaluatorPublicKey: String, operatorPublicKeys: [String?]? = nil, operatorDid: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, policyHistory: [String]? = nil, allowAssertedOrdering: Bool? = nil
+        policy: String, measurement: String, operatorPublicKey: String?, evaluatorPublicKey: String, operatorPublicKeys: [String?]? = nil, operatorDid: String? = nil, log: String? = nil, logEntries: [String]? = nil, digestEntries: [Int]? = nil, policyHistory: [String]? = nil, allowAssertedOrdering: Bool? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("redline.checkOrdering", [
+        return try PacingCall("redline.checkOrdering", proofs: postQuantumJson, [
                 ("policy", try Limits.parse(policy)),
                 ("measurement", try Limits.parse(measurement)),
                 ("operatorPublicKey", Limits.string(operatorPublicKey)),
@@ -126,9 +126,9 @@ public enum PacingRedline {
 
     /// Check the versions of a policy, oldest first.
     public static func verifyPolicyAmendments(
-        credentials: [String], operatorPublicKey: String, log: String? = nil, evidence: String? = nil, allowAssertedOrdering: Bool? = nil
+        credentials: [String], operatorPublicKey: String, log: String? = nil, evidence: String? = nil, allowAssertedOrdering: Bool? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("redline.verifyAmendmentChain", [
+        return try PacingCall("redline.verifyAmendmentChain", proofs: postQuantumJson, [
                 ("credentials", try Limits.parseAll(credentials)),
                 ("operatorPublicKey", .string(operatorPublicKey)),
                 ("log", try Limits.parse(log)),

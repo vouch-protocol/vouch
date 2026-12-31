@@ -33,11 +33,13 @@ from typing import Any, Dict, List, Optional, Sequence
 from vouch import _steady_math
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
     base_credential,
     mb64,
+    strict_float,
+    strict_int,
     subject_of,
     unmb64,
-    verify_credential,
 )
 
 ADVANCEMENT_TYPE = "VouchAdvancementCredential"
@@ -72,13 +74,13 @@ def required_steps(increment: float, parameters: Optional[Dict[str, Any]] = None
     """
     params = dict(DEFAULT_PARAMETERS)
     params.update(parameters or {})
-    base = int(params["baseSteps"])
-    per_unit = float(params["stepsPerUnit"])
-    exponent = float(params["exponent"])
-    ceiling = int(params["maxSteps"])
+    base = strict_int(params["baseSteps"])
+    per_unit = strict_float(params["stepsPerUnit"])
+    exponent = strict_float(params["exponent"])
+    ceiling = strict_int(params["maxSteps"])
     if base < 0 or per_unit < 0 or exponent < 0 or ceiling < base:
         raise PacingError("delay parameters must be non-negative with maxSteps >= baseSteps")
-    delta = max(0.0, float(increment))
+    delta = max(0.0, strict_float(increment))
     steps = base + int(per_unit * _steady_math.pow(delta, exponent))
     return min(steps, ceiling)
 
@@ -141,7 +143,7 @@ class CheckpointedHashChain(SequentialFunction):
         """Run the chain and record its checkpoints."""
         if steps < 0:
             raise PacingError("steps must be non-negative")
-        interval = max(1, int(self.checkpoint_interval))
+        interval = max(1, strict_int(self.checkpoint_interval))
         state = bytes(seed)
         checkpoints: List[str] = []
         for index in range(1, steps + 1):
@@ -160,9 +162,9 @@ class CheckpointedHashChain(SequentialFunction):
         """Recompute each segment between checkpoints and compare the output."""
         if not isinstance(proof, dict) or proof.get("function") != self.name:
             return False
-        if int(proof.get("steps", -1)) != int(steps) or steps < 0:
+        if strict_int(proof.get("steps", -1)) != strict_int(steps) or steps < 0:
             return False
-        interval = int(proof.get("checkpointInterval", 0))
+        interval = strict_int(proof.get("checkpointInterval", 0))
         if interval < 1:
             return False
         checkpoints = proof.get("checkpoints")
@@ -204,6 +206,7 @@ def advancement_credential(
     parameters: Optional[Dict[str, Any]] = None,
     function: Optional[SequentialFunction] = None,
     deployment_class: str = "internal",
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Evaluate the required delay and issue the advancement credential.
@@ -211,6 +214,10 @@ def advancement_credential(
     Evaluation happens here, so issuing this credential takes at least as long
     as the increment requires. The credential carries everything a verifier
     needs to recompute the requirement and check the proof.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     params = dict(DEFAULT_PARAMETERS)
     params.update(parameters or {})
@@ -221,9 +228,9 @@ def advancement_credential(
     subject: Dict[str, Any] = {
         "id": step_id,
         "operator": signer.get_did(),
-        "referencePoint": float(reference_point),
-        "measurement": float(measurement),
-        "increment": float(increment),
+        "referencePoint": strict_float(reference_point),
+        "measurement": strict_float(measurement),
+        "increment": strict_float(increment),
         "delayParameters": params,
         "requiredSteps": int(steps),
         "logRoot": log_root,
@@ -231,7 +238,7 @@ def advancement_credential(
         "delayProof": proof,
         "deploymentClass": deployment_class,
     }
-    return base_credential(signer, ADVANCEMENT_TYPE, subject)
+    return base_credential(signer, ADVANCEMENT_TYPE, subject, post_quantum=post_quantum)
 
 
 def _finite(value: Any) -> bool:
@@ -253,6 +260,8 @@ def check_advancement(
     function: Optional[SequentialFunction] = None,
     expected_increment: Optional[float] = None,
     max_checkpoint_interval: int = DEFAULT_MAX_CHECKPOINT_INTERVAL,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """
     Decide whether an advancement or deployment may proceed.
@@ -270,10 +279,17 @@ def check_advancement(
     more steps than the committed ``maxSteps``, or a checkpoint interval above
     ``max_checkpoint_interval``, is refused without being recomputed. Malformed
     parameters or proofs are refusals, never exceptions.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     reasons: List[str] = []
-    if not verify_credential(credential, operator_public_key, ADVANCEMENT_TYPE):
-        return [REASON_INVALID_PROOF]
+    refusal = proofs.refusal(credential, operator_public_key, ADVANCEMENT_TYPE)
+    if refusal is not None:
+        return [refusal]
     subject = subject_of(credential)
 
     if (
@@ -307,7 +323,7 @@ def check_advancement(
         if not isinstance(declared_params, dict):
             raise ValueError("delayParameters is not an object")
         params_match = all(
-            _finite(declared_params.get(key)) and float(declared_params[key]) == float(value)
+            _finite(declared_params.get(key)) and float(declared_params[key]) == strict_float(value)
             for key, value in committed.items()
         )
     except (ValueError, TypeError, OverflowError):
@@ -319,7 +335,7 @@ def check_advancement(
         return reasons
     try:
         needed = required_steps(float(declared_increment), committed)
-        max_steps = int(committed["maxSteps"])
+        max_steps = strict_int(committed["maxSteps"])
     except (PacingError, ValueError, TypeError, OverflowError, KeyError):
         return reasons + [REASON_PARAMS_MISMATCH]
 

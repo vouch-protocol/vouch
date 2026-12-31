@@ -927,6 +927,7 @@ The environment names only the things a file should not hold:
 | `VOUCH_REPLAY_STORE` | A shared store for used credentials, such as `redis://...` |
 | `VOUCH_SIDECAR_HOST`, `VOUCH_SIDECAR_PORT`, `VOUCH_SIDECAR_TOKEN` | The sidecar's address and the token its callers send |
 | `VOUCH_MCP_TRANSPORT`, `VOUCH_MCP_HOST`, `VOUCH_MCP_PORT` | The MCP signer server's transport and address |
+| `VOUCH_MCP_PACING_MAX_STEPS` | The longest wait, in steps, that the MCP signer's pacing check will redo (default 1000000). New in 5.1.0 |
 | `VOUCH_VITALS_HOST`, `VOUCH_VITALS_PORT`, `VOUCH_VITALS_REVOKE_TOKEN`, `VOUCH_VITALS_DATA_DIR` | The vitals service's address, its `/revoke` credential and its data folder |
 | `VOUCH_MEDIA_HOST`, `VOUCH_MEDIA_PORT`, `VOUCH_MEDIA_TOKEN` | The media server's address and token |
 

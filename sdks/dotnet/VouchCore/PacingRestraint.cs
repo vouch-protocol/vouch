@@ -21,7 +21,7 @@ public static partial class Pacing
     /// <summary>One device's signed work record, and the blinding the operator keeps.</summary>
     public static string WorkRecord(AgentIdentity device, string censusCommitment, string period, string workload,
         long magnitude, string? blinding = null, string? chainCommitment = null, string? chainReveal = null,
-        DateTimeOffset? validFrom = null, string? credentialId = null)
+        DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.restraint.workRecord",
@@ -35,16 +35,17 @@ public static partial class Pacing
             ("chainReveal", chainReveal),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return SignedWithin(device, answer, when, "credential", "credential", "blinding");
+        return SignedWithin(device, answer, when, postQuantum, "credential", "credential", "blinding");
     }
 
     /// <summary>Admit a period's records and add them up.</summary>
     public static string PeriodAccounting(string census, string period, IEnumerable<string>? records = null,
         IEnumerable<string>? absences = null, string? priorCommitments = null, string? log = null,
         IEnumerable<string>? logEntries = null, IEnumerable<long>? digestEntries = null,
-        IReadOnlyDictionary<string, string>? devicePublicKeys = null, string? operatorPublicKey = null)
+        IReadOnlyDictionary<string, string>? devicePublicKeys = null, string? operatorPublicKey = null,
+        string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.restraint.periodAccounting",
+        JsonObject answer = Check("pacing.restraint.periodAccounting", postQuantumJson,
             ("census", LimitRules.Value(census, "census")),
             ("period", period),
             ("records", records is null ? null : Records(records, "records")),
@@ -83,9 +84,10 @@ public static partial class Pacing
     }
 
     /// <summary>The log entry that reveals a seed.</summary>
-    public static string SampleSeedReveal(string seed, string period, string? accounting = null)
+    public static string SampleSeedReveal(string seed, string period, string? accounting = null,
+        string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.restraint.seedReveal",
+        JsonObject answer = Check("pacing.restraint.seedReveal", postQuantumJson,
             ("seed", seed),
             ("period", period),
             ("accounting", Maybe(accounting, "accounting")));
@@ -122,9 +124,9 @@ public static partial class Pacing
     }
 
     /// <summary>One opening for each workload.</summary>
-    public static string BuildRestraintOpenings(string accounting, string perRecord)
+    public static string BuildRestraintOpenings(string accounting, string perRecord, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.restraint.buildOpenings",
+        JsonObject answer = Check("pacing.restraint.buildOpenings", postQuantumJson,
             ("accounting", LimitRules.Value(accounting, "accounting")),
             ("perRecord", LimitRules.Value(perRecord, "perRecord")));
         return JsonMember(answer, "openings");
@@ -134,10 +136,10 @@ public static partial class Pacing
     public static string AttestRestraint(AgentIdentity operatorIdentity, string accounting, long ceiling, long quota,
         string? mode = null, IEnumerable<string>? openings = null, string? seedRoot = null, long? sampleSize = null,
         string? externalProof = null, string? totalOpening = null, DateTimeOffset? validFrom = null,
-        string? credentialId = null)
+        string? credentialId = null, string? postQuantumJson = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
-        JsonObject answer = Rule("pacing.restraint.attestRestraint",
+        JsonObject answer = Check("pacing.restraint.attestRestraint", postQuantumJson,
             ("operator", operatorIdentity.Did),
             ("accounting", LimitRules.Value(accounting, "accounting")),
             ("ceiling", ceiling),
@@ -150,7 +152,7 @@ public static partial class Pacing
             ("totalOpening", Maybe(totalOpening, "totalOpening")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>Check a restraint attestation. In external-proof mode the answer's
@@ -160,9 +162,9 @@ public static partial class Pacing
     public static string VerifyRestraint(string attestation, string operatorPublicKey, string accounting,
         string? policy = null, string? sampleSeed = null, string? log = null, IEnumerable<string>? logEntries = null,
         IEnumerable<long>? digestEntries = null, IReadOnlyDictionary<string, string>? devicePublicKeys = null,
-        string? proofResults = null)
+        string? proofResults = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.restraint.verifyRestraint",
+        JsonObject answer = Check("pacing.restraint.verifyRestraint", postQuantumJson,
             ("attestation", LimitRules.Value(attestation, "attestation")),
             ("operatorPublicKey", operatorPublicKey),
             ("accounting", LimitRules.Value(accounting, "accounting")),

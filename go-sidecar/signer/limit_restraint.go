@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // Proof that no workload went past a ceiling (new in sidecar 1.0.0), as
 // vouch.profiles.pacing.restraint does it in Python. The rules, and every
@@ -31,6 +35,9 @@ type WorkRecordOptions struct {
 	ID               string `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // WorkRecord: one device's signed work record, and the blinding the operator
@@ -51,6 +58,14 @@ type PeriodAccountingOptions struct {
 	DigestEntries     []int64          `json:"digestEntries,omitempty"`
 	DevicePublicKeys  map[string]any   `json:"devicePublicKeys,omitempty" key:"true"`
 	OperatorPublicKey any              `json:"operatorPublicKey,omitempty" key:"true"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // PeriodAccounting: the verified records and absences of one period, and
@@ -85,6 +100,14 @@ type SampleSeedRevealOptions struct {
 	Seed       string         `json:"seed"`
 	Period     string         `json:"period"`
 	Accounting map[string]any `json:"accounting,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // SampleSeedReveal: the log entry that reveals a verifier's seed.
@@ -131,6 +154,14 @@ func RequiredSampleSize(opts RequiredSampleSizeOptions) (int64, error) {
 type BuildRestraintOpeningsOptions struct {
 	Accounting map[string]any `json:"accounting"`
 	PerRecord  map[string]any `json:"perRecord"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // BuildRestraintOpenings: one opening per workload, added up from the
@@ -153,6 +184,17 @@ type AttestRestraintOptions struct {
 	ID            string           `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // AttestRestraint: the operator's signed statement that the period kept its
@@ -173,6 +215,14 @@ type VerifyRestraintOptions struct {
 	DigestEntries     []int64        `json:"digestEntries,omitempty"`
 	DevicePublicKeys  map[string]any `json:"devicePublicKeys,omitempty" key:"true"`
 	ProofResults      map[string]any `json:"proofResults,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // VerifyRestraint: check an attestation against your own view of the period.

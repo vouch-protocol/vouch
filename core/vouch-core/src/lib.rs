@@ -231,6 +231,8 @@ pub mod oversight;
 #[cfg(feature = "std")]
 pub mod pace;
 #[cfg(feature = "std")]
+mod pacing_notes;
+#[cfg(feature = "std")]
 pub mod payee;
 #[cfg(feature = "std")]
 mod payee_letters;

@@ -63,6 +63,8 @@ So the verifier names a log it trusts, by the log's public key and its name. Eac
 
 In this walkthrough the keys are handed from party to party directly. In a real deployment each verifier resolves the DIDs itself.
 
+Each record here has one signature, made with an Ed25519 key. Since 5.1.0 a record can also carry an ML-DSA signature, a kind that is made to hold up against quantum computers. To add it, pass `post_quantum=True` when you sign. To check it, pass the signers' ML-DSA public keys as `mldsa_keys={did: key}`, and both signatures must be good.
+
 ```python
 import base64
 import hashlib

@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // Red lines committed before anyone measures against them (new in
 // sidecar 1.0.0), as vouch.profiles.pacing.redline does it in Python. The rules,
@@ -62,6 +66,14 @@ type VerifyOpenedThresholdOptions struct {
 	Reveal            any            `json:"reveal"`
 	Policy            map[string]any `json:"policy"`
 	OperatorPublicKey any            `json:"operatorPublicKey" key:"true"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // VerifyOpenedThreshold: the reasons an opened threshold does not match the
@@ -79,6 +91,9 @@ type PublishRedlinePolicyOptions struct {
 	ID              string         `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // PublishRedlinePolicy: the operator's signed policy commitment, which shows
@@ -96,6 +111,9 @@ type MeasurementRecordOptions struct {
 	ID                   string  `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // MeasurementRecord: an evaluator's signed measurement.
@@ -116,6 +134,14 @@ type CheckRedlineOrderingOptions struct {
 	DigestEntries         []int64        `json:"digestEntries,omitempty"`
 	PolicyHistory         any            `json:"policyHistory,omitempty"`
 	AllowAssertedOrdering *bool          `json:"allowAssertedOrdering,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // CheckRedlineOrdering: whether the policy is the one that governed the
@@ -131,6 +157,14 @@ type VerifyPolicyAmendmentsOptions struct {
 	Log                   map[string]any   `json:"log,omitempty"`
 	Evidence              map[string]any   `json:"evidence,omitempty"`
 	AllowAssertedOrdering *bool            `json:"allowAssertedOrdering,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // VerifyPolicyAmendments: check the versions of a policy, oldest first.

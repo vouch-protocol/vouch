@@ -16,7 +16,8 @@ use serde_json::{json, Map, Value};
 
 use crate::error::Result;
 use crate::grant_chain::truthy;
-use crate::pace::{unsigned_credential, verify_credential};
+use crate::pace::{unsigned_credential, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::rule_request::{
     object, present, refuse, refused, required, text_member, too_deep, unknown_rule,
 };
@@ -46,6 +47,8 @@ pub(crate) const REASONS: &[&str] = &[
     DIVERGENCE_INVALID_ENTRY,
     REASON_INVALID_MAGNITUDE,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     DIVERGENCE_MAGNITUDE_MISMATCH,
     REASON_MALFORMED_MANDATE,
     REASON_CEILING_EXCEEDED,
@@ -379,11 +382,17 @@ struct Controller<'a> {
 
 impl<'a> Controller<'a> {
     /// From `mandate`, `mandatePublicKey`, `providerDid`, `tally`? and
-    /// `admitted`?.
+    /// `admitted`?, with `mldsaKeys`? and `requirePostQuantum`?.
     fn read(members: &'a Map<String, Value>) -> Result<Controller<'a>> {
         let mandate = members.get("mandate").unwrap_or(&Value::Null);
-        if !verify_credential(mandate, members.get("mandatePublicKey"), MANDATE_TYPE)? {
-            return refuse("mandate does not verify");
+        let key = members.get("mandatePublicKey");
+        match Proofs::of(members)?.refusal(mandate, By::Issuer, key, MANDATE_TYPE)? {
+            None => {}
+            Some(REASON_INVALID_PROOF) => return refuse("mandate does not verify"),
+            Some(REASON_MLDSA_KEY_MISSING) => return refuse(
+                "mandate does not verify: mldsa_key_missing (give the ML-DSA key of its issuer)",
+            ),
+            Some(why) => return refuse(format!("mandate does not verify: {why}")),
         }
         let admitted = match members.get("admitted") {
             None => Map::new(),
@@ -455,6 +464,8 @@ fn admission_limit_json(request: &Value) -> Result<Value> {
             "providerDid",
             "tally",
             "admitted",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let controller = Controller::read(members)?;
@@ -487,6 +498,8 @@ fn admit_json(request: &Value) -> Result<Value> {
             "admitted",
             "validFrom",
             "id",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let mut controller = Controller::read(members)?;
@@ -659,6 +672,8 @@ fn reconcile_json(request: &Value) -> Result<Value> {
             "mandate",
             "mandatePublicKey",
             "tolerance",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let answer = |found: Vec<Value>| Ok(json!({ "divergences": found }));
@@ -674,7 +689,9 @@ fn reconcile_json(request: &Value) -> Result<Value> {
         )
     };
     let ledger = members.get("ledger").unwrap_or(&Value::Null);
-    if !verify_credential(ledger, members.get("operatorPublicKey"), LEDGER_TYPE)? {
+    let proofs = Proofs::of(members)?;
+    let key = members.get("operatorPublicKey");
+    if !proofs.hold(ledger, By::Issuer, key, LEDGER_TYPE)? {
         if !ledger.is_object() {
             return refuse("ledger must be an object");
         }
@@ -692,7 +709,8 @@ fn reconcile_json(request: &Value) -> Result<Value> {
     let mut mandate_subject = &empty;
     let mut bound: Option<&str> = None;
     if let Some(mandate) = mandate {
-        let valid = verify_credential(mandate, members.get("mandatePublicKey"), MANDATE_TYPE)?;
+        let key = members.get("mandatePublicKey");
+        let valid = proofs.hold(mandate, By::Issuer, key, MANDATE_TYPE)?;
         let identifier = mandate.get("id").and_then(Value::as_str).filter(|_| valid);
         let Some(identifier) = identifier else {
             return answer(vec![invalid(Some(&operator), &period)?]);
@@ -756,7 +774,8 @@ fn reconcile_json(request: &Value) -> Result<Value> {
                 &period,
             )
         };
-        let signed = verify_credential(receipt, key, RECEIPT_TYPE)?
+        let by = By::Named(provider.as_str().unwrap_or_default());
+        let signed = proofs.hold(receipt, by, key, RECEIPT_TYPE)?
             && provider
                 .as_str()
                 .is_some_and(|p| is_text(receipt.get("issuer"), p));

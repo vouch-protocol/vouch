@@ -5,6 +5,8 @@
 #[path = "common/pacing.rs"]
 mod support;
 
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
 use serde_json::json;
 use support::*;
 use vouch_core::sdk::*;
@@ -158,8 +160,9 @@ fn play_recursion(rule: &str, r: &Args) -> Played {
         "distances" => {
             let graph = r.value("graph")?;
             let artifacts = r.texts("artifacts")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            human_distances(&graph, &strs(&artifacts))?
+            pq.check().human_distances(&graph, &strs(&artifacts))?
         }
         "stepCredential" => {
             let signer = r.signer("operator")?;
@@ -171,8 +174,9 @@ fn play_recursion(rule: &str, r: &Args) -> Played {
             let policy_reference = r.opt_value("policyReference")?;
             let id = r.opt_text("id")?;
             let at = r.opt_time("validFrom")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"credential": unsigned(pipeline_step_credential(&signer, &step_id, &strs(&inputs), &graph, bound, &PipelineStepCredentialOptions { class_bounds: class_bounds.as_ref(), policy_reference: policy_reference.as_ref(), id: id.as_deref() }, at)?)?})
+            json!({"credential": unsigned(pq.check().pipeline_step_credential(&signer, &step_id, &strs(&inputs), &graph, bound, &PipelineStepCredentialOptions { class_bounds: class_bounds.as_ref(), policy_reference: policy_reference.as_ref(), id: id.as_deref() }, at)?)?})
         }
         "checkStep" => {
             let step = r.value("step")?;
@@ -180,8 +184,9 @@ fn play_recursion(rule: &str, r: &Args) -> Played {
             let graph = r.value("graph")?;
             let bound = r.opt_value("bound")?;
             let class_bounds = r.opt_value("classBounds")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"reasons": check_pipeline_step(&step, &operator_public_key, &graph, bound, class_bounds.as_ref())?})
+            json!({"reasons": pq.check().check_pipeline_step(&step, &operator_public_key, &graph, bound, class_bounds.as_ref())?})
         }
         other => return Err(format!("no wrapper for {other}").into()),
     })
@@ -248,8 +253,9 @@ fn play_fuse(rule: &str, r: &Args) -> Played {
             let parameters = r.opt_value("parameters")?;
             let expected_increment = r.opt_value("expectedIncrement")?;
             let max_checkpoint_interval = r.opt_value("maxCheckpointInterval")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"reasons": check_advancement(&credential, &operator_public_key, &log_root, &registration_digest, &CheckAdvancementOptions { parameters: parameters.as_ref(), expected_increment, max_checkpoint_interval })?})
+            json!({"reasons": pq.check().check_advancement(&credential, &operator_public_key, &log_root, &registration_digest, &CheckAdvancementOptions { parameters: parameters.as_ref(), expected_increment, max_checkpoint_interval })?})
         }
         "stageUnlock" => {
             let cumulative_steps = r.value("cumulativeSteps")?;
@@ -464,8 +470,9 @@ fn play_prereg(rule: &str, r: &Args) -> Played {
             let first_seen = r.opt_time("firstSeen")?;
             let min_window_seconds = r.opt_value("minWindowSeconds")?;
             let allow_asserted_ordering = r.opt_flag("allowAssertedOrdering")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            decide_step_admission(
+            pq.check().decide_step_admission(
                 &execution,
                 &registration,
                 &submitted_configuration,
@@ -496,8 +503,9 @@ fn play_prereg(rule: &str, r: &Args) -> Played {
             let results = r.value("results")?;
             let registration = r.value("registration")?;
             let operator_public_key = r.value("operatorPublicKey")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"divergences": check_step_results(&results, &registration, &operator_public_key)?})
+            json!({"divergences": pq.check().check_step_results(&results, &registration, &operator_public_key)?})
         }
         other => return Err(format!("no wrapper for {other}").into()),
     })
@@ -551,8 +559,9 @@ fn play_redline(rule: &str, r: &Args) -> Played {
             let reveal = r.value("reveal")?;
             let policy = r.value("policy")?;
             let operator_public_key = r.value("operatorPublicKey")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"reasons": verify_opened_threshold(&reveal, &policy, &operator_public_key)?})
+            json!({"reasons": pq.check().verify_opened_threshold(&reveal, &policy, &operator_public_key)?})
         }
         "publishPolicy" => {
             let signer = r.signer("operator")?;
@@ -588,8 +597,9 @@ fn play_redline(rule: &str, r: &Args) -> Played {
             let digest_entries = r.opt_value("digestEntries")?;
             let policy_history = r.opt_value("policyHistory")?;
             let allow_asserted_ordering = r.opt_flag("allowAssertedOrdering")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            check_redline_ordering(
+            pq.check().check_redline_ordering(
                 &policy,
                 &measurement,
                 &evaluator_public_key,
@@ -611,8 +621,9 @@ fn play_redline(rule: &str, r: &Args) -> Played {
             let log = r.opt_value("log")?;
             let evidence = r.opt_value("evidence")?;
             let allow_asserted_ordering = r.opt_flag("allowAssertedOrdering")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            verify_policy_amendments(
+            pq.check().verify_policy_amendments(
                 &credentials,
                 &operator_public_key,
                 &VerifyPolicyAmendmentsOptions {
@@ -703,8 +714,9 @@ fn play_disclosure(rule: &str, r: &Args) -> Played {
             let log = r.opt_value("log")?;
             let evidence = r.opt_value("evidence")?;
             let allow_asserted_ordering = r.opt_flag("allowAssertedOrdering")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            collect_disclosure_round(
+            pq.check().collect_disclosure_round(
                 &descriptor,
                 &commitments,
                 &reveals,
@@ -805,8 +817,9 @@ fn play_oversight(rule: &str, r: &Args) -> Played {
             let ledger = r.opt_value("ledger")?;
             let class_weights = r.opt_value("classWeights")?;
             let independence_weights = r.opt_value("independenceWeights")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            accumulate_oversight(
+            pq.check().accumulate_oversight(
                 &receipts,
                 &step_artifacts,
                 &period,
@@ -860,8 +873,10 @@ fn play_oversight(rule: &str, r: &Args) -> Played {
             let authorization = r.value("authorization")?;
             let public_key = r.value("publicKey")?;
             let expected_ratio = r.opt_value("expectedRatio")?;
+            let expected_step = r.opt_text("expectedStep")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"reasons": verify_oversight_authorization(&authorization, &public_key, expected_ratio)?})
+            json!({"reasons": pq.check().verify_oversight_authorization(&authorization, &public_key, expected_ratio, expected_step.as_deref())?})
         }
         "receiptNonces" => {
             let receipts = r.list("receipts")?;
@@ -918,8 +933,9 @@ fn play_custody(rule: &str, r: &Args) -> Played {
             let provider_did = r.text("providerDid")?;
             let tally = r.opt_value("tally")?;
             let admitted = r.opt_value("admitted")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            admission_limit(
+            pq.check().admission_limit(
                 &mandate,
                 &mandate_public_key,
                 &provider_did,
@@ -939,9 +955,10 @@ fn play_custody(rule: &str, r: &Args) -> Played {
             let admitted = r.opt_value("admitted")?;
             let id = r.opt_text("id")?;
             let at = r.opt_time("validFrom")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
             unsigned_member(
-                admit_workload(
+                pq.check().admit_workload(
                     &signer,
                     &mandate,
                     &mandate_public_key,
@@ -977,8 +994,9 @@ fn play_custody(rule: &str, r: &Args) -> Played {
             let mandate = r.opt_value("mandate")?;
             let mandate_public_key = r.opt_value("mandatePublicKey")?;
             let tolerance = r.opt_value("tolerance")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"divergences": reconcile_compute(&ledger, &receipts, &operator_public_key, &provider_public_keys, &ReconcileComputeOptions { mandate: mandate.as_ref(), mandate_public_key: mandate_public_key.as_ref(), tolerance })?})
+            json!({"divergences": pq.check().reconcile_compute(&ledger, &receipts, &operator_public_key, &provider_public_keys, &ReconcileComputeOptions { mandate: mandate.as_ref(), mandate_public_key: mandate_public_key.as_ref(), tolerance })?})
         }
         "providerAggregate" => {
             let signer = r.signer("signerDid")?;
@@ -1053,8 +1071,9 @@ fn play_restraint(rule: &str, r: &Args) -> Played {
             let digest_entries = r.opt_value("digestEntries")?;
             let device_public_keys = r.opt_value("devicePublicKeys")?;
             let operator_public_key = r.opt_value("operatorPublicKey")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            period_accounting(
+            pq.check().period_accounting(
                 &census,
                 &period,
                 &PeriodAccountingOptions {
@@ -1088,8 +1107,9 @@ fn play_restraint(rule: &str, r: &Args) -> Played {
             let seed = r.text("seed")?;
             let period = r.text("period")?;
             let accounting = r.opt_value("accounting")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"entry": sample_seed_reveal(&seed, &period, accounting.as_ref())?})
+            json!({"entry": pq.check().sample_seed_reveal(&seed, &period, accounting.as_ref())?})
         }
         "sampleSeedFor" => {
             let verifier_seed = r.text("verifierSeed")?;
@@ -1114,8 +1134,9 @@ fn play_restraint(rule: &str, r: &Args) -> Played {
         "buildOpenings" => {
             let accounting = r.value("accounting")?;
             let per_record = r.value("perRecord")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"openings": build_restraint_openings(&accounting, &per_record)?})
+            json!({"openings": pq.check().build_restraint_openings(&accounting, &per_record)?})
         }
         "attestRestraint" => {
             let signer = r.signer("operator")?;
@@ -1130,8 +1151,9 @@ fn play_restraint(rule: &str, r: &Args) -> Played {
             let total_opening = r.opt_value("totalOpening")?;
             let id = r.opt_text("id")?;
             let at = r.opt_time("validFrom")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            json!({"credential": unsigned(attest_restraint(&signer, &accounting, ceiling, quota, &AttestRestraintOptions { mode: mode.as_deref(), openings: openings.as_ref(), seed_root: seed_root.as_deref(), sample_size, external_proof: external_proof.as_ref(), total_opening: total_opening.as_ref(), id: id.as_deref() }, at)?)?})
+            json!({"credential": unsigned(pq.check().attest_restraint(&signer, &accounting, ceiling, quota, &AttestRestraintOptions { mode: mode.as_deref(), openings: openings.as_ref(), seed_root: seed_root.as_deref(), sample_size, external_proof: external_proof.as_ref(), total_opening: total_opening.as_ref(), id: id.as_deref() }, at)?)?})
         }
         "verifyRestraint" => {
             let attestation = r.value("attestation")?;
@@ -1144,8 +1166,9 @@ fn play_restraint(rule: &str, r: &Args) -> Played {
             let digest_entries = r.opt_value("digestEntries")?;
             let device_public_keys = r.opt_value("devicePublicKeys")?;
             let proof_results = r.opt_value("proofResults")?;
+            let pq = r.post_quantum()?;
             r.all_read()?;
-            verify_restraint(
+            pq.check().verify_restraint(
                 &attestation,
                 &operator_public_key,
                 &accounting,
@@ -1185,4 +1208,138 @@ fn fresh_keys_and_seeds() {
     let seed = new_sample_seed().unwrap();
     assert_ne!(seed, new_sample_seed().unwrap());
     sample_seed_digest(&seed).unwrap();
+}
+
+fn play_quorum_and_census(rule: &str, r: &Args) -> Played {
+    let pq = r.post_quantum()?;
+    let answer = |made: CensusAnswer| {
+        let census = made.census.map(|c| {
+            json!({
+                "operator": c.operator, "root": c.root, "cardinality": c.cardinality,
+                "deviceDids": c.device_dids, "commitment": c.commitment(),
+                "commitmentDigest": c.commitment_digest,
+            })
+        });
+        json!({"census": census, "reasons": made.reasons})
+    };
+    Ok(match rule {
+        "buildCensus" => {
+            let operator = r.text("operator")?;
+            let enrollments = r.list("enrollments")?;
+            let keys = r.value("publicKeys")?;
+            r.all_read()?;
+            answer(pq.check().build_census(&operator, &enrollments, &keys)?)
+        }
+        "chainCensus" => {
+            let prior = r.value("prior")?;
+            let whole = |name: &str| prior[name].as_str().unwrap().to_owned();
+            let prior = Census {
+                operator: whole("operator"),
+                root: whole("root"),
+                cardinality: prior["cardinality"].as_u64().unwrap(),
+                device_dids: prior["deviceDids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|d| d.as_str().unwrap().to_owned())
+                    .collect(),
+                commitment_digest: whole("commitmentDigest"),
+            };
+            let period = r.text("period")?;
+            let enrollments = r.list("enrollments")?;
+            let decommissions = r.list("decommissions")?;
+            let before = r.list("priorEnrollments")?;
+            let keys = r.value("publicKeys")?;
+            r.all_read()?;
+            answer(pq.check().chain_census(
+                &prior,
+                &period,
+                &enrollments,
+                &decommissions,
+                &before,
+                &keys,
+            )?)
+        }
+        "verifyEpoch" => {
+            let record = r.value("record")?;
+            let endorsements = r.list("endorsements")?;
+            let policy = r.value("policy")?;
+            let keys = r.value("holderPublicKeys")?;
+            r.all_read()?;
+            let holders: Vec<&str> = policy["holders"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|h| h.as_str().unwrap())
+                .collect();
+            let policy = QuorumPolicy::new(&holders, policy["minimum"].as_u64().unwrap())?;
+            json!({"reasons": pq.check().verify_epoch(&record, &endorsements, &policy, &keys)?})
+        }
+        "checkLoad" => {
+            let tensors: Vec<(String, Vec<u8>)> = r
+                .list("tensors")?
+                .iter()
+                .map(|t| {
+                    let bytes = STANDARD.decode(t["bytes"].as_str().unwrap()).unwrap();
+                    (t["name"].as_str().unwrap().to_owned(), bytes)
+                })
+                .collect();
+            let mut params = json!({});
+            for name in [
+                "record",
+                "endorsements",
+                "policy",
+                "holderPublicKeys",
+                "deploymentClass",
+                "at",
+                "mldsaKeys",
+                "requirePostQuantum",
+            ] {
+                if let Some(value) = r.opt_value(name)? {
+                    params[name] = value;
+                }
+            }
+            r.all_read()?;
+            let tensors: Vec<(&str, &[u8])> =
+                tensors.iter().map(|(n, b)| (n.as_str(), &b[..])).collect();
+            check_load(&params, &tensors)?
+        }
+        other => return Err(format!("no wrapper for {other}").into()),
+    })
+}
+
+fn play_any(rule: &str, r: &Args) -> Played {
+    match rule {
+        "headFailure" | "provenPositions" => play_ordering(rule, r),
+        "admissionLimit" | "admit" | "reconcile" => play_custody(rule, r),
+        "collectRound" => play_disclosure(rule, r),
+        "checkAdvancement" => play_fuse(rule, r),
+        "accumulate" | "verifyAuthorization" => play_oversight(rule, r),
+        "decideAdmission" | "checkResults" => play_prereg(rule, r),
+        "distances" | "stepCredential" | "checkStep" => play_recursion(rule, r),
+        "verifyOpen" | "checkOrdering" | "verifyAmendmentChain" => play_redline(rule, r),
+        "periodAccounting" | "seedReveal" | "buildOpenings" | "attestRestraint"
+        | "verifyRestraint" => play_restraint(rule, r),
+        _ => play_quorum_and_census(rule, r),
+    }
+}
+
+/// Records with both proofs, and the same with either one missing or wrong.
+#[test]
+fn the_vectors_with_two_proofs() {
+    play(
+        "post_quantum",
+        include_str!("../../../test-vectors/pacing/post_quantum.json"),
+        play_any,
+    );
+}
+
+/// Records made by the published 5.0.0.
+#[test]
+fn the_records_of_5_0_0() {
+    play(
+        "released_5_0_0",
+        include_str!("../../../test-vectors/pacing/released_5_0_0.json"),
+        play_any,
+    );
 }

@@ -42,7 +42,8 @@ def case(name: str, request: dict, run) -> None:
     try:
         entry["answer"] = json.loads(json.dumps(run(), allow_nan=False))
     except _common.PacingError as exc:
-        entry["error"] = str(exc)
+        # Each language names this option in its own style.
+        entry["error"] = "" if "expected_step" in str(exc) else str(exc)
     except (TypeError, ValueError, AttributeError):
         entry["error"] = ""
     CASES.append(entry)
@@ -397,6 +398,9 @@ def _checks() -> None:
         subject = {k: v for k, v in subject.items() if v != "<gone>"}
         return _sign(OPERATOR, o.AUTHORIZATION_TYPE, subject, number)
 
+    def floors(number, needed, given):
+        return signed(number, classFloors=needed, oversightByClass=given)
+
     for name, authorization, expected in (
         ("holds", signed(30), None),
         ("holds at the expected ratio", signed(30), 0.5),
@@ -406,6 +410,77 @@ def _checks() -> None:
         ("a figure that is null", signed(33, requiredRatio=None), None),
         ("changed after signing", {**signed(30), "id": "urn:other"}, None),
         ("not a credential", "text", None),
+        # A figure must be a plain number, finite and zero or more. Text never
+        # counts, even text that spells a number in any digits.
+        ("a ratio that is nan", signed(34, requiredRatio="nan"), None),
+        ("a ratio that is NaN, at the expected ratio", signed(35, requiredRatio="NaN"), 0.5),
+        ("an oversight measure that is inf", signed(36, oversightMeasure="inf"), None),
+        ("an oversight measure that is Infinity", signed(37, oversightMeasure=" Infinity "), None),
+        ("a compute measure that is -inf", signed(38, computeMeasure="-inf"), None),
+        ("a compute measure that is nan", signed(39, computeMeasure="nan"), None),
+        ("a ratio that is inf", signed(40, requiredRatio="+inf"), None),
+        ("a ratio that is -nan", signed(41, requiredRatio="-nan"), None),
+        ("a figure written as text", signed(42, oversightMeasure="5.0"), None),
+        ("a figure that is not a number", signed(43, oversightMeasure="lots"), None),
+        ("a ratio in Arabic-Indic digits", signed(44, requiredRatio="\u0660.\u0665"), 0.5),
+        ("a compute measure in fullwidth digits", signed(45, computeMeasure="\uff11\uff10"), None),
+        (
+            "an oversight measure in mathematical digits",
+            signed(46, oversightMeasure="\U0001d7d3"),
+            None,
+        ),
+        ("a figure mixing digit scripts", signed(47, oversightMeasure="1\u0665"), None),
+        ("a figure that is a boolean", signed(48, oversightMeasure=True), None),
+        # A negative figure would let zero review pass.
+        (
+            "a negative compute measure",
+            signed(49, computeMeasure=-100.0, oversightMeasure=0.0),
+            0.5,
+        ),
+        ("a negative ratio", signed(50, requiredRatio=-0.5, oversightMeasure=0.0), None),
+        (
+            "a negative oversight measure",
+            signed(51, oversightMeasure=-1.0, computeMeasure=0.0),
+            None,
+        ),
+        (
+            "a negative expected ratio",
+            signed(52, requiredRatio=0.0, oversightMeasure=0.0),
+            -0.0000000001,
+        ),
+        # All three figures are needed: one left out is not a zero.
+        ("no compute measure", signed(60, computeMeasure="<gone>"), 0.5),
+        ("no oversight measure", signed(61, oversightMeasure="<gone>", requiredRatio=0.0), None),
+        ("no ratio", signed(62, requiredRatio="<gone>"), None),
+        # The floors the record sets for each class of work hold for it too.
+        ("its own class floors are met", floors(63, {"human-review": 4}, {"human-review": 5}), 0.5),
+        (
+            "a class floor it does not meet",
+            floors(64, {"human-review": 6}, {"human-review": 5}),
+            0.5,
+        ),
+        (
+            "a class floor for work it does not list",
+            floors(65, {o.WORK_ADVERSARIAL: 1}, {}),
+            None,
+        ),
+        ("a class floor of zero for no work", floors(66, {o.WORK_ADVERSARIAL: 0}, {}), None),
+        ("class floors and no work by class", signed(67, classFloors={"human-review": 1}), None),
+        ("an empty floor table", signed(68, classFloors={}), None),
+        ("floors that are null", signed(69, classFloors=None), None),
+        ("floors as a list", signed(70, classFloors=["human-review"]), None),
+        ("a floor written as text", floors(71, {"human-review": "1"}, {"human-review": 5}), None),
+        (
+            "a floor that is a boolean",
+            floors(72, {"human-review": True}, {"human-review": 5}),
+            None,
+        ),
+        (
+            "work by class written as text",
+            floors(73, {"human-review": 1}, {"human-review": "5"}),
+            None,
+        ),
+        ("a negative amount of work", floors(74, {"human-review": -9}, {"human-review": -5}), None),
     ):
         request = {
             "fn": "pacing.oversight.verifyAuthorization",
@@ -421,6 +496,29 @@ def _checks() -> None:
                 "reasons": o.verify_authorization(
                     authorization, OPERATOR.jwk, expected_ratio=expected
                 )
+            },
+        )
+
+    for name, authorization, step in (
+        ("the step that was asked about", signed(30), "step-1"),
+        ("another step", signed(30), "step-2"),
+        ("a step in another case", signed(30), "Step-1"),
+        ("an empty step", signed(30), ""),
+        ("a record that names no step", signed(75, id="<gone>"), "step-1"),
+        ("a record whose step is a number", signed(76, id=1), "1"),
+        ("another step, changed after signing", {**signed(30), "id": "urn:other"}, "step-2"),
+        ("a step that is not text", signed(30), 1),
+    ):
+        case(
+            f"verifyAuthorization: {name}",
+            {
+                "fn": "pacing.oversight.verifyAuthorization",
+                "authorization": authorization,
+                "publicKey": OPERATOR.jwk,
+                "expectedStep": step,
+            },
+            lambda authorization=authorization, step=step: {
+                "reasons": o.verify_authorization(authorization, OPERATOR.jwk, expected_step=step)
             },
         )
 

@@ -7,7 +7,18 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyList, keyMember, signed, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyList,
+  keyMember,
+  proofRule,
+  signed,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
 /**
  * One named red line, `{name, measurement, comparison, value, consequence}`,
@@ -119,7 +130,7 @@ export function openThreshold(options: OpenThresholdOptions): Json {
   return ask('redline.openThreshold', { ...options }, 'reveal', 'o');
 }
 
-export interface VerifyOpenedThresholdOptions {
+export interface VerifyOpenedThresholdOptions extends PacingProofs {
   reveal: unknown;
   policy: Json;
   operatorPublicKey: BudgetPublicKey;
@@ -134,7 +145,7 @@ export interface VerifyOpenedThresholdOptions {
  * import { redlineThreshold, commitRedlinePolicy, openThreshold, verifyOpenedThreshold, publishRedlinePolicy, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const threshold = redlineThreshold({ name: 'bio', measurement: 'm-bio', comparison: '>=', value: 0.5, consequence: 'halt' });
  * const policy = commitRedlinePolicy({ thresholds: [threshold] });
  * const published = await publishRedlinePolicy(operator, { policy });
@@ -144,10 +155,10 @@ export interface VerifyOpenedThresholdOptions {
  * ```
  */
 export function verifyOpenedThreshold(options: VerifyOpenedThresholdOptions): string[] {
-  return ask('redline.verifyOpen', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey) }, 'reasons', 'ls');
+  return ask('redline.verifyOpen', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey) }, 'reasons', 'ls');
 }
 
-export interface PublishRedlinePolicyOptions {
+export interface PublishRedlinePolicyOptions extends PacingSigning {
   policy: Json;
   logIndex?: number;
   supersedes?: string | null;
@@ -165,7 +176,7 @@ export interface PublishRedlinePolicyOptions {
  * import { redlineThreshold, commitRedlinePolicy, publishRedlinePolicy, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const threshold = redlineThreshold({ name: 'bio', measurement: 'm-bio', comparison: '>=', value: 0.5, consequence: 'halt' });
  * const policy = commitRedlinePolicy({ thresholds: [threshold] });
  * const published = await publishRedlinePolicy(operator, { policy });
@@ -177,7 +188,7 @@ export function publishRedlinePolicy(signer: Signer, options: PublishRedlinePoli
   return signed(signer, 'redline.publishPolicy', 'operator', { ...options });
 }
 
-export interface MeasurementRecordOptions {
+export interface MeasurementRecordOptions extends PacingSigning {
   measurement: string;
   value: number;
   subjectOfMeasurement: string;
@@ -195,7 +206,7 @@ export interface MeasurementRecordOptions {
  * import { measurementRecord, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const evaluator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const evaluator = Signer.fromKeypair(id);
  * const record = await measurementRecord(evaluator, { measurement: 'm-bio', value: 0.25, subjectOfMeasurement: 'model-1' });
  * console.log(record.proof);
  * ```
@@ -204,7 +215,7 @@ export function measurementRecord(signer: Signer, options: MeasurementRecordOpti
   return signed(signer, 'redline.measurementRecord', 'evaluator', { ...options });
 }
 
-export interface CheckRedlineOrderingOptions {
+export interface CheckRedlineOrderingOptions extends PacingProofs {
   policy: Json;
   measurement: Json;
   operatorPublicKey?: BudgetPublicKey | null;
@@ -226,7 +237,7 @@ export interface CheckRedlineOrderingOptions {
  * import { redlineThreshold, commitRedlinePolicy, publishRedlinePolicy, measurementRecord, checkRedlineOrdering, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const threshold = redlineThreshold({ name: 'bio', measurement: 'm-bio', comparison: '>=', value: 0.5, consequence: 'halt' });
  * const policy = commitRedlinePolicy({ thresholds: [threshold] });
  * const published = await publishRedlinePolicy(operator, { policy });
@@ -242,10 +253,10 @@ export interface CheckRedlineOrderingOptions {
  * ```
  */
 export function checkRedlineOrdering(options: CheckRedlineOrderingOptions): Json {
-  return askAll('redline.checkOrdering', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey), evaluatorPublicKey: keyMember(options.evaluatorPublicKey), operatorPublicKeys: keyList(options.operatorPublicKeys) }, { reasons: 'ls', ordering: 's?' });
+  return askAll('redline.checkOrdering', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey), evaluatorPublicKey: keyMember(options.evaluatorPublicKey), operatorPublicKeys: keyList(options.operatorPublicKeys) }, { reasons: 'ls', ordering: 's?' });
 }
 
-export interface VerifyPolicyAmendmentsOptions {
+export interface VerifyPolicyAmendmentsOptions extends PacingProofs {
   credentials: readonly Json[];
   operatorPublicKey: BudgetPublicKey;
   log?: Json | null;
@@ -261,7 +272,7 @@ export interface VerifyPolicyAmendmentsOptions {
  * import { redlineThreshold, commitRedlinePolicy, publishRedlinePolicy, verifyPolicyAmendments, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const threshold = redlineThreshold({ name: 'bio', measurement: 'm-bio', comparison: '>=', value: 0.5, consequence: 'halt' });
  * const policy = commitRedlinePolicy({ thresholds: [threshold] });
  * const published = await publishRedlinePolicy(operator, { policy });
@@ -270,5 +281,5 @@ export interface VerifyPolicyAmendmentsOptions {
  * ```
  */
 export function verifyPolicyAmendments(options: VerifyPolicyAmendmentsOptions): Json {
-  return askAll('redline.verifyAmendmentChain', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey) }, { reasons: 'ls', ordering: 's?' });
+  return askAll('redline.verifyAmendmentChain', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey) }, { reasons: 'ls', ordering: 's?' });
 }

@@ -1023,7 +1023,7 @@ A client that does not sign can be given a relay: a program on the client's mach
 
 The reference implementation, the Python module `vouch.servers.mcp_signer` (package `vouch-mcp-signer`), exposes the Sidecar as an MCP server. It is started with `vouch-mcp-signer --policy vouch-policy.json` (`vouch mcp-signer` runs the same server). The signer itself is Python only; a client in any language uses it over MCP. It speaks stdio by default and Streamable HTTP when `VOUCH_MCP_TRANSPORT=http` is set. The HTTP form listens on `127.0.0.1` unless `VOUCH_MCP_HOST` says otherwise, on the port in `VOUCH_MCP_PORT` (default 8080), and has no login of its own, so a deployment that serves other machines puts it behind a proxy that authenticates callers. The server signs as the identity found through `VOUCH_KEY` (Section 4.2) and will not start without a policy file (Section 10.7).
 
-**Tools.** The server registers 25 tools:
+**Tools.** The server registers 28 tools:
 
 | Group | Tools | What they do |
 |---|---|---|
@@ -1032,6 +1032,7 @@ The reference implementation, the Python module `vouch.servers.mcp_signer` (pack
 | Freshness and edge | `evaluate_freshness`, `check_intent_freshness`, `verify_disconnected_edge` | Bounded-staleness revocation for a consequence tier, the event-triggered recheck of Section 11.9, and authentication of disconnected-edge credentials. |
 | Identity and review | `get_identity`, `job_status`, `decode_did`, `scan`, `reputation`, `attribute`, `check_action_aat` | The server's DID, the counts and open requests of the job card it signs under (read from the card's counter on this computer; approving and stopping are left to the card's owner), the algorithm and size of a `did:key`, a scan of text for leaked private keys, a reputation score from recorded outcomes, authorship attribution from a signed manifest, and a check of a tool call against an AAT delegation chain. |
 | Robotics | `robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential` | Checks of a robot's proposed action, its credentials against a regulatory profile, a conformance attestation, and a robot credential. |
+| Pacing | `pacing_check_advancement`, `pacing_verify_threshold`, `pacing_verify_oversight` | Checks of a capability step's wait proof, an opened safety threshold against its signed commitment, and a signed oversight authorization with the review receipts it names. |
 
 **Signing policy.** Every tool that signs (`sign`, `delegate`, `create_session`, `disclose_ai_origin`, `create_authority_state`) checks what it is about to sign against the policy rules for the server's own DID (Section 10.7). Nothing it signs lasts longer than `signing.maxValidity`, and a longer `valid_seconds` is refused, not shortened. The server does not start when the rules have nothing for its DID, unless `signing.allowAnyAction` is on (for local development). An `except` in the policy holds also then.
 

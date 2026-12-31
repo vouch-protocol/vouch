@@ -410,6 +410,121 @@
    "error": ""
   },
   {
+   "name": "open: a reference in Arabic-Indic digits",
+   "request": {
+    "fn": "pacing.disclosure.openRound",
+    "convenor": "did:web:convenor.example",
+    "roundId": "round-1",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+    "participants": [
+     "did:web:bob.example",
+     "did:web:alice.example"
+    ],
+    "schema": {
+     "unit": "score"
+    },
+    "closingIndex": 10,
+    "revealIndex": 20,
+    "predicate": "maximum",
+    "mode": "ordinal-difference",
+    "referenceValue": "\u0660.\u0665"
+   },
+   "error": ""
+  },
+  {
+   "name": "open: a reference in full-width digits",
+   "request": {
+    "fn": "pacing.disclosure.openRound",
+    "convenor": "did:web:convenor.example",
+    "roundId": "round-1",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+    "participants": [
+     "did:web:bob.example",
+     "did:web:alice.example"
+    ],
+    "schema": {
+     "unit": "score"
+    },
+    "closingIndex": 10,
+    "revealIndex": 20,
+    "predicate": "maximum",
+    "mode": "ordinal-difference",
+    "referenceValue": "\uff11\uff10"
+   },
+   "error": ""
+  },
+  {
+   "name": "open: a reference in a mathematical bold digit",
+   "request": {
+    "fn": "pacing.disclosure.openRound",
+    "convenor": "did:web:convenor.example",
+    "roundId": "round-1",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+    "participants": [
+     "did:web:bob.example",
+     "did:web:alice.example"
+    ],
+    "schema": {
+     "unit": "score"
+    },
+    "closingIndex": 10,
+    "revealIndex": 20,
+    "predicate": "maximum",
+    "mode": "ordinal-difference",
+    "referenceValue": "\ud835\udfd3"
+   },
+   "error": ""
+  },
+  {
+   "name": "open: a reference in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "fn": "pacing.disclosure.openRound",
+    "convenor": "did:web:convenor.example",
+    "roundId": "round-1",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+    "participants": [
+     "did:web:bob.example",
+     "did:web:alice.example"
+    ],
+    "schema": {
+     "unit": "score"
+    },
+    "closingIndex": 10,
+    "revealIndex": 20,
+    "predicate": "maximum",
+    "mode": "ordinal-difference",
+    "referenceValue": "1\u0665"
+   },
+   "error": ""
+  },
+  {
+   "name": "open: a reference in digits from two scripts",
+   "request": {
+    "fn": "pacing.disclosure.openRound",
+    "convenor": "did:web:convenor.example",
+    "roundId": "round-1",
+    "validFrom": "2026-01-01T00:00:00Z",
+    "id": "urn:uuid:00000000-0000-0000-0000-000000000384",
+    "participants": [
+     "did:web:bob.example",
+     "did:web:alice.example"
+    ],
+    "schema": {
+     "unit": "score"
+    },
+    "closingIndex": 10,
+    "revealIndex": 20,
+    "predicate": "maximum",
+    "mode": "ordinal-difference",
+    "referenceValue": "+\uff11_\u0665"
+   },
+   "error": ""
+  },
+  {
    "name": "digest: a descriptor",
    "request": {
     "fn": "pacing.disclosure.descriptorDigest",
@@ -1374,6 +1489,314 @@
    "answer": {
     "closed": true
    }
+  },
+  {
+   "name": "is closed: a size that is text",
+   "request": {
+    "fn": "pacing.disclosure.isClosed",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "logSize": " 1_1 "
+   },
+   "answer": {
+    "closed": true
+   }
+  },
+  {
+   "name": "is closed: a size in Arabic-Indic digits",
+   "request": {
+    "fn": "pacing.disclosure.isClosed",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "logSize": "\u0660.\u0665"
+   },
+   "error": ""
+  },
+  {
+   "name": "is closed: a size in full-width digits",
+   "request": {
+    "fn": "pacing.disclosure.isClosed",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "logSize": "\uff11\uff10"
+   },
+   "error": ""
+  },
+  {
+   "name": "is closed: a size in a mathematical bold digit",
+   "request": {
+    "fn": "pacing.disclosure.isClosed",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "logSize": "\ud835\udfd3"
+   },
+   "error": ""
+  },
+  {
+   "name": "is closed: a size in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "fn": "pacing.disclosure.isClosed",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "logSize": "1\u0665"
+   },
+   "error": ""
+  },
+  {
+   "name": "is closed: a size in digits from two scripts",
+   "request": {
+    "fn": "pacing.disclosure.isClosed",
+    "descriptor": {
+     "@context": [
+      "https://www.w3.org/ns/credentials/v2",
+      "https://vouch-protocol.com/contexts/v1",
+      "https://vouch-protocol.com/pacing/v1"
+     ],
+     "type": [
+      "VerifiableCredential",
+      "VouchDisclosureRoundDescriptor"
+     ],
+     "id": "urn:uuid:00000000-0000-0000-0000-000000000001",
+     "issuer": "did:web:convenor.example",
+     "validFrom": "2026-01-01T00:00:00Z",
+     "credentialSubject": {
+      "id": "round-1",
+      "convenor": "did:web:convenor.example",
+      "participants": [
+       "did:web:alice.example",
+       "did:web:bob.example",
+       "did:web:carol.example"
+      ],
+      "schema": {
+       "unit": "score"
+      },
+      "closingIndex": 10,
+      "revealIndex": 20,
+      "predicate": "maximum",
+      "mode": "absolute"
+     },
+     "proof": {
+      "@context": [
+       "https://www.w3.org/ns/credentials/v2",
+       "https://vouch-protocol.com/contexts/v1",
+       "https://vouch-protocol.com/pacing/v1"
+      ],
+      "type": "DataIntegrityProof",
+      "cryptosuite": "eddsa-jcs-2022",
+      "created": "2026-01-01T00:00:00Z",
+      "verificationMethod": "did:web:convenor.example#key-1",
+      "proofPurpose": "assertionMethod",
+      "proofValue": "z4rmadQtzFicJ6cH79Acrq8rrCVU9DCiK72zeSo5Q3DS3Px8m4PTzjJY8xgCx2UrVJMqSvtFFosR5uVMt5WWHtzH6"
+     }
+    },
+    "logSize": "+\uff11_\u0665"
+   },
+   "error": ""
   },
   {
    "name": "is closed: no closing index",

@@ -6245,7 +6245,13 @@ The server offers the full Vouch Protocol trust surface as MCP tools:
 - reputation and authorship attribution (`reputation`, `attribute`),
 - offline and disconnected-edge decisions (`evaluate_freshness`, `verify_disconnected_edge`).
 
-The server exposes 25 tools in all, including `check_action_aat`, `job_status` and four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`).
+The server exposes 28 tools in all, including `check_action_aat`, `job_status`, four `robot_*` checks (`robot_check_action`, `robot_check_conformance`, `robot_verify_conformance_attestation`, `robot_verify_credential`) and three `pacing_*` checks (new in 5.1.0):
+
+- `pacing_check_advancement`: a step up in capability waited the set time, proven by a chain of hashes anyone can redo. It redoes at most one million steps, which takes well under a second. The person who runs the server can change that with `VOUCH_MCP_PACING_MAX_STEPS`; a caller can't. Pass `parameters` if the operator uses its own waiting rule.
+- `pacing_verify_threshold`: an opened safety threshold is one the operator committed to in a signed record.
+- `pacing_verify_oversight`: enough hours of human review stand behind a step's machine work. Give it the signed reviews (`receipts_json`), the reviewers' keys, the step's artifacts and the period. It checks each review and adds the hours again. Without them it says no, unless you pass `operator_figures_only=True`, and then the answer says that only the operator's own figures were checked. `expected_step` names the step you mean.
+
+All three check both signatures when you pass the operator's ML-DSA key too (`operator_mldsa_public_key`). Without it, a record with one signature is still checked, and the answer says that only one was.
 
 Under a job card (the one grant an owner signs for a whole job with `vouch job`), give `sign` the tool call's `arguments` as a JSON object, the ones the tool will run with, and leave `resource` out. The credential then names the call by the hash of those arguments. A call the card does not allow is refused before anything is signed, in the card's own words, with its `code` and `help`. `job_status` shows the card's counts, its helpers and the calls waiting for the owner's yes, in plain words. Saying yes and stopping the job stay with the owner (`vouch job approve N`, `vouch revoke`), because this server never holds the owner's key.
 
@@ -13333,9 +13339,33 @@ really did. The Pacing Profile is a set of verification tools for that.
 
 Install it with `pip install "vouch-protocol[pacing]"`.
 
-Every record is an ordinary Vouch Protocol credential with an `eddsa-jcs-2022`
-Data Integrity proof over JCS-canonicalized JSON. So a pacing record verifies the
-same way as any other credential. It needs no new proof type.
+Every record is an ordinary Vouch Protocol credential, signed over
+JCS-canonicalized JSON. So a pacing record verifies the same way as any other
+credential. It needs no new proof type.
+
+**Two signatures, new in 5.1.0.** A pacing record can carry an ML-DSA signature
+beside its Ed25519 one, as credentials do since 5.0.0. ML-DSA is made to hold up
+against quantum computers.
+
+- **Signing.** A record gets one Ed25519 signature unless you ask for two. Pass
+  `post_quantum=True` for both. The signer needs an ML-DSA key.
+- **Checking.** Give each signer's ML-DSA key with `mldsa_keys={did: key}`, next to
+  the Ed25519 key you already pass. Then both signatures must be good. A signer
+  prints the key with `vouch whoami --mldsa-key`.
+- **With no ML-DSA key.** A record with one signature is checked as in 5.0.0, and
+  the log says so once for each signer. A record with two signatures is refused
+  with `mldsa_key_missing`, because one of them can't be checked.
+- **Always both.** `require_post_quantum=True` refuses every record with one
+  signature, with `post_quantum_required`.
+- **Records made with 5.0.0** have one signature and still work.
+- **Other languages.** TypeScript and the core take `postQuantum`, `mldsaKeys` and
+  `requirePostQuantum`, and Go takes `PostQuantum`, `MLDSAKeys` and
+  `RequirePostQuantum`. C++, .NET, Java and Swift take the keys as JSON, such as
+  `{"mldsaKeys": {"did:web:lab.example": "u..."}}`. In Rust, use
+  `WithPostQuantum(&signer)` to sign and `PostQuantumCheck` to check.
+
+The signed head of a public log can have both signatures too. Give `TrustedLog` the
+log's `mldsa_public_key`, and it needs both.
 
 Import from the package: `from vouch.profiles.pacing import ...`. Shared names:
 `PacingError`, `PACING_CONTEXT_V1`.
@@ -13668,6 +13698,17 @@ This proves oversight grew along with capability.
 
 The work class and the independence label are the performer's own labels.
 
+`verify_authorization` re-checks a published authorization against the ratio in
+force. Each figure (`oversightMeasure`, `computeMeasure`, `requiredRatio`) and
+the expected ratio must be a plain number, finite and zero or more. Anything
+else is refused with `oversight_ratio_not_met`: text (even "5.0" or digits from
+another script), a boolean, null, NaN, an infinity or a negative number. Since
+5.1.0 a figure that is left out is refused the same way, and a record that does
+not reach its own `classFloors` is refused with `class_floor_not_met`.
+
+Pass `expected_step` (new in 5.1.0) to say which step you mean. A permission for
+another step is refused with `wrong_step`.
+
 #### load_auth
 
 This checks whether these exact model parameters may still be run.
@@ -13878,6 +13919,18 @@ The script behind it is examples/pacing/pacing_walkthrough.py.
   compute custody (`admitWorkload`) and proof of restraint (`attestRestraint`).
   Each uses the language's own style and the same refusal words as Python. A
   function that makes a signed record takes your signer.
+- To see three of the checks run, point people to the pacing demo,
+  https://vouch-protocol.org/demos/pacing/. It shows a wait before a step up in
+  capability, safety thresholds fixed before testing, and enough human review
+  behind a step, all in the browser through `limitsRules` in the WebAssembly
+  core (from 5.0.0). The script behind it is
+  examples/demos/pacing.py.
+- The MCP signer checks the same three (new in 5.1.0): `pacing_check_advancement`,
+  `pacing_verify_threshold` and `pacing_verify_oversight`. Each trusts the keys
+  the caller supplies: the Ed25519 key, and the ML-DSA key if there is one. `pacing_verify_oversight` needs the
+  signed reviews and the reviewers' keys. It checks them and adds the hours again.
+  With `operator_figures_only=True` it checks only the operator's own figures, and
+  the answer says so.
 - These are verification tools. The checks run wherever a verifier chooses to run
   them.
 - Ordering checks need a trusted log with the verifier's own head, or the explicit
@@ -17649,7 +17702,127 @@ forged["credentialSubject"]["intent"]["resource"] = digest(edited)
 check("disclosure edited to cover the new text", edited, forged, False)
 ```
 
-### Step 30: Robots that check before they act
+### Step 30: Prove you kept to an agreed pace
+
+Wait before a step up in capability, fix the safety thresholds before testing, and show enough people reviewed each step.
+
+Demo: https://vouch-protocol.org/demos/pacing/ . Example file: `examples/demos/pacing.py`.
+
+```python
+"""A lab proves three pacing rules to someone who cannot see inside it:
+a step up in capability waited long enough, a safety threshold was fixed before
+testing, and enough human review stands behind a step."""
+
+import copy
+import secrets
+
+from vouch import Signer, generate_identity
+from vouch.profiles.pacing import fuse, oversight, redline
+
+
+mldsa_keys = {}  # everyone's second public key (ML-DSA), by DID
+
+
+def throwaway(name):
+    """A throwaway identity, kept in memory."""
+    pair = generate_identity(f"{name}.example.com")
+    signer = Signer.from_keypair(pair)
+    mldsa_keys[pair.did] = signer.public_key_mldsa_multikey()
+    return signer, pair.public_key_jwk
+
+
+operator, operator_key = throwaway("lab")
+
+# 1. A wait anyone can check. A bigger step up must run more SHA-256 hashes,
+#    one after another, starting from the log and the step's own registration.
+log_root, registration = "u" + secrets.token_hex(16), "u" + secrets.token_hex(16)
+steps = fuse.required_steps(2.0)
+seed = fuse.derive_seed(log_root, registration)
+chain = fuse.CheckpointedHashChain()
+proof = chain.evaluate(seed, steps)
+assert chain.verify(seed, steps, proof)
+bent = copy.deepcopy(proof)
+bent["checkpoints"][0] = bent["checkpoints"][1]
+assert not chain.verify(seed, steps, bent)
+print(f"wait of {steps} hashes: checked; with one checkpoint changed: refused")
+
+# 2. Safety thresholds fixed before testing. The lab commits to three lines
+#    that mean "stop", signs the commitment, and later opens one while the
+#    other two stay hidden.
+lines = [
+    redline.Threshold("cyber", "cyber-offense-score", redline.OP_AT_LEAST, 0.5, "halt"),
+    redline.Threshold("bio", "bio-uplift-score", redline.OP_AT_LEAST, 0.2, "halt"),
+    redline.Threshold("copies", "self-copies-made", redline.OP_ABOVE, 0, "halt"),
+]
+commitment = redline.commit_policy(lines)
+policy = redline.publish_policy(operator, commitment, post_quantum=True)
+opened = redline.open_threshold(commitment, "bio")
+assert redline.verify_open(opened, policy, operator_key, mldsa_keys=mldsa_keys) == []
+moved = copy.deepcopy(opened)
+moved["threshold"]["value"] = 0.4  # moved after the results came in
+assert redline.verify_open(moved, policy, operator_key, mldsa_keys=mldsa_keys) != []
+print("opened line 'bio': matches the signed commitment; moved to 0.4: refused")
+
+# 3. Human review behind machine work. Two reviewers sign 6 and 4 hours on the
+#    model's checkpoint. A step of 32 compute hours at a ratio of 0.25 needs 8.
+artifact = "u" + secrets.token_hex(16)
+book = oversight.NonceLedger()
+receipts, keys = [], {}
+for name, hours in (("alice", 6), ("bo", 4)):
+    reviewer, key = throwaway(name)
+    keys[reviewer.get_did()] = key
+    receipts.append(
+        oversight.oversight_receipt(
+            reviewer,
+            work_class="human-review",
+            measure=hours,
+            period="2026-12",
+            artifact_digests=[artifact],
+            nonce=f"{name}-1",
+            post_quantum=True,
+        )
+    )
+
+
+def ask(step_id):
+    found = oversight.accumulate(
+        receipts,
+        step_artifacts=[artifact],
+        period="2026-12",
+        public_keys=keys,
+        ledger=book,
+        mldsa_keys=mldsa_keys,
+    )
+    return oversight.authorize_step(
+        operator,
+        step_id=step_id,
+        compute_measure=32,
+        accumulation=found,
+        ratio=0.25,
+        ledger=book,
+        post_quantum=True,
+    )
+
+
+authorization = ask("step-1")
+assert (
+    oversight.verify_authorization(
+        authorization,
+        operator_key,
+        expected_ratio=0.25,
+        expected_step="step-1",
+        mldsa_keys=mldsa_keys,
+    )
+    == []
+)
+try:
+    ask("step-2")  # the same review hours again
+    raise AssertionError("the same review hours were counted twice")
+except oversight.PacingError as refused:
+    print(f"step 1: allowed with 10 review hours; step 2 on the same hours: refused ({refused})")
+```
+
+### Step 31: Robots that check before they act
 
 A door that checks a robot's grant offline, a worn robot that slows itself down, consent from bystanders, and more.
 
@@ -17717,7 +17890,7 @@ ask("Robot B presents Robot A's grant", robot_b, "open", grant, False)
 ask("Robot A's open request sent a second time", robot_a, "open", grant, False, request=opened)
 ```
 
-### Step 35: A robot’s safety black box
+### Step 36: A robot’s safety black box
 
 Record a robot's safety events, seal them, and watch a tampered record get refused.
 

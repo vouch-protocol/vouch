@@ -7,9 +7,19 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyMember, signed, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyMember,
+  proofRule,
+  signed,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
-export interface AuthorshipCredentialOptions {
+export interface AuthorshipCredentialOptions extends PacingSigning {
   artifactDigest: unknown;
   authorClass: string;
   custodyClass?: string | null;
@@ -30,7 +40,7 @@ export interface AuthorshipCredentialOptions {
  * import { authorshipCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const author = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const author = Signer.fromKeypair(id);
  * const record = await authorshipCredential(author, { artifactDigest: 'uArtifactA', authorClass: 'autonomous' });
  * console.log(record.proof);
  * ```
@@ -39,7 +49,7 @@ export function authorshipCredential(signer: Signer, options: AuthorshipCredenti
   return signed(signer, 'recursion.authorshipCredential', 'author', { ...options });
 }
 
-export interface HumanReviewOptions {
+export interface HumanReviewOptions extends PacingSigning {
   artifactDigest: string;
   custodyClass?: string | null;
   statement?: string | null;
@@ -56,7 +66,7 @@ export interface HumanReviewOptions {
  * import { humanReview, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const reviewer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const reviewer = Signer.fromKeypair(id);
  * const review = await humanReview(reviewer, {
  *   artifactDigest: 'uArtifactA',
  *   custodyClass: 'human-presence-authenticator',
@@ -68,7 +78,7 @@ export function humanReview(signer: Signer, options: HumanReviewOptions): Promis
   return signed(signer, 'recursion.humanReview', 'reviewer', { ...options });
 }
 
-export interface HumanDistancesOptions {
+export interface HumanDistancesOptions extends PacingProofs {
   graph: readonly Json[];
   artifacts: readonly string[];
 }
@@ -82,17 +92,17 @@ export interface HumanDistancesOptions {
  * import { authorshipCredential, humanDistances, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const author = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const author = Signer.fromKeypair(id);
  * const record = await authorshipCredential(author, { artifactDigest: 'uArtifactA', authorClass: 'autonomous' });
  * const graph = [{ add: 'authorship', credential: record, publicKey: await author.getPublicKeyMultikey() }];
  * console.log(humanDistances({ graph, artifacts: ['uArtifactA'] }).maxHumanDistance); // null: no person yet
  * ```
  */
 export function humanDistances(options: HumanDistancesOptions): Json {
-  return askAll('recursion.distances', { ...options }, { admitted: 'la', distances: 'o', reviewed: 'o', reasons: 'ls', maxHumanDistance: 'i?' });
+  return askAll('recursion.distances', { ...options, ...proofRule(options) }, { admitted: 'la', distances: 'o', reviewed: 'o', reasons: 'ls', maxHumanDistance: 'i?' });
 }
 
-export interface PipelineStepCredentialOptions {
+export interface PipelineStepCredentialOptions extends PacingSigning, PacingProofs {
   stepId: string;
   inputs: readonly string[];
   graph: readonly Json[];
@@ -113,7 +123,7 @@ export interface PipelineStepCredentialOptions {
  * import { authorshipCredential, pipelineStepCredential, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const author = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const author = Signer.fromKeypair(id);
  * const record = await authorshipCredential(author, { artifactDigest: 'uArtifactA', authorClass: 'autonomous' });
  * const graph = [{ add: 'authorship', credential: record, publicKey: await author.getPublicKeyMultikey() }];
  * const step = await pipelineStepCredential(author, { stepId: 'train-1', inputs: ['uArtifactA'], graph, bound: 3 });
@@ -121,10 +131,10 @@ export interface PipelineStepCredentialOptions {
  * ```
  */
 export function pipelineStepCredential(signer: Signer, options: PipelineStepCredentialOptions): Promise<Json> {
-  return signed(signer, 'recursion.stepCredential', 'operator', { ...options });
+  return signed(signer, 'recursion.stepCredential', 'operator', { ...options, ...proofRule(options) });
 }
 
-export interface CheckPipelineStepOptions {
+export interface CheckPipelineStepOptions extends PacingProofs {
   step: unknown;
   operatorPublicKey: BudgetPublicKey;
   graph: readonly Json[];
@@ -140,7 +150,7 @@ export interface CheckPipelineStepOptions {
  * import { authorshipCredential, pipelineStepCredential, checkPipelineStep, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const author = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const author = Signer.fromKeypair(id);
  * const record = await authorshipCredential(author, { artifactDigest: 'uArtifactA', authorClass: 'autonomous' });
  * const graph = [{ add: 'authorship', credential: record, publicKey: await author.getPublicKeyMultikey() }];
  * const step = await pipelineStepCredential(author, { stepId: 'train-1', inputs: ['uArtifactA'], graph, bound: 3 });
@@ -148,5 +158,5 @@ export interface CheckPipelineStepOptions {
  * ```
  */
 export function checkPipelineStep(options: CheckPipelineStepOptions): string[] {
-  return ask('recursion.checkStep', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey) }, 'reasons', 'ls');
+  return ask('recursion.checkStep', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey) }, 'reasons', 'ls');
 }

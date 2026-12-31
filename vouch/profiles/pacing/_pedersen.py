@@ -31,7 +31,7 @@ import hashlib
 import secrets
 from typing import Iterable, Tuple
 
-from vouch.profiles.pacing._common import PacingError, mb64, unmb64
+from vouch.profiles.pacing._common import PacingError, mb64, strict_int, unmb64
 
 # RFC 3526 MODP Group 14, a 2048-bit safe prime.
 _P_HEX = (
@@ -124,7 +124,7 @@ def aggregate_blindings(blindings: Iterable[int]) -> int:
     """Sum blinding scalars modulo the group order, matching :func:`aggregate`."""
     total = 0
     for value in blindings:
-        total = (total + int(value)) % Q
+        total = (total + strict_int(value)) % Q
     return total
 
 
@@ -148,7 +148,7 @@ def verify_opening(
     if not 0 <= magnitude <= record_count * (MAX_MAGNITUDE - 1):
         return False
     try:
-        return _commit(magnitude, blinding) == int(commitment)
+        return _commit(magnitude, blinding) == strict_int(commitment)
     except (PacingError, TypeError, ValueError):
         return False
 

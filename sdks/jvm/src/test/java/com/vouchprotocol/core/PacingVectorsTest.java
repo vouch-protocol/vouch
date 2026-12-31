@@ -23,7 +23,7 @@ import org.junit.jupiter.api.Test;
 /** Every case of test-vectors/pacing for the parts whose rules are in the core. */
 class PacingVectorsTest {
 
-    private static final String[] PARTS = {"ordering", "recursion", "fuse", "dissent", "prereg", "redline", "disclosure", "oversight", "custody", "restraint"};
+    private static final String[] PARTS = {"ordering", "recursion", "fuse", "dissent", "prereg", "redline", "disclosure", "oversight", "custody", "restraint", "post_quantum", "released_5_0_0"};
 
     private static final Map<String, String> ANSWERS = new LinkedHashMap<>();
 
@@ -32,6 +32,10 @@ class PacingVectorsTest {
     }
 
     static {
+        put("pacing.census.buildCensus", "obj:census,reasons");
+        put("pacing.census.chainCensus", "obj:census,reasons");
+        put("pacing.pace.verifyEpoch", "one:reasons:texts");
+        put("pacing.loadAuth.checkLoad", "obj:admitted,envelope,reasons,standing");
         put("pacing.ordering.headFailure", "one:reason:str?");
         put("pacing.ordering.currentSize", "one:size:long?");
         put("pacing.ordering.verifiedHead", "one:subject:json?");
@@ -178,6 +182,20 @@ class PacingVectorsTest {
             return request.containsKey(name) ? GuardNative.write(request.get(name)) : null;
         }
 
+        /** How the case reads its proofs, as a check takes it; null when it says nothing. */
+        String proofs() {
+            Map<String, Object> given = new LinkedHashMap<>();
+            for (String name : List.of("mldsaKeys", "requirePostQuantum")) {
+                if (request.containsKey(name)) given.put(name, request.get(name));
+            }
+            return given.isEmpty() ? null : GuardNative.write(given);
+        }
+
+        QuorumPolicy policy() {
+            Map<String, Object> policy = GuardNative.object(request.get("policy"));
+            return new QuorumPolicy(GuardNative.texts(policy.get("holders")), ((Number) policy.get("minimum")).intValue());
+        }
+
         List<?> list(String name) {
             return as(List.class, request.get(name));
         }
@@ -259,8 +277,46 @@ class PacingVectorsTest {
         }
     }
 
+    private static String text(CensusAnswer got) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        Map<String, Object> census = got.census() == null ? null : got.census().toMap();
+        if (census != null) census.put("commitment", JsonReader.objectStrict(got.census().commitmentJson()));
+        out.put("census", census);
+        out.put("reasons", got.reasons());
+        return GuardNative.write(out);
+    }
+
     private static Supplier<Object> wrapper(String rule, Case c) {
         switch (rule) {
+            case "pacing.census.buildCensus":
+                return () -> text(Pacing.buildCensus(c.s("operator"), c.l("enrollments"), c.sm("publicKeys"),
+                        c.proofs()));
+            case "pacing.census.chainCensus": {
+                Census prior = new Census(GuardNative.object(c.request.get("prior")));
+                return () -> text(Pacing.chainCensus(prior, c.s("period"), c.l("enrollments"), c.l("decommissions"),
+                        c.l("priorEnrollments"), c.sm("publicKeys"), c.proofs()));
+            }
+            case "pacing.pace.verifyEpoch":
+                return () -> Pacing.verifyEpoch(c.j("record"), c.l("endorsements"), c.policy(),
+                        c.sm("holderPublicKeys"), c.proofs());
+            case "pacing.loadAuth.checkLoad": {
+                Map<String, byte[]> tensors = new LinkedHashMap<>();
+                for (Object tensor : c.list("tensors")) {
+                    Map<String, Object> each = GuardNative.object(tensor);
+                    tensors.put((String) each.get("name"), Base64.getDecoder().decode((String) each.get("bytes")));
+                }
+                return () -> {
+                    LoadAuth.LoadDecision got = LoadAuth.checkLoad(new LoadAuth.Load(c.j("record"),
+                            c.l("endorsements"), c.policy(), c.sm("holderPublicKeys"), tensors,
+                            c.s("deploymentClass")).at(c.t("at")).postQuantumJson(c.proofs()));
+                    Map<String, Object> out = new LinkedHashMap<>();
+                    out.put("admitted", got.admitted());
+                    out.put("envelope", read(got.envelope()));
+                    out.put("reasons", got.reasons());
+                    out.put("standing", got.standing());
+                    return GuardNative.write(out);
+                };
+            }
             case "pacing.ordering.headFailure": {
                 var a0 = c.j("log");
                 return () -> PacingOrdering.logHeadFailure(a0);
@@ -379,7 +435,7 @@ class PacingVectorsTest {
             case "pacing.recursion.distances": {
                 var a0 = c.l("graph");
                 var a1 = c.sl("artifacts");
-                return () -> PacingRecursion.humanDistances(a0, a1);
+                return () -> PacingRecursion.humanDistances(a0, a1, c.proofs());
             }
             case "pacing.recursion.stepCredential": {
                 AgentIdentity signer = c.signer("operator");
@@ -391,6 +447,7 @@ class PacingVectorsTest {
                 if (c.has("classBounds")) o.classBounds(c.nm("classBounds"));
                 if (c.has("policyReference")) o.policyReference(c.s("policyReference"));
                 if (c.has("validFrom")) o.validFrom(c.t("validFrom"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRecursion.pipelineStepCredential(signer, a0, a1, a2, a3, o);
             }
             case "pacing.recursion.checkStep": {
@@ -400,6 +457,7 @@ class PacingVectorsTest {
                 var o = new PacingRecursion.CheckPipelineStepOptions();
                 if (c.has("bound")) o.bound(c.need(c.i("bound")));
                 if (c.has("classBounds")) o.classBounds(c.nm("classBounds"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRecursion.checkPipelineStep(a0, a1, a2, o);
             }
             case "pacing.fuse.requiredSteps": {
@@ -450,6 +508,7 @@ class PacingVectorsTest {
                 if (c.has("parameters")) o.parameters(c.j("parameters"));
                 if (c.has("expectedIncrement")) o.expectedIncrement(c.n("expectedIncrement"));
                 if (c.has("maxCheckpointInterval")) o.maxCheckpointInterval(c.n("maxCheckpointInterval"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingFuse.checkAdvancement(a0, a1, a2, a3, o);
             }
             case "pacing.fuse.stageUnlock": {
@@ -605,6 +664,7 @@ class PacingVectorsTest {
                 if (c.has("firstSeen")) o.firstSeen(c.t("firstSeen"));
                 if (c.has("minWindowSeconds")) o.minWindowSeconds(c.need(c.i("minWindowSeconds")));
                 if (c.has("allowAssertedOrdering")) o.allowAssertedOrdering(c.need(c.b("allowAssertedOrdering")));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingPrereg.decideStepAdmission(a0, a1, a2, a3, o);
             }
             case "pacing.prereg.publishResults": {
@@ -618,7 +678,7 @@ class PacingVectorsTest {
                 var a0 = c.j("results");
                 var a1 = c.j("registration");
                 var a2 = c.s("operatorPublicKey");
-                return () -> PacingPrereg.checkStepResults(a0, a1, a2);
+                return () -> PacingPrereg.checkStepResults(a0, a1, a2, c.proofs());
             }
             case "pacing.redline.threshold": {
                 var a0 = c.j("threshold");
@@ -652,7 +712,7 @@ class PacingVectorsTest {
                 var a0 = c.j("reveal");
                 var a1 = c.j("policy");
                 var a2 = c.s("operatorPublicKey");
-                return () -> PacingRedline.verifyOpenedThreshold(a0, a1, a2);
+                return () -> PacingRedline.verifyOpenedThreshold(a0, a1, a2, c.proofs());
             }
             case "pacing.redline.publishPolicy": {
                 AgentIdentity signer = c.signer("operator");
@@ -687,6 +747,7 @@ class PacingVectorsTest {
                 if (c.has("digestEntries")) o.digestEntries(c.il("digestEntries"));
                 if (c.has("policyHistory")) o.policyHistory(c.l("policyHistory"));
                 if (c.has("allowAssertedOrdering")) o.allowAssertedOrdering(c.need(c.b("allowAssertedOrdering")));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRedline.checkRedlineOrdering(a0, a1, a2, a3, o);
             }
             case "pacing.redline.verifyAmendmentChain": {
@@ -696,6 +757,7 @@ class PacingVectorsTest {
                 if (c.has("log")) o.log(c.j("log"));
                 if (c.has("evidence")) o.evidence(c.j("evidence"));
                 if (c.has("allowAssertedOrdering")) o.allowAssertedOrdering(c.need(c.b("allowAssertedOrdering")));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRedline.verifyPolicyAmendments(a0, a1, o);
             }
             case "pacing.disclosure.openRound": {
@@ -759,6 +821,7 @@ class PacingVectorsTest {
                 if (c.has("log")) o.log(c.j("log"));
                 if (c.has("evidence")) o.evidence(c.j("evidence"));
                 if (c.has("allowAssertedOrdering")) o.allowAssertedOrdering(c.need(c.b("allowAssertedOrdering")));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingDisclosure.collectDisclosureRound(a0, a1, a2, a3, a4, o);
             }
             case "pacing.disclosure.closureRecord": {
@@ -829,6 +892,7 @@ class PacingVectorsTest {
                 if (c.has("ledger")) o.ledger(c.j("ledger"));
                 if (c.has("classWeights")) o.classWeights(c.nm("classWeights"));
                 if (c.has("independenceWeights")) o.independenceWeights(c.nm("independenceWeights"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingOversight.accumulateOversight(a0, a1, a2, a3, o);
             }
             case "pacing.oversight.checkRatio": {
@@ -857,6 +921,8 @@ class PacingVectorsTest {
                 var a1 = c.s("publicKey");
                 var o = new PacingOversight.VerifyOversightAuthorizationOptions();
                 if (c.has("expectedRatio")) o.expectedRatio(c.n("expectedRatio"));
+                if (c.has("expectedStep")) o.expectedStep(c.s("expectedStep"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingOversight.verifyOversightAuthorization(a0, a1, o);
             }
             case "pacing.oversight.receiptNonces": {
@@ -896,6 +962,7 @@ class PacingVectorsTest {
                 var o = new PacingCustody.AdmissionLimitOptions();
                 if (c.has("tally")) o.tally(c.need(c.i("tally")));
                 if (c.has("admitted")) o.admitted(c.lm("admitted"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingCustody.admissionLimit(a0, a1, a2, o);
             }
             case "pacing.custody.admit": {
@@ -910,6 +977,7 @@ class PacingVectorsTest {
                 if (c.has("tally")) o.tally(c.need(c.i("tally")));
                 if (c.has("admitted")) o.admitted(c.lm("admitted"));
                 if (c.has("validFrom")) o.validFrom(c.t("validFrom"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingCustody.admitWorkload(signer, a0, a1, a2, a3, a4, a5, o);
             }
             case "pacing.custody.declaredLedger": {
@@ -930,6 +998,7 @@ class PacingVectorsTest {
                 if (c.has("mandate")) o.mandate(c.j("mandate"));
                 if (c.has("mandatePublicKey")) o.mandatePublicKey(c.s("mandatePublicKey"));
                 if (c.has("tolerance")) o.tolerance(c.need(c.i("tolerance")));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingCustody.reconcileCompute(a0, a1, a2, a3, o);
             }
             case "pacing.custody.providerAggregate": {
@@ -972,6 +1041,7 @@ class PacingVectorsTest {
                 if (c.has("digestEntries")) o.digestEntries(c.il("digestEntries"));
                 if (c.has("devicePublicKeys")) o.devicePublicKeys(c.sm("devicePublicKeys"));
                 if (c.has("operatorPublicKey")) o.operatorPublicKey(c.s("operatorPublicKey"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRestraint.periodAccounting(a0, a1, o);
             }
             case "pacing.restraint.newSampleSeed": {
@@ -991,6 +1061,7 @@ class PacingVectorsTest {
                 var a1 = c.s("period");
                 var o = new PacingRestraint.SampleSeedRevealOptions();
                 if (c.has("accounting")) o.accounting(c.j("accounting"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRestraint.sampleSeedReveal(a0, a1, o);
             }
             case "pacing.restraint.sampleSeedFor": {
@@ -1014,7 +1085,7 @@ class PacingVectorsTest {
             case "pacing.restraint.buildOpenings": {
                 var a0 = c.j("accounting");
                 var a1 = c.j("perRecord");
-                return () -> PacingRestraint.buildRestraintOpenings(a0, a1);
+                return () -> PacingRestraint.buildRestraintOpenings(a0, a1, c.proofs());
             }
             case "pacing.restraint.attestRestraint": {
                 AgentIdentity signer = c.signer("operator");
@@ -1029,6 +1100,7 @@ class PacingVectorsTest {
                 if (c.has("externalProof")) o.externalProof(c.j("externalProof"));
                 if (c.has("totalOpening")) o.totalOpening(c.j("totalOpening"));
                 if (c.has("validFrom")) o.validFrom(c.t("validFrom"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRestraint.attestRestraint(signer, a0, a1, a2, o);
             }
             case "pacing.restraint.verifyRestraint": {
@@ -1043,6 +1115,7 @@ class PacingVectorsTest {
                 if (c.has("digestEntries")) o.digestEntries(c.il("digestEntries"));
                 if (c.has("devicePublicKeys")) o.devicePublicKeys(c.sm("devicePublicKeys"));
                 if (c.has("proofResults")) o.proofResults(c.j("proofResults"));
+                o.postQuantumJson(c.proofs());
                 return () -> PacingRestraint.verifyRestraint(a0, a1, a2, o);
             }
             default:

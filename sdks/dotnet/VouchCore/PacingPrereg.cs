@@ -37,7 +37,7 @@ public static partial class Pacing
     public static string RegisterStep(AgentIdentity operatorIdentity, string stepId, string configuration,
         string evaluationPlan, long minSeconds, IEnumerable<string> objectionAuthorities,
         DateTimeOffset? opensAt = null, string? supersedes = null, string? logReference = null,
-        string? credentialId = null)
+        string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.prereg.registerStep",
@@ -51,12 +51,12 @@ public static partial class Pacing
             ("supersedes", supersedes),
             ("logReference", Maybe(logReference, "logReference")),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>An objection to a registered step, signed by the objector.</summary>
     public static string ObjectToStep(AgentIdentity objector, string registration, string reasonCode,
-        string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null)
+        string? statement = null, DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.prereg.objectToStep",
@@ -66,13 +66,13 @@ public static partial class Pacing
             ("statement", statement),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(objector, Member(answer, "credential"), when);
+        return Signed(objector, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>The execution record of a step, signed by the operator.</summary>
     public static string IssueExecution(AgentIdentity operatorIdentity, string registration, long? logIndex = null,
         long? logTreeSize = null, IEnumerable<string>? inclusionProof = null, DateTimeOffset? validFrom = null,
-        string? credentialId = null)
+        string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.prereg.issueExecution",
@@ -83,7 +83,7 @@ public static partial class Pacing
             ("inclusionProof", inclusionProof is null ? null : LimitRules.Texts(inclusionProof)),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>When the objection window closes by the registration's own dates.</summary>
@@ -99,9 +99,9 @@ public static partial class Pacing
         string operatorPublicKey, DateTimeOffset? now = null, IEnumerable<string>? objections = null,
         IReadOnlyDictionary<string, string>? objectionPublicKeys = null, string? supersededBy = null,
         string? log = null, string? registrationEvidence = null, DateTimeOffset? firstSeen = null,
-        long? minWindowSeconds = null, bool? allowAssertedOrdering = null)
+        long? minWindowSeconds = null, bool? allowAssertedOrdering = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.prereg.decideAdmission",
+        JsonObject answer = Check("pacing.prereg.decideAdmission", postQuantumJson,
             ("execution", LimitRules.Value(execution, "execution")),
             ("registration", LimitRules.Value(registration, "registration")),
             ("submittedConfiguration", LimitRules.Value(submittedConfiguration, "submittedConfiguration")),
@@ -120,7 +120,7 @@ public static partial class Pacing
 
     /// <summary>The results of a step, signed by the operator.</summary>
     public static string PublishStepResults(AgentIdentity operatorIdentity, string registration, string results,
-        DateTimeOffset? validFrom = null, string? credentialId = null)
+        DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.prereg.publishResults",
@@ -129,13 +129,14 @@ public static partial class Pacing
             ("results", LimitRules.Value(results, "results")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>How the results differ from what was registered; empty when they do not.</summary>
-    public static IReadOnlyList<string> CheckStepResults(string results, string registration, string operatorPublicKey)
+    public static IReadOnlyList<string> CheckStepResults(string results, string registration, string operatorPublicKey,
+        string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.prereg.checkResults",
+        JsonObject answer = Check("pacing.prereg.checkResults", postQuantumJson,
             ("results", LimitRules.Value(results, "results")),
             ("registration", LimitRules.Value(registration, "registration")),
             ("operatorPublicKey", operatorPublicKey));

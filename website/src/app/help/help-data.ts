@@ -3394,7 +3394,7 @@ A service also reads these environment variables:
 
 - General: \`VOUCH_POLICY\`, \`VOUCH_DIR\`, \`VOUCH_REPLAY_STORE\`
 - Sidecar: \`VOUCH_SIDECAR_HOST\`, \`VOUCH_SIDECAR_PORT\`, \`VOUCH_SIDECAR_TOKEN\`
-- MCP signer: \`VOUCH_MCP_TRANSPORT\`, \`VOUCH_MCP_HOST\`, \`VOUCH_MCP_PORT\`
+- MCP signer: \`VOUCH_MCP_TRANSPORT\`, \`VOUCH_MCP_HOST\`, \`VOUCH_MCP_PORT\`, \`VOUCH_MCP_PACING_MAX_STEPS\`
 - Vitals service: \`VOUCH_VITALS_HOST\`, \`VOUCH_VITALS_PORT\`, \`VOUCH_VITALS_REVOKE_TOKEN\`, \`VOUCH_VITALS_DATA_DIR\`
 - Media server: \`VOUCH_MEDIA_HOST\`, \`VOUCH_MEDIA_PORT\`, \`VOUCH_MEDIA_TOKEN\`
 
@@ -8880,7 +8880,18 @@ This guide helps you prove you kept a promise about how fast you build autonomou
 
 Think of a speed limit with a sealed tachograph in the truck. The inspector doesn't ride along, but the record shows how fast you went.
 
-The Pacing Profile (\`vouch.profiles.pacing\` in Python, and in every language since 5.0.0) is a set of checks for that. Every record is a Vouch Protocol credential with an \`eddsa-jcs-2022\` proof, so it verifies the same way as any other credential.
+The Pacing Profile (\`vouch.profiles.pacing\` in Python, and in every language since 5.0.0) is a set of checks for that. Every record is a Vouch Protocol credential, so it verifies the same way as any other credential.
+
+## Two signatures on a record {#pacing-two-signatures}
+
+New in 5.1.0. A pacing record can carry a second signature, ML-DSA, which is made to hold up against quantum computers.
+
+- **To sign with both,** pass \`post_quantum=True\`. The signer needs an ML-DSA key.
+- **To check both,** pass each signer's ML-DSA key as \`mldsa_keys={did: key}\`, next to the Ed25519 key. A signer prints it with \`vouch whoami --mldsa-key\`.
+- **If you give no ML-DSA key,** a record with one signature is still checked, and the log says so. A record with two is refused with \`mldsa_key_missing\`, because one of them can't be checked.
+- **To refuse every record with one signature,** pass \`require_post_quantum=True\`.
+
+Records made with 5.0.0 have one signature and still work.
 
 ## What each module answers
 
@@ -9086,8 +9097,17 @@ Saved state of the wrong shape, or totals that do not add up, are refused with a
 - \`chain_census(..., period=...)\` names the period the new census is for, so every decommission must name it.
 - \`reconcile(..., mandate=..., mandate_public_key=...)\` checks the mandate that ties together the operator's ledger and the provider receipts.
 - \`authorize_step(..., ledger=...)\` takes the same ledger \`accumulate\` used and debits it, so one receipt can't back two steps.
+- \`verify_authorization(..., expected_step=...)\` refuses a permission that was given for another step (new in 5.1.0).
 - \`concern_object(..., max_gap_seconds=...)\` sets how long the author's "still alive" chain may go quiet before the concern is released.
 - The fuse increment is the operator's own figure, unless the verifier passes the one it expects. Author classes, custody classes and oversight work classes are the signer's own labels.
+
+## Try it yourself {#try-pacing}
+
+The [pacing demo](/demos/pacing/) shows three of these checks step by step in your browser: a wait before a step up in capability, safety thresholds fixed before testing, and enough human review behind a step. To do the same on your own machine, install with \`pip install vouch-protocol\`, then save this as a file and run it with Python. It's [examples/demos/pacing.py](https://github.com/vouch-protocol/vouch/blob/main/examples/demos/pacing.py), which runs on every change to the repo.
+
+{{demo-snippet:pacing}}
+
+An AI assistant connected to the Vouch Protocol MCP signer can run the same three checks (new in 5.1.0): \`pacing_check_advancement\`, \`pacing_verify_threshold\` and \`pacing_verify_oversight\`. For the last one, give it the signed reviews and the reviewers' keys. It checks each review and adds the hours again.
 
 ## Where to read more
 

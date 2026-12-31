@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"strings"
 	"time"
+
+	"github.com/cloudflare/circl/sign"
 )
 
 // How the pacing wrappers call a rule of the Rust core. An answer in a shape
@@ -50,6 +52,9 @@ func pacedRequest(options any) map[string]any {
 				}
 			}
 			member = value.Interface()
+			if keys, ok := member.(map[string]sign.PublicKey); ok {
+				member = MLDSAKeysText(keys)
+			}
 		}
 		if field.Tag.Get("key") != "" {
 			member = keyMembers(member)
@@ -139,9 +144,11 @@ func pacedObject(name string, request map[string]any, members ...string) (map[st
 // pacedSignedAnswer runs a rule that makes unsigned credentials, and signs the
 // one in credential with signer, whose DID fills issuerMember. A dated rule
 // takes validFrom, which is now unless given. A null credential (a refusal
-// with a reason) stays null.
+// with a reason) stays null. It gets the ML-DSA proof too when the request's
+// postQuantum is true.
 func pacedSignedAnswer(signer *Signer, name, issuerMember string, dated bool, request map[string]any, credential string, members ...string) (map[string]any, error) {
 	now := time.Now()
+	both := takePostQuantum(request)
 	request[issuerMember] = signer.DID()
 	if _, given := request["validFrom"]; dated && !given {
 		request["validFrom"] = formatProtocolTime(now)
@@ -154,10 +161,20 @@ func pacedSignedAnswer(signer *Signer, name, issuerMember string, dated bool, re
 	if !ok {
 		return nil, &LimitRefusedError{}
 	}
-	if err := signer.signRecord(record, "", now); err != nil {
+	signed, err := signTrustCredential(signer, record, now, both)
+	if err != nil {
 		return nil, err
 	}
+	answer[credential] = signed
 	return answer, nil
+}
+
+// takePostQuantum reads the postQuantum choice of a signing request and takes
+// it out: the rule that makes the unsigned record does not read it.
+func takePostQuantum(request map[string]any) bool {
+	both, _ := request["postQuantum"].(*bool)
+	delete(request, "postQuantum")
+	return both != nil && *both
 }
 
 // pacedSigned is pacedSignedAnswer for a rule whose answer is the credential
@@ -169,4 +186,35 @@ func pacedSigned(signer *Signer, name, issuerMember string, dated bool, request 
 	}
 	record, _ := answer["credential"].(map[string]any)
 	return record, nil
+}
+
+// PacingProofs says how a check reads the proofs of pacing records. New in
+// 1.1.0.
+type PacingProofs struct {
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked.
+	RequirePostQuantum *bool
+}
+
+// members adds these choices to the request of a check.
+func (p PacingProofs) members(request map[string]any) map[string]any {
+	if p.MLDSAKeys != nil {
+		request["mldsaKeys"] = MLDSAKeysText(p.MLDSAKeys)
+	}
+	if p.RequirePostQuantum != nil {
+		request["requirePostQuantum"] = *p.RequirePostQuantum
+	}
+	return request
+}
+
+// PacingSigning says how a pacing record is signed. New in 1.1.0.
+type PacingSigning struct {
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false.
+	PostQuantum *bool
 }

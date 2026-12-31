@@ -13,7 +13,7 @@ public struct QuorumPolicy: Sendable, Equatable {
 
     public init(holders: [String], minimum: Int) throws {
         let answer = try Limits.rule(
-            "pacing.pace.quorumPolicy",
+            "noted.pacing.pace.quorumPolicy",
             [("holders", Limits.list(holders)), ("minimum", Limits.number(minimum))])
         self.holders = try Limits.texts(answer["holders"])
         self.minimum = try Limits.int(answer["minimum"])
@@ -82,13 +82,20 @@ public struct CensusAnswer: Sendable, Equatable {
 }
 
 /// The pace and load authorization rules.
+///
+/// New in 5.1.0: a pacing record can carry two proofs, Ed25519 and ML-DSA. To
+/// sign with both, say `postQuantum: true`. A check takes `postQuantumJson`:
+/// `{"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}`. A record
+/// from a DID in `mldsaKeys` needs both proofs, and `"requirePostQuantum": true`
+/// needs both of every record. With neither, a record with one proof is taken,
+/// and a line on standard error says so.
 public enum Pacing {
     private static func pace(_ name: String, _ members: [(String, Json?)]) throws -> Json {
-        try Limits.rule("pacing.pace." + name, members)
+        try Limits.rule("noted.pacing.pace." + name, members)
     }
 
     private static func load(_ name: String, _ members: [(String, Json?)]) throws -> Json {
-        try Limits.rule("pacing.loadAuth." + name, members)
+        try Limits.rule("noted.pacing.loadAuth." + name, members)
     }
 
     private static func record(_ answer: Json) throws -> String {
@@ -97,8 +104,10 @@ public enum Pacing {
     }
 
     /// The unsigned credential a rule made, signed by `signer`.
-    private static func signed(_ signer: RecordSigner, _ answer: Json, now: Date?) throws -> String {
-        try Limits.signed(signer, try Limits.need(answer["credential"]), now: now).text
+    private static func signed(_ signer: RecordSigner, _ answer: Json, now: Date?, postQuantum: Bool) throws -> String {
+        try Limits.signedWithBoth(
+            signer, try Limits.need(answer["credential"]), now: now, postQuantum: postQuantum
+        ).text
     }
 
     // MARK: Pace
@@ -124,7 +133,9 @@ public enum Pacing {
     }
 
     /// One holder's signed endorsement of a pace epoch record.
-    public static func endorseEpoch(_ holder: RecordSigner, record: String, now: Date? = nil) throws -> String {
+    public static func endorseEpoch(
+        _ holder: RecordSigner, record: String, now: Date? = nil, postQuantum: Bool = false
+    ) throws -> String {
         try signed(
             holder,
             pace(
@@ -132,13 +143,14 @@ public enum Pacing {
                 [
                     ("holder", .string(holder.did)), ("record", try Limits.parse(record)),
                     ("validFrom", try Limits.time(now)),
-                ]), now: now)
+                ]), now: now, postQuantum: postQuantum)
     }
 
     /// Why this exact record is not in force. Empty means a quorum of distinct
     /// named holders endorsed it.
     public static func verifyEpoch(
-        _ record: String, endorsements: [String], policy: QuorumPolicy, holderPublicKeys: [String: String]
+        _ record: String, endorsements: [String], policy: QuorumPolicy, holderPublicKeys: [String: String],
+        postQuantumJson: String? = nil
     ) throws -> [String] {
         try Limits.texts(
             pace(
@@ -146,11 +158,11 @@ public enum Pacing {
                 [
                     ("record", try Limits.parse(record)), ("endorsements", try Limits.parseAll(endorsements)),
                     ("policy", policy.json), ("holderPublicKeys", Limits.map(holderPublicKeys)),
-                ])["reasons"])
+                ] + PacingCall.proofs(postQuantumJson))["reasons"])
     }
 
     /// The epoch in force: the highest effective one, never going back. Nil when
-    /// there is none. Check each record with ``verifyEpoch(_:endorsements:policy:holderPublicKeys:)`` first.
+    /// there is none. Check each record with ``verifyEpoch(_:endorsements:policy:holderPublicKeys:postQuantumJson:)`` first.
     public static func selectEpoch(
         _ records: [String], at: Date? = nil, floorEpoch: Int? = nil, lastAccepted: String? = nil
     ) throws -> String? {
@@ -273,7 +285,7 @@ public enum Pacing {
 
     /// One holder's signed endorsement of a load authorization.
     public static func endorseAuthorization(
-        _ holder: RecordSigner, record: String, now: Date? = nil
+        _ holder: RecordSigner, record: String, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         try signed(
             holder,
@@ -282,13 +294,14 @@ public enum Pacing {
                 [
                     ("holder", .string(holder.did)), ("record", try Limits.parse(record)),
                     ("validFrom", try Limits.time(now)),
-                ]), now: now)
+                ]), now: now, postQuantum: postQuantum)
     }
 
     /// A runtime's signed statement of its own class and setup. `configuration`
     /// is a JSON object.
     public static func runtimeAttestation(
-        _ runtime: RecordSigner, runtimeClass: String, configuration: String, now: Date? = nil
+        _ runtime: RecordSigner, runtimeClass: String, configuration: String, now: Date? = nil,
+        postQuantum: Bool = false
     ) throws -> String {
         try signed(
             runtime,
@@ -297,7 +310,7 @@ public enum Pacing {
                 [
                     ("runtime", .string(runtime.did)), ("runtimeClass", .string(runtimeClass)),
                     ("configuration", try Limits.parse(configuration)), ("validFrom", try Limits.time(now)),
-                ]), now: now)
+                ]), now: now, postQuantum: postQuantum)
     }
 
     /// The envelope in force at a standing, as JSON.
@@ -328,7 +341,8 @@ public enum Pacing {
     public static func checkLoad(
         record: String, endorsements: [String], policy: QuorumPolicy, holderPublicKeys: [String: String],
         tensors: [(name: String, bytes: Data)], deploymentClass: String, at: Date? = nil,
-        paceLambda: Double? = nil, thresholds: [String: Double]? = nil, runtimeClass: String? = nil
+        paceLambda: Double? = nil, thresholds: [String: Double]? = nil, runtimeClass: String? = nil,
+        postQuantumJson: String? = nil
     ) throws -> LoadDecision {
         let answer = try load(
             "checkLoad",
@@ -338,7 +352,7 @@ public enum Pacing {
                 ("tensors", tensorList(tensors)), ("deploymentClass", .string(deploymentClass)),
                 ("at", try Limits.time(at)), ("paceLambda", Limits.number(paceLambda)),
                 ("thresholds", Limits.numbers(thresholds)), ("runtimeClass", Limits.string(runtimeClass)),
-            ])
+            ] + PacingCall.proofs(postQuantumJson))
         return LoadDecision(
             admitted: try Limits.flag(answer["admitted"]), standing: try Limits.double(answer["standing"]),
             envelope: try Limits.need(answer["envelope"]).text, reasons: try Limits.reasons(answer))
@@ -347,7 +361,7 @@ public enum Pacing {
     // MARK: Device census
 
     private static func census(_ name: String, _ members: [(String, Json?)]) throws -> Json {
-        try Limits.rule("pacing.census." + name, members)
+        try Limits.rule("noted.pacing.census." + name, members)
     }
 
     private static func censusAnswer(_ answer: Json) throws -> CensusAnswer {
@@ -363,7 +377,7 @@ public enum Pacing {
     /// class is "accelerator" when nil.
     public static func enrollCensusDevice(
         _ operatorSigner: RecordSigner, deviceDid: String, deviceId: String, hardwareAttestation: String,
-        deviceClass: String? = nil, now: Date? = nil
+        deviceClass: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         try signed(
             operatorSigner,
@@ -374,14 +388,14 @@ public enum Pacing {
                     ("deviceId", .string(deviceId)), ("deviceClass", Limits.string(deviceClass)),
                     ("hardwareAttestation", try Limits.parse(hardwareAttestation)),
                     ("validFrom", try Limits.time(now)),
-                ]), now: now)
+                ]), now: now, postQuantum: postQuantum)
     }
 
     /// The operator's signed record of why a device does no work in a period.
     /// A census commitment digest ties it to that census.
     public static func decommissionCensusDevice(
         _ operatorSigner: RecordSigner, deviceDid: String, period: String, reason: String,
-        censusCommitment: String? = nil, now: Date? = nil
+        censusCommitment: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         try signed(
             operatorSigner,
@@ -391,13 +405,14 @@ public enum Pacing {
                     ("operator", .string(operatorSigner.did)), ("deviceDid", .string(deviceDid)),
                     ("period", .string(period)), ("reason", .string(reason)),
                     ("censusCommitment", Limits.string(censusCommitment)), ("validFrom", try Limits.time(now)),
-                ]), now: now)
+                ]), now: now, postQuantum: postQuantum)
     }
 
     /// The census over enrollments the operator signed. `publicKeys` maps the
     /// operator's DID to its key.
     public static func buildCensus(
-        _ operatorDid: String, enrollments: [String], publicKeys: [String: String]
+        _ operatorDid: String, enrollments: [String], publicKeys: [String: String],
+        postQuantumJson: String? = nil
     ) throws -> CensusAnswer {
         try censusAnswer(
             census(
@@ -405,14 +420,14 @@ public enum Pacing {
                 [
                     ("operator", .string(operatorDid)), ("enrollments", try Limits.parseAll(enrollments)),
                     ("publicKeys", Limits.map(publicKeys)),
-                ]))
+                ] + PacingCall.proofs(postQuantumJson)))
     }
 
     /// The next period's census, from the last one and the signed changes.
     /// `priorEnrollments` are the records behind `prior`.
     public static func chainCensus(
         _ prior: Census, period: String, enrollments: [String], decommissions: [String],
-        priorEnrollments: [String], publicKeys: [String: String]
+        priorEnrollments: [String], publicKeys: [String: String], postQuantumJson: String? = nil
     ) throws -> CensusAnswer {
         try censusAnswer(
             census(
@@ -423,7 +438,7 @@ public enum Pacing {
                     ("decommissions", try Limits.parseAll(decommissions)),
                     ("priorEnrollments", try Limits.parseAll(priorEnrollments)),
                     ("publicKeys", Limits.map(publicKeys)),
-                ]))
+                ] + PacingCall.proofs(postQuantumJson)))
     }
 
     /// The devices a set of enrollments names, in order.
@@ -457,32 +472,34 @@ public struct PaceKeeper {
     private let store: LimitStore
     private let floorEpoch: Int?
     private let newKeeper: Bool
+    private let postQuantumJson: String?
 
     /// When nothing is stored yet, say where this keeper starts: `floorEpoch`,
     /// the epoch the old keeper last accepted, or `newKeeper: true` for one that
-    /// never had a pace.
+    /// never had a pace. `postQuantumJson` says how the holders' proofs are read.
     public init(
         _ policy: QuorumPolicy, holderPublicKeys: [String: String], store: LimitStore? = nil,
-        floorEpoch: Int? = nil, newKeeper: Bool = false
+        floorEpoch: Int? = nil, newKeeper: Bool = false, postQuantumJson: String? = nil
     ) {
         self.policy = policy
         self.holderPublicKeys = holderPublicKeys
         self.store = store ?? MemoryLimitStore.shared
         self.floorEpoch = floorEpoch
         self.newKeeper = newKeeper
+        self.postQuantumJson = postQuantumJson
     }
 
     /// Check each candidate, the JSON text of `{"record", "endorsements"}` as you
     /// received it, and keep the one in force.
     public func accept(_ candidates: [String], at: Date? = nil, scope: [String]? = nil) throws -> PaceAcceptance {
         let answer = try Limits.run(
-            store, "pacing.pace.accept",
+            store, "noted.pacing.pace.accept",
             [
                 ("policy", policy.json), ("holderPublicKeys", Limits.map(holderPublicKeys)),
                 ("candidates", .array(candidates.map(Json.string))), ("at", try Limits.time(at)),
                 ("scope", Limits.list(scope)), ("floorEpoch", Limits.number(floorEpoch)),
                 ("newKeeper", newKeeper ? .bool(true) : nil),
-            ])
+            ] + PacingCall.proofs(postQuantumJson))
         func pace(_ name: String) -> String? {
             answer[name].flatMap { $0.isNull ? nil : $0.text }
         }

@@ -62,6 +62,8 @@ struct AdvancementCredentialOptions {
   std::optional<std::string> deployment_class;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // Run the delay and sign the advancement record.
@@ -89,7 +91,7 @@ inline std::string advancement_credential(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.fuse.advancementCredential");
-  return pacing_detail::signed_record(operator_signer, answer, when);
+  return pacing_detail::signed_record(operator_signer, answer, when, options.post_quantum);
 }
 
 // The optional inputs of check_advancement.
@@ -97,6 +99,8 @@ struct CheckAdvancementOptions {
   std::string parameters_json;
   std::optional<double> expected_increment;
   std::optional<int64_t> max_checkpoint_interval;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // Why a step may not go ahead; empty when it may.
@@ -114,6 +118,7 @@ inline std::vector<std::string> check_advancement(
   request.maybe_json("parameters", options.parameters_json);
   request.maybe_number("expectedIncrement", options.expected_increment);
   request.maybe_whole("maxCheckpointInterval", options.max_checkpoint_interval);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.fuse.checkAdvancement");
   return pacing_detail::texts_member(answer, "reasons");
 }

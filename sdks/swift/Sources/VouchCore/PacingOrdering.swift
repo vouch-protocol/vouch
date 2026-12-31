@@ -4,6 +4,9 @@ import Foundation
 // Records and lists of records are JSON text. The Rust core holds every rule,
 // and anything that cannot be decided is thrown, which means refuse.
 // New in 5.0.0.
+//
+// Give a log `"mldsaPublicKey"`, its ML-DSA key as a "u" Multikey, and its heads need both
+// signatures. `"requirePostQuantum"` is read as for a check. Both are new in 5.1.0.
 
 /// Which record came first, shown by a public log.
 public enum PacingOrdering {

@@ -6,12 +6,14 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Deserialize;
 use serde_json::{Map, Value};
-use vouch_core::sdk::{unseal_concern, BoxError, RecordSigner};
+use vouch_core::keys::Ed25519KeyPair;
+use vouch_core::sdk::{unseal_concern, BoxError, PostQuantumCheck, RecordSigner};
 
 pub type Played = Result<Value, BoxError>;
 
-/// A signer of the name a case gives. Its signature is not looked at.
-pub struct Signer(String);
+/// A signer of the name a case gives, with a key of its own. Its
+/// signature is not looked at.
+pub struct Signer(String, Ed25519KeyPair);
 
 impl RecordSigner for Signer {
     fn did(&self) -> &str {
@@ -19,11 +21,11 @@ impl RecordSigner for Signer {
     }
 
     fn public_key(&self) -> [u8; 32] {
-        [0; 32]
+        self.1.public_key()
     }
 
-    fn sign_bytes(&self, _: &[u8]) -> Result<Vec<u8>, BoxError> {
-        Ok(vec![0; 64])
+    fn sign_bytes(&self, input: &[u8]) -> Result<Vec<u8>, BoxError> {
+        Ok(self.1.sign(input).to_vec())
     }
 }
 
@@ -32,6 +34,21 @@ impl RecordSigner for Signer {
 pub struct Args<'a> {
     members: &'a Map<String, Value>,
     read: RefCell<HashSet<String>>,
+}
+
+/// How a case reads the proofs of its records.
+pub struct PostQuantum {
+    keys: Option<Value>,
+    require: Option<bool>,
+}
+
+impl PostQuantum {
+    pub fn check(&self) -> PostQuantumCheck<'_> {
+        PostQuantumCheck {
+            mldsa_keys: self.keys.as_ref(),
+            require_post_quantum: self.require,
+        }
+    }
 }
 
 fn cannot(name: &str) -> BoxError {
@@ -55,7 +72,8 @@ impl Args<'_> {
     }
 
     pub fn signer(&self, name: &str) -> Result<Signer, BoxError> {
-        Ok(Signer(self.text(name)?))
+        let key = Ed25519KeyPair::from_seed(&[7; 32]);
+        Ok(Signer(self.text(name)?, key))
     }
 
     pub fn value(&self, name: &str) -> Result<Value, BoxError> {
@@ -114,6 +132,18 @@ impl Args<'_> {
             None => Ok(None),
             Some(value) => moment(&value, name).map(Some),
         }
+    }
+
+    /// The case's `mldsaKeys` and `requirePostQuantum`.
+    pub fn post_quantum(&self) -> Result<PostQuantum, BoxError> {
+        Ok(PostQuantum {
+            keys: self.get("mldsaKeys").cloned(),
+            require: match self.get("requirePostQuantum") {
+                None => None,
+                Some(Value::Bool(flag)) => Some(*flag),
+                Some(_) => return Err(cannot("requirePostQuantum")),
+            },
+        })
     }
 
     /// Nothing the case gives may be left out of the call.

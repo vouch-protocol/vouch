@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"math"
 	"time"
+
+	"github.com/cloudflare/circl/sign"
 )
 
 // Graduated pace control and weight-bound load authorization (new in
@@ -39,7 +41,7 @@ func pacingText(name string, request map[string]any, member string) (string, err
 }
 
 // pacingSigned signs, with signer, the unsigned credential a rule makes.
-func pacingSigned(signer *Signer, name, issuerMember string, request map[string]any) (map[string]any, error) {
+func pacingSigned(signer *Signer, name, issuerMember string, request map[string]any, how PacingSigning) (map[string]any, error) {
 	now := time.Now()
 	request[issuerMember] = signer.DID()
 	request["validFrom"] = formatProtocolTime(now)
@@ -47,7 +49,7 @@ func pacingSigned(signer *Signer, name, issuerMember string, request map[string]
 	if err != nil {
 		return nil, err
 	}
-	return credential, signer.signRecord(credential, "", now)
+	return signTrustCredential(signer, credential, now, how.PostQuantum != nil && *how.PostQuantum)
 }
 
 // holderKeys writes each holder's key as the core reads one.
@@ -93,7 +95,12 @@ func EpochDigest(record map[string]any) (string, error) {
 
 // EndorseEpoch is one quorum holder's signed endorsement of a pace epoch.
 func EndorseEpoch(holder *Signer, record map[string]any) (map[string]any, error) {
-	return pacingSigned(holder, "pace.endorseEpoch", "holder", map[string]any{"record": record})
+	return EndorseEpochWith(holder, record, PacingSigning{})
+}
+
+// EndorseEpochWith is EndorseEpoch, signed as how says. New in 1.1.0.
+func EndorseEpochWith(holder *Signer, record map[string]any, how PacingSigning) (map[string]any, error) {
+	return pacingSigned(holder, "pace.endorseEpoch", "holder", map[string]any{"record": record}, how)
 }
 
 // QuorumPolicy says who holds shares of the pace control, and how many must
@@ -114,11 +121,16 @@ func NewQuorumPolicy(holders []string, minimum int) (QuorumPolicy, error) {
 // VerifyEpoch gives the reasons a pace epoch is not in force. None means a
 // quorum of distinct named holders signed this exact record.
 func VerifyEpoch(record map[string]any, endorsements []map[string]any, policy QuorumPolicy, holderPublicKeys map[string]any) ([]string, error) {
+	return VerifyEpochWith(record, endorsements, policy, holderPublicKeys, PacingProofs{})
+}
+
+// VerifyEpochWith is VerifyEpoch, with the proofs read as how says. New in 1.1.0.
+func VerifyEpochWith(record map[string]any, endorsements []map[string]any, policy QuorumPolicy, holderPublicKeys map[string]any, how PacingProofs) ([]string, error) {
 	var reasons []string
-	err := pacingAsk("pace.verifyEpoch", map[string]any{
+	err := pacingAsk("pace.verifyEpoch", how.members(map[string]any{
 		"record": record, "endorsements": listOf(endorsements), "policy": policy,
 		"holderPublicKeys": holderKeys(holderPublicKeys),
-	}, "reasons", &reasons)
+	}), "reasons", &reasons)
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +275,14 @@ type PaceKeeperOptions struct {
 	FloorEpoch int64
 	// NewKeeper says this keeper never had a pace.
 	NewKeeper bool
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool
 }
 
 // PaceKeeper keeps the pace in force, so it survives restarts and never goes
@@ -288,6 +308,7 @@ func (k *PaceKeeper) Accept(candidates []string, at time.Time, scope []string) (
 		"fn": "pacing.pace.accept", "policy": k.policy, "holderPublicKeys": k.keys,
 		"candidates": listOf(candidates), "at": nowOr(at),
 	}
+	PacingProofs{MLDSAKeys: k.opts.MLDSAKeys, RequirePostQuantum: k.opts.RequirePostQuantum}.members(request)
 	if len(scope) > 0 {
 		request["scope"] = scope
 	}
@@ -385,13 +406,24 @@ func AuthorizationDigest(record map[string]any) (string, error) {
 // EndorseAuthorization is one quorum holder's signed endorsement of a load
 // authorization.
 func EndorseAuthorization(holder *Signer, record map[string]any) (map[string]any, error) {
-	return pacingSigned(holder, "loadAuth.endorseAuthorization", "holder", map[string]any{"record": record})
+	return EndorseAuthorizationWith(holder, record, PacingSigning{})
+}
+
+// EndorseAuthorizationWith is EndorseAuthorization, signed as how says. New in
+// 1.1.0.
+func EndorseAuthorizationWith(holder *Signer, record map[string]any, how PacingSigning) (map[string]any, error) {
+	return pacingSigned(holder, "loadAuth.endorseAuthorization", "holder", map[string]any{"record": record}, how)
 }
 
 // RuntimeAttestation is a runtime's signed statement of its class and setup.
 func RuntimeAttestation(runtime *Signer, runtimeClass string, configuration map[string]any) (map[string]any, error) {
+	return RuntimeAttestationWith(runtime, runtimeClass, configuration, PacingSigning{})
+}
+
+// RuntimeAttestationWith is RuntimeAttestation, signed as how says. New in 1.1.0.
+func RuntimeAttestationWith(runtime *Signer, runtimeClass string, configuration map[string]any, how PacingSigning) (map[string]any, error) {
 	return pacingSigned(runtime, "loadAuth.runtimeAttestation", "runtime",
-		map[string]any{"runtimeClass": runtimeClass, "configuration": configuration})
+		map[string]any{"runtimeClass": runtimeClass, "configuration": configuration}, how)
 }
 
 // AttenuateEnvelope is the envelope in force at a standing.
@@ -420,6 +452,14 @@ type CheckLoadOptions struct {
 	PaceLambda   *float64
 	Thresholds   map[string]float64
 	RuntimeClass string
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool
 }
 
 // LoadDecision is whether the parameters may be loaded, and under what
@@ -442,6 +482,7 @@ func CheckLoad(opts CheckLoadOptions) (LoadDecision, error) {
 		request["paceLambda"] = *opts.PaceLambda
 	}
 	optional(request, "runtimeClass", opts.RuntimeClass)
+	PacingProofs{MLDSAKeys: opts.MLDSAKeys, RequirePostQuantum: opts.RequirePostQuantum}.members(request)
 	var decision LoadDecision
 	if err := limitsCall(request, &decision); err != nil {
 		return LoadDecision{}, err

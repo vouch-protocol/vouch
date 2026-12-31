@@ -1,6 +1,10 @@
 package signer
 
-import "time"
+import (
+	"time"
+
+	"github.com/cloudflare/circl/sign"
+)
 
 // How far a piece of work is from the last person who looked at it (new in
 // sidecar 1.0.0), as vouch.profiles.pacing.recursion does it in Python.
@@ -18,6 +22,9 @@ type AuthorshipCredentialOptions struct {
 	ID             string `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // AuthorshipCredential: the author's signed record of who made an artifact.
@@ -34,6 +41,9 @@ type HumanReviewOptions struct {
 	ID             string `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // HumanReview: a person's signed review of one artifact's exact digest.
@@ -45,6 +55,14 @@ func HumanReview(signer *Signer, opts HumanReviewOptions) (map[string]any, error
 type HumanDistancesOptions struct {
 	Graph     []map[string]any `json:"graph"`
 	Artifacts []string         `json:"artifacts"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // HumanDistances: each artifact's distance to a person, over the records in
@@ -64,6 +82,17 @@ type PipelineStepCredentialOptions struct {
 	ID              string           `json:"id,omitempty"`
 	// Now when zero.
 	ValidFrom time.Time `json:"validFrom,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
+	// PostQuantum: Bool(true) adds the signer's ML-DSA proof beside the Ed25519
+	// one. nil means false. New in 1.1.0.
+	PostQuantum *bool `json:"postQuantum,omitempty"`
 }
 
 // PipelineStepCredential: the operator's signed pipeline step, holding the
@@ -79,6 +108,14 @@ type CheckPipelineStepOptions struct {
 	Graph             []map[string]any `json:"graph"`
 	Bound             *int64           `json:"bound,omitempty"`
 	ClassBounds       map[string]any   `json:"classBounds,omitempty"`
+	// MLDSAKeys are the ML-DSA public keys you know, by DID. A record from one
+	// of these DIDs always needs both proofs. New in 1.1.0.
+	MLDSAKeys map[string]sign.PublicKey `json:"mldsaKeys,omitempty"`
+	// RequirePostQuantum: Bool(true) needs both proofs on every record. Bool(false)
+	// lets the Ed25519 proof decide for a signer whose ML-DSA key is not known. nil
+	// does too for a record with one proof, and logs it, and refuses a record with
+	// two proofs whose second one cannot be checked. New in 1.1.0.
+	RequirePostQuantum *bool `json:"requirePostQuantum,omitempty"`
 }
 
 // CheckPipelineStep: the reasons a pipeline step may not run. None means it

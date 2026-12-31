@@ -143,6 +143,9 @@ file first, and refuses what they do not allow.
 | `robot_check_conformance` | Check a robot's credentials against a regulatory profile. |
 | `robot_verify_conformance_attestation` | Check a signed robot conformance attestation. |
 | `robot_verify_credential` | Check a robot credential, classical or post-quantum. |
+| `pacing_check_advancement` | Check that a step up in capability waited the set time. |
+| `pacing_verify_threshold` | Check an opened safety threshold against the operator's signed commitment. |
+| `pacing_verify_oversight` | Check the signed reviews behind a step, and that there are enough of them for its machine work. |
 
 The full argument lists are in the
 [vouch-mcp-signer README](../packages/vouch-mcp-signer/README.md).

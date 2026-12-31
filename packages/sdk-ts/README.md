@@ -901,3 +901,5 @@ Start with `BudgetVerifier`, `FileLimitStore`, `PaceKeeper`, `ReputationEngine`,
 Also new in 6.0.0: a signed list of an operator's devices. Start with `enrollCensusDevice` and `buildCensus`.
 
 Also new in 6.0.0: the rest of the pacing checks, from proven ordering to proof of restraint. Start with `provePosition`, `checkPipelineStep`, `checkAdvancement`, `registerConcern`, `decideStepAdmission`, `checkRedlineOrdering`, `collectDisclosureRound`, `authorizeOversightStep`, `admitWorkload`, `attestRestraint`.
+
+New in 6.1.0: a pacing record can carry two signatures, Ed25519 and ML-DSA (made to hold up against quantum computers). To add the second one when you sign, pass `postQuantum: true`. To check both, give the signers' ML-DSA keys as `mldsaKeys: { [did]: key }`, and a record from one of them needs both signatures. With no key, a record with one signature is still accepted, as in 6.0.0, and the log says so once for each signer. A record with two is refused with `mldsa_key_missing`, because one of them can't be checked. To ask for both signatures on every record, pass `requirePostQuantum: true`.

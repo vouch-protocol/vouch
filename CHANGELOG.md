@@ -9,13 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Check pacing records from the MCP server, and try them in a demo (new in 5.1.0).** An AI assistant connected to the Vouch Protocol MCP signer can now check three pacing records against the operator key you give it. `pacing_check_advancement` checks that a step up in capability waited the set time. `pacing_verify_threshold` checks an opened safety threshold against the operator's signed commitment. `pacing_verify_oversight` checks that enough hours of human review stand behind a step. The new pacing demo runs the same three checks in your browser, and `examples/demos/pacing.py` does it on your own machine.
+  - Each tool also takes the operator's ML-DSA key (`operator_mldsa_public_key`), and then checks both signatures. Without it, the answer says that one signature was checked.
+  - `pacing_verify_oversight` checks the reviews too. Give it the signed reviews and the reviewers' keys. It checks each one and adds the hours again. With no reviews it says no. If you have none, pass `operator_figures_only=True`, and the answer says that only the operator's own figures were checked.
+  - `pacing_check_advancement` takes `parameters`, for an operator that uses its own waiting rule.
+  - The person who runs the server sets the longest wait it will check, with `VOUCH_MCP_PACING_MAX_STEPS`. The default is 1000000 steps, which takes well under a second.
+- **Ask for the step you mean.** `verify_authorization` takes `expected_step` (TypeScript, .NET, Java, Swift and the core `expectedStep`, Go `ExpectedStep`). A permission for another step is refused with `wrong_step`, and the MCP tool names the step in its answer.
+- **Pacing records can carry two signatures.** 5.0.0 brought the second signature, ML-DSA, to credentials, grants and robot records. Pacing records can have it now too. Records you made with 5.0.0 still work, and new ones still carry one signature unless you ask for two.
+  - Signing: pass `post_quantum=True` (`postQuantum: true`, Go `PostQuantum: signer.Bool(true)`). In Rust, wrap the signer in `WithPostQuantum`. The signer needs an ML-DSA key.
+  - Checking: give the signer's ML-DSA key, as `mldsa_keys={did: key}` in Python, and both signatures must be good. TypeScript and the core take `mldsaKeys`, Go `MLDSAKeys`. C++, .NET, Java and Swift take JSON: `{"mldsaKeys": {did: key}}`. Rust has the same checks on `PostQuantumCheck`.
+  - With no ML-DSA key, a record with one signature is checked as in 5.0.0, and the log says so once for each signer. A record with two signatures is refused with `mldsa_key_missing`, because one of them could not be checked.
+  - `require_post_quantum=True` refuses every record with one signature.
+  - The key and the rule work for the signed head of a public log too: `mldsa_public_key` and `require_post_quantum` on `TrustedLog`.
 - **A guide for LangChain and LangGraph, with examples you can run.** It shows how to sign tool calls, ask a person before one exact call, and share one limit between helpers (`docs/interop/langchain-middleware.md`).
 - **Fifteen new demos on the website.** Try spending limits, payment checks, signed media, outcome evidence, `vouch trifecta`, robot checks and more. Each one runs the Vouch Protocol core in your browser.
 - **More guides, answers and examples.** The FAQ, help pages, README, Tools page and AI assistant files now cover job cards for swarms, budgets, payment checks, reputation, key recovery, Gemini Robotics checks and the other features that were hard to find.
 - **TypeScript users can import the Amnesia bridge.** Write `import { attestDecision } from '@vouch-protocol-official/sdk/integrations/amnesia'` to sign each allow or block decision as a record anyone can check.
 
+### Changed
+
+- **A pacing record that leaves out a figure is refused.** A step's permission must say its compute, its review hours and its ratio. It must also meet its own minimum for each kind of review.
+
 ### Fixed
 
+- **A pacing record gets the same answer in every language.** Numbers in pacing records use the digits 0 to 9 only, and Python now reads them the way the other languages do. An oversight figure has to be a plain number, finite, and zero or more, so a figure such as `nan` is refused.
 - **A robot's fading trust gets the same yes or no on every machine.** The weight a robot's trust has left is now worked out exactly, in every language. Before, it came from the computer's maths library, which can be one digit off in the last place, and Windows' can be more. So a weight right at a threshold, such as 0.9, could pass on Linux and fail on Windows. The same goes for the time until a live pass's trust drops to a threshold, and a pace grant's standing. A microcontroller build can now work out fading trust too, and gets the same answer as a server.
 - **Orbit checks, the narrow-beam check and sound marks give the same answer on every machine.** A spacecraft's predicted position, whether a peer sits inside a narrow beam, and the quiet tones of a sound mark now use sine, cosine and the like worked out exactly, in every language. Before, they came from the computer's maths library, so a claimed position or a peer right at the edge could pass on one machine and fail on another, and a marked sound could differ in its last bits. A microcontroller build can now run the orbit and beam checks too.
 - **Python's exact maths no longer depends on your program's decimal settings.** If your code set Python's `decimal` precision to a small number, the exact sine, cosine and the like used it too and came out wrong. They now always use their own settings.

@@ -75,6 +75,9 @@ def test_registered_tool_names():
         "robot_check_conformance",
         "robot_verify_conformance_attestation",
         "robot_verify_credential",
+        "pacing_check_advancement",
+        "pacing_verify_threshold",
+        "pacing_verify_oversight",
     } <= names
 
 

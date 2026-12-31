@@ -13,6 +13,12 @@ import java.util.Objects;
  * credentials are JSON text. Anything that cannot be decided is thrown, which
  * means refuse. {@link PaceKeeper} keeps the pace in force in a
  * {@link LimitStore}.
+ *
+ * <p>New in 5.1.0: a pacing record can carry two proofs, Ed25519 and ML-DSA. To sign with both, say
+ * {@code postQuantum} true. A check takes {@code postQuantumJson}:
+ * {@code {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": boolean}}. A record from a DID in
+ * {@code mldsaKeys} needs both proofs, and {@code "requirePostQuantum": true} needs both of every record.
+ * With neither, a record with one proof is taken, and the log says so.
  */
 public final class Pacing {
     private Pacing() {}
@@ -146,8 +152,13 @@ public final class Pacing {
         return answer.get(member);
     }
 
-    static String sign(AgentIdentity signer, Object credential, Instant now) {
-        return GuardNative.write(LimitRules.withProof(signer, GuardNative.object(credential), now));
+    private static Map<String, Object> proofs(Map<String, Object> request, String postQuantumJson) {
+        request.putAll(PacingCall.proofMembers(postQuantumJson));
+        return request;
+    }
+
+    static String sign(AgentIdentity signer, Object credential, Instant now, boolean postQuantum) {
+        return GuardNative.write(LimitRules.withProofs(signer, GuardNative.object(credential), now, postQuantum));
     }
 
     /**
@@ -158,7 +169,7 @@ public final class Pacing {
      */
     public static String paceEpoch(Epoch epoch) {
         Instant from = epoch.effectiveFrom == null ? Instant.now() : epoch.effectiveFrom;
-        return LimitRules.json(ask(GuardNative.write(LimitRules.request("fn", "pacing.pace.paceEpoch",
+        return LimitRules.json(ask(GuardNative.write(LimitRules.request("fn", "noted.pacing.pace.paceEpoch",
                 "epoch", epoch.epoch, "paceLambda", epoch.paceLambda, "effectiveFrom", LimitRules.time(from),
                 "scope", epoch.scope, "classOverrides", epoch.classOverrides, "statement", epoch.statement)),
                 "record"));
@@ -171,7 +182,7 @@ public final class Pacing {
      * @return the digest
      */
     public static String epochDigest(String record) {
-        return LimitRules.text(ask(LimitRules.with(map("fn", "pacing.pace.epochDigest"),
+        return LimitRules.text(ask(LimitRules.with(map("fn", "noted.pacing.pace.epochDigest"),
                 "record", LimitRules.object(record, "record")), "digest"));
     }
 
@@ -188,10 +199,18 @@ public final class Pacing {
 
     /** {@link #endorseEpoch(AgentIdentity, String)} valid from a given time. */
     public static String endorseEpoch(AgentIdentity holder, String record, Instant validFrom) {
+        return endorseEpoch(holder, record, validFrom, false);
+    }
+
+    /**
+     * {@link #endorseEpoch(AgentIdentity, String, Instant)}, and whether to add the signer's ML-DSA proof.
+     * New in 5.1.0.
+     */
+    public static String endorseEpoch(AgentIdentity holder, String record, Instant validFrom, boolean postQuantum) {
         Instant now = validFrom == null ? Instant.now() : validFrom;
         return sign(holder, ask(LimitRules.with(
-                map("fn", "pacing.pace.endorseEpoch", "holder", holder.did(), "validFrom", LimitRules.time(now)),
-                "record", LimitRules.object(record, "record")), "credential"), now);
+                map("fn", "noted.pacing.pace.endorseEpoch", "holder", holder.did(), "validFrom", LimitRules.time(now)),
+                "record", LimitRules.object(record, "record")), "credential"), now, postQuantum);
     }
 
     /**
@@ -205,8 +224,18 @@ public final class Pacing {
      */
     public static List<String> verifyEpoch(String record, List<String> endorsements, QuorumPolicy policy,
             Map<String, String> holderPublicKeys) {
+        return verifyEpoch(record, endorsements, policy, holderPublicKeys, null);
+    }
+
+    /**
+     * {@link #verifyEpoch(String, List, QuorumPolicy, Map)}, and how the holders' proofs are read, as
+     * {@code {"mldsaKeys", "requirePostQuantum"}}. New in 5.1.0.
+     */
+    public static List<String> verifyEpoch(String record, List<String> endorsements, QuorumPolicy policy,
+            Map<String, String> holderPublicKeys, String postQuantumJson) {
         return List.copyOf(GuardNative.texts(ask(LimitRules.with(
-                map("fn", "pacing.pace.verifyEpoch", "policy", policy.toMap(), "holderPublicKeys", holderPublicKeys),
+                proofs(map("fn", "noted.pacing.pace.verifyEpoch", "policy", policy.toMap(), "holderPublicKeys", holderPublicKeys),
+                        postQuantumJson),
                 "record", LimitRules.object(record, "record"),
                 "endorsements", LimitRules.objects(endorsements, "endorsement")), "reasons")));
     }
@@ -222,7 +251,7 @@ public final class Pacing {
      */
     public static String selectEpoch(List<String> records, Instant at, Long floorEpoch, String lastAccepted) {
         return LimitRules.json(ask(LimitRules.with(
-                LimitRules.request("fn", "pacing.pace.selectEpoch", "at", LimitRules.time(at == null ? Instant.now() : at),
+                LimitRules.request("fn", "noted.pacing.pace.selectEpoch", "at", LimitRules.time(at == null ? Instant.now() : at),
                         "floorEpoch", floorEpoch),
                 "records", LimitRules.objects(records, "record"),
                 "lastAccepted", lastAccepted == null ? null : LimitRules.object(lastAccepted, "lastAccepted")),
@@ -239,7 +268,7 @@ public final class Pacing {
     public static double effectiveLambda(String record, LambdaOptions options) {
         LambdaOptions o = options == null ? new LambdaOptions() : options;
         return LimitRules.number(ask(LimitRules.with(
-                LimitRules.request("fn", "pacing.pace.effectiveLambda", "consequenceClass", o.consequenceClass,
+                LimitRules.request("fn", "noted.pacing.pace.effectiveLambda", "consequenceClass", o.consequenceClass,
                         "defaultLambda", o.defaultLambda, "lastObserved", LimitRules.timeOrNull(o.lastObserved),
                         "maxAgeSeconds", o.maxAgeSeconds, "staleLambda", o.staleLambda,
                         "at", LimitRules.time(o.at == null ? Instant.now() : o.at)),
@@ -256,7 +285,7 @@ public final class Pacing {
      * @return the standing
      */
     public static double effectiveStanding(Instant anchoredAt, double initialStanding, double paceLambda, Instant at) {
-        return LimitRules.number(ask(GuardNative.write(map("fn", "pacing.pace.effectiveStanding",
+        return LimitRules.number(ask(GuardNative.write(map("fn", "noted.pacing.pace.effectiveStanding",
                 "anchoredAt", LimitRules.time(Objects.requireNonNull(anchoredAt, "anchoredAt")),
                 "initialStanding", initialStanding,
                 "paceLambda", paceLambda, "at", LimitRules.time(at == null ? Instant.now() : at))), "standing"));
@@ -271,7 +300,7 @@ public final class Pacing {
      */
     public static List<String> permittedClasses(double standing, Map<String, Double> thresholds) {
         return List.copyOf(GuardNative.texts(ask(GuardNative.write(LimitRules.request(
-                "fn", "pacing.pace.permittedClasses", "standing", standing, "thresholds", thresholds)), "classes")));
+                "fn", "noted.pacing.pace.permittedClasses", "standing", standing, "thresholds", thresholds)), "classes")));
     }
 
     /**
@@ -283,7 +312,7 @@ public final class Pacing {
      * @return true only when it may
      */
     public static boolean permits(String consequenceClass, double standing, Map<String, Double> thresholds) {
-        return LimitRules.bool(ask(GuardNative.write(LimitRules.request("fn", "pacing.pace.permits",
+        return LimitRules.bool(ask(GuardNative.write(LimitRules.request("fn", "noted.pacing.pace.permits",
                 "consequenceClass", consequenceClass, "standing", standing, "thresholds", thresholds)), "permits"));
     }
 
@@ -295,7 +324,7 @@ public final class Pacing {
      */
     public static double halfLifeSeconds(double paceLambda) {
         Object seconds = ask(GuardNative.write(
-                map("fn", "pacing.pace.halfLifeSeconds", "paceLambda", paceLambda)), "seconds");
+                map("fn", "noted.pacing.pace.halfLifeSeconds", "paceLambda", paceLambda)), "seconds");
         return seconds == null ? Double.POSITIVE_INFINITY : LimitRules.number(seconds);
     }
 
@@ -318,13 +347,19 @@ public final class Pacing {
     /** {@link #enrollCensusDevice(AgentIdentity, String, String, String)} with a device class and a time. */
     public static String enrollCensusDevice(AgentIdentity operator, String deviceDid, String deviceId,
             String hardwareAttestation, String deviceClass, Instant validFrom) {
+        return enrollCensusDevice(operator, deviceDid, deviceId, hardwareAttestation, deviceClass, validFrom, false);
+    }
+
+    /** The same, and whether to add the signer's ML-DSA proof. New in 5.1.0. */
+    public static String enrollCensusDevice(AgentIdentity operator, String deviceDid, String deviceId,
+            String hardwareAttestation, String deviceClass, Instant validFrom, boolean postQuantum) {
         Instant now = validFrom == null ? Instant.now() : validFrom;
         return sign(operator, ask(LimitRules.with(
-                LimitRules.request("fn", "pacing.census.enrollDevice", "operator", operator.did(),
+                LimitRules.request("fn", "noted.pacing.census.enrollDevice", "operator", operator.did(),
                         "deviceDid", deviceDid, "deviceId", deviceId, "deviceClass", deviceClass,
                         "validFrom", LimitRules.time(now)),
                 "hardwareAttestation", LimitRules.object(hardwareAttestation, "hardwareAttestation")),
-                "credential"), now);
+                "credential"), now, postQuantum);
     }
 
     /**
@@ -339,10 +374,16 @@ public final class Pacing {
      */
     public static String decommissionCensusDevice(AgentIdentity operator, String deviceDid, String period,
             String reason, String censusCommitment) {
+        return decommissionCensusDevice(operator, deviceDid, period, reason, censusCommitment, false);
+    }
+
+    /** The same, and whether to add the signer's ML-DSA proof. New in 5.1.0. */
+    public static String decommissionCensusDevice(AgentIdentity operator, String deviceDid, String period,
+            String reason, String censusCommitment, boolean postQuantum) {
         Instant now = Instant.now();
-        return sign(operator, ask(GuardNative.write(LimitRules.request("fn", "pacing.census.decommissionDevice",
+        return sign(operator, ask(GuardNative.write(LimitRules.request("fn", "noted.pacing.census.decommissionDevice",
                 "operator", operator.did(), "deviceDid", deviceDid, "period", period, "reason", reason,
-                "censusCommitment", censusCommitment, "validFrom", LimitRules.time(now))), "credential"), now);
+                "censusCommitment", censusCommitment, "validFrom", LimitRules.time(now))), "credential"), now, postQuantum);
     }
 
     /**
@@ -355,8 +396,18 @@ public final class Pacing {
      */
     public static CensusAnswer buildCensus(String operator, List<String> enrollments,
             Map<String, String> publicKeys) {
+        return buildCensus(operator, enrollments, publicKeys, null);
+    }
+
+    /**
+     * {@link #buildCensus(String, List, Map)}, and how the operator's proofs are read, as
+     * {@code {"mldsaKeys", "requirePostQuantum"}}. New in 5.1.0.
+     */
+    public static CensusAnswer buildCensus(String operator, List<String> enrollments,
+            Map<String, String> publicKeys, String postQuantumJson) {
         return new CensusAnswer(LimitRules.askText(LimitRules.with(
-                map("fn", "pacing.census.buildCensus", "operator", operator, "publicKeys", publicKeys),
+                proofs(map("fn", "noted.pacing.census.buildCensus", "operator", operator, "publicKeys", publicKeys),
+                        postQuantumJson),
                 "enrollments", LimitRules.objects(enrollments, "enrollment"))));
     }
 
@@ -373,9 +424,19 @@ public final class Pacing {
      */
     public static CensusAnswer chainCensus(Census prior, String period, List<String> enrollments,
             List<String> decommissions, List<String> priorEnrollments, Map<String, String> publicKeys) {
+        return chainCensus(prior, period, enrollments, decommissions, priorEnrollments, publicKeys, null);
+    }
+
+    /**
+     * {@link #chainCensus(Census, String, List, List, List, Map)}, and how the operator's proofs are read, as
+     * {@code {"mldsaKeys", "requirePostQuantum"}}. New in 5.1.0.
+     */
+    public static CensusAnswer chainCensus(Census prior, String period, List<String> enrollments,
+            List<String> decommissions, List<String> priorEnrollments, Map<String, String> publicKeys,
+            String postQuantumJson) {
         return new CensusAnswer(LimitRules.askText(LimitRules.with(
-                map("fn", "pacing.census.chainCensus", "prior", prior.toMap(), "period", period,
-                        "publicKeys", publicKeys),
+                proofs(map("fn", "noted.pacing.census.chainCensus", "prior", prior.toMap(), "period", period,
+                        "publicKeys", publicKeys), postQuantumJson),
                 "enrollments", LimitRules.objects(enrollments, "enrollment"),
                 "decommissions", LimitRules.objects(decommissions, "decommission"),
                 "priorEnrollments", LimitRules.objects(priorEnrollments, "enrollment"))));
@@ -388,7 +449,7 @@ public final class Pacing {
      * @return the device DIDs
      */
     public static List<String> censusDeviceDids(List<String> enrollments) {
-        return List.copyOf(GuardNative.texts(ask(LimitRules.with(map("fn", "pacing.census.censusDeviceDids"),
+        return List.copyOf(GuardNative.texts(ask(LimitRules.with(map("fn", "noted.pacing.census.censusDeviceDids"),
                 "enrollments", LimitRules.objects(enrollments, "enrollment")), "deviceDids")));
     }
 }

@@ -4,6 +4,10 @@
 // Records and nested values are JSON text, named as in the Python SDK. An option left empty
 // or unset is left out. A thrown VouchError is a refusal.
 //
+// A log is {"publicKey", "logId", "head"}. Give it "mldsaPublicKey", the log's ML-DSA key as a
+// "u" Multikey, and its heads need both signatures. "requirePostQuantum" is read as for a
+// check. Both are new in 5.1.0.
+//
 // New in 5.0.0.
 
 #ifndef VOUCH_PACING_ORDERING_HPP

@@ -26,6 +26,7 @@ public final class PacingRestraint {
         private String chainCommitment;
         private String chainReveal;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code blinding} member. Left out: not sent. */
         public WorkRecordOptions blinding(String blinding) {
@@ -50,6 +51,12 @@ public final class PacingRestraint {
             this.validFrom = validFrom;
             return this;
         }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public WorkRecordOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** A device's signed work record and the blinding to keep. */
@@ -71,7 +78,7 @@ public final class PacingRestraint {
                 .put("chainCommitment", o.chainCommitment)
                 .put("chainReveal", o.chainReveal)
                 .put("validFrom", LimitRules.time(now))
-                .signedMember(device, now, "credential", false, "credential", "blinding");
+                .signedMember(device, now, o.postQuantum, "credential", false, "credential", "blinding");
     }
 
     /** The optional members of {@link #periodAccounting}. */
@@ -84,6 +91,7 @@ public final class PacingRestraint {
         private List<? extends Number> digestEntries;
         private Map<String, String> devicePublicKeys;
         private String operatorPublicKey;
+        private String postQuantumJson;
 
         /** The {@code records} member. Left out: not sent. */
         public PeriodAccountingOptions records(List<String> records) {
@@ -132,6 +140,15 @@ public final class PacingRestraint {
             this.operatorPublicKey = operatorPublicKey;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public PeriodAccountingOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Everything a period's records show. */
@@ -143,6 +160,7 @@ public final class PacingRestraint {
     public static String periodAccounting(String census, String period, PeriodAccountingOptions options) {
         PeriodAccountingOptions o = options == null ? new PeriodAccountingOptions() : options;
         return new PacingCall("restraint.periodAccounting")
+                .proofs(o.postQuantumJson)
                 .json("census", census)
                 .put("period", period)
                 .jsonList("records", o.records)
@@ -180,10 +198,20 @@ public final class PacingRestraint {
     /** The optional members of {@link #sampleSeedReveal}. */
     public static final class SampleSeedRevealOptions {
         private String accounting;
+        private String postQuantumJson;
 
         /** The {@code accounting} member. Left out: not sent. */
         public SampleSeedRevealOptions accounting(String accounting) {
             this.accounting = accounting;
+            return this;
+        }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public SampleSeedRevealOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
             return this;
         }
     }
@@ -197,6 +225,7 @@ public final class PacingRestraint {
     public static String sampleSeedReveal(String seed, String period, SampleSeedRevealOptions options) {
         SampleSeedRevealOptions o = options == null ? new SampleSeedRevealOptions() : options;
         return new PacingCall("restraint.seedReveal")
+                .proofs(o.postQuantumJson)
                 .put("seed", seed)
                 .put("period", period)
                 .json("accounting", o.accounting)
@@ -248,7 +277,17 @@ public final class PacingRestraint {
 
     /** One opening for each workload, as a JSON list. */
     public static String buildRestraintOpenings(String accounting, String perRecord) {
+        return buildRestraintOpenings(accounting, perRecord, null);
+    }
+
+    /**
+     * {@link #buildRestraintOpenings(String, String)},
+     * and how the signers' proofs are read, as {@code {"mldsaKeys", "requirePostQuantum"}}.
+     * New in 5.1.0.
+     */
+    public static String buildRestraintOpenings(String accounting, String perRecord, String postQuantumJson) {
         return new PacingCall("restraint.buildOpenings")
+                .proofs(postQuantumJson)
                 .json("accounting", accounting)
                 .json("perRecord", perRecord)
                 .jsonList("openings");
@@ -263,6 +302,8 @@ public final class PacingRestraint {
         private String externalProof;
         private String totalOpening;
         private Instant validFrom;
+        private String postQuantumJson;
+        private boolean postQuantum;
 
         /** The {@code mode} member. Left out: not sent. */
         public AttestRestraintOptions mode(String mode) {
@@ -305,6 +346,21 @@ public final class PacingRestraint {
             this.validFrom = validFrom;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public AttestRestraintOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public AttestRestraintOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
+            return this;
+        }
     }
 
     /** The operator's signed attestation of a ceiling and a quota. */
@@ -317,6 +373,7 @@ public final class PacingRestraint {
         AttestRestraintOptions o = options == null ? new AttestRestraintOptions() : options;
         Instant now = PacingCall.now(o.validFrom);
         return new PacingCall("restraint.attestRestraint")
+                .proofs(o.postQuantumJson)
                 .put("operator", operator.did())
                 .json("accounting", accounting)
                 .put("ceiling", ceiling)
@@ -328,7 +385,7 @@ public final class PacingRestraint {
                 .json("externalProof", o.externalProof)
                 .json("totalOpening", o.totalOpening)
                 .put("validFrom", LimitRules.time(now))
-                .signed(operator, now);
+                .signed(operator, now, o.postQuantum);
     }
 
     /** The optional members of {@link #verifyRestraint}. */
@@ -340,6 +397,7 @@ public final class PacingRestraint {
         private List<? extends Number> digestEntries;
         private Map<String, String> devicePublicKeys;
         private String proofResults;
+        private String postQuantumJson;
 
         /** The {@code policy} member. Left out: not sent. */
         public VerifyRestraintOptions policy(String policy) {
@@ -386,6 +444,15 @@ public final class PacingRestraint {
             this.proofResults = proofResults;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public VerifyRestraintOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** Why an attestation does not hold, and where its sample seed came from. */
@@ -397,6 +464,7 @@ public final class PacingRestraint {
     public static String verifyRestraint(String attestation, String operatorPublicKey, String accounting, VerifyRestraintOptions options) {
         VerifyRestraintOptions o = options == null ? new VerifyRestraintOptions() : options;
         return new PacingCall("restraint.verifyRestraint")
+                .proofs(o.postQuantumJson)
                 .json("attestation", attestation)
                 .put("operatorPublicKey", operatorPublicKey)
                 .json("accounting", accounting)

@@ -11,7 +11,8 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use super::{
-    ask, ask_secret, given, object_of, protocol_time, text, whole, with_proof, yes, RecordSigner,
+    ask, ask_secret, given, object_of, protocol_time, text, whole, with_proofs, yes,
+    PostQuantumCheck, RecordSigner,
 };
 use crate::error::Result;
 
@@ -51,7 +52,7 @@ pub fn open_disclosure_round(
         "id": options.id,
     });
     let unsigned = ask("disclosure.openRound", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// The digest of a round's descriptor.
@@ -100,7 +101,7 @@ pub fn commit_measurement(
         "id": id,
     });
     let unsigned = ask_secret("disclosure.commitMeasurement", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// A participant's signed reveal that opens its commitment.
@@ -124,7 +125,7 @@ pub fn reveal_measurement(
         "id": id,
     });
     let unsigned = ask_secret("disclosure.revealMeasurement", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// Whether a round has closed at this log size.
@@ -155,32 +156,54 @@ pub fn collect_disclosure_round(
     convenor_public_key: &Value,
     options: &CollectDisclosureRoundOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "descriptor": descriptor,
-        "commitments": commitments,
-        "reveals": reveals,
-        "participantPublicKeys": participant_public_keys,
-        "convenorPublicKey": convenor_public_key,
-        "logSize": options.log_size.clone(),
-        "log": options.log,
-        "evidence": options.evidence,
-        "allowAssertedOrdering": options.allow_asserted_ordering,
-    });
-    whole(
-        "disclosure.collectRound",
-        given(params),
-        &[
-            "roundId",
-            "committed",
-            "revealed",
-            "states",
-            "reasons",
-            "ordering",
-            "nonCommitters",
-            "unrevealed",
-            "disqualified",
-        ],
+    PostQuantumCheck::default().collect_disclosure_round(
+        descriptor,
+        commitments,
+        reveals,
+        participant_public_keys,
+        convenor_public_key,
+        options,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`collect_disclosure_round`] under this rule.
+    pub fn collect_disclosure_round(
+        &self,
+        descriptor: &Value,
+        commitments: &[Value],
+        reveals: &[Value],
+        participant_public_keys: &Value,
+        convenor_public_key: &Value,
+        options: &CollectDisclosureRoundOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "descriptor": descriptor,
+            "commitments": commitments,
+            "reveals": reveals,
+            "participantPublicKeys": participant_public_keys,
+            "convenorPublicKey": convenor_public_key,
+            "logSize": options.log_size.clone(),
+            "log": options.log,
+            "evidence": options.evidence,
+            "allowAssertedOrdering": options.allow_asserted_ordering,
+        });
+        whole(
+            "disclosure.collectRound",
+            self.on(given(params)),
+            &[
+                "roundId",
+                "committed",
+                "revealed",
+                "states",
+                "reasons",
+                "ordering",
+                "nonCommitters",
+                "unrevealed",
+                "disqualified",
+            ],
+        )
+    }
 }
 
 /// The signed closure of a round, naming who did not commit.
@@ -202,7 +225,7 @@ pub fn disclosure_closure_record(
         "id": id,
     });
     let unsigned = ask("disclosure.closureRecord", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// The comparison the descriptor fixed, over the revealed values.

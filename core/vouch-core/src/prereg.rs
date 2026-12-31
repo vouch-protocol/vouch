@@ -18,7 +18,8 @@ use serde_json::{json, Map, Value};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::{py_repr, truthy};
 use crate::log_order::{self, TrustedLog};
-use crate::pace::{py_eq, verify_credential};
+use crate::pace::{ed25519_signed, py_eq, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
 use crate::rule_text::{py_int, whole_number};
@@ -51,6 +52,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_EVAL_ADDED,
     REASON_EVAL_OMITTED,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_LOG_ORDER,
     REASON_MALFORMED_WINDOW,
     REASON_NOT_EXECUTION,
@@ -504,6 +507,8 @@ fn decide_admission(request: &Value) -> Result<Value> {
             "firstSeen",
             "minWindowSeconds",
             "allowAssertedOrdering",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let log = match member(members, "log") {
@@ -515,10 +520,14 @@ fn decide_admission(request: &Value) -> Result<Value> {
     let key = members.get("operatorPublicKey");
     let refusal = |reason| Ok(decision(false, Some(reason), None));
 
-    if !verify_credential(registration, key, REGISTRATION_TYPE)?
-        || !verify_credential(execution, key, EXECUTION_TYPE)?
-    {
-        return refusal(REASON_INVALID_PROOF);
+    let proofs = Proofs::of(members)?;
+    for (record, kind) in [
+        (registration, REGISTRATION_TYPE),
+        (execution, EXECUTION_TYPE),
+    ] {
+        if let Some(why) = proofs.refusal(record, By::Issuer, key, kind)? {
+            return refusal(why);
+        }
     }
     let registered = subject_of(registration)?;
     let permit = subject_of(execution)?;
@@ -573,7 +582,7 @@ fn decide_admission(request: &Value) -> Result<Value> {
     let time_of = |value: Option<&Value>| value.and_then(Value::as_str).and_then(log_order::micros);
     let (Some(opens_at), Some(signed_at)) = (
         time_of(window.and_then(|w| w.get("opensAt"))),
-        time_of(Some(inner(registration.get("proof"), "created")?)),
+        signed_at(registration)?,
     ) else {
         return refusal(REASON_MALFORMED_WINDOW);
     };
@@ -652,7 +661,9 @@ fn decide_admission(request: &Value) -> Result<Value> {
         let key = objector
             .as_str()
             .and_then(|did| keys.and_then(|k| k.get(did)));
-        if !verify_credential(objection, key, OBJECTION_TYPE)? {
+        // An objection only ever closes the window, so the objector's Ed25519
+        // signature is enough for it to count.
+        if !ed25519_signed(objection, key, OBJECTION_TYPE)? {
             continue;
         }
         let subject = subject_of(objection)?;
@@ -664,6 +675,26 @@ fn decide_admission(request: &Value) -> Result<Value> {
         return Ok(windowed(false, Some(REASON_OBJECTED)));
     }
     Ok(windowed(true, None))
+}
+
+/// When a record was signed: the `created` time of its proof, or the latest one
+/// of a set. `None` when a proof has no time that can be read.
+fn signed_at(record: &Value) -> Result<Option<i128>> {
+    let created = |proof: Option<&Value>| -> Result<Option<i128>> {
+        Ok(inner(proof, "created")?
+            .as_str()
+            .and_then(log_order::micros))
+    };
+    match record.get("proof") {
+        Some(Value::Array(proofs)) => {
+            let times = proofs
+                .iter()
+                .map(|proof| created(Some(proof)))
+                .collect::<Result<Option<Vec<_>>>>()?;
+            Ok(times.and_then(|times| times.into_iter().max()))
+        }
+        proof => created(proof),
+    }
 }
 
 /// The items Python's `set(value or [])` holds: a list's values, a string's
@@ -686,22 +717,31 @@ fn hashable_set(value: Option<&Value>) -> Result<Vec<Value>> {
     }
 }
 
-/// `{"results", "registration", "operatorPublicKey"}` to `{"divergences"}`.
+/// `{"results", "registration", "operatorPublicKey", "mldsaKeys"?,
+/// "requirePostQuantum"?}` to `{"divergences"}`.
 /// `results` is the results credential.
 fn check_results(request: &Value) -> Result<Value> {
     let members = object(
         request,
-        &["fn", "results", "registration", "operatorPublicKey"],
+        &[
+            "fn",
+            "results",
+            "registration",
+            "operatorPublicKey",
+            "mldsaKeys",
+            "requirePostQuantum",
+        ],
     )?;
     let published = member(members, "results");
     let registration = member(members, "registration");
     let key = members.get("operatorPublicKey");
     let answer = |reasons: Vec<&str>| Ok(json!({ "divergences": reasons }));
 
-    if !verify_credential(published, key, RESULTS_TYPE)?
-        || !verify_credential(registration, key, REGISTRATION_TYPE)?
-    {
-        return answer(vec![REASON_INVALID_PROOF]);
+    let proofs = Proofs::of(members)?;
+    for (record, kind) in [(published, RESULTS_TYPE), (registration, REGISTRATION_TYPE)] {
+        if let Some(why) = proofs.refusal(record, By::Issuer, key, kind)? {
+            return answer(vec![why]);
+        }
     }
     let registered = subject_of(registration)?;
     let reported = subject_of(published)?;

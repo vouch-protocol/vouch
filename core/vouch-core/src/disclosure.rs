@@ -19,7 +19,8 @@ use crate::dissent::blinded_commitment;
 use crate::error::Result;
 use crate::grant_chain::{py_repr, truthy};
 use crate::log_order::{self, unmb64, TrustedLog};
-use crate::pace::verify_credential;
+use crate::pace::{By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::robotics::mb64;
 use crate::rule_request::{object, refuse, refused, unknown_rule};
 use crate::rule_text::{py_int, py_str, whole_number};
@@ -58,6 +59,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_COPIED_COMMITMENT,
     REASON_DUPLICATE_COMMITMENT,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_LATE_COMMITMENT,
     REASON_LATE_REVEAL,
     REASON_NOT_A_PARTICIPANT,
@@ -411,6 +414,7 @@ fn entry_of<'a>(record: &'a Value) -> core::result::Result<Entry<'a>, &'static s
 struct Round<'a> {
     digest: String,
     keys: &'a Map<String, Value>,
+    proofs: Proofs,
     log: Option<TrustedLog<'a>>,
     evidence: &'a Value,
 }
@@ -425,8 +429,12 @@ impl Round<'_> {
         kind: &str,
     ) -> Result<core::result::Result<Option<u64>, &'static str>> {
         let signed = log_order::signed_form(record);
-        if !verify_credential(&signed, self.keys.get(entry.participant), kind)? {
-            return Ok(Err(REASON_INVALID_PROOF));
+        let (by, key) = (
+            By::Named(entry.participant),
+            self.keys.get(entry.participant),
+        );
+        if let Some(why) = self.proofs.refusal(&signed, by, key, kind)? {
+            return Ok(Err(why));
         }
         let issuer = record.get("issuer").and_then(Value::as_str);
         let digest = entry.body.get("descriptor").and_then(Value::as_str);
@@ -461,7 +469,8 @@ fn committed_value(record: &Value) -> String {
 
 /// `{"descriptor", "commitments", "reveals", "participantPublicKeys",
 /// "convenorPublicKey", "logSize"?, "log"?, "evidence"?,
-/// "allowAssertedOrdering"?}` to the round's state: `{"roundId", "committed",
+/// "allowAssertedOrdering"?, "mldsaKeys"?, "requirePostQuantum"?}` to the
+/// round's state: `{"roundId", "committed",
 /// "revealed", "states", "reasons", "ordering", "nonCommitters",
 /// "unrevealed", "disqualified"}`.
 fn collect_round(request: &Value) -> Result<Value> {
@@ -478,6 +487,8 @@ fn collect_round(request: &Value) -> Result<Value> {
             "log",
             "evidence",
             "allowAssertedOrdering",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let log = match member(members, "log") {
@@ -496,8 +507,9 @@ fn collect_round(request: &Value) -> Result<Value> {
     let descriptor = member(members, "descriptor");
     let mut state = RoundState::default();
     let key = members.get("convenorPublicKey");
-    if !verify_credential(descriptor, key, DESCRIPTOR_TYPE)? {
-        state.reasons.push(REASON_INVALID_PROOF);
+    let proofs = Proofs::of(members)?;
+    if let Some(why) = proofs.refusal(descriptor, By::Issuer, key, DESCRIPTOR_TYPE)? {
+        state.reasons.push(why);
         return Ok(state.to_json());
     }
 
@@ -506,6 +518,7 @@ fn collect_round(request: &Value) -> Result<Value> {
     let round = Round {
         digest: descriptor_digest(descriptor)?,
         keys,
+        proofs,
         log,
         evidence: member(members, "evidence"),
     };

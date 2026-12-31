@@ -38,7 +38,43 @@ from vouch.profiles.pacing import _common, _pedersen, census
 OUT = Path(__file__).resolve().parent / "vector.json"
 SIGNED_AT = datetime(2026, 1, 1, tzinfo=timezone.utc)
 OPERATOR = "did:web:operator.example"
+# Number text in digits other than ASCII. Python's int() and float() read
+# these; the core does not, so the pacing readers refuse them everywhere.
+OTHER_DIGITS = (
+    ("Arabic-Indic digits", "\u0660.\u0665"),
+    ("full-width digits", "\uff11\uff10"),
+    ("a mathematical bold digit", "\U0001d7d3"),
+    ("an ASCII digit then an Arabic-Indic one", "1\u0665"),
+    ("digits from two scripts", "+\uff11_\u0665"),
+)
 STRANGER = "did:web:stranger.example"
+
+
+#: The rules that check a signed record.
+CHECKS = {
+    "pacing.census.buildCensus",
+    "pacing.census.chainCensus",
+    "pacing.custody.admissionLimit",
+    "pacing.custody.admit",
+    "pacing.custody.reconcile",
+    "pacing.disclosure.collectRound",
+    "pacing.fuse.checkAdvancement",
+    "pacing.oversight.accumulate",
+    "pacing.oversight.verifyAuthorization",
+    "pacing.prereg.decideAdmission",
+    "pacing.prereg.checkResults",
+    "pacing.recursion.distances",
+    "pacing.recursion.stepCredential",
+    "pacing.recursion.checkStep",
+    "pacing.redline.verifyOpen",
+    "pacing.redline.checkOrdering",
+    "pacing.redline.verifyAmendmentChain",
+    "pacing.restraint.periodAccounting",
+    "pacing.restraint.seedReveal",
+    "pacing.restraint.buildOpenings",
+    "pacing.restraint.attestRestraint",
+    "pacing.restraint.verifyRestraint",
+}
 
 
 def _b64url(raw: bytes) -> str:
@@ -61,6 +97,16 @@ class _Signer:
         return f"{self.did}#key-1"
 
 
+def _eddsa(credential: dict, signer: _Signer) -> dict:
+    return data_integrity.build_proof(
+        credential, signer._raw_priv, signer.verification_method_id(), created=SIGNED_AT
+    )
+
+
+#: What :func:`_sign` puts on a record, the last one. gen_post_quantum.py adds its own.
+PROOF = [_eddsa]
+
+
 def _sign(signer: _Signer, kind: str, subject: dict, number: int) -> dict:
     """``base_credential`` with a fixed id, time and proof time, so the file repeats."""
     credential = {
@@ -71,9 +117,7 @@ def _sign(signer: _Signer, kind: str, subject: dict, number: int) -> dict:
         "validFrom": _common.iso(SIGNED_AT),
         "credentialSubject": subject,
     }
-    credential["proof"] = data_integrity.build_proof(
-        credential, signer._raw_priv, signer.verification_method_id(), created=SIGNED_AT
-    )
+    credential["proof"] = PROOF[-1](credential, signer)
     return credential
 
 

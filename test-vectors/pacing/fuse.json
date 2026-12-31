@@ -153,6 +153,101 @@
    }
   },
   {
+   "error": true,
+   "name": "an increment in Arabic-Indic digits",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "\u0660.\u0665"
+   }
+  },
+  {
+   "error": true,
+   "name": "a base in Arabic-Indic digits",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": "\u0660.\u0665"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment in full-width digits",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "\uff11\uff10"
+   }
+  },
+  {
+   "error": true,
+   "name": "a base in full-width digits",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": "\uff11\uff10"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment in a mathematical bold digit",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "\ud835\udfd3"
+   }
+  },
+  {
+   "error": true,
+   "name": "a base in a mathematical bold digit",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": "\ud835\udfd3"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "1\u0665"
+   }
+  },
+  {
+   "error": true,
+   "name": "a base in an ASCII digit then an Arabic-Indic one",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": "1\u0665"
+    }
+   }
+  },
+  {
+   "error": true,
+   "name": "an increment in digits from two scripts",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": "+\uff11_\u0665"
+   }
+  },
+  {
+   "error": true,
+   "name": "a base in digits from two scripts",
+   "request": {
+    "fn": "pacing.fuse.requiredSteps",
+    "increment": 1,
+    "parameters": {
+     "baseSteps": "+\uff11_\u0665"
+    }
+   }
+  },
+  {
    "answer": {
     "steps": 118
    },

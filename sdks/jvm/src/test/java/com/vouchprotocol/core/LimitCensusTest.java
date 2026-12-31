@@ -17,6 +17,15 @@ import org.junit.jupiter.api.Test;
 /** The device census, against the shared cases. */
 class LimitCensusTest {
 
+    /** How a check reads these signers' two proofs: their ML-DSA keys, as JSON text. */
+    static String proofs(AgentIdentity... who) {
+        Map<String, Object> keys = new LinkedHashMap<>();
+        for (AgentIdentity one : who) {
+            keys.put(one.did(), Multikey.encodeMldsaPublic(java.util.Base64.getDecoder().decode(one.mldsaPublicKeyB64())));
+        }
+        return GuardNative.write(Map.of("mldsaKeys", keys));
+    }
+
     private static Map<String, Object> vector(String part) throws IOException {
         Path dir = Path.of("").toAbsolutePath();
         while (!Files.isDirectory(dir.resolve("test-vectors"))) dir = dir.getParent();

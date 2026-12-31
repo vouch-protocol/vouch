@@ -19,6 +19,8 @@ struct OpenDisclosureRoundOptions {
   std::optional<double> reference_value;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // The descriptor of a disclosure round, signed by the convenor.
@@ -45,7 +47,7 @@ inline std::string open_disclosure_round(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.disclosure.openRound");
-  return pacing_detail::signed_record(convenor, answer, when);
+  return pacing_detail::signed_record(convenor, answer, when, options.post_quantum);
 }
 
 // The digest of a round's descriptor.
@@ -76,6 +78,8 @@ struct CommitMeasurementOptions {
   std::optional<int64_t> log_index;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // A commitment to a measurement, signed by the participant.
@@ -95,7 +99,7 @@ inline std::string commit_measurement(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.secret("pacing.disclosure.commitMeasurement");
-  return pacing_detail::signed_record(participant, answer, when);
+  return pacing_detail::signed_record(participant, answer, when, options.post_quantum);
 }
 
 // The optional inputs of reveal_measurement.
@@ -103,6 +107,8 @@ struct RevealMeasurementOptions {
   std::optional<int64_t> log_index;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // The reveal that opens a commitment, signed by the participant.
@@ -122,7 +128,7 @@ inline std::string reveal_measurement(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.secret("pacing.disclosure.revealMeasurement");
-  return pacing_detail::signed_record(participant, answer, when);
+  return pacing_detail::signed_record(participant, answer, when, options.post_quantum);
 }
 
 // Whether a round has closed at a log size.
@@ -140,6 +146,8 @@ struct CollectDisclosureRoundOptions {
   std::string log_json;
   std::string evidence_json;
   std::optional<bool> allow_asserted_ordering;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // The state of a round from its commitments and reveals.
@@ -160,6 +168,7 @@ inline std::string collect_disclosure_round(
   request.maybe_json("log", options.log_json);
   request.maybe_json("evidence", options.evidence_json);
   request.maybe_flag("allowAssertedOrdering", options.allow_asserted_ordering);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.disclosure.collectRound");
   return pacing_detail::whole_answer(answer, {"roundId", "committed", "revealed", "states", "reasons", "ordering", "nonCommitters", "unrevealed", "disqualified"});
 }
@@ -171,7 +180,8 @@ inline std::string disclosure_closure_record(
     const std::string& state_json,
     int64_t log_size,
     const std::optional<std::chrono::system_clock::time_point>& valid_from = std::nullopt,
-    const std::optional<std::string>& credential_id = std::nullopt) {
+    const std::optional<std::string>& credential_id = std::nullopt,
+    bool post_quantum = false) {
   const auto when = valid_from.value_or(std::chrono::system_clock::now());
   pacing_detail::Request request;
   request.text("signer", signer.did());
@@ -181,7 +191,7 @@ inline std::string disclosure_closure_record(
   request.time("validFrom", when);
   request.maybe_text("id", credential_id);
   const auto answer = request.ask("pacing.disclosure.closureRecord");
-  return pacing_detail::signed_record(signer, answer, when);
+  return pacing_detail::signed_record(signer, answer, when, post_quantum);
 }
 
 // The comparison the descriptor fixed, over the revealed values.

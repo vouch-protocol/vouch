@@ -1305,10 +1305,13 @@ There's no central root. Anyone can run one with \`vouch root init\`: a company 
 
 For example: did anyone go over a compute limit? Were safety thresholds fixed before the results came in? Did oversight grow with capability?
 
-Every record is an ordinary signed credential, so it checks like any other.
+Every record is an ordinary signed credential, so it checks like any other. Since 5.1.0 a record can also carry a second signature, one made to hold up against quantum computers. Pass \`post_quantum=True\` when you sign, and give the check the signer's ML-DSA key. Records made with 5.0.0 have one signature and still work.
 
 All of them are in every language since 5.0.0.`,
-        helpLinks: [{ label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' }],
+        helpLinks: [
+          { label: 'The Pacing Profile', href: '/help/#pacing-profile-overview' },
+          { label: 'See it: three pacing rules', href: '/demos/pacing/' },
+        ],
       },
       {
         q: 'Does a signed tool keep its grant if I sign it again?',

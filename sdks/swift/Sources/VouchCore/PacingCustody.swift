@@ -9,7 +9,7 @@ import Foundation
 public enum PacingCustody {
     /// A signed authority to admit work for a period.
     public static func computeMandate(
-        _ issuer: RecordSigner, operatorDid: String, period: String, envelope: Int, perWorkloadCeiling: Int? = nil, providerEnvelopes: [String: Int]? = nil, now: Date? = nil
+        _ issuer: RecordSigner, operatorDid: String, period: String, envelope: Int, perWorkloadCeiling: Int? = nil, providerEnvelopes: [String: Int]? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("custody.computeMandate", [
@@ -21,7 +21,7 @@ public enum PacingCustody {
                 ("providerEnvelopes", PacingCall.wholes(providerEnvelopes)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(issuer, now: made)
+        .signed(issuer, now: made, postQuantum: postQuantum)
     }
 
     /// The mandate's identifier.
@@ -34,7 +34,7 @@ public enum PacingCustody {
 
     /// A provider's signed receipt for admitted work.
     public static func allocationReceipt(
-        _ provider: RecordSigner, mandate: String, workloadId: String, period: String, magnitude: Int, magnitudeCommitment: String? = nil, now: Date? = nil
+        _ provider: RecordSigner, mandate: String, workloadId: String, period: String, magnitude: Int, magnitudeCommitment: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("custody.allocationReceipt", [
@@ -46,14 +46,14 @@ public enum PacingCustody {
                 ("magnitudeCommitment", Limits.string(magnitudeCommitment)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(provider, now: made)
+        .signed(provider, now: made, postQuantum: postQuantum)
     }
 
     /// A provider's limit under a mandate, or why it has none.
     public static func admissionLimit(
-        mandate: String, mandatePublicKey: String, providerDid: String, tally: Int? = nil, admitted: [String: Int]? = nil
+        mandate: String, mandatePublicKey: String, providerDid: String, tally: Int? = nil, admitted: [String: Int]? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("custody.admissionLimit", [
+        return try PacingCall("custody.admissionLimit", proofs: postQuantumJson, [
                 ("mandate", try Limits.parse(mandate)),
                 ("mandatePublicKey", .string(mandatePublicKey)),
                 ("providerDid", .string(providerDid)),
@@ -65,10 +65,10 @@ public enum PacingCustody {
 
     /// Admit work and sign its receipt, or say why not. Keep the new tally and admitted.
     public static func admitWorkload(
-        _ provider: RecordSigner, mandate: String, mandatePublicKey: String, providerDid: String, workloadId: String, period: String, magnitude: Int, tally: Int? = nil, admitted: [String: Int]? = nil, now: Date? = nil
+        _ provider: RecordSigner, mandate: String, mandatePublicKey: String, providerDid: String, workloadId: String, period: String, magnitude: Int, tally: Int? = nil, admitted: [String: Int]? = nil, now: Date? = nil, postQuantumJson: String? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
-        return try PacingCall("custody.admit", [
+        return try PacingCall("custody.admit", proofs: postQuantumJson, [
                 ("signerDid", .string(provider.did)),
                 ("mandate", try Limits.parse(mandate)),
                 ("mandatePublicKey", .string(mandatePublicKey)),
@@ -81,12 +81,12 @@ public enum PacingCustody {
                 ("validFrom", try Limits.time(made)),
             ])
         .signedMember(
-            provider, now: made, "receipt", mayBeNull: true, ["receipt", "reason", "tally", "admitted"])
+            provider, now: made, postQuantum: postQuantum, "receipt", mayBeNull: true, ["receipt", "reason", "tally", "admitted"])
     }
 
     /// The operator's signed account of a period.
     public static func declaredComputeLedger(
-        _ operatorSigner: RecordSigner, period: String, entries: [String], mandate: String? = nil, now: Date? = nil
+        _ operatorSigner: RecordSigner, period: String, entries: [String], mandate: String? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("custody.declaredLedger", [
@@ -96,14 +96,14 @@ public enum PacingCustody {
                 ("mandate", try Limits.parse(mandate)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(operatorSigner, now: made)
+        .signed(operatorSigner, now: made, postQuantum: postQuantum)
     }
 
     /// Where the operator's ledger and the receipts part, as a JSON list.
     public static func reconcileCompute(
-        ledger: String, receipts: [String], operatorPublicKey: String, providerPublicKeys: [String: String], mandate: String? = nil, mandatePublicKey: String? = nil, tolerance: Int? = nil
+        ledger: String, receipts: [String], operatorPublicKey: String, providerPublicKeys: [String: String], mandate: String? = nil, mandatePublicKey: String? = nil, tolerance: Int? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("custody.reconcile", [
+        return try PacingCall("custody.reconcile", proofs: postQuantumJson, [
                 ("ledger", try Limits.parse(ledger)),
                 ("receipts", try Limits.parseAll(receipts)),
                 ("operatorPublicKey", .string(operatorPublicKey)),
@@ -117,7 +117,7 @@ public enum PacingCustody {
 
     /// A provider's signed total for one party.
     public static func providerAggregate(
-        _ provider: RecordSigner, counterparty: String, period: String, totalMagnitude: Int, workloadCount: Int? = nil, now: Date? = nil
+        _ provider: RecordSigner, counterparty: String, period: String, totalMagnitude: Int, workloadCount: Int? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("custody.providerAggregate", [
@@ -128,6 +128,6 @@ public enum PacingCustody {
                 ("workloadCount", Limits.number(workloadCount)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(provider, now: made)
+        .signed(provider, now: made, postQuantum: postQuantum)
     }
 }

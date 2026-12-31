@@ -177,6 +177,11 @@ export const PATH: Part[] = [
         line: 'Sign one payment three ways, change one byte, strip a proof, and watch the check say no.',
         href: '/demos/post-quantum/',
       },
+      {
+        title: 'Prove you kept to an agreed pace',
+        line: 'Wait before a step up in capability, fix the safety thresholds before testing, and show enough people reviewed each step.',
+        href: '/demos/pacing/',
+      },
     ],
   },
   {

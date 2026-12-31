@@ -271,6 +271,52 @@ describe.each(PARTS)('pacing.%s vectors', (part) => {
   });
 });
 
+/** The rules that take their arguments one by one, called by a request. */
+const TWO_PROOF_RULES: Record<string, Rule> = {
+  ...RULES,
+  'pace.verifyEpoch': {
+    call: ({ record, endorsements, policy, holderPublicKeys, ...proofs }) =>
+      sdk.verifyEpoch(record, endorsements, new sdk.QuorumPolicy(policy.holders, policy.minimum), holderPublicKeys, proofs),
+    member: 'reasons',
+  },
+  'loadAuth.checkLoad': {
+    call: ({ policy, tensors, ...rest }) =>
+      sdk.checkLoad({
+        ...rest,
+        policy: new sdk.QuorumPolicy(policy.holders, policy.minimum),
+        tensors: tensors.map((t: any) => ({ name: t.name, bytes: new Uint8Array(Buffer.from(t.bytes, 'base64')) })),
+      }),
+  },
+  'census.buildCensus': {
+    call: ({ operator, enrollments, publicKeys, ...proofs }) =>
+      censusOf(sdk.buildCensus(operator, enrollments, publicKeys, proofs)),
+  },
+  'census.chainCensus': {
+    call: ({ prior, ...rest }) => censusOf(sdk.chainCensus(new sdk.Census(prior), rest)),
+  },
+};
+
+function censusOf({ census, reasons }: sdk.CensusAnswer): unknown {
+  return { census: census && { ...census, commitment: census.commitment }, reasons };
+}
+
+describe.each([
+  ['post_quantum', 26],
+  ['released_5_0_0', 25],
+] as const)('pacing.%s vectors', (part, rules) => {
+  it('plays every case', async () => {
+    const played = new Set<string>();
+    for (const one of vector(part).cases) {
+      const name = one.request.fn.replace('pacing.', '');
+      const rule = TWO_PROOF_RULES[name];
+      expect(rule, name).toBeDefined();
+      await check(one, () => play(rule, one.request));
+      played.add(name);
+    }
+    expect(played.size).toBe(rules);
+  });
+});
+
 describe('pacing answers no vector holds', () => {
   it('draws a new seed each time', () => {
     const seed = sdk.newSampleSeed();

@@ -81,6 +81,14 @@ pub(crate) fn py_str(v: Option<&Value>) -> String {
     }
 }
 
+/// The white space Python's `int()` and `float()` cut from both ends of a
+/// text. It is `str.isspace` without the four separators U+001C to U+001F:
+/// Python keeps those, so `int("5\x1c")` is an error. That set is exactly
+/// Rust's white space.
+fn py_number_space(c: char) -> bool {
+    c.is_whitespace()
+}
+
 /// Python's `int()` of a JSON value: a boolean is 0 or 1, a float is cut
 /// toward zero, and text holds ASCII digits with single underscores between.
 pub(crate) fn py_int(value: &Value) -> Result<i128> {
@@ -95,7 +103,7 @@ pub(crate) fn py_int(value: &Value) -> Result<i128> {
             .or_else(|| n.as_f64().map(|f| f as i128))
             .ok_or_else(bad),
         Value::String(text) => {
-            let text = text.trim_matches(py_isspace);
+            let text = text.trim_matches(py_number_space);
             let digits = text.strip_prefix(['+', '-']).unwrap_or(text);
             let well_formed = digits.len() <= 4300
                 && digits
@@ -132,7 +140,7 @@ pub(crate) fn py_float(value: &Value) -> Option<f64> {
         Value::Number(n) => n.as_f64(),
         Value::Bool(b) => Some(f64::from(u8::from(*b))),
         Value::String(text) => {
-            let text = text.trim_matches(py_isspace);
+            let text = text.trim_matches(py_number_space);
             let bytes = text.as_bytes();
             let digit = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_digit);
             let placed = bytes
@@ -357,6 +365,37 @@ mod tests {
         ] {
             assert!(!is_did(bad), "{bad:?}");
         }
+    }
+
+    /// What Python (3.12 and 3.13 checked) gives for `int(c + "5" + c)` and
+    /// `float(c + "5" + c)`, for every `c` that `str.isspace` calls white
+    /// space: the four separators U+001C to U+001F are errors, the rest
+    /// read as 5.
+    #[test]
+    fn numbers_cut_the_white_space_python_cuts() {
+        let read = [
+            0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003,
+            0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f,
+            0x3000,
+        ];
+        for code in read {
+            let c = char::from_u32(code).unwrap();
+            for text in [format!("{c}5"), format!("5{c}"), format!("{c}5{c}")] {
+                assert_eq!(py_int(&json!(text)).unwrap(), 5, "{text:?}");
+                assert_eq!(py_float(&json!(text)), Some(5.0), "{text:?}");
+            }
+        }
+        for code in 0x1c..=0x1f {
+            let c = char::from_u32(code).unwrap();
+            assert!(py_isspace(c));
+            for text in [format!("{c}5"), format!("5{c}"), format!("{c}5{c}")] {
+                assert!(py_int(&json!(text)).is_err(), "{text:?}");
+                assert_eq!(py_float(&json!(text)), None, "{text:?}");
+            }
+        }
+        // Inside, white space is never read.
+        assert!(py_int(&json!("5 5")).is_err());
+        assert!(py_int(&json!("- 5")).is_err());
     }
 
     #[test]

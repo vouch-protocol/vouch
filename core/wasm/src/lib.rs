@@ -3785,7 +3785,10 @@ pub fn identity_rules(request_json: &str) -> Result<String, JsError> {
 }
 
 /// The rules of every limit as one entry (see
-/// `vouch_core::limits::rules_json`). An error means no.
+/// `vouch_core::limits::rules_json`): budgets, the governor of a task,
+/// reputation, and every pacing rule, named in three parts such as
+/// `{"fn": "pacing.fuse.verify", ...}` or `{"fn": "pacing.redline.verifyOpen",
+/// ...}`. An error means no.
 #[wasm_bindgen(js_name = limitsRules)]
 pub fn limits_rules(request_json: &str) -> Result<String, JsError> {
     secret_rule(request_json, vouch_core::limits::rules_json_text)

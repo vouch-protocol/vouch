@@ -23,6 +23,8 @@ from unittest import mock
 from cryptography.hazmat.primitives.asymmetric.x25519 import X25519PrivateKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
+from generate import OTHER_DIGITS
+
 from vouch.profiles.pacing import _common, dissent
 
 OUT = Path(__file__).resolve().parent / "dissent.json"
@@ -126,6 +128,8 @@ def _concerns():
     )
     concern_case("a threshold nothing declares", **base, corroborationThreshold="4")
     concern_case("a threshold that is a float", **base, corroborationThreshold=2.9)
+    for label, text in OTHER_DIGITS:
+        concern_case(f"a threshold in {label}", **base, corroborationThreshold=text)
     concern_case("a gap that is not a number", **base, maxGapSeconds="soon")
     concern_case("evidence that is a list", **base, evidenceAnchors=[1])
     concern_case("empty evidence", **base, evidenceAnchors={})

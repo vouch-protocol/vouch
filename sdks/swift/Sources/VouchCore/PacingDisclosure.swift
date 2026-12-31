@@ -9,7 +9,7 @@ import Foundation
 public enum PacingDisclosure {
     /// The signed terms of a round, fixed before any commitment.
     public static func openDisclosureRound(
-        _ convenor: RecordSigner, roundId: String, participants: [String], schema: String, closingIndex: Int, revealIndex: Int, predicate: String, mode: String? = nil, referenceValue: Double? = nil, now: Date? = nil
+        _ convenor: RecordSigner, roundId: String, participants: [String], schema: String, closingIndex: Int, revealIndex: Int, predicate: String, mode: String? = nil, referenceValue: Double? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("disclosure.openRound", [
@@ -24,7 +24,7 @@ public enum PacingDisclosure {
                 ("referenceValue", try PacingCall.number(referenceValue)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(convenor, now: made)
+        .signed(convenor, now: made, postQuantum: postQuantum)
     }
 
     /// The digest commitments bind to.
@@ -50,7 +50,7 @@ public enum PacingDisclosure {
 
     /// A signed blinded commitment to a measurement.
     public static func commitMeasurement(
-        _ participant: RecordSigner, descriptor: String, value: Double, blinding: String, logIndex: Int? = nil, now: Date? = nil
+        _ participant: RecordSigner, descriptor: String, value: Double, blinding: String, logIndex: Int? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("disclosure.commitMeasurement", [
@@ -61,12 +61,12 @@ public enum PacingDisclosure {
                 ("logIndex", Limits.number(logIndex)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(participant, now: made)
+        .signed(participant, now: made, postQuantum: postQuantum)
     }
 
     /// The signed value and blinding, after the round has closed.
     public static func revealMeasurement(
-        _ participant: RecordSigner, descriptor: String, value: Double, blinding: String, logIndex: Int? = nil, now: Date? = nil
+        _ participant: RecordSigner, descriptor: String, value: Double, blinding: String, logIndex: Int? = nil, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("disclosure.revealMeasurement", [
@@ -77,7 +77,7 @@ public enum PacingDisclosure {
                 ("logIndex", Limits.number(logIndex)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(participant, now: made)
+        .signed(participant, now: made, postQuantum: postQuantum)
     }
 
     /// Whether the log has passed the closing index.
@@ -91,9 +91,9 @@ public enum PacingDisclosure {
 
     /// The round's state from the published commitments and reveals.
     public static func collectDisclosureRound(
-        descriptor: String, commitments: [String], reveals: [String], participantPublicKeys: [String: String], convenorPublicKey: String, logSize: Int? = nil, log: String? = nil, evidence: String? = nil, allowAssertedOrdering: Bool? = nil
+        descriptor: String, commitments: [String], reveals: [String], participantPublicKeys: [String: String], convenorPublicKey: String, logSize: Int? = nil, log: String? = nil, evidence: String? = nil, allowAssertedOrdering: Bool? = nil, postQuantumJson: String? = nil
     ) throws -> String {
-        return try PacingCall("disclosure.collectRound", [
+        return try PacingCall("disclosure.collectRound", proofs: postQuantumJson, [
                 ("descriptor", try Limits.parse(descriptor)),
                 ("commitments", try Limits.parseAll(commitments)),
                 ("reveals", try Limits.parseAll(reveals)),
@@ -109,7 +109,7 @@ public enum PacingDisclosure {
 
     /// The signed closure of a round, naming who did not commit.
     public static func disclosureClosureRecord(
-        _ signer: RecordSigner, descriptor: String, state: String, logSize: Int, now: Date? = nil
+        _ signer: RecordSigner, descriptor: String, state: String, logSize: Int, now: Date? = nil, postQuantum: Bool = false
     ) throws -> String {
         let made = now ?? Date()
         return try PacingCall("disclosure.closureRecord", [
@@ -119,7 +119,7 @@ public enum PacingDisclosure {
                 ("logSize", Limits.number(logSize)),
                 ("validFrom", try Limits.time(made)),
             ])
-        .signed(signer, now: made)
+        .signed(signer, now: made, postQuantum: postQuantum)
     }
 
     /// The comparison the descriptor fixed, over the revealed values.

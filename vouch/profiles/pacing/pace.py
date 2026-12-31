@@ -30,14 +30,17 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from vouch import _steady_math, timefmt
 from vouch.profiles.pacing._common import (
-    finite_non_negative,
     PacingError,
+    Proofs,
+    REASON_INVALID_PROOF,
     base_credential,
     content_digest_of,
+    finite_non_negative,
     iso,
     parse_iso,
+    strict_float,
+    strict_int,
     subject_of,
-    verify_credential,
 )
 
 ENDORSEMENT_TYPE = "VouchPaceEpochEndorsement"
@@ -98,13 +101,13 @@ def pace_epoch(
     effective = timefmt.resolve_now(effective_from, "effective_from")
     record: Dict[str, Any] = {
         "type": "VouchPaceEpoch",
-        "epoch": int(epoch),
-        "paceLambda": float(pace_lambda),
+        "epoch": strict_int(epoch),
+        "paceLambda": strict_float(pace_lambda),
         "effectiveFrom": iso(effective),
         "scope": list(scope or []),
     }
     if class_overrides:
-        record["classOverrides"] = {str(k): float(v) for k, v in class_overrides.items()}
+        record["classOverrides"] = {str(k): strict_float(v) for k, v in class_overrides.items()}
     if statement:
         record["statement"] = statement
     return record
@@ -120,16 +123,27 @@ def epoch_digest(record: Dict[str, Any]) -> str:
     return content_digest_of(record)
 
 
-def endorse_epoch(holder_signer: Any, record: Dict[str, Any]) -> Dict[str, Any]:
-    """One quorum holder's endorsement of a pace epoch record."""
+def endorse_epoch(
+    holder_signer: Any,
+    record: Dict[str, Any],
+    *,
+    post_quantum: bool = False,
+) -> Dict[str, Any]:
+    """One quorum holder's endorsement of a pace epoch record.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
+    """
     return base_credential(
         holder_signer,
         ENDORSEMENT_TYPE,
         {
             "id": epoch_digest(record),
             "holder": holder_signer.get_did(),
-            "epoch": int(record.get("epoch", -1)),
+            "epoch": strict_int(record.get("epoch", -1)),
         },
+        post_quantum=post_quantum,
     )
 
 
@@ -154,6 +168,9 @@ def verify_epoch(
     endorsements: Sequence[Dict[str, Any]],
     policy: QuorumPolicy,
     holder_public_keys: Dict[str, Any],
+    *,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> List[str]:
     """
     Check that a quorum of distinct holders endorsed this exact record.
@@ -161,7 +178,13 @@ def verify_epoch(
     Returns the reasons the epoch is not in force. An empty list means the
     quorum is met by valid endorsements from distinct named holders over this
     record's digest.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     reasons: List[str] = []
     digest = epoch_digest(record)
     seen: set = set()
@@ -171,8 +194,13 @@ def verify_epoch(
         if holder not in policy.holders:
             reasons.append(REASON_NOT_A_HOLDER)
             continue
-        if not verify_credential(endorsement, holder_public_keys.get(holder), ENDORSEMENT_TYPE):
-            reasons.append(REASON_INVALID_ENDORSEMENT)
+        refusal = proofs.refusal(
+            endorsement, holder_public_keys.get(holder), ENDORSEMENT_TYPE, signer=holder
+        )
+        if refusal is not None:
+            reasons.append(
+                REASON_INVALID_ENDORSEMENT if refusal == REASON_INVALID_PROOF else refusal
+            )
             continue
         if endorsement.get("issuer") != holder:
             reasons.append(REASON_INVALID_ENDORSEMENT)
@@ -358,9 +386,9 @@ def effective_lambda(
     if record is None:
         if default_lambda is None and stale_lambda is None:
             raise PacingError("no pace epoch in force and no default or stale rate given")
-        base = float(default_lambda) if default_lambda is not None else 0.0
+        base = strict_float(default_lambda) if default_lambda is not None else 0.0
         if stale_lambda is not None:
-            base = max(base, float(stale_lambda))
+            base = max(base, strict_float(stale_lambda))
     else:
         value = record.get("paceLambda", default_lambda)
         overrides = record.get("classOverrides") or {}
@@ -407,8 +435,9 @@ def effective_standing(
     if elapsed < 0:
         return 0.0
     if elapsed == 0:
-        return float(initial_standing)
-    return float(initial_standing) * _steady_math.exp(-float(pace_lambda) * elapsed)
+        return strict_float(initial_standing)
+    rate = strict_float(pace_lambda)
+    return strict_float(initial_standing) * _steady_math.exp(-rate * elapsed)
 
 
 def permitted_classes(standing: float, thresholds: Optional[Dict[str, float]] = None) -> List[str]:

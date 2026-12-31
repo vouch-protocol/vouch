@@ -204,6 +204,15 @@ class Read {
     return has(name) ? std::optional<Time>(time(name)) : std::nullopt;
   }
 
+  // How the case reads its proofs, as a check's last argument takes it.
+  std::string post_quantum() {
+    Json out = Json::object();
+    for (const char* name : {"mldsaKeys", "requirePostQuantum"}) {
+      if (const Json* found = member(name)) out.set(name, *found);
+    }
+    return out.names().empty() ? std::string() : out.dump();
+  }
+
   // True when every member of the request was read as its type.
   bool fits() const {
     for (const std::string& name : request_.names()) {
@@ -286,6 +295,63 @@ static Json unsigned_within(const std::string& v, const char* name) {
 
 #include "pacing_rule_calls.inc"
 
+// The census, the pace and permission to load, which take more than one JSON text.
+static Json as_census(const vouch::pacing::CensusAnswer& got) {
+  Json census;
+  if (got.census) {
+    census = inner::census_members(*got.census);
+    census.set("commitment", Json::parse(got.census->commitment_json()));
+  }
+  Json out = as_texts("reasons", got.reasons);
+  out.set("census", census);
+  return out;
+}
+
+static std::vector<std::string> texts_in(const Json& list) {
+  std::vector<std::string> out;
+  for (const Json& one : list.as_list()) out.push_back(one.as_text());
+  return out;
+}
+
+static vouch::pacing::QuorumPolicy quorum_of(const Json& policy) {
+  return {texts_in(policy.at("holders")), static_cast<uint64_t>(*whole_of(policy.at("minimum")))};
+}
+
+static std::optional<Json> call_census_buildCensus(Read& in) {
+  const auto operator_did = in.text("operator");
+  const auto enrollments = in.records("enrollments");
+  const auto keys = in.json("publicKeys");
+  const auto proofs = in.post_quantum();
+  if (!in.fits()) return std::nullopt;
+  return as_census(vouch::pacing::build_census(operator_did, enrollments, keys, proofs));
+}
+
+static std::optional<Json> call_census_chainCensus(Read& in) {
+  const Json prior = Json::parse(in.json("prior"));
+  const auto period = in.text("period");
+  const auto enrollments = in.records("enrollments");
+  const auto decommissions = in.records("decommissions");
+  const auto prior_enrollments = in.records("priorEnrollments");
+  const auto keys = in.json("publicKeys");
+  const auto proofs = in.post_quantum();
+  if (!in.fits()) return std::nullopt;
+  const vouch::pacing::Census before{prior.at("operator").as_text(), prior.at("root").as_text(),
+                                     static_cast<uint64_t>(*whole_of(prior.at("cardinality"))),
+                                     texts_in(prior.at("deviceDids")), prior.at("commitmentDigest").as_text()};
+  return as_census(vouch::pacing::chain_census(before, period, enrollments, decommissions, prior_enrollments, keys,
+                                               proofs));
+}
+
+static std::optional<Json> call_pace_verifyEpoch(Read& in) {
+  const auto record = in.json("record");
+  const auto endorsements = in.records("endorsements");
+  const auto policy = Json::parse(in.json("policy"));
+  const auto keys = in.json("holderPublicKeys");
+  const auto proofs = in.post_quantum();
+  if (!in.fits()) return std::nullopt;
+  return as_texts("reasons", vouch::pacing::verify_epoch(record, endorsements, quorum_of(policy), keys, proofs));
+}
+
 // The same JSON, whatever the order of its members and the form of its numbers.
 static bool same(const Json& a, const Json& b) {
   try {
@@ -303,6 +369,78 @@ static Json without(const Json& from, const std::set<std::string>& names) {
   return out;
 }
 
+// The rules only the cases with two proofs reach.
+static const std::map<std::string, std::optional<Json> (*)(Read&)> kQuorumCalls = {
+    {"pacing.census.buildCensus", call_census_buildCensus},
+    {"pacing.census.chainCensus", call_census_chainCensus},
+    {"pacing.pace.verifyEpoch", call_pace_verifyEpoch},
+};
+
+static std::string mldsa_multikey_of(const vouch::AgentIdentity& agent) {
+  return vouch::detail::json_member_string(
+      vouch::detail::json_call(vouch_proof_rules, "{\"op\":\"multikeyEncode\",\"algorithm\":\"ML-DSA-44\",\"publicKey\":\"" +
+                                                      agent.mldsa_public_key_b64() + "\"}"),
+      "multikey");
+}
+
+// A builder signs with one key, and with both when asked to. A check with the
+// signer's ML-DSA key, or one that requires it, needs both.
+static void records_carry_two_proofs_when_asked() {
+  const auto agent = vouch::AgentIdentity::create();
+  const std::string public_key = agent.did().substr(std::string("did:key:").size());
+  const std::string known = "\"mldsaKeys\":{\"" + agent.did() + "\":\"" + mldsa_multikey_of(agent) + "\"}";
+  const std::string keys = "{" + known + "}";
+  const std::string required = "{\"requirePostQuantum\":true}";
+  const std::string opt_out = "{\"requirePostQuantum\":false}";
+  const std::string both_said = "{" + known + ",\"requirePostQuantum\":false}";
+
+  // What standard error got while the mandate was read.
+  std::string said;
+  // Why a mandate is not read, or empty text when it is.
+  const auto refusal = [&](const std::string& record, const std::string& proofs) {
+    std::ostringstream lines;
+    std::streambuf* const before = std::cerr.rdbuf(lines.rdbuf());
+    std::string why;
+    try {
+      vouch::pacing::admission_limit(record, public_key, "did:web:cloud.example", std::nullopt, "", proofs);
+    } catch (const vouch::VouchError& e) {
+      why = e.what();
+    }
+    std::cerr.rdbuf(before);
+    said = lines.str();
+    return why;
+  };
+  const auto holds = [](const std::string& text, const char* part) { return text.find(part) != std::string::npos; };
+
+  const std::string one = vouch::pacing::compute_mandate(agent, "did:web:operator.example", "2027-01", 100);
+  vouch::pacing::ComputeMandateOptions options;
+  options.post_quantum = true;
+  const std::string both = vouch::pacing::compute_mandate(agent, "did:web:operator.example", "2027-01", 100, options);
+  CHECK(Json::parse(both).at("proof").as_list().size() == 2);
+  CHECK(Json::parse(one).at("proof").at("cryptosuite").as_text() == "eddsa-jcs-2022");
+
+  CHECK(refusal(one, opt_out).empty() && said.empty());
+  CHECK(refusal(one, "").empty());
+  CHECK(holds(said, "only the Ed25519 signature of a record from ") && holds(said, agent.did().c_str()));
+  CHECK(refusal(one, "").empty() && said.empty());  // said once for each signer
+  for (const std::string& how : {keys, required, both_said}) {
+    CHECK(holds(refusal(one, how), "post_quantum_required"));
+  }
+  CHECK(refusal(both, keys).empty() && refusal(both, opt_out).empty());
+  CHECK(holds(refusal(both, ""), "mldsa_key_missing (give the ML-DSA key of its issuer)"));
+
+  // A signer with no ML-DSA key says so when both are asked for.
+  bool refused = false;
+  try {
+    vouch::pacing::HumanReviewOptions two;
+    two.post_quantum = true;
+    vouch::pacing::human_review(signer_for("did:web:reviewer.example"), "uArtifact", two);
+  } catch (const vouch::VouchError& e) {
+    refused = holds(e.what(), "holds no post-quantum key");
+  }
+  CHECK(refused);
+}
+
 int main(int, char** argv) {
   std::error_code problem;
   const fs::path here = fs::canonical(argv[0], problem).parent_path();
@@ -311,7 +449,7 @@ int main(int, char** argv) {
   std::set<std::string> answered;  // rules whose public function gave an answer a case expects
   int cases = 0, through = 0, too_deep = 0;
   for (const char* part : {"ordering", "recursion", "fuse", "dissent", "prereg", "redline", "disclosure",
-                           "oversight", "custody", "restraint"}) {
+                           "oversight", "custody", "restraint", "post_quantum", "released_5_0_0"}) {
     std::ifstream in(vectors / (std::string(part) + ".json"), std::ios::binary);
     std::ostringstream text;
     text << in.rdbuf();
@@ -333,8 +471,18 @@ int main(int, char** argv) {
           ++too_deep;
         }
       }
-      const auto call = kCalls.find(rule);
-      if (call == kCalls.end()) {
+      if (rule == "pacing.loadAuth.checkLoad") {  // its tensors are typed; the rest is one JSON text
+        std::vector<vouch::pacing::Tensor> tensors;
+        for (const Json& tensor : request.at("tensors").as_list()) {
+          tensors.push_back({tensor.at("name").as_text(), vouch::detail::base64_bytes(tensor.at("bytes").as_text())});
+        }
+        const Json got = Json::parse(vouch::pacing::check_load(without(request, {"fn", "tensors"}).dump(), tensors));
+        check(same(got, want), name.c_str());
+        continue;
+      }
+      const auto& calls = kQuorumCalls.count(rule) != 0 ? kQuorumCalls : kCalls;
+      const auto call = calls.find(rule);
+      if (call == calls.end()) {
         std::cerr << name << ": no public function for " << rule << "\n";
         ++failures;
         continue;
@@ -395,6 +543,7 @@ int main(int, char** argv) {
   // A signed record from a real signer carries a proof.
   const vouch::AgentIdentity agent = vouch::AgentIdentity::create();
   const Json review = Json::parse(vouch::pacing::human_review(agent, "uArtifact"));
+  records_carry_two_proofs_when_asked();
   CHECK(review.at("issuer").as_text() == agent.did());
   CHECK(review.at("proof").at("cryptosuite").as_text() == "eddsa-jcs-2022");
 

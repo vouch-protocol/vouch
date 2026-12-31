@@ -51,7 +51,7 @@ public static partial class Pacing
     public static string AdvancementCredential(AgentIdentity operatorIdentity, string stepId, double increment,
         double referencePoint, double measurement, string logRoot, string registrationDigest,
         string? parameters = null, long? checkpointInterval = null, string? deploymentClass = null,
-        DateTimeOffset? validFrom = null, string? credentialId = null)
+        DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.fuse.advancementCredential",
@@ -67,15 +67,15 @@ public static partial class Pacing
             ("deploymentClass", deploymentClass),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(operatorIdentity, Member(answer, "credential"), when);
+        return Signed(operatorIdentity, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>Why a step may not go ahead; empty when it may.</summary>
     public static IReadOnlyList<string> CheckAdvancement(string credential, string operatorPublicKey, string logRoot,
         string registrationDigest, string? parameters = null, double? expectedIncrement = null,
-        long? maxCheckpointInterval = null)
+        long? maxCheckpointInterval = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.fuse.checkAdvancement",
+        JsonObject answer = Check("pacing.fuse.checkAdvancement", postQuantumJson,
             ("credential", LimitRules.Value(credential, "credential")),
             ("operatorPublicKey", operatorPublicKey),
             ("logRoot", logRoot),

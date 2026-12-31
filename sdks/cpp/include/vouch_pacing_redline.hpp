@@ -71,11 +71,13 @@ inline std::string open_threshold(const std::string& policy_json, const std::str
 inline std::vector<std::string> verify_opened_threshold(
     const std::string& reveal_json,
     const std::string& policy_json,
-    const std::string& operator_public_key) {
+    const std::string& operator_public_key,
+    const std::string& post_quantum_json = "") {
   pacing_detail::Request request;
   request.json("reveal", reveal_json);
   request.json("policy", policy_json);
   request.text("operatorPublicKey", operator_public_key);
+  request.proofs(post_quantum_json);
   const auto answer = request.secret("pacing.redline.verifyOpen");
   return pacing_detail::texts_member(answer, "reasons");
 }
@@ -87,6 +89,8 @@ struct PublishRedlinePolicyOptions {
   std::optional<int64_t> supersedes_index;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // The policy commitment, which shows no threshold, signed by the operator.
@@ -104,7 +108,7 @@ inline std::string publish_redline_policy(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.secret("pacing.redline.publishPolicy");
-  return pacing_detail::signed_record(operator_signer, answer, when);
+  return pacing_detail::signed_record(operator_signer, answer, when, options.post_quantum);
 }
 
 // The optional inputs of measurement_record.
@@ -112,6 +116,8 @@ struct MeasurementRecordOptions {
   std::optional<int64_t> log_index;
   std::optional<std::chrono::system_clock::time_point> valid_from;
   std::optional<std::string> credential_id;
+  // True adds the signer's ML-DSA proof. New in 5.1.0.
+  bool post_quantum = false;
 };
 
 // A measurement, signed by the evaluator.
@@ -131,7 +137,7 @@ inline std::string measurement_record(
   request.time("validFrom", when);
   request.maybe_text("id", options.credential_id);
   const auto answer = request.ask("pacing.redline.measurementRecord");
-  return pacing_detail::signed_record(evaluator, answer, when);
+  return pacing_detail::signed_record(evaluator, answer, when, options.post_quantum);
 }
 
 // The optional inputs of check_redline_ordering.
@@ -144,6 +150,8 @@ struct CheckRedlineOrderingOptions {
   std::optional<std::vector<int64_t>> digest_entries;
   std::optional<std::vector<std::string>> policy_history_json;
   std::optional<bool> allow_asserted_ordering;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // Whether a threshold was fixed before the measurement.
@@ -164,6 +172,7 @@ inline std::string check_redline_ordering(
   request.maybe_wholes("digestEntries", options.digest_entries);
   request.maybe_records("policyHistory", options.policy_history_json);
   request.maybe_flag("allowAssertedOrdering", options.allow_asserted_ordering);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.redline.checkOrdering");
   return pacing_detail::whole_answer(answer, {"reasons", "ordering"});
 }
@@ -173,6 +182,8 @@ struct VerifyPolicyAmendmentsOptions {
   std::string log_json;
   std::string evidence_json;
   std::optional<bool> allow_asserted_ordering;
+  // {"mldsaKeys": {DID: ML-DSA Multikey}, "requirePostQuantum": bool}. New in 5.1.0.
+  std::string post_quantum_json;
 };
 
 // Check the versions of a policy, oldest first.
@@ -186,6 +197,7 @@ inline std::string verify_policy_amendments(
   request.maybe_json("log", options.log_json);
   request.maybe_json("evidence", options.evidence_json);
   request.maybe_flag("allowAssertedOrdering", options.allow_asserted_ordering);
+  request.proofs(options.post_quantum_json);
   const auto answer = request.ask("pacing.redline.verifyAmendmentChain");
   return pacing_detail::whole_answer(answer, {"reasons", "ordering"});
 }

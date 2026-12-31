@@ -7,9 +7,21 @@
 
 import type { Signer } from '../signer';
 import type { BudgetPublicKey } from './budgets';
-import { ask, askAll, keyMap, keyMember, signed, signedAnswer, type Json, type PacingTime } from './rules';
+import {
+  ask,
+  askAll,
+  keyMap,
+  keyMember,
+  proofRule,
+  signed,
+  signedAnswer,
+  type Json,
+  type PacingProofs,
+  type PacingSigning,
+  type PacingTime,
+} from './rules';
 
-export interface ComputeMandateOptions {
+export interface ComputeMandateOptions extends PacingSigning {
   operator: string;
   period: string;
   envelope: number;
@@ -28,7 +40,7 @@ export interface ComputeMandateOptions {
  * import { computeMandate, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const issuer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const issuer = Signer.fromKeypair(id);
  * const mandate = await computeMandate(issuer, {
  *   operator: issuer.getDid(),
  *   period: '2027-01',
@@ -50,7 +62,7 @@ export function computeMandate(signer: Signer, options: ComputeMandateOptions): 
  * import { computeMandate, mandateId, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const issuer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const issuer = Signer.fromKeypair(id);
  * const mandate = await computeMandate(issuer, {
  *   operator: issuer.getDid(),
  *   period: '2027-01',
@@ -64,7 +76,7 @@ export function mandateId(mandate: Json): string {
   return ask('custody.mandateId', { mandate }, 'mandateId', 's');
 }
 
-export interface AllocationReceiptOptions {
+export interface AllocationReceiptOptions extends PacingSigning {
   mandate: Json;
   workloadId: string;
   period: string;
@@ -83,7 +95,7 @@ export interface AllocationReceiptOptions {
  * import { computeMandate, allocationReceipt, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const issuer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const issuer = Signer.fromKeypair(id);
  * const mandate = await computeMandate(issuer, {
  *   operator: issuer.getDid(),
  *   period: '2027-01',
@@ -98,7 +110,7 @@ export function allocationReceipt(signer: Signer, options: AllocationReceiptOpti
   return signed(signer, 'custody.allocationReceipt', 'signerDid', { ...options });
 }
 
-export interface AdmissionLimitOptions {
+export interface AdmissionLimitOptions extends PacingProofs {
   mandate: Json;
   mandatePublicKey: BudgetPublicKey;
   providerDid: string;
@@ -114,7 +126,7 @@ export interface AdmissionLimitOptions {
  * import { computeMandate, admissionLimit, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const issuer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const issuer = Signer.fromKeypair(id);
  * const mandate = await computeMandate(issuer, {
  *   operator: issuer.getDid(),
  *   period: '2027-01',
@@ -125,10 +137,10 @@ export interface AdmissionLimitOptions {
  * ```
  */
 export function admissionLimit(options: AdmissionLimitOptions): Json {
-  return askAll('custody.admissionLimit', { ...options, mandatePublicKey: keyMember(options.mandatePublicKey) }, { limit: 'i?', reason: 's?', envelope: 'i', ceiling: 'i?' });
+  return askAll('custody.admissionLimit', { ...options, ...proofRule(options), mandatePublicKey: keyMember(options.mandatePublicKey) }, { limit: 'i?', reason: 's?', envelope: 'i', ceiling: 'i?' });
 }
 
-export interface AdmitWorkloadOptions {
+export interface AdmitWorkloadOptions extends PacingSigning, PacingProofs {
   mandate: Json;
   mandatePublicKey: BudgetPublicKey;
   providerDid: string;
@@ -151,7 +163,7 @@ export interface AdmitWorkloadOptions {
  * import { computeMandate, admitWorkload, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const issuer = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const issuer = Signer.fromKeypair(id);
  * const mandate = await computeMandate(issuer, {
  *   operator: issuer.getDid(),
  *   period: '2027-01',
@@ -170,10 +182,10 @@ export interface AdmitWorkloadOptions {
  * ```
  */
 export function admitWorkload(signer: Signer, options: AdmitWorkloadOptions): Promise<Json> {
-  return signedAnswer(signer, 'custody.admit', 'signerDid', { ...options, mandatePublicKey: keyMember(options.mandatePublicKey) }, { receipt: 'o?', reason: 's?', tally: 'i', admitted: 'a' }, 'receipt');
+  return signedAnswer(signer, 'custody.admit', 'signerDid', { ...options, ...proofRule(options), mandatePublicKey: keyMember(options.mandatePublicKey) }, { receipt: 'o?', reason: 's?', tally: 'i', admitted: 'a' }, 'receipt');
 }
 
-export interface DeclaredComputeLedgerOptions {
+export interface DeclaredComputeLedgerOptions extends PacingSigning {
   period: string;
   entries: readonly Json[];
   mandate?: Json | null;
@@ -190,7 +202,7 @@ export interface DeclaredComputeLedgerOptions {
  * import { declaredComputeLedger, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const ledger = await declaredComputeLedger(operator, {
  *   period: '2027-01',
  *   entries: [{ workload: 'w-1', provider: 'did:web:north.example', magnitude: 3 }],
@@ -203,7 +215,7 @@ export function declaredComputeLedger(signer: Signer, options: DeclaredComputeLe
   return signed(signer, 'custody.declaredLedger', 'operator', { ...options });
 }
 
-export interface ReconcileComputeOptions {
+export interface ReconcileComputeOptions extends PacingProofs {
   ledger: unknown;
   receipts: readonly Json[];
   operatorPublicKey: BudgetPublicKey;
@@ -221,7 +233,7 @@ export interface ReconcileComputeOptions {
  * import { declaredComputeLedger, reconcileCompute, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const operator = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const operator = Signer.fromKeypair(id);
  * const ledger = await declaredComputeLedger(operator, {
  *   period: '2027-01',
  *   entries: [{ workload: 'w-1', provider: 'did:web:north.example', magnitude: 3 }],
@@ -231,10 +243,10 @@ export interface ReconcileComputeOptions {
  * ```
  */
 export function reconcileCompute(options: ReconcileComputeOptions): unknown[] {
-  return ask('custody.reconcile', { ...options, operatorPublicKey: keyMember(options.operatorPublicKey), providerPublicKeys: keyMap(options.providerPublicKeys), mandatePublicKey: keyMember(options.mandatePublicKey) }, 'divergences', 'la');
+  return ask('custody.reconcile', { ...options, ...proofRule(options), operatorPublicKey: keyMember(options.operatorPublicKey), providerPublicKeys: keyMap(options.providerPublicKeys), mandatePublicKey: keyMember(options.mandatePublicKey) }, 'divergences', 'la');
 }
 
-export interface ProviderAggregateOptions {
+export interface ProviderAggregateOptions extends PacingSigning {
   counterparty: string;
   period: string;
   totalMagnitude: number;
@@ -252,7 +264,7 @@ export interface ProviderAggregateOptions {
  * import { providerAggregate, Signer, generateDidKeyIdentity } from '@vouch-protocol-official/sdk';
  *
  * const id = await generateDidKeyIdentity();
- * const provider = new Signer({ privateKey: id.privateKeyJwk, did: id.did! });
+ * const provider = Signer.fromKeypair(id);
  * const total = await providerAggregate(provider, { counterparty: 'did:web:other.example', period: '2027-01', totalMagnitude: 40 });
  * console.log(total.proof);
  * ```

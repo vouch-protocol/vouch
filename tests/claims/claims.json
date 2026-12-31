@@ -150,6 +150,18 @@
       ]
     },
     {
+      "id": "cl-510-a-pacing-record-states-every-figure",
+      "source": "CHANGELOG.md",
+      "text": "**A pacing record that leaves out a figure is refused.** A step's permission must say its compute, its review hours and its ratio.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_an_authorization_states_every_figure",
+        "tests/test_pacing_post_quantum.py::test_an_authorization_meets_its_own_floors"
+      ],
+      "languages": [
+        "python"
+      ]
+    },
+    {
       "id": "cl-web-ambiguous-path-or-query-refused",
       "source": "CHANGELOG.md",
       "text": "**A path or query that could be read two ways is refused.** Both web guards refuse a request whose path has a `.`, `..` or empty piece (`/a/../b`, `/a//b`), or whose query has a `.` or `..` piece (`?dir=..`, `?next=/../x`, `?file=..%2Fb`), as `invalid resource`.",
@@ -2409,6 +2421,22 @@
       ]
     },
     {
+      "id": "cl-510-a-permission-for-another-step-is-refused",
+      "source": "CHANGELOG.md",
+      "text": "A permission for another step is refused with `wrong_step`, and the MCP tool names the step in its answer.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_an_authorization_is_for_one_step",
+        "tests/test_mcp_pacing_tools.py::test_oversight_is_for_the_step_that_was_asked_about",
+        "packages/sdk-ts/tests/pacing-post-quantum.test.ts::holds an oversight authorization to the step it names",
+        "go-sidecar/signer::TestAnOversightAuthorizationIsForOneStep"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go"
+      ]
+    },
+    {
       "id": "cl-44-a-pinned-ed25519-key-that-cannot-be-read-stops",
       "source": "CHANGELOG.md",
       "text": "A pinned Ed25519 key that cannot be read stops the guard from starting.",
@@ -2688,6 +2716,23 @@
         "dotnet",
         "jvm",
         "swift"
+      ]
+    },
+    {
+      "id": "cl-510-a-pacing-record-with-two-signatures-needs-the-key",
+      "source": "CHANGELOG.md",
+      "text": "A record with two signatures is refused with `mldsa_key_missing`, because one of them could not be checked.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_two_proofs_need_the_ml_dsa_key",
+        "packages/sdk-ts/tests/pacing-post-quantum.test.ts::signs both and checks both when asked to",
+        "go-sidecar/signer::TestPacingRecordsWithTwoProofs",
+        "core/vouch-core/tests/pacing_post_quantum.rs::every_case_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "go",
+        "rust"
       ]
     },
     {
@@ -4009,6 +4054,21 @@
       "languages": [
         "typescript",
         "python"
+      ]
+    },
+    {
+      "id": "cl-pacing-oversight-figure-must-be-a-plain-number",
+      "source": "CHANGELOG.md",
+      "text": "An oversight figure has to be a plain number, finite, and zero or more, so a figure such as `nan` is refused.",
+      "tests": [
+        "tests/test_mcp_pacing_tools.py::test_oversight_refuses_a_figure_that_is_not_a_number",
+        "tests/test_mcp_pacing_tools.py::test_oversight_gives_the_reference_verdict_on_every_vector",
+        "core/vouch-core/tests/pacing_oversight.rs::every_case_answers_as_python_does",
+        "core/vouch-core/tests/pacing_oversight.rs::an_expected_ratio_that_is_not_a_plain_number_is_refused"
+      ],
+      "languages": [
+        "python",
+        "rust"
       ]
     },
     {
@@ -9798,6 +9858,21 @@
       ],
       "languages": [
         "python"
+      ]
+    },
+    {
+      "id": "cl-510-pacing-checks-can-need-two-signatures",
+      "source": "CHANGELOG.md",
+      "text": "`require_post_quantum=True` refuses every record with one signature.",
+      "tests": [
+        "tests/test_pacing_post_quantum.py::test_one_proof_is_checked_when_no_ml_dsa_key_is_given",
+        "packages/sdk-ts/tests/pacing-post-quantum.test.ts::signs one and reads one by default",
+        "core/vouch-core/tests/pacing_post_quantum.rs::every_case_answers_as_python_does"
+      ],
+      "languages": [
+        "python",
+        "typescript",
+        "rust"
       ]
     },
     {

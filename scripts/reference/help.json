@@ -864,11 +864,11 @@
       "area": "verifier"
     },
     "post_quantum_required": {
-      "help": "A link in the identity chain has only the standard signature, and this check requires the post-quantum one too. Ask its issuer to sign it again with both keys, or check with require_post_quantum=False to accept standard-only links.",
+      "help": "A record or an identity link has only the standard signature, and this check requires the post-quantum one too. Ask whoever signed it to sign it again with both keys, or accept one signature with require_post_quantum=False and no post-quantum key for that signer.",
       "area": "verifier"
     },
     "mldsa_key_missing": {
-      "help": "A link in the identity chain has a post-quantum signature, and no post-quantum key was given for its issuer. Pin that issuer's ML-DSA key from a source you trust, since an identity's name carries only its standard key.",
+      "help": "A record or an identity link has a post-quantum signature, and no post-quantum key was given for whoever signed it. Give that signer's ML-DSA key from a source you trust, since an identity's name carries only its standard key.",
       "area": "verifier"
     },
     "no_validity_window": {

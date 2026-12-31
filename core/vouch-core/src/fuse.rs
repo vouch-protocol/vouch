@@ -17,7 +17,8 @@ use sha2::{Digest, Sha256};
 use crate::error::{CoreError, Result};
 use crate::grant_chain::truthy;
 use crate::log_order::unmb64;
-use crate::pace::{unsigned_credential, verify_credential};
+use crate::pace::{unsigned_credential, By, Proofs};
+use crate::pace::{REASON_MLDSA_KEY_MISSING, REASON_POST_QUANTUM_REQUIRED};
 use crate::rule_request::{object, present, refuse, refused, text_member, unknown_rule};
 use crate::rule_text::{py_float, py_int, py_str};
 
@@ -34,6 +35,8 @@ pub(crate) const REASONS: &[&str] = &[
     REASON_DELAY_PROOF_INVALID,
     REASON_INCREMENT_MISMATCH,
     REASON_INVALID_PROOF,
+    REASON_MLDSA_KEY_MISSING,
+    REASON_POST_QUANTUM_REQUIRED,
     REASON_PARAMS_MISMATCH,
     REASON_PROOF_TOO_COSTLY,
     REASON_SEED_MISMATCH,
@@ -193,18 +196,21 @@ fn check_advancement_json(request: &Value) -> Result<Value> {
             "parameters",
             "expectedIncrement",
             "maxCheckpointInterval",
+            "mldsaKeys",
+            "requirePostQuantum",
         ],
     )?;
     let log_root = text_member(members, "logRoot")?;
     let registration = text_member(members, "registrationDigest")?;
     let committed = parameters(members)?;
     let credential = members.get("credential").unwrap_or(&Value::Null);
-    if !verify_credential(
+    if let Some(why) = Proofs::of(members)?.refusal(
         credential,
+        By::Issuer,
         members.get("operatorPublicKey"),
         ADVANCEMENT_TYPE,
     )? {
-        return Ok(json!({ "reasons": [REASON_INVALID_PROOF] }));
+        return Ok(json!({ "reasons": [why] }));
     }
     let subject = credential
         .get("credentialSubject")

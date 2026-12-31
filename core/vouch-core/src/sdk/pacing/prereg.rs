@@ -11,8 +11,8 @@ use std::time::SystemTime;
 use serde_json::{json, Value};
 
 use super::{
-    ask, given, list, optional_text, protocol_time, text, time_text, whole, with_proof,
-    RecordSigner,
+    ask, given, list, optional_text, protocol_time, text, time_text, whole, with_proofs,
+    PostQuantumCheck, RecordSigner,
 };
 use crate::error::Result;
 
@@ -77,7 +77,7 @@ pub fn register_step(
     let unsigned = ask("prereg.registerStep", given(params), "credential")?;
     // Signed now, as Python signs it: the objection window starts at the later
     // of `opens_at` and the signing time, so a past `opens_at` never shortens it.
-    with_proof(signer, unsigned, None)
+    with_proofs(signer, unsigned, None)
 }
 
 /// A signed objection to a registered step.
@@ -99,7 +99,7 @@ pub fn object_to_step(
         "id": id,
     });
     let unsigned = ask("prereg.objectToStep", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What [`issue_execution`] may also be given.
@@ -129,7 +129,7 @@ pub fn issue_execution(
         "id": options.id,
     });
     let unsigned = ask("prereg.issueExecution", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// When the objection window closes by the registration's own dates.
@@ -163,32 +163,54 @@ pub fn decide_step_admission(
     now: SystemTime,
     options: &DecideStepAdmissionOptions<'_>,
 ) -> Result<Value> {
-    let params = json!({
-        "execution": execution,
-        "registration": registration,
-        "submittedConfiguration": submitted_configuration,
-        "operatorPublicKey": operator_public_key,
-        "now": time_text(Some(now))?,
-        "objections": options.objections,
-        "objectionPublicKeys": options.objection_public_keys,
-        "supersededBy": options.superseded_by,
-        "log": options.log,
-        "registrationEvidence": options.registration_evidence,
-        "firstSeen": options.first_seen.map(|t| time_text(Some(t))).transpose()?,
-        "minWindowSeconds": options.min_window_seconds.clone(),
-        "allowAssertedOrdering": options.allow_asserted_ordering,
-    });
-    whole(
-        "prereg.decideAdmission",
-        given(params),
-        &[
-            "admitted",
-            "reason",
-            "ordering",
-            "windowOpensAt",
-            "windowClosesAt",
-        ],
+    PostQuantumCheck::default().decide_step_admission(
+        execution,
+        registration,
+        submitted_configuration,
+        operator_public_key,
+        now,
+        options,
     )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`decide_step_admission`] under this rule.
+    pub fn decide_step_admission(
+        &self,
+        execution: &Value,
+        registration: &Value,
+        submitted_configuration: &Value,
+        operator_public_key: &Value,
+        now: SystemTime,
+        options: &DecideStepAdmissionOptions<'_>,
+    ) -> Result<Value> {
+        let params = json!({
+            "execution": execution,
+            "registration": registration,
+            "submittedConfiguration": submitted_configuration,
+            "operatorPublicKey": operator_public_key,
+            "now": time_text(Some(now))?,
+            "objections": options.objections,
+            "objectionPublicKeys": options.objection_public_keys,
+            "supersededBy": options.superseded_by,
+            "log": options.log,
+            "registrationEvidence": options.registration_evidence,
+            "firstSeen": options.first_seen.map(|t| time_text(Some(t))).transpose()?,
+            "minWindowSeconds": options.min_window_seconds.clone(),
+            "allowAssertedOrdering": options.allow_asserted_ordering,
+        });
+        whole(
+            "prereg.decideAdmission",
+            self.on(given(params)),
+            &[
+                "admitted",
+                "reason",
+                "ordering",
+                "windowOpensAt",
+                "windowClosesAt",
+            ],
+        )
+    }
 }
 
 /// The operator's signed results of a step.
@@ -208,7 +230,7 @@ pub fn publish_step_results(
         "id": id,
     });
     let unsigned = ask("prereg.publishResults", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// Where the results differ from what was registered. `results` is the results
@@ -218,10 +240,22 @@ pub fn check_step_results(
     registration: &Value,
     operator_public_key: &Value,
 ) -> Result<Vec<Value>> {
-    let params = json!({
-        "results": results,
-        "registration": registration,
-        "operatorPublicKey": operator_public_key,
-    });
-    list(ask("prereg.checkResults", params, "divergences")?)
+    PostQuantumCheck::default().check_step_results(results, registration, operator_public_key)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`check_step_results`] under this rule.
+    pub fn check_step_results(
+        &self,
+        results: &Value,
+        registration: &Value,
+        operator_public_key: &Value,
+    ) -> Result<Vec<Value>> {
+        let params = json!({
+            "results": results,
+            "registration": registration,
+            "operatorPublicKey": operator_public_key,
+        });
+        list(ask("prereg.checkResults", self.on(params), "divergences")?)
+    }
 }

@@ -88,13 +88,15 @@ from vouch.profiles.pacing import _pedersen as pedersen
 from vouch.profiles.pacing import ordering as _ordering
 from vouch.profiles.pacing._common import (
     PacingError,
+    Proofs,
+    ed25519_signed,
     base_credential,
     content_digest_bytes,
     mb64,
     merkle_root,
+    strict_int,
     subject_of,
     type_list,
-    verify_credential,
 )
 from vouch.profiles.pacing.census import Census, DECOMMISSION_TYPE
 
@@ -200,6 +202,7 @@ def work_record(
     blinding: Optional[int] = None,
     chain_commitment: Optional[str] = None,
     chain_reveal: Optional[str] = None,
+    post_quantum: bool = False,
 ) -> Tuple[Dict[str, Any], int]:
     """
     Emit one device's signed work record for a period.
@@ -218,6 +221,10 @@ def work_record(
         blinding: An optional blinding scalar; a fresh one is drawn if omitted.
         chain_commitment: Commitment to this device's next continuity secret.
         chain_reveal: The previous period's continuity secret, revealed now.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if not census_commitment or not isinstance(census_commitment, str):
         raise PacingError("census_commitment is required")
@@ -229,7 +236,7 @@ def work_record(
         raise PacingError("magnitude must be an int")
     if not 0 <= magnitude < pedersen.MAX_MAGNITUDE:
         raise PacingError("magnitude must be non-negative and below the per-record cap")
-    scalar = pedersen.random_blinding() if blinding is None else int(blinding)
+    scalar = pedersen.random_blinding() if blinding is None else strict_int(blinding)
     commitment = pedersen.commit(magnitude, scalar)
     subject: Dict[str, Any] = {
         "id": device_signer.get_did(),
@@ -242,7 +249,9 @@ def work_record(
         subject["chainCommitment"] = chain_commitment
     if chain_reveal:
         subject["chainReveal"] = chain_reveal
-    credential = base_credential(device_signer, WORK_RECORD_TYPE, subject)
+    credential = base_credential(
+        device_signer, WORK_RECORD_TYPE, subject, post_quantum=post_quantum
+    )
     return credential, scalar
 
 
@@ -273,6 +282,11 @@ class PeriodAccounting:
     so the same signed record given twice, in any form, counts once, and a
     second, different record for a device that already has one is refused with
     ``duplicate_device_record``.
+
+    ``mldsa_keys`` maps the DIDs of the devices and the operator to their
+    ML-DSA public keys, and their records then need both proofs. With no keys
+    given, a record with the Ed25519 proof alone is checked by it, and the log
+    says so. ``require_post_quantum=True`` refuses such a record.
     """
 
     census: Census
@@ -281,6 +295,8 @@ class PeriodAccounting:
     absences: Dict[str, Dict[str, Any]] = field(default_factory=dict)
     reasons: List[str] = field(default_factory=list)
     scan: Optional[_ordering.LogScan] = None
+    mldsa_keys: Optional[Dict[str, Any]] = None
+    require_post_quantum: Optional[bool] = None
 
     @classmethod
     def from_log(
@@ -291,6 +307,8 @@ class PeriodAccounting:
         *,
         device_public_keys: Dict[str, Any],
         operator_public_key: Any,
+        mldsa_keys: Optional[Dict[str, Any]] = None,
+        require_post_quantum: Optional[bool] = None,
     ) -> "PeriodAccounting":
         """
         Build the period's view from the verifier's own scan of its trusted log.
@@ -315,10 +333,21 @@ class PeriodAccounting:
             scan: The verifier's scan (``ordering.read_log``).
             device_public_keys: Map of device DID to its public key.
             operator_public_key: The operator's public key, for decommission records.
+
+        ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+        from one of those DIDs needs both proofs. With no keys given, a record with
+        the Ed25519 proof alone is checked by it, and the log says so.
+        ``require_post_quantum=True`` refuses such a record.
         """
         if not isinstance(device_public_keys, dict):
             raise PacingError("device_public_keys must map device DIDs to keys")
-        view = cls(census=census, period=period, scan=scan)
+        view = cls(
+            census=census,
+            period=period,
+            scan=scan,
+            mldsa_keys=mldsa_keys,
+            require_post_quantum=require_post_quantum,
+        )
         if scan.opaque:
             view.reasons.append(_ordering.REASON_LOG_SCAN_INCOMPLETE)
         for _, record in scan.records():
@@ -330,13 +359,15 @@ class PeriodAccounting:
             if not isinstance(device_did, str) or not census.contains(device_did):
                 continue
             if WORK_RECORD_TYPE in types:
-                if record.get("issuer") != device_did or not verify_credential(
+                # A record its device signed is never passed over: without its
+                # second proof, the period is refused.
+                if record.get("issuer") != device_did or not ed25519_signed(
                     record, device_public_keys.get(device_did), WORK_RECORD_TYPE
                 ):
                     continue
                 view.add_record(record, device_public_keys.get(device_did))
             elif DECOMMISSION_TYPE in types:
-                if not verify_credential(record, operator_public_key, DECOMMISSION_TYPE):
+                if not ed25519_signed(record, operator_public_key, DECOMMISSION_TYPE):
                     continue
                 view.add_absence(record, operator_public_key)
         return view
@@ -368,6 +399,14 @@ class PeriodAccounting:
         indexes = [index for index in found if index is not None]
         return max(indexes) if indexes else None
 
+    def _refused(self, record: Dict[str, Any], public_key: Any, kind: str) -> bool:
+        """Note why a record's proofs do not hold. False when they do."""
+        proofs = Proofs(self.mldsa_keys, self.require_post_quantum)
+        refusal = proofs.refusal(record, public_key, kind)
+        if refusal is not None:
+            self.reasons.append(refusal)
+        return refusal is not None
+
     def add_record(self, record: Dict[str, Any], device_public_key: Any) -> bool:
         """
         Verify and admit one device work record. Returns True when admitted.
@@ -376,8 +415,7 @@ class PeriodAccounting:
         without change. A different record for a device that already has one
         is refused with ``duplicate_device_record``.
         """
-        if not verify_credential(record, device_public_key, WORK_RECORD_TYPE):
-            self.reasons.append(REASON_INVALID_PROOF)
+        if self._refused(record, device_public_key, WORK_RECORD_TYPE):
             return False
         subject = subject_of(record)
         device_did = subject.get("id")
@@ -409,8 +447,7 @@ class PeriodAccounting:
         A different absence for a device that already has one is refused with
         ``duplicate_device_record``.
         """
-        if not verify_credential(decommission, operator_public_key, DECOMMISSION_TYPE):
-            self.reasons.append(REASON_INVALID_PROOF)
+        if self._refused(decommission, operator_public_key, DECOMMISSION_TYPE):
             return False
         subject = subject_of(decommission)
         if (
@@ -878,6 +915,7 @@ def attest_restraint(
     sample_size: int = 0,
     external_proof: Optional[Dict[str, Any]] = None,
     total_opening: Optional[Tuple[int, int]] = None,
+    post_quantum: bool = False,
 ) -> Dict[str, Any]:
     """
     Publish the period's ceiling and quota attestation.
@@ -899,6 +937,10 @@ def attest_restraint(
         total_opening: ``(magnitude, blinding)`` opening the period total. When
             omitted it is summed from ``openings``, which then must cover every
             workload. Every mode publishes it, so the quota is always checked.
+
+    With ``post_quantum=True`` the record gets two proofs, Ed25519 and ML-DSA,
+    and a signer with no ML-DSA key is refused. By default the Ed25519 key
+    signs alone.
     """
     if mode not in KNOWN_MODES:
         raise PacingError(f"unknown disclosure mode: {mode!r}")
@@ -913,8 +955,8 @@ def attest_restraint(
         "periodRoot": accounting.period_root(),
         "recordCount": len(accounting.records),
         "absenceCount": len(accounting.absences),
-        "ceiling": int(ceiling),
-        "quota": int(quota),
+        "ceiling": strict_int(ceiling),
+        "quota": strict_int(quota),
         "disclosureMode": mode,
     }
 
@@ -934,7 +976,7 @@ def attest_restraint(
         if missing:
             raise PacingError(f"sampled mode is missing openings for {missing}")
         subject["seedRoot"] = seed_root
-        subject["sampleSize"] = int(sample_size)
+        subject["sampleSize"] = strict_int(sample_size)
         subject["openings"] = _encode_openings(
             {handle: (openings or {})[handle] for handle in selected}
         )
@@ -951,16 +993,16 @@ def attest_restraint(
                     "a total_opening is required when openings do not cover every workload"
                 )
             total_opening = (
-                sum(int(openings[handle][0]) for handle in handles),
-                pedersen.aggregate_blindings(int(openings[handle][1]) for handle in handles),
+                sum(strict_int(openings[handle][0]) for handle in handles),
+                pedersen.aggregate_blindings(strict_int(openings[handle][1]) for handle in handles),
             )
         magnitude, blinding = total_opening
         subject["totalOpening"] = {
-            "magnitude": int(magnitude),
-            "blinding": pedersen.encode(int(blinding)),
+            "magnitude": strict_int(magnitude),
+            "blinding": pedersen.encode(strict_int(blinding)),
         }
 
-    return base_credential(operator_signer, RESTRAINT_TYPE, subject)
+    return base_credential(operator_signer, RESTRAINT_TYPE, subject, post_quantum=post_quantum)
 
 
 def build_openings(
@@ -986,8 +1028,8 @@ def build_openings(
         if not isinstance(handle, str):
             raise PacingError("record has no workload handle")
         magnitude, blinding = per_record[device_did]
-        magnitudes[handle] = magnitudes.get(handle, 0) + int(magnitude)
-        blindings.setdefault(handle, []).append(int(blinding))
+        magnitudes[handle] = magnitudes.get(handle, 0) + strict_int(magnitude)
+        blindings.setdefault(handle, []).append(strict_int(blinding))
     return {
         handle: (magnitudes[handle], pedersen.aggregate_blindings(blindings[handle]))
         for handle in magnitudes
@@ -1002,8 +1044,8 @@ def _encode_openings(openings: Dict[str, Tuple[int, int]]) -> List[Dict[str, Any
         encoded.append(
             {
                 "workload": handle,
-                "magnitude": int(magnitude),
-                "blinding": pedersen.encode(int(blinding)),
+                "magnitude": strict_int(magnitude),
+                "blinding": pedersen.encode(strict_int(blinding)),
             }
         )
     return encoded
@@ -1019,6 +1061,8 @@ def verify_restraint(
     log: Optional[_ordering.TrustedLog] = None,
     log_entries: Optional[Sequence[Any]] = None,
     device_public_keys: Optional[Dict[str, Any]] = None,
+    mldsa_keys: Optional[Dict[str, Any]] = None,
+    require_post_quantum: Optional[bool] = None,
 ) -> RestraintReasons:
     """
     Check a restraint attestation against an independently built period view.
@@ -1071,13 +1115,20 @@ def verify_restraint(
     Raises:
         PacingError: When ``sample_seed`` is not in the :func:`new_sample_seed`
             format, or a log scan is given without ``device_public_keys``.
+
+    ``mldsa_keys`` maps each signer's DID to its ML-DSA public key, and a record
+    from one of those DIDs needs both proofs. With no keys given, a record with
+    the Ed25519 proof alone is checked by it, and the log says so.
+    ``require_post_quantum=True`` refuses such a record.
     """
+    proofs = Proofs(mldsa_keys, require_post_quantum)
     terms = policy or DEFAULT_POLICY
     if sample_seed is not None:
         _check_seed(sample_seed)
     reasons = RestraintReasons()
-    if not verify_credential(attestation, operator_public_key, RESTRAINT_TYPE):
-        return RestraintReasons([REASON_INVALID_PROOF])
+    refusal = proofs.refusal(attestation, operator_public_key, RESTRAINT_TYPE)
+    if refusal is not None:
+        return RestraintReasons([refusal])
     subject = subject_of(attestation)
 
     scan: Optional[_ordering.LogScan] = None
@@ -1094,6 +1145,8 @@ def verify_restraint(
             scan,
             device_public_keys=device_public_keys,
             operator_public_key=operator_public_key,
+            mldsa_keys=mldsa_keys,
+            require_post_quantum=require_post_quantum,
         )
 
     if subject.get("censusCommitment") != view.census.commitment_digest:

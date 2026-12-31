@@ -12,7 +12,7 @@ use std::time::SystemTime;
 
 use serde_json::{json, Value};
 
-use super::{ask, given, protocol_time, texts, whole, with_proof, RecordSigner};
+use super::{ask, given, protocol_time, texts, whole, with_proofs, PostQuantumCheck, RecordSigner};
 use crate::error::Result;
 
 /// What [`authorship_credential`] may also be given.
@@ -50,7 +50,7 @@ pub fn authorship_credential(
         given(params),
         "credential",
     )?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// What [`human_review`] may also be given.
@@ -78,28 +78,35 @@ pub fn human_review(
         "id": options.id,
     });
     let unsigned = ask("recursion.humanReview", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    with_proofs(signer, unsigned, Some(now))
 }
 
 /// How far each artifact is from a person: `{"admitted", "reasons",
 /// "distances", "reviewed", "maxHumanDistance"}`. A distance with no path to a
 /// person is null.
 pub fn human_distances(graph: &Value, artifacts: &[&str]) -> Result<Value> {
-    let params = json!({
-        "graph": graph,
-        "artifacts": artifacts,
-    });
-    whole(
-        "recursion.distances",
-        params,
-        &[
-            "admitted",
-            "reasons",
-            "distances",
-            "reviewed",
-            "maxHumanDistance",
-        ],
-    )
+    PostQuantumCheck::default().human_distances(graph, artifacts)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`human_distances`] under this rule.
+    pub fn human_distances(&self, graph: &Value, artifacts: &[&str]) -> Result<Value> {
+        let params = json!({
+            "graph": graph,
+            "artifacts": artifacts,
+        });
+        whole(
+            "recursion.distances",
+            self.on(params),
+            &[
+                "admitted",
+                "reasons",
+                "distances",
+                "reviewed",
+                "maxHumanDistance",
+            ],
+        )
+    }
 }
 
 /// What [`pipeline_step_credential`] may also be given.
@@ -121,20 +128,41 @@ pub fn pipeline_step_credential(
     options: &PipelineStepCredentialOptions<'_>,
     now: Option<SystemTime>,
 ) -> Result<Value> {
-    let now = now.unwrap_or_else(SystemTime::now);
-    let params = json!({
-        "operator": signer.did(),
-        "validFrom": protocol_time(now),
-        "stepId": step_id,
-        "inputs": inputs,
-        "graph": graph,
-        "bound": bound.into(),
-        "classBounds": options.class_bounds,
-        "policyReference": options.policy_reference,
-        "id": options.id,
-    });
-    let unsigned = ask("recursion.stepCredential", given(params), "credential")?;
-    with_proof(signer, unsigned, Some(now))
+    PostQuantumCheck::default()
+        .pipeline_step_credential(signer, step_id, inputs, graph, bound, options, now)
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`pipeline_step_credential`] under this rule.
+    pub fn pipeline_step_credential(
+        &self,
+        signer: &dyn RecordSigner,
+        step_id: &str,
+        inputs: &[&str],
+        graph: &Value,
+        bound: impl Into<Value>,
+        options: &PipelineStepCredentialOptions<'_>,
+        now: Option<SystemTime>,
+    ) -> Result<Value> {
+        let now = now.unwrap_or_else(SystemTime::now);
+        let params = json!({
+            "operator": signer.did(),
+            "validFrom": protocol_time(now),
+            "stepId": step_id,
+            "inputs": inputs,
+            "graph": graph,
+            "bound": bound.into(),
+            "classBounds": options.class_bounds,
+            "policyReference": options.policy_reference,
+            "id": options.id,
+        });
+        let unsigned = ask(
+            "recursion.stepCredential",
+            self.on(given(params)),
+            "credential",
+        )?;
+        with_proofs(signer, unsigned, Some(now))
+    }
 }
 
 /// Why a pipeline step may not run. Empty: it may.
@@ -145,12 +173,36 @@ pub fn check_pipeline_step(
     bound: Option<Value>,
     class_bounds: Option<&Value>,
 ) -> Result<Vec<String>> {
-    let params = json!({
-        "step": step,
-        "operatorPublicKey": operator_public_key,
-        "graph": graph,
-        "bound": bound,
-        "classBounds": class_bounds,
-    });
-    texts(&ask("recursion.checkStep", given(params), "reasons")?)
+    PostQuantumCheck::default().check_pipeline_step(
+        step,
+        operator_public_key,
+        graph,
+        bound,
+        class_bounds,
+    )
+}
+
+impl PostQuantumCheck<'_> {
+    /// [`check_pipeline_step`] under this rule.
+    pub fn check_pipeline_step(
+        &self,
+        step: &Value,
+        operator_public_key: &Value,
+        graph: &Value,
+        bound: Option<Value>,
+        class_bounds: Option<&Value>,
+    ) -> Result<Vec<String>> {
+        let params = json!({
+            "step": step,
+            "operatorPublicKey": operator_public_key,
+            "graph": graph,
+            "bound": bound,
+            "classBounds": class_bounds,
+        });
+        texts(&ask(
+            "recursion.checkStep",
+            self.on(given(params)),
+            "reasons",
+        )?)
+    }
 }

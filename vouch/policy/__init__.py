@@ -188,6 +188,9 @@ class CredentialPolicy:
     max_presentation_lifetime: float = DEFAULT_MAX_PRESENTATION_LIFETIME
     clock_skew: int = 30
     require_post_quantum: bool = True
+    #: Whether the policy file itself says ``requirePostQuantum``. The checks of
+    #: records that may carry one signature ask for two only when it does.
+    post_quantum_stated: bool = field(default=False, compare=False, repr=False)
     #: ``requirePostQuantumJobCards``: a call under a job card is refused
     #: unless the card's owner has an ML-DSA key pinned in ``trust.keys``
     #: and the card names that key. The card, its yeses and its stop then
@@ -1180,6 +1183,7 @@ class _Reader:
             require_post_quantum=self.boolean(
                 s, "requirePostQuantum", p, CredentialPolicy().require_post_quantum
             ),
+            post_quantum_stated="requirePostQuantum" in s,
             require_post_quantum_job_cards=self.boolean(s, "requirePostQuantumJobCards", p, False),
             require_suites=self.suites(s, "requireSuites", p),
             max_bytes=self.integer(s, "maxBytes", p, DEFAULT_MAX_BYTES, 1024, 4194304),

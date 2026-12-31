@@ -17,6 +17,7 @@ public final class PacingDisclosure {
         private String mode;
         private Number referenceValue;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code mode} member. Left out: not sent. */
         public OpenDisclosureRoundOptions mode(String mode) {
@@ -33,6 +34,12 @@ public final class PacingDisclosure {
         /** The {@code validFrom} member. Left out: now. */
         public OpenDisclosureRoundOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public OpenDisclosureRoundOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -57,7 +64,7 @@ public final class PacingDisclosure {
                 .put("mode", o.mode)
                 .put("referenceValue", o.referenceValue)
                 .put("validFrom", LimitRules.time(now))
-                .signed(convenor, now);
+                .signed(convenor, now, o.postQuantum);
     }
 
     /** The digest commitments bind to. */
@@ -81,6 +88,7 @@ public final class PacingDisclosure {
     public static final class CommitMeasurementOptions {
         private Long logIndex;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code logIndex} member. Left out: not sent. */
         public CommitMeasurementOptions logIndex(long logIndex) {
@@ -91,6 +99,12 @@ public final class PacingDisclosure {
         /** The {@code validFrom} member. Left out: now. */
         public CommitMeasurementOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public CommitMeasurementOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -111,13 +125,14 @@ public final class PacingDisclosure {
                 .put("blinding", blinding)
                 .put("logIndex", o.logIndex)
                 .put("validFrom", LimitRules.time(now))
-                .signed(participant, now);
+                .signed(participant, now, o.postQuantum);
     }
 
     /** The optional members of {@link #revealMeasurement}. */
     public static final class RevealMeasurementOptions {
         private Long logIndex;
         private Instant validFrom;
+        private boolean postQuantum;
 
         /** The {@code logIndex} member. Left out: not sent. */
         public RevealMeasurementOptions logIndex(long logIndex) {
@@ -128,6 +143,12 @@ public final class PacingDisclosure {
         /** The {@code validFrom} member. Left out: now. */
         public RevealMeasurementOptions validFrom(Instant validFrom) {
             this.validFrom = validFrom;
+            return this;
+        }
+
+        /** True adds the signer's ML-DSA proof. New in 5.1.0. */
+        public RevealMeasurementOptions postQuantum(boolean postQuantum) {
+            this.postQuantum = postQuantum;
             return this;
         }
     }
@@ -148,7 +169,7 @@ public final class PacingDisclosure {
                 .put("blinding", blinding)
                 .put("logIndex", o.logIndex)
                 .put("validFrom", LimitRules.time(now))
-                .signed(participant, now);
+                .signed(participant, now, o.postQuantum);
     }
 
     /** Whether the log has passed the closing index. */
@@ -165,6 +186,7 @@ public final class PacingDisclosure {
         private String log;
         private String evidence;
         private Boolean allowAssertedOrdering;
+        private String postQuantumJson;
 
         /** The {@code logSize} member. Left out: not sent. */
         public CollectDisclosureRoundOptions logSize(long logSize) {
@@ -189,6 +211,15 @@ public final class PacingDisclosure {
             this.allowAssertedOrdering = allowAssertedOrdering;
             return this;
         }
+
+        /**
+         * How the signers' proofs are read: {@code {"mldsaKeys": {DID: ML-DSA Multikey},
+         * "requirePostQuantum": boolean}}. New in 5.1.0.
+         */
+        public CollectDisclosureRoundOptions postQuantumJson(String postQuantumJson) {
+            this.postQuantumJson = postQuantumJson;
+            return this;
+        }
     }
 
     /** The round's state from the published commitments and reveals. */
@@ -200,6 +231,7 @@ public final class PacingDisclosure {
     public static String collectDisclosureRound(String descriptor, List<String> commitments, List<String> reveals, Map<String, String> participantPublicKeys, String convenorPublicKey, CollectDisclosureRoundOptions options) {
         CollectDisclosureRoundOptions o = options == null ? new CollectDisclosureRoundOptions() : options;
         return new PacingCall("disclosure.collectRound")
+                .proofs(o.postQuantumJson)
                 .json("descriptor", descriptor)
                 .jsonList("commitments", commitments)
                 .jsonList("reveals", reveals)
@@ -219,6 +251,15 @@ public final class PacingDisclosure {
 
     /** {@link #disclosureClosureRecord} valid from a given time; null is now. */
     public static String disclosureClosureRecord(AgentIdentity signer, String descriptor, String state, long logSize, Instant validFrom) {
+        return disclosureClosureRecord(signer, descriptor, state, logSize, validFrom, false);
+    }
+
+    /**
+     * {@link #disclosureClosureRecord(AgentIdentity, String, String, long, Instant)},
+     * and whether to add the signer's ML-DSA proof.
+     * New in 5.1.0.
+     */
+    public static String disclosureClosureRecord(AgentIdentity signer, String descriptor, String state, long logSize, Instant validFrom, boolean postQuantum) {
         Instant now = PacingCall.now(validFrom);
         return new PacingCall("disclosure.closureRecord")
                 .put("signer", signer.did())
@@ -226,7 +267,7 @@ public final class PacingDisclosure {
                 .json("state", state)
                 .put("logSize", logSize)
                 .put("validFrom", LimitRules.time(now))
-                .signed(signer, now);
+                .signed(signer, now, postQuantum);
     }
 
     /** The optional members of {@link #evaluateDisclosurePredicate}. */

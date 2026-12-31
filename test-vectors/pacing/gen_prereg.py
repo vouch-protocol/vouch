@@ -21,7 +21,7 @@ import uuid
 from datetime import timedelta
 from pathlib import Path
 
-from generate import SIGNED_AT, _Signer, _sign
+from generate import OTHER_DIGITS, SIGNED_AT, _Signer, _sign
 
 from vouch.accountability import transparency
 from vouch.crypto import data_integrity
@@ -272,6 +272,11 @@ def _builders() -> None:
         ("plain", {"opensAt": WHEN, "minSeconds": 100}),
         ("a fraction of a second", {"opensAt": moment(0.5), "minSeconds": 1.7}),
         ("no minimum", {"opensAt": WHEN}),
+        ("a minimum that is text", {"opensAt": WHEN, "minSeconds": " 1_0 "}),
+        *(
+            (f"a minimum in {label}", {"opensAt": WHEN, "minSeconds": text})
+            for label, text in OTHER_DIGITS
+        ),
         ("a minimum that is null", {"opensAt": WHEN, "minSeconds": None}),
         ("no start", {"minSeconds": 1}),
         ("past the last year", {"opensAt": WHEN, "minSeconds": 10**12}),

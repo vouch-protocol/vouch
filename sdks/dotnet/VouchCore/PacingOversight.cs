@@ -21,7 +21,7 @@ public static partial class Pacing
     /// <summary>A receipt for review work, signed by the person who did it.</summary>
     public static string OversightReceipt(AgentIdentity performer, string workClass, double measure, string period,
         IEnumerable<string> artifactDigests, string nonce, string? independence = null, string? unit = null,
-        DateTimeOffset? validFrom = null, string? credentialId = null)
+        DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.oversight.oversightReceipt",
@@ -35,7 +35,7 @@ public static partial class Pacing
             ("unit", unit),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return Signed(performer, Member(answer, "credential"), when);
+        return Signed(performer, Member(answer, "credential"), when, postQuantum);
     }
 
     /// <summary>Make a receipt's measure available in the ledger.</summary>
@@ -71,9 +71,9 @@ public static partial class Pacing
     /// <summary>Add up the oversight that receipts show for a step.</summary>
     public static string AccumulateOversight(IEnumerable<string> receipts, IEnumerable<string> stepArtifacts,
         string period, IReadOnlyDictionary<string, string> publicKeys, string? ledger = null,
-        string? classWeights = null, string? independenceWeights = null)
+        string? classWeights = null, string? independenceWeights = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.oversight.accumulate",
+        JsonObject answer = Check("pacing.oversight.accumulate", postQuantumJson,
             ("receipts", Records(receipts, "receipts")),
             ("stepArtifacts", LimitRules.Texts(stepArtifacts)),
             ("period", period),
@@ -99,7 +99,7 @@ public static partial class Pacing
     /// <summary>Sign the authorization of a step. Keep the new ledger.</summary>
     public static string AuthorizeOversightStep(AgentIdentity operatorIdentity, string stepId, double computeMeasure,
         string accumulation, double ratio, string ledger, string? policyReference = null, string? classFloors = null,
-        DateTimeOffset? validFrom = null, string? credentialId = null)
+        DateTimeOffset? validFrom = null, string? credentialId = null, bool postQuantum = false)
     {
         DateTimeOffset when = validFrom ?? DateTimeOffset.UtcNow;
         JsonObject answer = Rule("pacing.oversight.authorizeStep",
@@ -113,17 +113,18 @@ public static partial class Pacing
             ("classFloors", Maybe(classFloors, "classFloors")),
             ("validFrom", RuleTime(when)),
             ("id", credentialId));
-        return SignedWithin(operatorIdentity, answer, when, "credential", "credential", "ledger");
+        return SignedWithin(operatorIdentity, answer, when, postQuantum, "credential", "credential", "ledger");
     }
 
     /// <summary>Why an authorization does not hold; empty when it does.</summary>
     public static IReadOnlyList<string> VerifyOversightAuthorization(string authorization, string publicKey,
-        double? expectedRatio = null)
+        double? expectedRatio = null, string? expectedStep = null, string? postQuantumJson = null)
     {
-        JsonObject answer = Rule("pacing.oversight.verifyAuthorization",
+        JsonObject answer = Check("pacing.oversight.verifyAuthorization", postQuantumJson,
             ("authorization", LimitRules.Value(authorization, "authorization")),
             ("publicKey", publicKey),
-            ("expectedRatio", LimitRules.Finite(expectedRatio, "expectedRatio")));
+            ("expectedRatio", LimitRules.Finite(expectedRatio, "expectedRatio")),
+            ("expectedStep", expectedStep));
         return TextsMember(answer, "reasons");
     }
 

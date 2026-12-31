@@ -8,6 +8,7 @@ using Xunit;
 
 namespace VouchProtocol.Core.Tests;
 
+[Collection("environment")]
 public class LimitPacingTests
 {
     private readonly DateTimeOffset _now = DateTimeOffset.Parse("2026-12-27T12:00:00Z", System.Globalization.CultureInfo.InvariantCulture);
@@ -64,6 +65,51 @@ public class LimitPacingTests
             new PaceKeeper(_policy, Keys(), new MemoryLimitStore()).Accept(new[] { Signed(Epoch(1, 0.1)) }, _now).Reasons);
         Assert.False(new PaceKeeper(_policy, Keys(), new LimitShared.Down(), newKeeper: true)
             .Accept(new[] { Signed(Epoch(1, 0.1)) }, _now).Allowed);
+    }
+
+    [Fact]
+    public void ARecordCanCarryTwoProofs()
+    {
+        string record = Epoch(1, 0.1);
+        string proofs = LimitShared.Proofs(_a, _b);
+        string[] Endorsed(bool both)
+            => new[] { Pacing.EndorseEpoch(_a, record, _now, both), Pacing.EndorseEpoch(_b, record, _now, both) };
+        // The reasons, and what standard error got while they were worked out.
+        (IReadOnlyList<string> Reasons, string Said) Checked(string[] endorsed, string? how)
+        {
+            TextWriter before = Console.Error;
+            var said = new StringWriter();
+            Console.SetError(said);
+            try { return (Pacing.VerifyEpoch(record, endorsed, _policy, Keys(), how), said.ToString()); }
+            finally { Console.SetError(before); }
+        }
+        string[] two = Endorsed(true), one = Endorsed(false);
+        Assert.Equal(2, JsonDocument.Parse(two[0]).RootElement.GetProperty("proof").GetArrayLength());
+
+        (IReadOnlyList<string> reasons, string log) = Checked(one, "{\"requirePostQuantum\":false}");
+        Assert.Empty(reasons);
+        Assert.DoesNotContain(_a.Did, log);
+        (reasons, log) = Checked(one, null);
+        Assert.Empty(reasons);
+        Assert.Contains($"only the Ed25519 signature of a record from {_a.Did} was checked", log);
+        Assert.DoesNotContain(_a.Did, Checked(one, null).Said); // said once for each signer
+        Assert.Contains("post_quantum_required", Checked(one, proofs).Reasons);
+        Assert.Contains("post_quantum_required", Checked(one, "{\"requirePostQuantum\":true}").Reasons);
+
+        Assert.Empty(Checked(two, proofs).Reasons);
+        (reasons, log) = Checked(two, null);
+        Assert.Contains("mldsa_key_missing", reasons);
+        Assert.Contains($"a record from {_a.Did} has two signatures", log);
+        PaceAnswer Kept(string? how) => new PaceKeeper(_policy, Keys(), new MemoryLimitStore(), newKeeper: true, postQuantumJson: how)
+            .Accept(new[] { PaceKeeper.Candidate(record, two) }, _now);
+        Assert.True(Kept(proofs).Allowed);
+        Assert.False(Kept(null).Allowed);
+        Assert.Throws<VouchException>(() => Pacing.VerifyEpoch(record, two, _policy, Keys(), "{\"other\":1}"));
+
+        // A signer with no ML-DSA key says so when both are asked for.
+        AgentIdentity bare = AgentIdentity.FromBackend("did:web:holder.example", LimitShared.Key(_a), _a.SignBytes);
+        var refused = Assert.Throws<VouchException>(() => Pacing.EndorseEpoch(bare, record, _now, true));
+        Assert.Contains("holds no post-quantum key", refused.Message);
     }
 
     [Fact]

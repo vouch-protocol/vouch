@@ -113,6 +113,8 @@ let package = Package(
                 .process("Resources/pacing-oversight.json"),
                 .process("Resources/pacing-custody.json"),
                 .process("Resources/pacing-restraint.json"),
+                .process("Resources/pacing-post_quantum.json"),
+                .process("Resources/pacing-released_5_0_0.json"),
                 .process("Resources/gemini-robotics.json"),
                 .process("Resources/gemini-robotics-declarations.json"),
                 .process("Resources/job-wire.json"),
