@@ -98,6 +98,19 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: python "$JOURNEY/sdk_journey.py"
 
+      # As a person at their own Mac or Windows computer: the normal home folder,
+      # no passphrase, and the computer's own vault. Each command is a new
+      # process, so the lock has to come back out of the vault.
+      - name: Save an identity in the computer's own vault, then sign with it
+        if: runner.os != 'Linux'
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          export VOUCH_DIR="$RUNNER_TEMP/own-vault"
+          vouch init --yes
+          vouch sign --json '{"action":"read","target":"crm","resource":"customers/7"}' > own-vault.json
+          vouch verify own-vault.json
+
       - name: Command-line journey, with the sidecar download
         working-directory: ${{ runner.temp }}
         env:

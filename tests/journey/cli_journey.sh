@@ -18,8 +18,15 @@ set -uo pipefail
 VOUCH=${VOUCH_CLI:-vouch}
 PY=${PYTHON:-python}
 WORK=$(mktemp -d)
+REAL_HOME=$HOME
 export HOME="$WORK/home"
 mkdir -p "$HOME"
+# A Mac finds the login Keychain through the home folder, and `vouch init`
+# keeps each identity's lock there. So the empty home gets the real Keychain.
+if [ "$(uname)" = "Darwin" ]; then
+  mkdir -p "$HOME/Library"
+  ln -s "$REAL_HOME/Library/Keychains" "$HOME/Library/Keychains"
+fi
 cd "$WORK" || exit 1
 fail() { echo "!! $*"; exit 1; }
 # A refusal counts only when it is for the reason the step is about.
