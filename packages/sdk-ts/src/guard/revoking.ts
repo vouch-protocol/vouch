@@ -1,6 +1,6 @@
 /**
  * Stopping an agent, or one grant, at this server from code, and letting it
- * in again (new in 4.5.0). The terminal does the same: `vouch revoke`.
+ * in again (new in SDK 6.0.0). The terminal does the same: `vouch revoke`.
  *
  * ```ts
  * import { Guard, revoke } from '@vouch-protocol-official/sdk';

@@ -815,10 +815,8 @@ describe('an address with a password', () => {
       'https:/agent:made-up-password@mirror.invalid/releases',
       'made-up-password@mirror.invalid/releases',
     ]) {
-      const refused = await downloadSidecarBinary(downloadEnv(tmp('vsl-pass-'), base), {
-        platform: 'linux',
-        arch: 'x64',
-      }).then(
+      // Pin this version's binary, as a released package does, so the address is what gets refused.
+      const refused = await downloadSidecarBinary(downloadEnv(tmp('vsl-pass-'), base), linux()).then(
         () => undefined,
         (error: Error) => error
       );

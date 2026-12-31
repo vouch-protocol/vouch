@@ -168,12 +168,12 @@ The module carries more than the sidecar:
 - The same thing has the same name in every Vouch Protocol SDK. In Go: `WithTrustedRoot` names who a chain may start from (one DID, or several), `VerifyDelegatedChainOptions.TrustedRoot` does it for a chain of devices, and `VerifyIdentityChainOptions.PinnedKeys` gives keys you already hold. `SignPostQuantum` signs with Ed25519 and ML-DSA-44, and with SLH-DSA too when the signer holds that key. `BuildAgentIdentityCredential` makes the credential that says who an agent is, with an Ed25519 and an ML-DSA signature by default. `BuildProofSetOptions` holds the keys of a proof set.
 - `policy`: the policy file loader (`policy.Load`), with every section the other SDKs read, including `credential.requireSuites` and the `robotics` limits.
 - `signer.Guard` (`p.Guard()` from a loaded policy, or `signer.NewGuard`): decides one call with the same steps and refusal words as the Python and TypeScript guards. `WithGuardDIDDocumentFetcher` and `WithGuardDIDLogFetcher` let it read the DID documents of the agents and grant issuers that your policy accepts. You give each a function that fetches from a URL. The function should use HTTPS only, follow no redirects, reach public addresses only, set a time limit and a size limit, and refuse a document that names a member twice (read the body, call `signer.CheckNoDuplicateKeys(body)`, then `json.Unmarshal`). `WithGuardKeyResolver` gives it one key for a DID, so it checks one signature with it. `WithGuardAuthority` (new in the next release) gives it your answer to "does the authority behind this call still stand?", which a tier that checks the authority epoch or asks for a live co-sign needs. An `*signer.AuthorityEpochs` can be that answer as it is.
-- Stop an agent from code (new in 4.5.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
+- Stop an agent from code (new in sidecar 1.0.0): `g.Revoke(did)` stops an agent, or one grant, at this server, and `g.Unrevoke(did)` lets it in again. See below.
 - `help`: what to do next after a refusal, and its fixed code. `help.CodeFor(reason, detail)` gives the code when there is one, and `help.RefusalCodes()` lists them all. `VerifyOutcome`, `FleetResult` and `GuardDecision` have a `Code` too. The one on `GuardDecision` can say more than the reason does, so keep it for your own log. Send a caller `help.CodeFor(d.Reason, d.Detail)`.
 - `robotics`: the robotics profile on the core, with `VerifyLogStream` and `CheckNoForkStream` for long logs.
 - `spiffe`: the SPIFFE bridge, built on go-spiffe. `IssueBinding` signs an agent's binding to the SPIFFE ID of its workload, with two proofs, Ed25519 and ML-DSA (`IssueOptions.MLDSAPrivateKey`, or `PostQuantum: signer.Bool(false)` for the Ed25519 proof alone), `NewBindings` loads the bindings a server accepts, `PeerID` reads the mTLS peer's SPIFFE ID, a `PeerReader` (`NewPeerReader`) reads it from an HTTP request's client certificate, checked by the Vouch Protocol core against the bundle of its own trust domain (never from a header; ECDSA P-256 or P-384, RSA of 2048 to 16384 bits or ML-DSA certificates, anything else refused by name), and `signer.WithGuardPeerCheck` makes the guard refuse a call from any other workload. An Ed25519-alone binding made here is byte for byte the one the Python SDK makes. See [docs/spiffe-bridge.md](../docs/spiffe-bridge.md).
 
-### Stop an agent from code (new in 4.5.0)
+### Stop an agent from code (new in sidecar 1.0.0)
 
 Sometimes you need to stop one agent right away. Or one grant it was given. You can do it from your own Go code, the same way `vouch revoke` does it in the terminal:
 
@@ -194,7 +194,7 @@ The change goes to the server's revoked list, the file next to the policy (or th
 
 Only the server's owner makes these calls: no sidecar route reaches them. Status-list slots, which the computer that gave a grant publishes, stay with the terminal command `vouch revoke` on that computer.
 
-### Audit trail of every decision (new in 4.5.0)
+### Audit trail of every decision (new in sidecar 1.0.0)
 
 A guard writes down every decision it makes, allowed or refused, before its answer goes back. You do not have to turn it on. The trail is `vouch-audit.jsonl` next to the policy file, or in the current folder when the rules are written in code. When the guard starts, the log says where it records. Read the trail with `vouch history <DID>`.
 
@@ -656,7 +656,7 @@ fmt.Println(rules.Check(agent.DID(), "pay", "billing", "invoice/1"))
 // The revoked list next to the policy
 fmt.Println(p.RevokedList().Check())
 
-// Stop an agent from code, then let it in again (new in 4.5.0)
+// Stop an agent from code, then let it in again (new in sidecar 1.0.0)
 must(g.Revoke(agent.DID()))
 cred := must(agent.Sign(signer.SignOptions{Action: "pay", Target: "billing", Resource: "invoice/1"}))
 d := g.Check(cred, signer.GuardCall{Action: "pay", Resource: "invoice/1"})

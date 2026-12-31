@@ -588,6 +588,7 @@ const ok = core.verifyProof(signed, kp.public_b64);   // true
             <span className="eyebrow text-burgundy shrink-0">Quickstarts</span>
             <div className="flex flex-wrap gap-x-5 gap-y-2">
               {[
+                { href: '/help/#quickstart-5-minutes', label: '5 minutes' },
                 { href: '/help/#quickstart-python', label: 'Python' },
                 { href: '/help/#quickstart-typescript', label: 'TypeScript' },
                 { href: '/help/#quickstart-go', label: 'Go' },

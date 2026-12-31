@@ -124,7 +124,7 @@ Console.WriteLine(d.Allowed ? "go ahead" : d.Help);   // Help says what to do ne
 
 `Telemetry.Enable(hook)` gives your tracer one span for each `AgentIdentity` sign and verify, with the same names and fields as the Python SDK. A guard gives its own spans to its span option.
 
-## Stop an agent from code (new in 4.5.0)
+## Stop an agent from code (new in 5.0.0)
 
 Something went wrong with an agent, and you want it out now. A guard can stop it for you, and let it in again later.
 
@@ -182,7 +182,7 @@ var gate = new Guard(Policy.Load(), new GuardOptions { JobStore = store });   //
 - Guards on several servers count one card at the vitals service it names (`vouch vitals --counter`): `new GuardOptions { JobStore = new VitalsJobStore("http://127.0.0.1:8088", vitalsDid, storeId) }`, where `storeId` is the card's `countedAt.store`, or the vitals DID when the card names `countedAt.vitals`. The guard sends each signed call to the vitals service, which checks it again, counts it and signs its answer. The guard believes only that service's answer to that very call, and asks once more, right before it allows the call, whether the job was stopped. Plain http goes only to this machine; use https for any other. When the counter cannot be reached, every call under the card is refused. A call can use a slot and still be refused, when its answer comes too late or the job was stopped in between, so a limit is never passed.
 - When the owner's key has an ML-DSA part, the card, the yes and the stop carry two signatures, Ed25519 and ML-DSA-44, and the guard checks both.
 
-## Every decision is recorded (new in 4.5.0)
+## Every decision is recorded (new in 5.0.0)
 
 A guard writes one line for each decision, allowed or refused, before its answer goes back. The file is `vouch-audit.jsonl` next to your policy file, or in the working directory when the rules are written in code. Each line holds the time, the agent's DID, the tool or action, what it acts on, the decision, the reason for a refusal, the credential's id and the policy's id. It never holds the call's arguments or the credential. Read it with `vouch history <DID>`.
 
@@ -206,7 +206,7 @@ new Guard(policy, new GuardOptions { Audit = Audit.Required });                 
 - With `required`, a call whose line could not be written is refused with the reason `audit not written`.
 - Several guards and processes, in any language, can share one file safely.
 
-## Heartbeats and live passes (new in 4.5.0)
+## Heartbeats and live passes (new in 5.0.0)
 
 An agent can show every minute that it is still running and still itself. A vitals service checks each heartbeat and answers with a short-lived live pass, which the agent sends with its calls.
 

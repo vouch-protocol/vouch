@@ -151,7 +151,7 @@ export interface Policy {
   heartbeat: HeartbeatPolicy;
   signing: SigningPolicy;
   robotics: RoboticsPolicy;
-  /** Where a guard records each decision (`audit`, new in 4.5.0). */
+  /** Where a guard records each decision (`audit`, new in SDK 6.0.0). */
   audit: AuditPolicy;
   source: string;
   /**
@@ -162,7 +162,7 @@ export interface Policy {
 }
 
 /**
- * Where a guard records each decision (`audit`, new in 4.5.0). Recording is
+ * Where a guard records each decision (`audit`, new in SDK 6.0.0). Recording is
  * on by default, in `vouch-audit.jsonl` next to the policy file.
  * `"audit": false` turns it off, `{"file": ...}` names the file, and
  * `{"required": true}` refuses a call whose entry could not be written.

@@ -98,7 +98,7 @@ export interface VouchServerOptions {
   peerCertificate?: PeerSpiffe;
   /**
    * Where the guard records each decision, for the guard built from `policy`
-   * (new in 4.5.0). By default every decision, allowed or refused, goes to
+   * (new in 5.0.0). By default every decision, allowed or refused, goes to
    * `vouch-audit.jsonl` next to the policy file. `false` records nothing, a
    * path records in that file, and `{ file?, required? }` with
    * `required: true` also refuses a call whose entry could not be written.

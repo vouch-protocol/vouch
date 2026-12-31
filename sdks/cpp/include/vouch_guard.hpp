@@ -1244,7 +1244,7 @@ class SpiffeBindings {
   std::string file_;
 };
 
-// Where a guard records each decision, set in code (new in 4.5.0). It wins
+// Where a guard records each decision, set in code (new in 5.0.0). It wins
 // over the policy's "audit".
 //
 // By default a guard writes one entry for each decision, allowed or refused,
@@ -1583,7 +1583,7 @@ struct GuardOptions {
   std::shared_ptr<const AgentIdentity> identity;
 };
 
-// -- stopping an agent from code (new in 4.5.0) -------------------------------------
+// -- stopping an agent from code (new in 5.0.0) -------------------------------------
 
 // What a call to revoke, or to let in again, came to.
 struct RevokeResult {
@@ -1975,7 +1975,7 @@ class Guard {
   }
 
   // Stop an agent, or one grant, at this server, from its next call on (new in
-  // 4.5.0). `what` is the agent's DID (it stops the agent and everything under
+  // 5.0.0). `what` is the agent's DID (it stops the agent and everything under
   // it), or a grant's JSON text (it stops that grant and every grant made from
   // it). A grant's file is given as a std::filesystem::path. The change goes to
   // this server's revoked list, with the same locks as `vouch revoke`. Every

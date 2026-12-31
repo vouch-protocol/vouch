@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "io.github.vouch-protocol"
-version = "4.4.0"
+version = "5.0.0"
 description = "Vouch Protocol: verifiable identity and signed permissions for AI agents, MCP tools and robots."
 
 repositories { mavenCentral() }
