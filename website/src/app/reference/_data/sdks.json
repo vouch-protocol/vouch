@@ -1713,7 +1713,7 @@
             },
             {
               "signature": "public bool PathOnly",
-              "summary": "Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it takes a form field of the same name first. So the guard refuses a form or an upload that gives a name in `Resource` another value than the path. Set this when every one of them has [FromRoute], and such a form is fine."
+              "summary": "Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it takes a form field of the same name first. So the guard reads the fields of a form or an upload, and refuses one where a field named in `Resource` has another value than the path, or where it cannot read a field's name. A photo or another file is fine. The whole upload has to fit in the policy's credential.maxBytes. Set this when every path parameter has [FromRoute]: the guard then does not look into the form for this."
             },
             {
               "signature": "public string Header",
@@ -7574,7 +7574,7 @@
             },
             {
               "signature": "public HttpRoute pathOnly(boolean only)",
-              "summary": "Whether the handler takes its path parameters from the path alone, with `@PathVariable` in Spring. When Spring fills an object from a request, a query or form field comes before the path parameter of the same name. So the guard refuses a query, a form or an upload that gives a name in `#resource` another value than the path. Set this when the handler reads only the path, and such a request is fine."
+              "summary": "Whether the handler takes its path parameters from the path alone, with `@PathVariable` in Spring. When Spring fills an object from a request, a query or form field comes before the path parameter of the same name. So the guard reads the fields of a query, a form or an upload, and refuses one where a field named in `#resource` has another value than the path, or where it cannot read a field's name. A photo or another file is fine. The whole upload has to fit in the policy's `credential.maxBytes`. Set this when the handler reads only the path: the guard then does not look into them for this."
             },
             {
               "signature": "public HttpRoute header(String name)",

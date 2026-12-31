@@ -764,13 +764,14 @@ def acting(name, body=None, kind=FORM, allowed=True, params=None, reads="form", 
     """A request on a route whose framework may take a field over the path."""
     kinds = [["Content-Type", k] for k in kind or []]
     params = params or {"id": "1"}
-    return {
+    raw = body if isinstance(body, bytes) else None
+    made = {
         **case(
             name,
             method=more.pop("method", "POST"),
             target=more.pop("target", "/invoices/1"),
             headers=[["Host", "api.example"], *kinds, *more.pop("lines", [])],
-            body=body,
+            body=None if raw is not None else body,
             resource=more.pop("resource", "invoices/{id}"),
             sign=more.pop("sign", "invoices/1"),
             params=params,
@@ -786,10 +787,27 @@ def acting(name, body=None, kind=FORM, allowed=True, params=None, reads="form", 
             "status": 403,
         },
     }
+    if raw is not None:
+        made["request"]["bodyB64"] = base64.b64encode(raw).decode("ascii")
+    return made
 
 
 def part(name, value, disposition='Content-Disposition: form-data; name="%s"'):
     return f"--b\r\n{disposition % name}\r\n\r\n{value}\r\n"
+
+
+def upload(*parts):
+    """An upload whose parts are bytes, for a file that is no text."""
+    return b"".join(parts) + b"--b--\r\n"
+
+
+#: The first bytes of a JPEG and of a PNG, which are no UTF-8, with an empty
+#: line among them.
+PHOTO = (
+    b'--b\r\nContent-Disposition: form-data; name="photo"; filename="a.jpg"\r\n'
+    b"Content-Type: image/jpeg\r\n\r\n"
+    b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\r\n\r\n\x89PNG\r\n\x1a\n\xff\xd9\r\n"
+)
 
 
 #: For the SDKs whose frameworks take a form field (ASP.NET Core and Spring) or
@@ -837,6 +855,44 @@ OVER_PATH = [
         body=part("photo", "2", 'Content-Disposition: form-data; name="%s"; filename="id"')
         + "--b--\r\n",
         kind=UPLOAD,
+    ),
+    acting("a photo and no field of the path's names", body=upload(PHOTO), kind=UPLOAD),
+    acting(
+        "a photo and the same one",
+        body=upload(PHOTO, part("id", "1").encode()),
+        kind=UPLOAD,
+    ),
+    acting(
+        "a photo and another one",
+        body=upload(PHOTO, part("id", "2").encode()),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a photo before a field name that is no text",
+        body=upload(PHOTO, part("i\u00ff", "2").encode("latin-1")),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a photo and a value that is no text for the path's name",
+        body=upload(PHOTO, part("id", "1\u00ff").encode("latin-1")),
+        kind=UPLOAD,
+        allowed=False,
+    ),
+    acting(
+        "a photo whose file name is no text",
+        body=upload(PHOTO.replace(b"a.jpg", b"caf\xe9.jpg")),
+        kind=UPLOAD,
+    ),
+    acting(
+        "a form with a value that is no text",
+        body=b"note=caf\xe9&id=1",
+    ),
+    acting(
+        "a form with a name that is no text",
+        body=b"i\xffd=2",
+        allowed=False,
     ),
     acting(
         "a form that names another one on a route that signs the whole request",

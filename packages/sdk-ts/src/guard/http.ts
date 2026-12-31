@@ -616,6 +616,10 @@ async function requestSpend(
     }
     return Number.NaN;
   };
+  const found = (spends: number): number => {
+    if (prefix === '' && !Number.isNaN(spends)) sayFound(options.action, name, inQuery);
+    return Number.isNaN(spends) ? notFound() : spends;
+  };
   if ((!inQuery && !inBody && !inParams) || (inBody && !bodyBound)) return notFound();
   const url = new URL(request.url);
   const asked = saidInPairs(name, url.search.slice(1));
@@ -670,14 +674,12 @@ async function requestSpend(
   const inSent = Object.prototype.hasOwnProperty.call(sent, name);
   const counted = (said: unknown): number => callSpend({ [name]: plainNumber(said) }, name) ?? Number.NaN;
   if (inBody) {
-    const spends = inSent && !inParams && asked.length === 0 ? callSpend(sent, name) ?? Number.NaN : Number.NaN;
-    return Number.isNaN(spends) ? notFound() : spends;
+    return found(inSent && !inParams && asked.length === 0 ? callSpend(sent, name) ?? Number.NaN : Number.NaN);
   }
   if (inSent) return notFound();
   if (inQuery) {
     const once = asked.length === 1 && asked[0] === name && !inParams;
-    const spends = once ? counted(url.searchParams.get(name)) : Number.NaN;
-    return Number.isNaN(spends) ? notFound() : spends;
+    return found(once ? counted(url.searchParams.get(name)) : Number.NaN);
   }
   return asked.length > 0 ? Number.NaN : counted(params[name]);
 }
@@ -686,6 +688,16 @@ const BODY_TOO_LARGE: Decision = { allowed: false, reason: REASON_BODY_TOO_LARGE
 const BODY_MISSING: Decision = { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_MISSING };
 const TOO_MANY: Decision = { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_TOO_MANY };
 const UNREADABLE: Decision = { allowed: false, reason: REASON_INVALID_RESOURCE, detail: DETAIL_BODY_TYPE };
+
+/** Tell the owner where the guard read a plain name, and how to say the place. */
+function sayFound(action: string, name: string, inQuery: boolean): void {
+  const [found, here, other] = inQuery ? ['the query', 'query', 'body'] : ['the JSON body', 'body', 'query'];
+  sayOnce(
+    `the guard reads ${name} for ${action} from ${found}, because a plain name does not say where it is`,
+    `If the handler reads it there, write amount: '${here}:${name}'. If not, write amount: '${other}:${name}' or ` +
+      `amount: 'path:${name}', with the route's params`,
+  );
+}
 
 /** Tell the owner where the guard looked for a plain name, and how to say the place. */
 function sayNotFound(action: string, name: string, params: string[], then?: string): void {
@@ -758,10 +770,13 @@ function members(body: Uint8Array, isPacked: boolean): Record<string, unknown> |
 }
 
 function sayElsewhere(action: string, found: string, change: string): void {
-  const key = `${action} ${found}`;
-  if (ELSEWHERE.has(key) || ELSEWHERE.size >= 1000) return;
-  ELSEWHERE.add(key);
-  console.error(`Vouch Protocol: a request for ${action} ${found}. ${change}`);
+  sayOnce(`a request for ${action} ${found}`, change);
+}
+
+function sayOnce(said: string, change: string): void {
+  if (ELSEWHERE.has(said) || ELSEWHERE.size >= 1000) return;
+  ELSEWHERE.add(said);
+  console.error(`Vouch Protocol: ${said}. ${change}`);
 }
 
 /** The actions whose `resource` leaves a body out, said once each. */

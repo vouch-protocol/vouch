@@ -314,11 +314,12 @@ names.
 params: c.req.param() })` does the same for a web route. `params` is the route's
 path parameters (`c.req.param()` in Hono, `req.params` in Express).
 
-Add `amount: 'total'` when the request spends something. The guard then holds a
-spending cap in the caller's grant to it. `total` is read from `params`, or else
-from the JSON body, or from the query on a GET. To say the place yourself, write
-`amount: 'path:total'`, `amount: 'body:total'` or `amount: 'query:total'`. A request that also says it somewhere
-else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+Add `amount: 'body:total'` when the request spends something, here `total` in the
+JSON body. The guard then holds a spending cap in the caller's grant to it. Write
+the place your handler reads: `body:total`, `path:total` (from `params`) or
+`query:total`. A plain `total` works too: it is read from `params`, or else from
+the JSON body, or from the query on a GET, and the guard logs once what to write.
+A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 Call `checkRequest` before anything else reads the body, such as a validator.
 Beside an amount in the URL, a body that was read already, or an upload, is
 refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from

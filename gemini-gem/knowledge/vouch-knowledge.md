@@ -5129,7 +5129,7 @@ Give the guard the whole path the client asked for, also behind a router that ta
 - `body:total` is a member at the top of the JSON body.
 - `query:total` is in the query.
 
-Plain `total` works too. It is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
+Write the place your handler reads. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads it outside the path, it logs once what to write. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
 
 Read it there and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is a request whose body cannot be read. Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused too. If the handler never takes the amount from its body, say so on the route with `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++).
 
@@ -5821,7 +5821,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 Other options:
 
 - `resource=` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- `amount="total"` names what a request spends: a path parameter, a query parameter the route declares, or a member of the JSON body. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. A name such as `Total` counts as somewhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. For a route that declares nothing and reads the `Request` by hand, `amount="total"` is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. To say the place yourself, write `amount="path:total"`, `amount="body:total"` or `amount="query:total"`. A POST that reads the query by hand needs the last one. Names such as `[total]` and `order.total` count as said too. Beside an amount in the URL, a body the guard cannot look into, such as an upload read by hand, is refused. Write `body_has_no_amount=True` when the route never takes the amount from its body.
+- `amount="body:total"` names what a request spends, here `total` in the JSON body. Write the place your route reads: `body:total`, `path:total` or `query:total`. A spending cap (`maxSpend`) in the caller's grant then holds for it. The member has to be at the top of the body, not inside another one. A request has to say it once, as a number, in the place the route reads, and nowhere else. A name such as `Total` counts as somewhere else. If it leaves the amount out, your route's own default counts, and without a default the request is refused. On a route that also takes the `Request` itself, or a body of any shape, the request has to say the amount, under the name in `amount=`, because that code may have a default of its own. The guard reads a JSON body through your route's own models, so a default, an alias or a choice between two models counts as your route sees it. Those models run only after the caller's signature and permission are checked. An amount that a function in `Depends()` changes counts as the request says it, so do such arithmetic in the route. A route that uses the name for two things, such as a query flag and a body member, or doesn't read it at all, raises an error that says what to change. A plain `total` works too: it is the place the route declares. For a route that declares nothing and reads the `Request` by hand, it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads a plain name outside the path, it logs once what to write. A POST that reads the query by hand needs `query:total`. Names such as `[total]` and `order.total` count as said too. Beside an amount in the URL, a body the guard cannot look into, such as an upload read by hand, is refused. Write `body_has_no_amount=True` when the route never takes the amount from its body.
 - `bind_body=False` leaves the body out. A route that takes a form or an upload needs this or `resource=`, because FastAPI has read the body before the guard runs.
 - `credential.maxBytes` (default 256 KiB) caps what the guard reads. A header or body over it answers 413.
 
@@ -15785,11 +15785,12 @@ names.
 params: c.req.param() })` does the same for a web route. `params` is the route's
 path parameters (`c.req.param()` in Hono, `req.params` in Express).
 
-Add `amount: 'total'` when the request spends something. The guard then holds a
-spending cap in the caller's grant to it. `total` is read from `params`, or else
-from the JSON body, or from the query on a GET. To say the place yourself, write
-`amount: 'path:total'`, `amount: 'body:total'` or `amount: 'query:total'`. A request that also says it somewhere
-else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+Add `amount: 'body:total'` when the request spends something, here `total` in the
+JSON body. The guard then holds a spending cap in the caller's grant to it. Write
+the place your handler reads: `body:total`, `path:total` (from `params`) or
+`query:total`. A plain `total` works too: it is read from `params`, or else from
+the JSON body, or from the query on a GET, and the guard logs once what to write.
+A request that also says it somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 Call `checkRequest` before anything else reads the body, such as a validator.
 Beside an amount in the URL, a body that was read already, or an upload, is
 refused. Set `bodyHasNoAmount: true` when the handler never takes the amount from

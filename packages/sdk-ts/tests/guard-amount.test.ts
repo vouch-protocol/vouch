@@ -169,6 +169,31 @@ describe('checkRequest', () => {
     expect(await send('total', '?total=5', undefined, undefined, 'POST', { total: '5' })).toBe(false);
   });
 
+  it('tells the owner once where it reads a plain name, and what to write', async () => {
+    const { guard, signed } = await payers();
+    const send = async (amount: string, method: string, target: string, body?: string, params?: Record<string, unknown>) => {
+      const headers = { 'content-type': 'application/json', 'Vouch-Credential': JSON.stringify(await signed(5)) };
+      const request = new Request(`https://api.example${target}`, { method, headers, body });
+      const decision = await checkRequest(guard, request, { action: 'pay', resource: 'pay/bob', amount, params });
+      expect(decision.allowed).toBe(true);
+    };
+    for (let i = 0; i < 2; i++) {
+      await send('query:cost', 'GET', '/pay?cost=5');
+      await send('body:cost', 'POST', '/pay', '{"cost":5}');
+      await send('cost', 'POST', '/pay/5', undefined, { cost: '5' });
+    }
+    const said = () => logged().filter((line) => line.includes('the guard reads cost for pay'));
+    expect(said()).toEqual([]);
+    for (let i = 0; i < 2; i++) {
+      await send('cost', 'GET', '/pay?cost=5');
+      await send('cost', 'POST', '/pay', '{"cost":5}');
+    }
+    const [inQuery, inBody] = said();
+    expect(said()).toHaveLength(2);
+    expect(inQuery).toContain("from the query, because a plain name does not say where it is. If the handler reads it there, write amount: 'query:cost'. If not, write amount: 'body:cost' or amount: 'path:cost'");
+    expect(inBody).toContain("from the JSON body, because a plain name does not say where it is. If the handler reads it there, write amount: 'body:cost'. If not, write amount: 'query:cost' or amount: 'path:cost'");
+  });
+
   it('tells the owner where it looked for a plain name, and how to say the place', async () => {
     const { guard, signed } = await payers();
     const send = async (target: string, params?: Record<string, unknown>, method = 'POST') => {

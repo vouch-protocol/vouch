@@ -109,6 +109,7 @@ public final class HttpGuard {
         asked.put("bindBody", route.bindBody);
         asked.put("amount", route.amount);
         asked.put("bodyHasNoAmount", route.bodyHasNoAmount);
+        asked.put("amountLine", ".amount(\"{}\")");
         asked.put("overPath", route.pathOnly ? Collections.emptyList() : Arrays.asList("form", "query"));
         asked.put("header", route.header);
         asked.put("livePassHeader", route.livePassHeader);

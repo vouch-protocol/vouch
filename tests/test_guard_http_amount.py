@@ -544,6 +544,7 @@ def test_an_amount_counts_only_where_the_route_reads_it(caplog):
         TestClient(api).get("/requests")
     assert ran == []
     assert 'amount="query:total"' in caplog.text
+    assert caplog.text.count("pay declares no argument called total") == 1
     for why in ("does not say total by that name", "says another total than the route's own"):
         assert caplog.text.count(f"a request for pay {why}") == 1
 
@@ -826,6 +827,90 @@ def test_the_owner_hears_where_a_plain_name_was_looked_for(caplog):
             assert f'amount="{place}:total"' in caplog.text
     assert ask("GET", "/pay/bob", b"total=5").allowed
     assert ask("POST", "/pay/5", params={"total": "5"}).allowed
+
+
+def test_the_owner_hears_where_a_plain_name_is_read(caplog):
+    """Once for each route, with the line to write. A name with its place, and a
+    path parameter, say nothing."""
+    pytest.importorskip("fastapi")
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+    from starlette.requests import Request
+
+    from vouch.guard.fastapi import RouteGuard
+
+    did, agent = identity()
+    guarded = RouteGuard(
+        Guard(
+            policy({"issuers": [did]}, [allow_all()], target=TARGET, checks={"revocation": False}),
+            replay_store=MemoryReplayStore(),
+        )
+    )
+    api = FastAPI()
+
+    def rule(action, amount="total"):
+        return [Depends(guarded(action, resource="pay", amount=amount))]
+
+    async def in_dependency(request: Request):
+        return (await request.json()).get("total", 1000)
+
+    @api.get("/hand", dependencies=rule("hand"))
+    async def by_hand(request: Request):
+        return request.query_params.get("total", 1000)
+
+    @api.post("/hand", dependencies=rule("hand"))
+    async def by_hand_too(request: Request):
+        return (await request.json()).get("total", 1000)
+
+    @api.get("/declared", dependencies=rule("declared"))
+    async def declared(total: int = 1000):
+        return total
+
+    @api.post("/exact", dependencies=rule("exact", "body:total"))
+    async def exact(request: Request):
+        return (await request.json()).get("total", 1000)
+
+    @api.post("/path/{total}", dependencies=rule("path"))
+    async def in_path(total: int):
+        return total
+
+    @api.post("/page", dependencies=rule("page"))
+    async def with_a_page(request: Request, page: int = 1):
+        return (await request.json()).get("total", 1000)
+
+    @api.post("/depends", dependencies=rule("depends"))
+    async def depends(total: Annotated[float, Depends(in_dependency)]):
+        return total
+
+    def send(method, action, path, **more):
+        signed = agent.sign({"action": action, "target": TARGET, "resource": "pay", "amount": 5})
+        headers = {"Vouch-Credential": json.dumps(signed)}
+        answer = TestClient(api).request(method, path, headers=headers, **more)
+        assert (answer.status_code, float(answer.json())) == (200, 5), answer.text
+
+    body = {"json": {"total": 5}}
+    for _ in range(2):
+        send("GET", "hand", "/hand?total=5")
+        send("POST", "hand", "/hand", **body)
+        send("GET", "declared", "/declared?total=5")
+        send("POST", "exact", "/exact", **body)
+        send("POST", "path", "/path/5")
+        send("POST", "page", "/page", **body)
+        send("POST", "depends", "/depends", **body)
+    said = [r.getMessage() for r in caplog.records if "write amount=" in r.getMessage()]
+    where = "because a plain name does not say where it is. If the route reads it there, write "
+    in_query = where + 'amount="query:total". If not, write amount="body:total" or'
+    in_body = where + 'amount="body:total". If not, write amount="query:total" or'
+    guess = "so the guard reads total from the JSON body, by that name. If the route reads it"
+    for text in (
+        f"the guard reads total for hand from the query, {in_query}",
+        f"the guard reads total for hand from the JSON body, {in_body}",
+        f"the guard reads total for declared from the query, {in_query}",
+        f"page declares no argument called total, {guess}",
+        f"depends declares no argument called total, {guess}",
+    ):
+        assert sum(text in one for one in said) == 1, text
+    assert len(said) == 5
 
 
 def test_a_route_parameter_in_other_letter_case_fills_no_resource():

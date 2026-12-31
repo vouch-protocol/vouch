@@ -252,7 +252,7 @@ mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "ch
 A few things to know:
 
 - What the credential must name is the whole path the client asked for. A router that takes a prefix off, such as `/admin`, still counts: a credential for `/x` does not open `/admin/x`.
-- `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Plain `total` works too: it is the path value of that name, or else a member of the JSON body, or a query parameter on a `GET`. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
+- `path:total` is `r.PathValue("total")`, and `body:total` is a member of the JSON body. Write the place your handler reads. Plain `total` works too, and the guard then looks in the path, then in the JSON body, or in the query on a `GET`. When it reads the amount outside the path, it logs once what to write. For the query, write `query:total`, and read it with `r.URL.Query().Get("total")`. `r.FormValue` looks into a form first. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused.
 - On another router, set the path value before the guard: `r.SetPathValue("total", chi.URLParam(r, "total"))`.
 - Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused. Set `BodyHasNoAmount: true` when the handler never takes the amount from the body.
 - On a route with an amount, the query and a form may each have at most 500 parts, and a `GET` has no body. Some servers read no further than that.

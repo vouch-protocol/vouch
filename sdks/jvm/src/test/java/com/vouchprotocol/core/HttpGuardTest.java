@@ -149,7 +149,10 @@ class HttpGuardTest {
             Map<String, Object> server = object(request.get("server"));
             call.server((String) server.get("host"), ((Number) server.get("port")).intValue());
             String text = (String) request.get("body");
-            byte[] body = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+            String bytes = (String) request.get("bodyB64");
+            byte[] body = bytes != null
+                ? Base64.getDecoder().decode(bytes)
+                : (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
             boolean fails = Boolean.TRUE.equals(request.get("bodyFails"));
             call.body(max -> {
                 if (fails) throw new IOException("the client went away");

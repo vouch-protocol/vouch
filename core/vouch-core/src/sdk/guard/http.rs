@@ -226,6 +226,7 @@ impl<'g> HttpGuard<'g> {
                     "bindBody": route.bind_body,
                     "amount": route.amount,
                     "bodyHasNoAmount": route.body_has_no_amount,
+                    "amountLine": "route.amount = Some(\"{}\");",
                     "header": route.header,
                     "livePassHeader": route.live_pass_header,
                 },

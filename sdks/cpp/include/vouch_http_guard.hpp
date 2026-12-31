@@ -231,6 +231,7 @@ class HttpGuard {
     asked.set("bindBody", Json::boolean(route.bind_body));
     asked.set("amount", Json::text_or_null(route.amount));
     asked.set("bodyHasNoAmount", Json::boolean(route.body_has_no_amount));
+    asked.set("amountLine", Json::text("route.amount = \"{}\";"));
     asked.set("header", Json::text(route.header));
     asked.set("livePassHeader", Json::text(route.live_pass_header));
     Json out = Json::object();

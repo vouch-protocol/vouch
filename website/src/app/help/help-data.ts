@@ -5336,7 +5336,7 @@ The guard won't be built until the policy says who may call it. Use one of these
 More options:
 
 - \`resource=\` on the dependency gives a fixed string, a template, or a function of the request, in place of the URL.
-- \`amount="total"\` names what a request spends: a path parameter, a query parameter, or a member at the top of the JSON body. On a POST, a query parameter counts when the route declares it. A spending cap in the caller's grant then holds for it. To say the place yourself, write \`amount="path:total"\`, \`amount="body:total"\` or \`amount="query:total"\`. A POST that reads the query by hand needs the last one. A request that also says it somewhere else, or under a name such as \`Total\` or \`order.total\`, is refused. So is an upload beside an amount in the URL. Write \`body_has_no_amount=True\` when the route never takes the amount from its body. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
+- \`amount="body:total"\` names what a request spends, here \`total\` at the top of the JSON body. Write the place your route reads: \`body:total\`, \`path:total\` or \`query:total\`. A spending cap in the caller's grant then holds for it. A plain \`total\` works too, and the guard logs once where it read it and what to write. A request that also says it somewhere else, or under a name such as \`Total\` or \`order.total\`, is refused. So is an upload beside an amount in the URL. Write \`body_has_no_amount=True\` when the route never takes the amount from its body. If your route uses that name for two things, or doesn't read it, the guard raises an error that says what to change.
 - \`bind_body=False\` leaves the body out. A route that takes a form or an upload needs this or \`resource=\`, because FastAPI has read the body before the guard runs.
 - \`credential.maxBytes\` (default 256 KiB) caps what the guard reads. A header or body over it gets a 413.
 - The scheme and host come from the request, so put the app behind a proxy that sets them.
@@ -5366,7 +5366,7 @@ In Go, one line guards a route:
 
 \`\`\`go
 h := signer.NewHTTPGuard(gate)
-mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "total"}))
+mux.Handle("POST /charge", h.Protect(chargeHandler, signer.HTTPRoute{Action: "charge", Amount: "body:total"}))
 \`\`\`
 
 In the other languages you hand the guard the request (its method, scheme, target, headers and body) and the route's action. On a no, send back the status and body it gives you. Each SDK's README has a short example.

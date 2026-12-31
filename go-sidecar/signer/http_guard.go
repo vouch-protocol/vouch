@@ -284,6 +284,7 @@ func (h *HTTPGuard) ask(r *http.Request, route HTTPRoute, pattern string) (httpA
 				"bindBody":        !route.UnboundBody,
 				"amount":          orNil(route.Amount),
 				"bodyHasNoAmount": route.BodyHasNoAmount,
+				"amountLine":      `Amount: "{}"`,
 				"header":          orNil(route.Header),
 				"livePassHeader":  orNil(route.LivePassHeader),
 			},

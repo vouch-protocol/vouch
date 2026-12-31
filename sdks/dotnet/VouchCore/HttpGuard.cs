@@ -102,9 +102,10 @@ public sealed class HttpRoute
 
     /// <summary>
     /// Whether the handler takes its path parameters from the path alone, with [FromRoute]. An MVC action without it
-    /// takes a form field of the same name first. So the guard refuses a form or an upload that gives a name in
-    /// <see cref="Resource"/> another value than the path. Set this when every one of them has [FromRoute], and such a
-    /// form is fine.
+    /// takes a form field of the same name first. So the guard reads the fields of a form or an upload, and refuses one
+    /// where a field named in <see cref="Resource"/> has another value than the path, or where it cannot read a field's
+    /// name. A photo or another file is fine. The whole upload has to fit in the policy's credential.maxBytes. Set this
+    /// when every path parameter has [FromRoute]: the guard then does not look into the form for this.
     /// </summary>
     public bool PathOnly { get; init; }
 
@@ -244,6 +245,7 @@ public sealed partial class Guard
                     w.WriteBoolean("bindBody", route.BindBody);
                     w.WriteText("amount", route.Amount);
                     w.WriteBoolean("bodyHasNoAmount", route.BodyHasNoAmount);
+                    w.WriteText("amountLine", "Amount = \"{}\"");
                     w.WriteStartArray("overPath");
                     if (!route.PathOnly) w.WriteStringValue("form");
                     w.WriteEndArray();

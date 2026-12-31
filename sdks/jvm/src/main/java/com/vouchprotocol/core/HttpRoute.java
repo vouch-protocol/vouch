@@ -72,8 +72,10 @@ public final class HttpRoute {
     /**
      * Whether the handler takes its path parameters from the path alone, with {@code @PathVariable} in Spring. When
      * Spring fills an object from a request, a query or form field comes before the path parameter of the same name.
-     * So the guard refuses a query, a form or an upload that gives a name in {@link #resource} another value than the
-     * path. Set this when the handler reads only the path, and such a request is fine.
+     * So the guard reads the fields of a query, a form or an upload, and refuses one where a field named in
+     * {@link #resource} has another value than the path, or where it cannot read a field's name. A photo or another
+     * file is fine. The whole upload has to fit in the policy's {@code credential.maxBytes}. Set this when the handler
+     * reads only the path: the guard then does not look into them for this.
      */
     public HttpRoute pathOnly(boolean only) {
         pathOnly = only;

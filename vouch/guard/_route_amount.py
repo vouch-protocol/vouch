@@ -177,6 +177,10 @@ class Place:
     #: The owner gave a plain name, and the route does not say where it reads
     #: it: the JSON body, or the query of a request that carries no body.
     plain: bool = False
+    #: The same, on a FastAPI route that declares query parameters, or that only
+    #: a dependency of its own reads the request for: nothing it declares says
+    #: that it reads the JSON body by hand.
+    guessed: bool = False
 
 
 # -- where the route reads it ------------------------------------------------
@@ -288,7 +292,9 @@ def find_place(request: Request, amount: str, tool: str) -> Place:
                 if endpoint is None or request.method.upper() in BODY_BOUND_METHODS:
                     return Place(_BODY, {amount}, [])
             elif request.method.upper() in BODY_BOUND_METHODS:
-                return Place(_BODY, {amount}, [], plain=True)
+                asks = any(part.query_params for part in parts)
+                guessed = endpoint is not None and (asks or not endpoint.request_param_name)
+                return Place(_BODY, {amount}, [], plain=True, guessed=guessed)
             elif not any(part.query_params for part in parts):
                 # A GET, say, which carries no body. One that declares query
                 # parameters would declare this one too.
@@ -432,6 +438,9 @@ class Reading:
         self.unsaid: Optional[str] = None
         #: Where the guard looked for a plain name, when it did not find it.
         self.looked: Optional[str] = None
+        #: Where the guard read a plain name, when that is not the path.
+        self.found: Optional[str] = None
+        self._bare = amount == self._amount
 
     @property
     def elsewhere(self) -> Optional[str]:
@@ -477,6 +486,8 @@ class Reading:
         if self._place.plain and math.isnan(spends):
             held = ", ".join(self._request.path_params) or "none came"
             self.looked = f"the route's path parameters ({held}), then in the {self._place.where}"
+        elif self._bare and self._place.where != "path" and not math.isnan(spends):
+            self.found = self._place.where
         return spends
 
     def _count(self) -> Union[int, float]:

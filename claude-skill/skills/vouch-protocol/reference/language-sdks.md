@@ -286,7 +286,7 @@ Give the guard the whole path the client asked for, also behind a router that ta
 - `body:total` is a member at the top of the JSON body.
 - `query:total` is in the query.
 
-Plain `total` works too. It is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
+Write the place your handler reads. Plain `total` works too: it is the path parameter of that name, or else a member of the JSON body, or a query parameter on a GET. When the guard reads it outside the path, it logs once what to write. When the guard sits outside the router, so that it gets no path parameters, write `path:total` for an amount in the path.
 
 Read it there and nowhere else in the handler. A request that also says the amount somewhere else, or under a name such as `Total`, `[total]` or `order.total`, is refused. So is a request whose body cannot be read. Beside an amount in the URL, a body the guard cannot look into, such as an upload, is refused too. If the handler never takes the amount from its body, say so on the route with `bodyHasNoAmount` (`body_has_no_amount` in Python, Rust and C++).
 

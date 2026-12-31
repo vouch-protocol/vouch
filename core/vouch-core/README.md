@@ -523,8 +523,10 @@ A few things to know:
 - `target` is the whole path the client asked for. In a nested axum router, take
   it from `OriginalUri`. A credential for `/x` does not open `/admin/x`.
 - `path:total` is a path parameter in `route.params`, and `body:total` is a
-  member of the JSON body. Plain `total` works too: it is the path parameter of
-  that name, or else a member of the JSON body, or a query parameter on a `GET`.
+  member of the JSON body. Write the place your
+  handler reads. Plain `total` works too, and the guard then looks in the path,
+  then in the JSON body, or in the query on a `GET`. When it reads the amount
+  outside the path, it logs once what to write.
   For the query, write `query:total`, and read it from the query and nowhere
   else. A request that also says the amount somewhere else, or under a
   name such as `Total`, `[total]` or `order.total`, is refused.

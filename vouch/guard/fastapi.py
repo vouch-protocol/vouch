@@ -142,6 +142,7 @@ try:
     from vouch.guard._route_amount import (
         GUARD,
         MissingBody,
+        Place,
         Reading,
         TooLarge,
         TooManyParts,
@@ -301,6 +302,8 @@ class RouteGuard:
         of that name, or else a member of the JSON body, or of the query for a
         method that carries no body, such as GET. To say the place
         yourself, write ``"path:total"``, ``"body:total"`` or ``"query:total"``.
+        The guard logs once for each route when it reads a plain name outside
+        the path, with the line to write.
         A route that reads the query of a POST by hand needs the last one.
         Beside an amount in the URL, a body the guard cannot look into, such as
         an upload, is refused, as it could say another one. Write
@@ -354,9 +357,10 @@ class RouteGuard:
     ) -> Decision:
         """Decide one request (for a plain Starlette or ASGI app).
 
-        ``amount`` names a path parameter, or else a member of the JSON body, or
-        of the query for a method that carries no body, such as GET. To say the place yourself, write ``"path:total"``, ``"body:total"`` or
-        ``"query:total"``.
+        ``amount`` says where the amount is: ``"path:total"``, ``"body:total"``
+        or ``"query:total"``. A plain name is a path parameter, or else a member
+        of the JSON body, or of the query for a method that carries no body,
+        such as GET. The guard logs once when it reads one outside the path.
 
         Raises:
           ValueError: a ``resource`` template that could not work, or that
@@ -448,7 +452,7 @@ class RouteGuard:
             except UnreadableBody:
                 return early(Decision(False, REASON_INVALID_RESOURCE, DETAIL_BODY_TYPE))
             spends = Reading(request, amount, place, sent)
-            self._say_where(name, amount_name(amount), spends)
+            self._say_where(name, amount_name(amount), place, spends)
         if resource is not None and bind_body and in_body:
             self._say_unsigned(name)
         if names_no_argument(resource, request.path_params):
@@ -473,6 +477,8 @@ class RouteGuard:
             self._say_unsaid(name, spends.unsaid)
         if spends is not None and spends.looked:
             self._say_looked(name, amount_name(amount or ""), spends.looked)
+        if spends is not None and spends.found and not place.guessed:
+            self._say_found(name, amount_name(amount or ""), spends.found)
         return decision, spends
 
     def _say_unsaid(self, name: str, why: str) -> None:
@@ -526,11 +532,25 @@ class RouteGuard:
                 name,
             )
 
-    def _say_where(self, name: str, amount: str, spends: Reading) -> None:
+    def _say_found(self, name: str, amount: str, found: str) -> None:
+        """Tell the owner, once for each route, where the guard read a plain
+        name, and how to say the place."""
+        if (name, amount, found) in self._advised or len(self._advised) >= 1000:
+            return
+        self._advised.add((name, amount, found))
+        here, other = ("query", "body") if found == "query" else ("body", "query")
+        logger.warning(
+            "Vouch Protocol: the guard reads %s for %s from the %s, because a plain name does not "
+            'say where it is. If the route reads it there, write amount="%s:%s". If not, write '
+            'amount="%s:%s" or amount="path:%s"',
+            *(amount, name, found, here, amount, other, amount, amount),
+        )
+
+    def _say_where(self, name: str, amount: str, place: Place, spends: Reading) -> None:
         """Tell the owner, once for each route that reads the request by hand,
         where the guard looks for the amount, when that may be the wrong place."""
         found = spends.elsewhere
-        if not found or (name, found) in self._advised:
+        if not (found or place.guessed) or (name, found) in self._advised:
             return
         if len(self._advised) >= 1000:
             return
@@ -538,6 +558,12 @@ class RouteGuard:
         here = f"the guard reads {amount} from the JSON body"
         if found == "form":
             said = f"a request for {name} is a form, and {here}. Put the amount in the URL"
+        elif found is None:
+            said = (
+                f"{name} declares no argument called {amount}, so {here}, by that name. If the "
+                f'route reads it there, write amount="body:{amount}". If not, write '
+                f'amount="query:{amount}" or amount="path:{amount}"'
+            )
         else:
             said = (
                 f"a request for {name} says {amount} in its query, and {here}. If the route reads "

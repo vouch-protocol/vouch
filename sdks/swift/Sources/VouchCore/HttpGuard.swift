@@ -216,6 +216,7 @@ public struct HttpGuard: Sendable {
                     Json.Member("params", .object(route.params.map { Json.Member($0.key, .string($0.value)) })),
                     Json.Member("bindBody", .bool(route.bindBody)), Json.Member("amount", .text(route.amount)),
                     Json.Member("bodyHasNoAmount", .bool(route.bodyHasNoAmount)),
+                    Json.Member("amountLine", .string("amount: \"{}\"")),
                     Json.Member("header", .string(route.header)),
                     Json.Member("livePassHeader", .string(route.livePassHeader)),
                 ])),

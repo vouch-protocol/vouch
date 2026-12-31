@@ -124,7 +124,9 @@ public class HttpGuardTests
             for (int i = 0; i < copies; i++) headers.Add(new("Vouch-Credential", credential));
             if (c["credential"]!.GetValue<string>() == "long") headers.Add(new("Vouch-Credential", new string('x', maxBytes + 1)));
             bool fails = request["bodyFails"]?.GetValue<bool>() ?? false;
-            byte[] body = Encoding.UTF8.GetBytes(request["body"]?.GetValue<string>() ?? "");
+            byte[] body = request["bodyB64"] is JsonNode bytes
+                ? Convert.FromBase64String(bytes.GetValue<string>())
+                : Encoding.UTF8.GetBytes(request["body"]?.GetValue<string>() ?? "");
             HttpGuard http = Gate(agent, c["allow"]!.AsArray().Select(a => a!.GetValue<string>()), target, maxBytes, options);
             var call = new HttpCall
             {

@@ -15,6 +15,7 @@ Each case:
 | `request.body` | The body as text, or null for none |
 | `request.server` | The server's own host and port |
 | `request.routePath` | Only in some cases: the path the router matched, decoded. Without it, the router saw the whole path |
+| `request.bodyB64` | Only in some cases of `overPath`: the body's bytes in base64, when they are no text, as a photo is. `body` is then null |
 | `request.bodyFails` | Only in some cases: true when the body gives its bytes and then breaks off, before its end |
 | `sign` | The resource the test signs a fresh credential for |
 | `credential` | `header` sends it in `Vouch-Credential`, `twice` sends two copies, `long` sends `maxBytes` + 1 letters in its place, anything else sends none |

@@ -819,15 +819,23 @@ impl<'a> JsonText<'a> {
 type Fields<'a> = Vec<(Cow<'a, str>, Cow<'a, str>)>;
 
 /// The fields of a form, each with its value: None when the next reader may
-/// read it another way. Another body has none.
+/// read it another way. Another body has none. A file in an upload need not be
+/// text: bytes that are none become `\u{fffd}`, which `over_path` refuses in a
+/// name.
 fn form_fields<'a>(request: &Request, body: &'a [u8]) -> Option<Fields<'a>> {
     if body.is_empty() || !request.is_a_form() {
         return Some(Vec::new());
     }
-    let text = std::str::from_utf8(body).ok()?;
+    let owned = |fields: Fields| -> Fields<'a> {
+        let own = |t: Cow<str>| Cow::Owned(t.into_owned());
+        fields.into_iter().map(|(n, v)| (own(n), own(v))).collect()
+    };
     match kind_of(request) {
-        Kind::Form => Some(pairs_of(text)),
-        Kind::Other if request.is_plain_multipart() => multipart_fields(text),
+        Kind::Form => Some(pairs_of(&String::from_utf8_lossy(body))),
+        Kind::Other if request.is_plain_multipart() => match String::from_utf8_lossy(body) {
+            Cow::Borrowed(text) => multipart_fields(text),
+            Cow::Owned(text) => multipart_fields(&text).map(owned),
+        },
         _ => None,
     }
 }
@@ -867,7 +875,7 @@ fn multipart_fields(text: &str) -> Option<Fields<'_>> {
                 continue; // filename=
             }
             let said = head[from + 4..].trim_start();
-            if said.starts_with('*') {
+            if said.starts_with(['*', '\u{fffd}']) {
                 return None;
             }
             let Some(said) = said.strip_prefix('=') else {
@@ -889,7 +897,7 @@ fn multipart_fields(text: &str) -> Option<Fields<'_>> {
 }
 
 /// Whether a field may take the place of a path parameter that `names` lists,
-/// with another value than the path's.
+/// with another value than the path's, or one that cannot be read clearly.
 fn over_path(fields: &Fields, names: &[&str], params: &Map<String, Value>) -> bool {
     fields.iter().any(|(said, value)| {
         said.contains(['%', '\u{fffd}'])
@@ -899,7 +907,7 @@ fn over_path(fields: &Fields, names: &[&str], params: &Map<String, Value>) -> bo
                     Some(other) => other.to_string(),
                     None => return false,
                 };
-                reads_as(name, said) && held != *value
+                reads_as(name, said) && (held != *value || value.contains('\u{fffd}'))
             })
     })
 }
@@ -1117,10 +1125,12 @@ pub(crate) fn http_route_json(request: &Value) -> Result<Value> {
 /// "failed" (it could not be read) | "tooLarge" | {"b64"}}`. `route` is
 /// `{"resource": template | null, "params": {...}, "bindBody": bool,
 /// "amount": name | "path:name" | "body:name" | "query:name" | null,
-/// "bodyHasNoAmount": bool, "overPath": ["form", "query"], "header",
-/// "livePassHeader"}`. A plain `amount` is the path parameter of that name in
+/// "bodyHasNoAmount": bool, "overPath": ["form", "query"], "amountLine",
+/// "header", "livePassHeader"}`. A plain `amount` is the path parameter of that name in
 /// `params`, or else a member of the JSON body, or of the query when the method
 /// carries no body. With a prefix it is in that place and nowhere else.
+/// `amountLine` is the line an owner writes to set the amount in the host's
+/// language, with `{}` where its text goes.
 /// `overPath` says what the host's framework may read before the path: a field
 /// there that names a part of the resource has to agree with the path. With
 /// `bodyHasNoAmount`, the owner says that the handler never takes the amount
@@ -1172,6 +1182,7 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
             "amount",
             "bodyHasNoAmount",
             "overPath",
+            "amountLine",
             "header",
             "livePassHeader",
         ],
@@ -1439,7 +1450,26 @@ pub(crate) fn http_call_json(request: &Value) -> Result<Value> {
     if let Some(spend) = spend {
         let name = spend.name;
         let spends = spend.read(&seen, query, params, kind, bytes);
-        if spends.is_none() && amount == Some(name) && !params.contains_key(name) {
+        let plain = amount == Some(name) && !params.contains_key(name);
+        if plain && spends.is_some() {
+            let line = |place: &str| {
+                let line = route.get("amountLine").and_then(Value::as_str);
+                line.unwrap_or("amount \"{}\"")
+                    .replacen("{}", &format!("{place}{name}"), 1)
+            };
+            let (place, here, or) = match spend.place {
+                Place::Query => ("the query", QUERY, IN_BODY),
+                _ => ("the JSON body", IN_BODY, QUERY),
+            };
+            advice.push(format!(
+                "the guard reads {name} for {action} from {place}, because a plain name does not \
+                 say where it is. If the handler reads it there, write {}. If not, write {} or {}",
+                line(here),
+                line(or),
+                line(IN_PATH)
+            ));
+        }
+        if plain && spends.is_none() {
             let held: Vec<&str> = params.keys().map(String::as_str).collect();
             let held = match held.is_empty() {
                 true => "none came".to_string(),
@@ -1634,14 +1664,18 @@ mod tests {
             serde_json::from_str(include_str!("../../../test-vectors/http-call/vector.json"))
                 .unwrap();
         let cases = vector["overPath"].as_array().unwrap();
-        assert!(cases.len() >= 20);
+        assert!(cases.len() >= 31);
         for case in cases {
             let (name, over) = (&case["name"], &case["reads"]);
-            let body = base64(case["request"]["body"].as_str().unwrap_or_default());
+            let body = match case["request"]["bodyB64"].as_str() {
+                Some(bytes) => bytes.to_string(),
+                None => base64(case["request"]["body"].as_str().unwrap_or_default()),
+            };
             let ask = |over: Value| {
                 let mut route = case["route"].clone();
                 route["overPath"] = over;
                 let mut request = case["request"].clone();
+                request.as_object_mut().unwrap().remove("bodyB64");
                 request["body"] = json!({"b64": body});
                 http_call_json(&json!({
                     "fn": "httpCall", "maxBytes": 16384, "action": "call",
@@ -1708,6 +1742,37 @@ mod tests {
             json!({"amount": "total", "params": {"total": "5"}}),
         );
         assert_eq!(answer.unwrap()["advice"], json!([]));
+    }
+
+    #[test]
+    fn an_owner_hears_where_a_plain_amount_is_read() {
+        let get = json!({"target": "/pay?total=5"});
+        let post = json!({
+            "method": "POST",
+            "headers": [["Host", "api.example"], ["Content-Type", "application/json"]],
+            "body": {"b64": base64("{\"total\":5}")},
+        });
+        for (request, place, here, or) in [
+            (&get, "the query", "query", "body"),
+            (&post, "the JSON body", "body", "query"),
+        ] {
+            let route = json!({"amount": "total", "amountLine": "Amount: \"{}\""});
+            let answer = asked(request.clone(), route).unwrap();
+            assert_eq!(answer["call"]["amount"], 5);
+            assert_eq!(
+                answer["advice"],
+                json!([format!(
+                    "the guard reads total for read from {place}, because a plain name does not \
+                     say where it is. If the handler reads it there, write Amount: \
+                     \"{here}:total\". If not, write Amount: \"{or}:total\" or Amount: \
+                     \"path:total\""
+                )])
+            );
+            let said = json!({"amount": format!("{here}:total")});
+            let answer = asked(request.clone(), said).unwrap();
+            assert_eq!(answer["call"]["amount"], 5);
+            assert_eq!(answer["advice"], json!([]));
+        }
     }
 
     #[test]
